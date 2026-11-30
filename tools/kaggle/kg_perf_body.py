@@ -521,6 +521,72 @@ def probes(work, out, binaries):
     (d / "probe.txt").write_text("\n".join(lines) + "\n")
 
 
+NSYS = ["nsys", "profile", "-t", "cuda", "--cuda-graph-trace=node", "-s", "none", "--cpuctxsw=none", "-f", "true"]
+NCU_METRICS = ("gpu__time_duration.sum,launch__grid_size,launch__block_size,launch__registers_per_thread,"
+               "sm__maximum_warps_per_active_cycle_pct,sm__warps_active.avg.pct_of_peak_sustained_active,"
+               "sm__throughput.avg.pct_of_peak_sustained_elapsed,dram__throughput.avg.pct_of_peak_sustained_elapsed,"
+               "launch__occupancy_limit_registers,launch__occupancy_limit_blocks,launch__occupancy_limit_warps,"
+               "smsp__sass_inst_executed_op_local_ld.sum,smsp__sass_inst_executed_op_local_st.sum,"
+               "smsp__inst_executed.sum,smsp__warp_issue_stalled_long_scoreboard_per_warp_active.pct")
+
+
+def kernel_regex(name):
+    """An ncu --kernel-name regex (demangled names) for the functor of a CPPWRF kernel name as nsys prints it:
+    "void cppwrf::detail::k3d<cppwrf::phys::<unnamed>::KLwBand<(int)60>>(T1, cppwrf::Range3D)" -> "::KLwBand[<>]"."""
+    a, b = name.find("<"), name.rfind(">(")
+    if a < 0 or b < a:
+        return None
+    inner = name[a + 1:b]
+    if inner.endswith(">"):  # the functor's own template arguments: drop the balanced <...> at the end
+        depth = 0
+        for i in range(len(inner) - 1, -1, -1):
+            depth += {">": 1, "<": -1}.get(inner[i], 0)
+            if depth == 0:
+                inner = inner[:i]
+                break
+    m = re.search(r"(\w+)$", inner)
+    return f"::{m[1]}[<>]" if m else None
+
+
+def profile_runs(spec, ctx, argv, env, rundir):
+    """spec["profile"] = "nsys": the run under nsys (CUDA API and kernels, graph nodes traced), its kernel and API
+    summaries (CSV) and sqlite export in OUT/profile; then ncu once per kernel of the spec's "ncu_top" largest
+    kernels (by total time; CUDA graphs off, its sixth launch), the metrics NCU_METRICS, OUT/profile/RID_ncu.csv."""
+    pdir = ctx["out"] / "profile"
+    pdir.mkdir(exist_ok=True)
+    rid = spec["id"]
+    rep = rundir / "p.nsys-rep"
+    lines = []
+    r = subprocess.run(["nsys", "stats", "--report", "cuda_gpu_kern_sum", "--report", "cuda_api_sum", "--report",
+                        "cuda_gpu_mem_time_sum", "--format", "csv", "--force-export=true", "--output",
+                        str(pdir / rid), str(rep)], capture_output=True, text=True, timeout=1800)
+    lines.append(f"nsys stats: exit {r.returncode} {r.stderr[-400:]}")
+    sq = rundir / "p.sqlite"
+    if sq.is_file():
+        with sq.open("rb") as a, gzip.open(pdir / f"{rid}.sqlite.gz", "wb") as b:
+            shutil.copyfileobj(a, b)
+    ksum = pdir / f"{rid}_cuda_gpu_kern_sum.csv"
+    names = []
+    if ksum.is_file():
+        import csv
+        with ksum.open() as f:
+            rows = list(csv.DictReader(f))
+        names = [row["Name"] for row in rows[: spec.get("ncu_top", 0)]]
+    base = [a for a in argv[len(NSYS) + 2:]]  # the program's own argv (without nsys ... -o PREFIX)
+    for i, name in enumerate(names):
+        rx = kernel_regex(name)
+        if not rx:
+            lines.append(f"ncu {i}: no functor in {name}")
+            continue
+        log = pdir / f"{rid}_ncu_{i:02d}.csv"
+        cmd = ["ncu", "--csv", "--kernel-name-base", "demangled", "-k", f"regex:{rx}", "--launch-skip", "5",
+               "--launch-count", "1", "--metrics", NCU_METRICS, "--log-file", str(log), *base]
+        r = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
+                           env=dict(env, CPPWRF_GRAPHS="0"), cwd=ctx["src"], timeout=1800)
+        lines.append(f"ncu {i} {rx}: exit {r.returncode} {r.stderr[-300:]}")
+    (pdir / f"{rid}_profile.txt").write_text("\n".join(lines) + "\n")
+
+
 def run_one(spec, ctx):
     import telemetry  # tools/bench/telemetry.py, bundled next to this file
 
@@ -531,6 +597,8 @@ def run_one(spec, ctx):
     argv, env_add = run_command(spec, ctx["bins"][spec["build"]], ctx["src"] / spec["config"], rundir,
                                 ctx["runs_dir"], ctx["mca"])
     env = dict(ctx["env"], **env_add)
+    if spec.get("profile") == "nsys":
+        argv = [*NSYS, "-o", str(rundir / "p"), *argv]
     cool = cool_down(ctx["idle"], ctx["job"]["pause"], ctx["job"]["cool_delta"], ctx["job"]["cool_max"])
     tel_dir = ctx["out"] / "telemetry"
     tel_dir.mkdir(exist_ok=True)
@@ -565,6 +633,11 @@ def run_one(spec, ctx):
                                 "measures", "estimate")}
     rec.update(exit=rc, wall=round(wall, 3), t0=t0, t1=t1, env=env_add, cool=cool, telemetry=tel,
                parsed=parse_log(text, wall, overlap_rule(spec)))
+    if spec.get("profile") == "nsys" and rc == 0:
+        try:
+            profile_runs(spec, ctx, argv, env, rundir)
+        except (OSError, ValueError, subprocess.SubprocessError) as e:
+            rec["profile_error"] = f"{type(e).__name__}: {e}"
     shutil.rmtree(rundir, ignore_errors=True)
     return rec
 

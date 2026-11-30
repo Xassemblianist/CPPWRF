@@ -3,7 +3,7 @@
 """Plan, stage, submit and collect one CPPWRF performance session on Kaggle (2 x Tesla T4).
 
   kaggle_perf.sh --out DIR --metadata-dir DIR [--plan | --dry-run | --no-wait] [--rev REV] [--owner USER]
-                 [--hours 4] [--reps 3] [--builds dp,id[,sp]] [--blocks mpi,big,single,nest,day,io] [--mbps 30]
+                 [--hours 4] [--reps 3] [--builds dp,id[,sp]] [--blocks mpi,big,prof,single,nest,day,io] [--mbps 30]
   kaggle_perf.sh collect --out DIR [--owner USER]
 
 The session measures what docs/PERF.md and docs/MPI.md leave "not measured yet" and a 2 x T4 node can measure with
@@ -112,6 +112,10 @@ MEASURES = {
           "x P4; it may not fit one 15 GB T4: then only the two-GPU layouts run), P4 for contrast. CPPWRF_MEMINFO in "
           "a diagnostic run per build and layout family; CPPWRF_HALO_STATS of 1x2. Open MPI 4.1.6 without CUDA "
           "support: the halo goes through pinned host buffers.",
+    "M10": "Where the FP32 identity build's step time goes on one T4 (M and L, P4 physics, history off): nsys "
+           "(kernels incl. CUDA graph nodes, the CUDA API) with graphs on and off, the KTIME table, and on M ncu on "
+           "the 12 largest kernels (occupancy, its limiters, SM / DRAM throughput, local memory, long-scoreboard "
+           "stalls); OUT/profile.",
     "M8": "Node and binary probe (no model run): nvidia-smi topo (PHB expected), P2P access, pinned H2D / D2H and "
           "peer-copy bandwidths, both GPUs' copies at once, Open MPI's CUDA support, nsys / ncu presence, cuobjdump "
           "resource usage and the byte loads (.U8) of the RRTMG kernels (the tables are #pragma pack(1): "
@@ -207,6 +211,20 @@ def plan_runs(blocks, builds, reps, single_cases=("P1", "P4", "P8", "MORR", "D0"
                 c = [("M9", "plain", "1x2", "step_s"), ("M9", "plain", "2x1", "step_s"),
                      ("M9", "plain", "1x2", "wall"), ("M9", "plain", "2x1", "wall")]
                 p.group("big", ["M9"], case, f"big/{case}/{build}", v, d, reps_c, comparisons=c)
+    if "prof" in blocks:
+        for case in ("M", "L"):
+            for build in builds:
+                if build != "id":
+                    continue
+                d = [("plain nsys", build, "plain", {}, ()), ("plain nsys g0", build, "plain", {"CPPWRF_GRAPHS": "0"}, ()),
+                     ("plain ktime", build, "plain", DIAG_KTIME, ())]
+                p.group("prof", ["M10"], case, f"prof/{case}/{build}", [("plain", build, "plain", {}, ())], d,
+                        min(reps, 2))
+        for r in p.runs:
+            if r["block"] == "prof" and "nsys" in r["variant"]:
+                r["profile"] = "nsys"
+                r["ncu_top"] = 12 if (r["case"] == "M" and r["variant"] == "plain nsys") else 0
+                r["estimate"] = round(r["estimate"] * 1.5 + 90 * r["ncu_top"])
     if "single" in blocks:
         for case in single_cases:
             v = [(b, b, "plain", {}, ()) for b in builds]
@@ -276,8 +294,8 @@ def make_job(args, src, commit, release):
     blocks = [b for b in args.blocks.split(",") if b]
     if not builds or any(b not in BUILDS for b in builds) or len(set(builds)) != len(builds):
         raise ValueError("--builds: a comma list of dp, id, sp")
-    if any(b not in ("mpi", "big", "single", "nest", "day", "io") for b in blocks):
-        raise ValueError("--blocks: a comma list of mpi, big, single, nest, day, io")
+    if any(b not in ("mpi", "big", "prof", "single", "nest", "day", "io") for b in blocks):
+        raise ValueError("--blocks: a comma list of mpi, big, prof, single, nest, day, io")
     runs, comps = plan_runs(blocks, builds, args.reps)
     if not runs:
         raise ValueError("the selection plans no run")
@@ -421,7 +439,7 @@ def main():
     ap.add_argument("--reps", type=int, default=3, help="rounds of each timed group (default 3; nest/day: at most 2)")
     ap.add_argument("--builds", default="dp,id", help="dp, id, sp (default dp,id)")
     ap.add_argument("--blocks", default="mpi,single,nest,day,io",
-                    help="in priority order (default: all but big, the large-domain scaling M9)")
+                    help="in priority order (default: all but big and prof, the large-domain scaling M9 and profile M10)")
     ap.add_argument("--mbps", type=float, default=30, help="data transfer estimate, MB/s (default 30)")
     args = ap.parse_args()
     out = args.out.resolve()
