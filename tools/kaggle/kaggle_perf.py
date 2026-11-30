@@ -127,7 +127,7 @@ def estimate(case, build, layout, env=None, frames=0):
     """Seconds of one run: stepping at the T4 rate (x1.6 with CPPWRF_KTIME, x0.8 on two GPUs), start-up, writes, and
     the pause, sampler and cool-down around it."""
     c = CASES[case]
-    step = c["hours"] * c["sph"][build]
+    step = c["hours"] * c["sph"][build.removesuffix("_base")]
     if (env or {}).get("CPPWRF_KTIME") == "1":
         step *= 1.6
     if layout != "plain":
@@ -176,8 +176,35 @@ class Planner:
             self.comparisons.append({"measure": measure, "group": group, "base": base, "new": new, "metric": m})
 
 
-def plan_runs(blocks, builds, reps, single_cases=("P1", "P4", "P8", "MORR", "D0", "N3")):
+def parse_ab_envs(text):
+    """--ab-env "NAME=V+NAME=V;NAME=V": the environment variants of the ab block, [(label, {NAME: V})]."""
+    out = []
+    for part in (text or "").split(";"):
+        if not part.strip():
+            continue
+        env = {}
+        for kv in part.split("+"):
+            k, _, v = kv.strip().partition("=")
+            if not re.fullmatch(r"[A-Z][A-Z0-9_]*", k) or not v:
+                raise ValueError(f"--ab-env: NAME=VALUE expected, got {kv!r}")
+            env[k] = v
+        out.append((" ".join(f"{k}={v}" for k, v in env.items()), env))
+    return out
+
+
+def plan_runs(blocks, builds, reps, single_cases=("P1", "P4", "P8", "MORR", "D0", "N3"), base=False, ab_envs=()):
     p = Planner()
+    if "ab" in blocks:
+        for case, reps_c in (("M", reps), ("L", min(reps, 3)), ("P4", reps)):
+            for build in builds:
+                v = ([("base", f"{build}_base", "plain", {}, ())] if base else []) + [("new", build, "plain", {}, ())]
+                v += [(f"env {label}", build, "plain", env, ()) for label, env in ab_envs]
+                ref = "base" if base else "new"
+                c = []
+                for name, *_ in v:
+                    if name != ref:
+                        c += [("AB", ref, name, "step_s"), ("AB", ref, name, "wall")]
+                p.group("ab", ["AB"], case, f"ab/{case}/{build}", v, [], reps_c, comparisons=c)
     if "mpi" in blocks:
         for case, build in (("P4", "dp"), ("P8", "dp"), ("D0", "dp"), ("P4", "id")):
             if build not in builds:
@@ -292,11 +319,15 @@ def session_estimate(runs, builds, tars, mbps):
 def make_job(args, src, commit, release):
     builds = [b for b in args.builds.split(",") if b]
     blocks = [b for b in args.blocks.split(",") if b]
+    base = bool(getattr(args, "base_commit", None))
+    ab_envs = parse_ab_envs(getattr(args, "ab_env", ""))
     if not builds or any(b not in BUILDS for b in builds) or len(set(builds)) != len(builds):
         raise ValueError("--builds: a comma list of dp, id, sp")
-    if any(b not in ("mpi", "big", "prof", "single", "nest", "day", "io") for b in blocks):
-        raise ValueError("--blocks: a comma list of mpi, big, prof, single, nest, day, io")
-    runs, comps = plan_runs(blocks, builds, args.reps)
+    if any(b not in ("mpi", "big", "prof", "ab", "single", "nest", "day", "io") for b in blocks):
+        raise ValueError("--blocks: a comma list of mpi, big, prof, ab, single, nest, day, io")
+    if base and blocks != ["ab"]:
+        raise ValueError("--base: with --blocks ab only")
+    runs, comps = plan_runs(blocks, builds, args.reps, base=base, ab_envs=ab_envs)
     if not runs:
         raise ValueError("the selection plans no run")
     cases = {r["case"] for r in runs}
@@ -311,6 +342,10 @@ def make_job(args, src, commit, release):
            "pause": 3, "cool_delta": 5, "cool_max": 60, "builds": {b: BUILDS[b] for b in builds}, "tars": tars,
            "runs": runs, "comparisons": comps, "measures": MEASURES, "estimate": est,
            "guesses": sorted(c for c in cases if CASES[c].get("guess"))}
+    if base:  # the base revision's builds (tools/kaggle/kg_perf_body.py builds them from base.tgz.dat)
+        job["base_commit"] = args.base_commit
+        job["builds"].update({f"{b}_base": dict(BUILDS[b], base=True) for b in builds})
+        job["estimate"] = session_estimate(runs, list(job["builds"]), tars, args.mbps)
     return job
 
 
@@ -338,12 +373,14 @@ def print_plan(job):
         print(f"  T4 rates guessed (no T4 figure in docs/PERF.md): {', '.join(job['guesses'])}")
 
 
-def stage(job, archive, out, owner):
+def stage(job, archive, out, owner, base_archive=None):
     ds, kd = out / "dataset", out / "kernel"
     for d in (ds, kd):
         shutil.rmtree(d, ignore_errors=True)
         d.mkdir(parents=True)
     shutil.copyfile(archive, ds / "src.tgz.dat")
+    if base_archive is not None:
+        shutil.copyfile(base_archive, ds / "base.tgz.dat")
     for name, path in BUNDLE.items():
         shutil.copyfile(path, ds / name)
     proof.write_json(ds / JOB, job)
@@ -438,6 +475,9 @@ def main():
     ap.add_argument("--hours", type=float, default=4.0, help="session limit incl. builds (default 4, at most 11)")
     ap.add_argument("--reps", type=int, default=3, help="rounds of each timed group (default 3; nest/day: at most 2)")
     ap.add_argument("--builds", default="dp,id", help="dp, id, sp (default dp,id)")
+    ap.add_argument("--base", help="the base revision of the ab block: its builds run next to --rev's")
+    ap.add_argument("--ab-env", default="", help='environment variants of the ab block on --rev\'s builds: '
+                    '"NAME=V+NAME=V;NAME=V"')
     ap.add_argument("--blocks", default="mpi,single,nest,day,io",
                     help="in priority order (default: all but big and prof, the large-domain scaling M9 and profile M10)")
     ap.add_argument("--mbps", type=float, default=30, help="data transfer estimate, MB/s (default 30)")
@@ -466,10 +506,18 @@ def main():
         proof.run("tar", "xzf", str(archive), "-C", str(src))
         if (src / "src/cases/commit.txt").read_text().strip() != commit:
             raise ValueError("src/cases/commit.txt of the archive does not name the revision")
+        base_archive = None
+        if args.base:
+            args.base_commit = proof.capture("git", "-C", str(REPO), "rev-parse", "--verify", "--end-of-options",
+                                             args.base + "^{commit}")
+            base_archive = root / "base.tgz"
+            proof.run("git", "-C", str(REPO), "archive", "--format=tar.gz", "-o", str(base_archive), args.base_commit)
         release = proof.ReleaseData(args.metadata_dir, args.metadata_dir)
         job = make_job(args, src, commit, release)
         job["bundle"] = {"src.tgz.dat": proof.file_digest(archive),
                          **{n: proof.file_digest(p) for n, p in BUNDLE.items()}}
+        if base_archive is not None:
+            job["bundle"]["base.tgz.dat"] = proof.file_digest(base_archive)
         ident = json.dumps(job, sort_keys=True).encode() + Path(__file__).read_bytes()
         job["id"] = hashlib.sha256(ident).hexdigest()
         if job["estimate"]["total_s"] > job["limit"]:
@@ -484,7 +532,7 @@ def main():
         if args.plan and not args.dry_run:
             return 0
         owner = proof.owner_name(args.owner, offline=args.dry_run)
-        dataset, kernel = stage(job, archive, out, owner)
+        dataset, kernel = stage(job, archive, out, owner, base_archive)
     if args.dry_run:
         print(f"Dry run: staged {out / 'dataset'} and {out / 'kernel'} for {kernel}")
         return 0

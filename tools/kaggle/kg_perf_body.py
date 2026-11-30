@@ -664,6 +664,13 @@ def main(job_path, out):
         subprocess.run(["tar", "xzf", str(job_path.parent / "src.tgz.dat"), "-C", str(src)], check=True)
         if (src / "src/cases/commit.txt").read_text().strip() != job["commit"]:
             raise RuntimeError("candidate commit does not match the git archive")
+        src_base = None
+        if job.get("base_commit"):  # the ab block's base revision
+            src_base = work / "src_base"
+            src_base.mkdir()
+            subprocess.run(["tar", "xzf", str(job_path.parent / "base.tgz.dat"), "-C", str(src_base)], check=True)
+            if (src_base / "src/cases/commit.txt").read_text().strip() != job["base_commit"]:
+                raise RuntimeError("base commit does not match its git archive")
         data = work / "data"
         data.mkdir()
         errors = []
@@ -682,7 +689,7 @@ def main(job_path, out):
         bins, info = {}, {}
         t0 = time.monotonic()
         for name, flags in job["builds"].items():
-            bins[name], info[name] = build(src, work, out, name, flags, cpus)
+            bins[name], info[name] = build(src_base if flags.get("base") else src, work, out, name, flags, cpus)
         phases["builds_s"] = round(time.monotonic() - t0)
         fetcher.join()
         if errors:

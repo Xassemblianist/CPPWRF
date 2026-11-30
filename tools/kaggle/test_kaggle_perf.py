@@ -119,6 +119,21 @@ class PlanTest(unittest.TestCase):
         self.assertIn(("M9", "big/M/dp", "plain", "2x1"),
                       {(c["measure"], c["group"], c["base"], c["new"]) for c in comps})
 
+    def test_ab_block(self):
+        envs = perf.parse_ab_envs("CPPWRF_COLUMN_BLOCK=64x1;CPPWRF_A=1+CPPWRF_B=2")
+        self.assertEqual(envs[1], ("CPPWRF_A=1 CPPWRF_B=2", {"CPPWRF_A": "1", "CPPWRF_B": "2"}))
+        with self.assertRaisesRegex(ValueError, "--ab-env"):
+            perf.parse_ab_envs("lower=1")
+        runs, comps = perf.plan_runs(["ab"], ["id"], 3, base=True, ab_envs=envs)
+        m = [r for r in runs if r["group"] == "ab/M/id"]
+        self.assertEqual({r["build"] for r in m}, {"id", "id_base"})
+        self.assertEqual(len(m), 3 * 4)
+        self.assertEqual(m[0]["variant"], "base")  # first round in order, second reversed
+        self.assertEqual(m[4]["variant"], m[3]["variant"])
+        self.assertIn(("AB", "ab/M/id", "base", "new", "step_s"),
+                      {(c["measure"], c["group"], c["base"], c["new"], c["metric"]) for c in comps})
+        self.assertGreater(perf.estimate("M", "id_base", "plain"), 0)
+
     def test_inputs_only(self):
         tars = perf.tar_specs(FakeRelease(), {"P4", "N3"})
         m = tars["suite_data.tar"]["members"]
