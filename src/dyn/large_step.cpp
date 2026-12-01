@@ -828,7 +828,10 @@ void LargeStep::prep(State& s, const BaseState& b, int rk) const {
   parallel_for(Range3D{0, g.nx + 1, 0, nyv, 0, 1},
                KMu{s.mu_2.cview(), b.mub.view(), s.mut.view(), s.muu.view(), s.muv.view(), g.nx, g.ny, nyv,
                    g.flat_x(), g.flat_y() && !g.two_d()});
-  fill_halo(s.mut, g);
+  // mut, ru, rv, rw, alt, php, muu, muv and ww: one fill after calc_ww_cp (WRF fills mut first, then the others after
+  // couple_momentum ..., then ww). couple_momentum reads mut only at its own mass points, calc_ww_cp reads u_2, v_2,
+  // mu_2 and the base state (it sums its own face masses), and neither writes a field of the fill: every launch reads
+  // the values it read before, and each field is filled once, as before
   parallel_for(Range3D{0, g.nx + 1, 0, nyv, 0, g.nz + 1},
                KPrep3{s.u_2.cview(), s.v_2.cview(), s.w_2.cview(), s.al.cview(), s.ph_2.cview(), s.muu.cview(),
                       s.muv.cview(), s.mut.cview(), b.alb.view(), b.phb.view(), b.msfuy.view(), b.msfvx_inv.view(),
@@ -836,11 +839,10 @@ void LargeStep::prep(State& s, const BaseState& b, int rk) const {
                       s.rw.view(), s.alt.view(), s.php.view(), g.nx, g.ny, nyv, g.nz});
   // rk_phys_bc_dry_1 after ru / rv: set_physical_bc2d(muu, 'u') / (muv, 'v') are odd in their staggered
   // direction on symmetric sides, and the 'u' loop also flips the sign of muu on the walls
-  fill_halos({s.ru, s.rv, s.rw, s.alt, s.php, HaloField(s.muu, Parity::OddFace, Parity::Even),
-              HaloField(s.muv, Parity::Even, Parity::Odd)}, g);
   column_for(g.columns(), KWW{s.u_2.cview(), s.v_2.cview(), s.mu_2.cview(), b.mub.view(), s.ww.view(), b.msftx.view(),
                               b.msfuy.view(), b.msfvx_inv.view(), c, real(b.rdx), real(b.rdy), g.nz});
-  fill_halo(s.ww, g);
+  fill_halos({s.mut, s.ru, s.rv, s.rw, s.alt, s.php, HaloField(s.muu, Parity::OddFace, Parity::Even),
+              HaloField(s.muv, Parity::Even, Parity::Odd), s.ww}, g);
   if (s.n_moist > 0) {  // calc_cq: per species, sum of the two neighbours (WRF summation order)
     if (s.n_moist > KCq::kMax) throw std::runtime_error("calc_cq: too many moist species");
     KCq k{};
