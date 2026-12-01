@@ -147,7 +147,7 @@ in between); stage 1 fills mu_1 and exchanges mu_2 (specified: exchange only, `H
 state; mut, ru ... muv and ww are one round after calc_ww_cp; the new scalars go with calc_p_rho_phi's p, al; at the
 step's end the microphysics' fill goes with p, al and the scalars' exchange after spec_bdy_final with set_w_surface's
 u_2, v_2. P4 with n_sound 4: 36 exchanges per time step instead of 53. `CPPWRF_HALO_MERGE=0` makes the rounds one by
-one as before (the same values).
+one as before (the same values; up to 8 fields per launch, as before, instead of 12).
 
 Rejected: one-sided pulls from the neighbours' arrays (`cudaMemcpy3D` between tiles' copies): needs every
 worker's memory in one address space. Not done: CUDA IPC between the ranks of a node (a neighbour's device buffer

@@ -95,17 +95,18 @@ struct HaloLineT {  // HaloLine with (tangential, slot) thread order
 
 // Several fields in one launch per direction; field f and level k are folded into the third
 // index (kk = f * nkmax + k). In the y pass the x index is the fastest thread index (coalesced).
-constexpr int kMaxFields = 12;
-struct HaloMulti {
+// Up to 12 fields per launch; CPPWRF_HALO_MERGE=0: 8, the launches (and their arguments) of the rounds before the merge
+constexpr int kMaxFields = 12, kMaxFieldsOld = 8;
+template <int N> struct HaloMulti {
   int nf, nkmax;
-  real* p[kMaxFields];
-  std::ptrdiff_t st[kMaxFields], sk[kMaxFields];
-  int nk[kMaxFields];
-  int t0[kMaxFields], t1[kMaxFields];  // tangential range of field f
-  int lo[kMaxFields], hi[kMaxFields];  // the halo points along the filled direction (HaloLine::lo, hi)
-  bool face[kMaxFields], odd[kMaxFields], odd_face[kMaxFields];
+  real* p[N];
+  std::ptrdiff_t st[N], sk[N];
+  int nk[N];
+  int t0[N], t1[N];  // tangential range of field f
+  int lo[N], hi[N];  // the halo points along the filled direction (HaloLine::lo, hi)
+  bool face[N], odd[N], odd_face[N];
   std::ptrdiff_t sn;  // stride along the filled direction (1 for x, pitch for y): per field below
-  std::ptrdiff_t snf[kMaxFields];
+  std::ptrdiff_t snf[N];
   int n; bool periodic, ydir, flat;
   // Both passes are launched with the tangential index as the fastest thread index and the
   // halo slot (8) as the second one: all lanes of a warp busy (the slot range is only 8 wide).
@@ -158,6 +159,9 @@ void fill_impl(real* p, const Layout& L, const Grid& g, bool ux, bool vy, Parity
 }
 }  // namespace
 
+template <int N>
+static void fill_batches(const std::vector<HaloField>& v, std::vector<const void*>& b, const Grid& g);
+
 // exchanged: the exchange was made already (FillAsync)
 static void fill_many(const std::vector<HaloField>& all, const Grid& g, bool exchanged = false) {
   if (all.empty()) return;
@@ -182,6 +186,12 @@ static void fill_many(const std::vector<HaloField>& all, const Grid& g, bool exc
   }
   const std::vector<HaloField>& v = *vp;
   if (v.empty()) return;
+  if (halo_merge_on()) fill_batches<kMaxFields>(v, b, g);
+  else fill_batches<kMaxFieldsOld>(v, b, g);
+}
+
+template <int N>
+static void fill_batches(const std::vector<HaloField>& v, std::vector<const void*>& b, const Grid& g) {
   const tile::Whole whole;
   const bool wrap_x = wraps(v[0].L, 0), wrap_y = !g.two_d() && wraps(v[0].L, 1);
   // each field's x pass before its y pass: every x pass, then every y pass (the fields are distinct)
@@ -189,18 +199,18 @@ static void fill_many(const std::vector<HaloField>& all, const Grid& g, bool exc
     if (pass == 0 ? wrap_x : wrap_y) {
       if (!tile::hooks.check) {
         tile::hooks.wrap(b.data(), int(b.size()), pass);
-        for (std::size_t s0 = 0; s0 < v.size(); s0 += kMaxFields) tile::after_launch("halo wrap");  // as the launches below
+        for (std::size_t s0 = 0; s0 < v.size(); s0 += N) tile::after_launch("halo wrap");  // as the launches below
       } else {  // CPPWRF_TILE_CHECK compares after each launch below: the fields of that launch, then the check
-        for (std::size_t s0 = 0; s0 < v.size(); s0 += kMaxFields) {
-          tile::hooks.wrap(b.data() + s0, int(std::min<std::size_t>(kMaxFields, v.size() - s0)), pass);
+        for (std::size_t s0 = 0; s0 < v.size(); s0 += N) {
+          tile::hooks.wrap(b.data() + s0, int(std::min<std::size_t>(N, v.size() - s0)), pass);
           tile::after_launch("halo wrap");
         }
       }
       continue;
     }
-    for (std::size_t s0 = 0; s0 < v.size(); s0 += kMaxFields) {
-      const int nf = int(std::min<std::size_t>(kMaxFields, v.size() - s0));
-      HaloMulti h{};
+    for (std::size_t s0 = 0; s0 < v.size(); s0 += N) {
+      const int nf = int(std::min<std::size_t>(N, v.size() - s0));
+      HaloMulti<N> h{};
       int nkmax = 1, ta = 1 << 30, tb = -(1 << 30);
       for (int f = 0; f < nf; ++f) {
         const HaloField& fld = v[s0 + f];
@@ -247,7 +257,7 @@ void fill_halos(const std::vector<HaloField>& fs, const Grid& g) { fill_many(fs,
 bool halo_merge_on() {
   static const bool on = [] {
     const char* e = std::getenv("CPPWRF_HALO_MERGE");
-    return !(e && *e == '0') && !std::getenv("CPPWRF_VM_DUMP");
+    return !(e && *e == '0') && !std::getenv("CPPWRF_VM_DUMP");  // set at all: vm_dump::open dumps
   }();
   return on;
 }

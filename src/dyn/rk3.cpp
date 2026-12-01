@@ -208,20 +208,21 @@ void RK3::step(State& s, Tendencies& t, const BaseState& b) {
     // TRACER_E after spec_bdy_final; the advection of the next step reads them across the patch's edge): the scalars
     // exchanged only, in one round with set_w_surface's fill of u_2 and v_2 (nothing between them reads a halo of
     // these fields or writes them)
-    std::vector<HaloField> fx;
-    for (Field3& q : s.q_2) fx.push_back(HaloField::exchange_only(q));
-    if (uv_filled) {
-      fx.emplace_back(s.u_2);
-      fx.emplace_back(s.v_2);
-    }
     // solve_em's scalar_tile_loop_1ba runs calc_p_rho_phi on the tile without the spec zone once per step, after
     // the microphysics test. With microphysics it ran above already: spec_bdy_final writes only the spec zone and
     // neither p nor al, and calc_p_rho_phi reads only its own column, so a second pass would rewrite the same values.
     // Without microphysics the round above is its fill of p and al (it reads no scalar, u_2 or v_2).
-    if (!mp && merge_fills) {
-      small_->ss.calc_p_rho_phi_interior(s, b, bc_->spec_zone(), fx);
-    } else {
-      fill_halos(fx, g_);
+    if (merge_fills) {
+      std::vector<HaloField> fx;
+      for (Field3& q : s.q_2) fx.push_back(HaloField::exchange_only(q));
+      if (uv_filled) {
+        fx.emplace_back(s.u_2);
+        fx.emplace_back(s.v_2);
+      }
+      if (!mp) small_->ss.calc_p_rho_phi_interior(s, b, bc_->spec_zone(), fx);
+      else fill_halos(fx, g_);
+    } else {  // CPPWRF_HALO_MERGE=0: the rounds before the merge
+      tile::exchange(s.q_2);
       if (!mp) small_->ss.calc_p_rho_phi_interior(s, b, bc_->spec_zone());
     }
   }
