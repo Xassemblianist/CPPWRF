@@ -2,7 +2,24 @@
 #include "phys/mp_wsm6/wsm6.hpp"
 #include "core/limits.hpp"
 
+#include <cstdlib>
+#include <cstring>
+
 namespace cppwrf::phys::wsm6 {
+
+#if defined(CPPWRF_SPLIT_PATHS)
+bool wsm6_lean_on() {
+#if defined(CPPWRF_USE_GPU)
+  static const bool on = [] {
+    const char* e = std::getenv("CPPWRF_WSM6_LEAN");
+    return !(e && std::strcmp(e, "0") == 0);
+  }();
+  return on;
+#else
+  return false;
+#endif
+}
+#endif
 
 void run_wsm6(
     View3<real> th,
