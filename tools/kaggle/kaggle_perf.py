@@ -74,6 +74,11 @@ CASES = {
           "sph": {"dp": 63.0, "id": 45.0, "sp": 42.0}, "guess": True},
     "L": {"config": "configs/real_p4_r8.ini", "run": "run_L_r8", "tar": "mgpu3_bench_data.tar", "hours": 1,
           "sph": {"dp": 143.0, "id": 103.0, "sp": 96.0}, "guess": True},
+    # M15 / L15: M / L with radt 15 min (radiation every 15th step, as production runs at 15 km)
+    "M15": {"config": "configs/real_p4_r8.ini", "run": "run_M_r8", "tar": "mgpu3_bench_data.tar", "hours": 1,
+            "sph": {"dp": 30.0, "id": 12.0, "sp": 11.0}, "guess": True, "extra": ["phys.radt=15"]},
+    "L15": {"config": "configs/real_p4_r8.ini", "run": "run_L_r8", "tar": "mgpu3_bench_data.tar", "hours": 1,
+            "sph": {"dp": 68.0, "id": 27.0, "sp": 25.0}, "guess": True, "extra": ["phys.radt=15"]},
     "V1": {"config": "configs/real_v1_r8.ini", "run": "run_V1_r8", "tar": "suite_data.tar", "hours": 2,
            "sph": {"dp": 30.0, "id": 21.0, "sp": 20.0}, "guess": True},
 }
@@ -146,7 +151,7 @@ def case_sets(case, history=None):
         sets += ["output.format=wrfout", f"output.out_interval={history}"]
     if c.get("nested"):
         sets += [f"d02.out_interval={OFF}", f"d02.diag_interval={OFF}"]
-    return sets
+    return sets + list(c.get("extra", ()))
 
 
 class Planner:
@@ -192,10 +197,11 @@ def parse_ab_envs(text):
     return out
 
 
-def plan_runs(blocks, builds, reps, single_cases=("P1", "P4", "P8", "MORR", "D0", "N3"), base=False, ab_envs=()):
+def plan_runs(blocks, builds, reps, single_cases=("P1", "P4", "P8", "MORR", "D0", "N3"), base=False, ab_envs=(),
+              ab_cases=("M", "L", "P4")):
     p = Planner()
     if "ab" in blocks:
-        for case, reps_c in (("M", reps), ("L", min(reps, 3)), ("P4", reps)):
+        for case, reps_c in ((c, min(reps, 3) if c.startswith("L") else reps) for c in ab_cases):
             for build in builds:
                 v = ([("base", f"{build}_base", "plain", {}, ())] if base else []) + [("new", build, "plain", {}, ())]
                 v += [(f"env {label}", build, "plain", env, ()) for label, env in ab_envs]
@@ -327,7 +333,10 @@ def make_job(args, src, commit, release):
         raise ValueError("--blocks: a comma list of mpi, big, prof, ab, single, nest, day, io")
     if base and blocks != ["ab"]:
         raise ValueError("--base: with --blocks ab only")
-    runs, comps = plan_runs(blocks, builds, args.reps, base=base, ab_envs=ab_envs)
+    ab_cases = tuple(c for c in getattr(args, "ab_cases", "M,L,P4").split(",") if c)
+    if any(c not in CASES for c in ab_cases):
+        raise ValueError(f"--ab-cases: names of {', '.join(CASES)}")
+    runs, comps = plan_runs(blocks, builds, args.reps, base=base, ab_envs=ab_envs, ab_cases=ab_cases)
     if not runs:
         raise ValueError("the selection plans no run")
     cases = {r["case"] for r in runs}
@@ -476,6 +485,7 @@ def main():
     ap.add_argument("--reps", type=int, default=3, help="rounds of each timed group (default 3; nest/day: at most 2)")
     ap.add_argument("--builds", default="dp,id", help="dp, id, sp (default dp,id)")
     ap.add_argument("--base", help="the base revision of the ab block: its builds run next to --rev's")
+    ap.add_argument("--ab-cases", default="M,L,P4", help="the ab block's cases (default M,L,P4; also M15, L15: radt 15)")
     ap.add_argument("--ab-env", default="", help='environment variants of the ab block on --rev\'s builds: '
                     '"NAME=V+NAME=V;NAME=V"')
     ap.add_argument("--blocks", default="mpi,single,nest,day,io",
