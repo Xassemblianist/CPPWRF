@@ -3,7 +3,7 @@
 """Plan, stage, submit and collect one CPPWRF performance session on Kaggle (2 x Tesla T4).
 
   kaggle_perf.sh --out DIR --metadata-dir DIR [--plan | --dry-run | --no-wait] [--rev REV] [--owner USER]
-                 [--hours 4] [--reps 3] [--builds dp,id[,sp]] [--blocks mpi,big,single,nest,day,io] [--mbps 30]
+                 [--hours 4] [--reps 3] [--builds dp,id[,sp]] [--blocks mpi,big,single,nest,day,io,ab] [--mbps 30]
   kaggle_perf.sh collect --out DIR [--owner USER]
 
 The session measures what docs/PERF.md and docs/MPI.md leave "not measured yet" and a 2 x T4 node can measure with
@@ -112,6 +112,10 @@ MEASURES = {
           "x P4; it may not fit one 15 GB T4: then only the two-GPU layouts run), P4 for contrast. CPPWRF_MEMINFO in "
           "a diagnostic run per build and layout family; CPPWRF_HALO_STATS of 1x2. Open MPI 4.1.6 without CUDA "
           "support: the halo goes through pinned host buffers.",
+    "M10": "Fewer halo rounds and fatal-check collectives per step (MGPU4): the same binary with the old rounds "
+           "(CPPWRF_HALO_MERGE=0 CPPWRF_FATAL_DEFER=0) against the new ones, in plain, 1x2 and 2x1, FP64 and FP32 "
+           "identity, on P4, M, L and D0, history off; CPPWRF_HALO_STATS of 1x2 old and new (exchanges and "
+           "collectives per step).",
     "M8": "Node and binary probe (no model run): nvidia-smi topo (PHB expected), P2P access, pinned H2D / D2H and "
           "peer-copy bandwidths, both GPUs' copies at once, Open MPI's CUDA support, nsys / ncu presence, cuobjdump "
           "resource usage and the byte loads (.U8) of the RRTMG kernels (the tables are #pragma pack(1): "
@@ -207,6 +211,19 @@ def plan_runs(blocks, builds, reps, single_cases=("P1", "P4", "P8", "MORR", "D0"
                 c = [("M9", "plain", "1x2", "step_s"), ("M9", "plain", "2x1", "step_s"),
                      ("M9", "plain", "1x2", "wall"), ("M9", "plain", "2x1", "wall")]
                 p.group("big", ["M9"], case, f"big/{case}/{build}", v, d, reps_c, comparisons=c)
+    if "ab" in blocks:
+        old = {"CPPWRF_HALO_MERGE": "0", "CPPWRF_FATAL_DEFER": "0"}
+        for case in ("P4", "M", "L", "D0"):
+            for build in builds:
+                if build not in ("dp", "id"):
+                    continue
+                v = [(f"{lay} {tag}", build, lay, env, ()) for lay in ("plain", "1x2", "2x1")
+                     for tag, env in (("old", old), ("new", {}))]
+                d = [("1x2 old halo-stats", build, "1x2", dict(HALO, **old), ()),
+                     ("1x2 new halo-stats", build, "1x2", HALO, ())]
+                c = [("M10", f"{lay} old", f"{lay} new", "step_s") for lay in ("plain", "1x2", "2x1")]
+                c += [("M10", f"plain {t}", f"{lay} {t}", "step_s") for t in ("old", "new") for lay in ("1x2", "2x1")]
+                p.group("ab", ["M10"], case, f"ab/{case}/{build}", v, d, min(reps, 2), comparisons=c)
     if "single" in blocks:
         for case in single_cases:
             v = [(b, b, "plain", {}, ()) for b in builds]
@@ -276,8 +293,8 @@ def make_job(args, src, commit, release):
     blocks = [b for b in args.blocks.split(",") if b]
     if not builds or any(b not in BUILDS for b in builds) or len(set(builds)) != len(builds):
         raise ValueError("--builds: a comma list of dp, id, sp")
-    if any(b not in ("mpi", "big", "single", "nest", "day", "io") for b in blocks):
-        raise ValueError("--blocks: a comma list of mpi, big, single, nest, day, io")
+    if any(b not in ("mpi", "big", "single", "nest", "day", "io", "ab") for b in blocks):
+        raise ValueError("--blocks: a comma list of mpi, big, single, nest, day, io, ab")
     runs, comps = plan_runs(blocks, builds, args.reps)
     if not runs:
         raise ValueError("the selection plans no run")
