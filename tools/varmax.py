@@ -43,7 +43,8 @@ constant) holds at most sites, not at all (tests/tools/varmax_probe/probe_const_
       maps every C++ MIN / MAX with a literal operand to the oracle's call (kind, the constant's value, the variable
       operand's identifiers, ties broken by the statement's identifiers, the Fortran file and the source order) and
       compares the operand that wins a tie: 'ok', 'swap', 'mixed', 'ambiguous', 'nomatch', 'keep' (a line with
-      `varmax: keep (reason)`). r4 applies to the FP32 build (not to FP64-only code), r8 / r8d8 to the FP64 build of
+      `varmax: keep (reason)`; `varmax: F90 <line>` on the line picks that Fortran line among identical candidates).
+      r4 applies to the FP32 build (not to FP64-only code), r8 / r8d8 to the FP64 build of
       each scheme. --fix rewrites the swaps: operand order, c_m*_r4first(a, b) where the r4 and r8 builds differ.
 """
 import argparse
@@ -1369,6 +1370,11 @@ def const_compare(root, recs, dirs=None, threshold=0.5, flavor=None, affinity=No
         ctx = maxlit.cxx_ids(src[ss:se if se >= 0 else len(src)]) - FINTR
         m = const_match(fn, args[1 - li], val, pools[d], affinity.get(rel) if affinity else None, ctx) \
             if pools[d] else None
+        pin = re.search(r'varmax: F90 (\d+)', text)  # the Fortran line among identical candidates (a shared C++ path)
+        if pin and m:
+            pr = [r for r in m[4] if r['line'] == int(pin.group(1))]
+            if pr:
+                m = (m[0], pr[0], False, 'pin', pr)
         want = None
         if m is None or m[0] < threshold:
             v, r = 'nomatch', (m[1] if m else None)

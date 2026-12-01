@@ -145,6 +145,10 @@ class ConstCompare(unittest.TestCase):
             self.assertEqual(self.verdicts(code, [crec(cw)]), [want], (cw, code))
         self.assertEqual(self.verdicts("r = c_max(qa, Real(0.));", [crec(None)]), ["mixed"])
         self.assertEqual(self.verdicts("r = c_max(qa, Real(0.));", [crec("C"), crec("V", line=20)]), ["ambiguous"])
+        # `varmax: F90 <line>` picks one of identical candidates (one C++ path porting two Fortran statements)
+        for pin, want in (("10", "ok"), ("20", "swap"), ("30", "ambiguous")):
+            self.assertEqual(self.verdicts(f"r = c_max(qa, Real(0.));  // varmax: F90 {pin}",
+                                           [crec("C"), crec("V", line=20)]), [want], pin)
         # c_m*_r4first: the second operand in FP64 (r8), the first in FP32 (r4)
         self.assertEqual(self.verdicts("r = c_max_r4first(qa, Real(0.));", [crec("C")], "r8"), ["ok"])
         self.assertEqual(self.verdicts("r = c_max_r4first(qa, Real(0.));", [crec("V")], "r4"), ["ok"])
