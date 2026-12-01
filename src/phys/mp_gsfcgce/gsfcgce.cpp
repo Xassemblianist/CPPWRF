@@ -29,6 +29,7 @@ void run_gsfcgce(const GodParams& P, Real dt, Real thresh_evap, long itimestep, 
                                            re_snow,    re_graupel, re_hail,     acphysc,  acphyse,   acphysd,
                                            acphyss,    acphysm,    acphysf,     acphys_tot, phys_tot, refl_10cm};
     column_for_work(range, k);
+    fatal_check();  // ' xland is not 1. or 2., run stopped' (a cloudy point with XLAND other than 1 or 2)
   };
   if (nz <= 48) launch(std::integral_constant<int, 48>{});
   else if (nz <= 64) launch(std::integral_constant<int, 64>{});

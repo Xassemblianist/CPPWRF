@@ -249,7 +249,7 @@ struct QNSESFCKernel {
       for (int itr = 1; itr <= ITRMX; ++itr) {
         // Zilitinkevich fix for ZT
         zt = c_max(libm::exp(zzil * std::sqrt(ustar_v * z0base_v)) * z0base_v, EPSZT);
-        zt = c_max(zt, zu * ZTFC);  // quick fix by S. Sukoriansky
+        zt = c_max(zu * ZTFC, zt);  // quick fix by S. Sukoriansky
         const real rzst = zslt / zt;
         const real rlogt = rlog(rzst);
         rlmo = elfc * akhs_v * dthv / (ustar_v * ustar_v * ustar_v);
@@ -318,8 +318,8 @@ struct QNSESFCKernel {
     // "equivalent" Z0 for the shelter winds over land
     real u10e_v = u10_v, v10e_v = v10_v;
     if (seamask < real(0.5)) {
-      const real zuuz = c_min(zu * real(0.50), real(0.18));
-      zu = c_max(zuuz, zu * real(0.35));
+      const real zuuz = c_min_r4first(zu * real(0.50), real(0.18));
+      zu = c_max(zu * real(0.35), zuuz);
       zu10 = zu + real(10.);
       const real rzsu = zu10 / zu;
       rlnu10 = rlog(rzsu);

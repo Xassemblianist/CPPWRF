@@ -623,7 +623,7 @@ struct MYJSFCKernel {
     real v10e_val = v10_val;
 
     if (seamask < real(0.5)) {
-      real zuuz = c_min(zu * real(0.50), real(0.18));
+      real zuuz = c_min_r4first(zu * real(0.50), real(0.18));
       real zu_e = c_max(zuuz, zu * real(0.35));
       real zu10_e = zu_e + real(10.);
       real rzsu_e = zu10_e / zu_e;

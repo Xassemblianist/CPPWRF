@@ -29,7 +29,7 @@ struct MynnSfcKernel {
     if (itimestep == 1) {  // .not. restart .or. .not. cycling: always at the first step
       if (ust(i, j) <= real(1e-4) || ust(i, j) > real(4.0)) {
         const real u_1 = u3d(i, j, 0), v_1 = v3d(i, j, 0);
-        ust(i, j) = c_max(real(0.04) * std::sqrt(u_1 * u_1 + v_1 * v_1), real(0.001));
+        ust(i, j) = c_max(real(0.001), real(0.04) * std::sqrt(u_1 * u_1 + v_1 * v_1));
       }
       pblh(i, j) = c_max(ten, real(700.) * ust(i, j));
       qfx(i, j) = zero;
@@ -44,7 +44,7 @@ struct MynnSfcKernel {
     in.sfcflux_land = sfcflux_land;
     in.sfcflux_water = sfcflux_water;
     in.dz8w_1 = dz8w(i, j, 0);
-    in.qv_1 = c_max(real(1e-8), qvmr / (one + qvmr));
+    in.qv_1 = c_max(qvmr / (one + qvmr), real(1e-8));
     in.p_1 = p3d(i, j, 0);
     in.t_1 = t3d(i, j, 0);
     in.rho_1 = rho3d(i, j, 0);

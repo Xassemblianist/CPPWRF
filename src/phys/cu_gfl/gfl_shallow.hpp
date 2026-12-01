@@ -461,7 +461,7 @@ cppwrf_cw_);
     for (int k = 1; k <= kbcon; ++k) {
       blqe = blqe + R(100.0) * dhdt[k] * (po_cup[k] - po_cup[k + 1]) / C::g;
     }
-    const real trash = max(hc[kbcon] - he_cup[kbcon], R(1.e1));
+    const real trash = max(R(1.e1), hc[kbcon] - he_cup[kbcon]);
     xff_shal[3] = max(R(0.0), blqe / trash);
     xff_shal[3] = min(xmbmax, xff_shal[3]);
     xmb = (xff_shal[1] + xff_shal[2] + xff_shal[3]) / R(3.0);

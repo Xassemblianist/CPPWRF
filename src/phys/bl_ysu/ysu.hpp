@@ -431,7 +431,7 @@ struct YSUKernel {
     if (sfcflg) {
       phim = libm::pow(real(1.0) - aphi16 * hol1, real(-1.0 / 4.0));
       phih = libm::pow(real(1.0) - aphi16 * hol1, real(-1.0 / 2.0));
-      real bfx0 = c_max(sflux, real(0.0));
+      real bfx0 = c_max(real(0.0), sflux);
       wstar3 = govrth * bfx0 * hpbl(i, j);
       wstar(i, j) = libm::pow(wstar3, h1);
     } else {
@@ -442,8 +442,8 @@ struct YSUKernel {
     }
     real ust3 = libm::pow(ust(i, j), real(3.0));
     wscale = libm::pow(ust3 + phifac * karman * wstar3 * real(0.5), h1);
-    wscale = c_min(wscale, ust(i, j) * aphi16);
-    wscale = c_max(wscale, ust(i, j) / aphi5);
+    wscale = c_min(ust(i, j) * aphi16, wscale);
+    wscale = c_max(ust(i, j) / aphi5, wscale);
 
     // Thermal estimation under unstable conditions (WRF lines 683-700)
     if (sfcflg && sflux > real(0.0)) {
@@ -576,7 +576,7 @@ struct YSUKernel {
       real wm3 = wstar3 + real(5.0) * ust3;
       wm2 = libm::pow(wm3, h2);
       bfxpbl = real(-0.15) * thvx[0] / g * wm3 / hpbl(i, j);
-      dthvx = c_max(thvx[k + 1] - thvx[k], tmin);
+      dthvx = c_max_r4first(thvx[k + 1] - thvx[k], tmin);
       we = c_max(bfxpbl / dthvx, -sqrt(wm2));
 
       if ((qcxl[k] + qixl[k]) > real(0.01e-3) && ysu_topdown_pblmix) {
@@ -608,7 +608,7 @@ struct YSUKernel {
           wm3 = (govrth * bfx0 * hpbl(i, j)) + real(5.0) * ust3;
           wm2 = libm::pow(wm3, h2);
           bfxpbl = real(-0.15) * thvx[0] / g * wm3 / hpbl(i, j);
-          dthvx = c_max(thvx[k + 1] - thvx[k], tmin);
+          dthvx = c_max_r4first(thvx[k + 1] - thvx[k], tmin);
           we = c_max(bfxpbl / dthvx, -sqrt(wm2));
 
           bfx0 = c_max(radsum / rhox2[k] / cp, real(0.0));
@@ -620,8 +620,8 @@ struct YSUKernel {
 
           wstar3_2 = (g / thvx[k] * bfx0 * hpbl(i, j));
           wscale = libm::pow(ust3 + phifac * karman * (wstar3 + wstar3_2) * real(0.5), h1);
-          wscale = c_min(wscale, ust(i, j) * aphi16);
-          wscale = c_max(wscale, ust(i, j) / aphi5);
+          wscale = c_min(ust(i, j) * aphi16, wscale);
+          wscale = c_max(ust(i, j) / aphi5, wscale);
           real gamfac = bfac / rhox / wscale;
           hgamt = c_min(gamfac * hfx(i, j) / cp, gamcrt);
           hgamq = c_min(gamfac * qfx(i, j), gamcrq);
@@ -716,7 +716,7 @@ struct YSUKernel {
         xkzh[k] = xkzh[k] + xkzminh;
         xkzq[k] = xkzq[k] + xkzminh;
         xkzm[k] = c_min(xkzm[k], xkzmax);
-        xkzh[k] = c_min(xkzh[k], xkzmax);
+        xkzh[k] = c_min(xkzmax, xkzh[k]);
         xkzq[k] = c_min(xkzq[k], xkzmax);
       }
     }
@@ -761,7 +761,7 @@ struct YSUKernel {
         xkzm[k] = xkzm[k] + xkzminm;
         xkzh[k] = xkzh[k] + xkzminh;
         xkzm[k] = c_min(xkzm[k], xkzmax);
-        xkzh[k] = c_min(xkzh[k], xkzmax);
+        xkzh[k] = c_min(xkzmax, xkzh[k]);
         xkzml[k] = xkzm[k];
         xkzhl[k] = xkzh[k];
       }
@@ -795,7 +795,7 @@ struct YSUKernel {
         xkzh[k] = -we * dza[kpbl] * libm::exp(-entfac[k]);
         xkzh[k] = sqrt(xkzh[k] * xkzhl[k]);
         xkzh[k] = c_max(xkzh[k], xkzminh);
-        xkzh[k] = c_min(xkzh[k], xkzmax);
+        xkzh[k] = c_min(xkzmax, xkzh[k]);
         f1[k + 1] = thx[k + 1] - real(300.0);
       } else {
         f1[k + 1] = thx[k + 1] - real(300.0);
@@ -956,7 +956,7 @@ struct YSUKernel {
 
     real vconv = real(0.0);
     if (xland(i, j) < real(1.5)) {
-      real fluxc = c_max(sflux, real(0.0));
+      real fluxc = c_max(real(0.0), sflux);
       vconv = libm::pow(g / thvx[0] * pblh_ysu * fluxc, real(0.33));
     }
     real vconvfx = vconv;
@@ -965,7 +965,7 @@ struct YSUKernel {
     real fric = ust(i, j) * ust(i, j) / wspd1 * rhox * g / del[0] * dt2 * (wspd_ratio * wspd_ratio);
 
     // module_bl_ysu.F always passes ctopo and ctopo2 (present() is true in bl_ysu_run)
-    real vconvnew = real(0.9) * vconvfx + real(1.5) * (c_max((pblh_ysu - real(500.0)) / real(1000.0), real(0.0)));
+    real vconvnew = real(0.9) * vconvfx + real(1.5) * (c_max(real(0.0), (pblh_ysu - real(500.0)) / real(1000.0)));
     real vconvlim = c_min(vconvnew, real(1.0));
     ad[0] = real(1.0) + fric * vconvlim + ctopo(i, j) * fric * (real(1.0) - vconvlim);
 

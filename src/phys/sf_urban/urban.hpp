@@ -73,7 +73,7 @@ CPPWRF_HD inline void sfcdif_urb(real zlm, real z0, real thz0, real thlm, real s
   } else {
     wstar2 = real(0.0);
   }
-  real ustar = c_max(std::sqrt(akms * std::sqrt(du2 + wstar2)), epsust);
+  real ustar = c_max(epsust, std::sqrt(akms * std::sqrt(du2 + wstar2)));
   real zt = libm::exp(real(2.0) - akanda * rpow(sqvisc2 * ustar * z0, real(0.25))) * z0;
   const real zslu = zlm + zu;
   real zslt = zlm + zt;
@@ -81,7 +81,7 @@ CPPWRF_HD inline void sfcdif_urb(real zlm, real z0, real thz0, real thlm, real s
   real rlogt = libm::log(zslt / zt);
   rlmo = elfc * akhs * dthv / powi(ustar, 3);
   for (int itr = 1; itr <= itrmx; ++itr) {
-    real zetalt = c_max(zslt * rlmo, ztmin);
+    real zetalt = c_max(ztmin, zslt * rlmo);
     rlmo = zetalt / zslt;
     real zetalu = zslu * rlmo;
     const real zetau = zu * rlmo;
@@ -108,7 +108,7 @@ CPPWRF_HD inline void sfcdif_urb(real zlm, real z0, real thz0, real thlm, real s
       const real pshz = psphs(zetat);
       simh = psphs(zetalt) - pshz + rlogt;
     }
-    ustar = c_max(std::sqrt(akms * std::sqrt(du2 + wstar2)), epsust);
+    ustar = c_max(epsust, std::sqrt(akms * std::sqrt(du2 + wstar2)));
     zt = libm::exp(real(2.0) - akanda * rpow(sqvisc2 * ustar * z0, real(0.25))) * z0;
     zslt = zlm + zt;
     rlogt = libm::log(zslt / zt);

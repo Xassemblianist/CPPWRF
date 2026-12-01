@@ -224,7 +224,7 @@ template <typename Real, class P>
 CPPWRF_HD inline void wdm_slope_snow(const P& c, Real qs, Real den, Real denfac, Real t, Real& rs, Real& rb, Real& r2,
                                      Real& r3, Real& vt) {
   const Real supcol = Real(273.15) - t;
-  const Real n0sfac = c_max(c_min(libm::exp(Real(c.alpha) * supcol), Real(c.n0smax / c.n0s)), Real(1.));
+  const Real n0sfac = c_max(c_min(Real(c.n0smax / c.n0s), libm::exp(Real(c.alpha) * supcol)), Real(1.));
   if (qs <= Real(c.qcrmin)) {
     rs = c.rslopesmax;
     rb = c.rslopesbmax;
@@ -612,7 +612,7 @@ struct Wdm6Kernel {
         const WdmSlope<Real> s = wdm6_slope(c, qrs1[k], qrs2[k], qrs3[k], ncr3[k], dn[k], denfac[k], t[k]);
         rsl31[k] = s.r3[0];
         const Real supcol = c.t0c - t[k];
-        const Real n0sfac = c_max(c_min(libm::exp(Real(c.alpha) * supcol), Real(c.n0smax / c.n0s)), Real(1.));
+        const Real n0sfac = c_max(c_min(Real(c.n0smax / c.n0s), libm::exp(Real(c.alpha) * supcol)), Real(1.));
         if (t[k] > c.t0c) {
           // psmlt: melting of snow [HL A33] [RH83 A25]
           const Real xlf = c.xlf0;
@@ -836,7 +836,7 @@ struct Wdm6Kernel {
             prevp = (rh1[k] - Real(1.)) * ncr3[k] * (c.precr1 * rslope[0] + c.precr2 * work2 * coeres) / work11;
             if (prevp < Real(0.)) {
               prevp = c_max(prevp, -qrs1[k] / dtcld);
-              prevp = c_max(prevp, satdt / Real(2));
+              prevp = c_max(satdt / Real(2), prevp);
               // Nrevp: evaporation / condensation rate of rain [LH A14] (NR -> NCCN)
               if (prevp == -qrs1[k] / dtcld) {
                 ncr1[k] = ncr1[k] + ncr3[k];
@@ -927,7 +927,7 @@ struct Wdm6Kernel {
           // ngacw: accretion of cloud water by graupel [LH A13]
           if (qrs3[k] > Real(c.qcrmin) && ncr2[k] > Real(c.ncmin))
             ngacw = c_min(c.pacrg * rslope3[2] * rslopeb[2] * ncr2[k] *
-                              sq(c_min(c_max(qrs3[k] / qci1[k], Real(0.0)), Real(1.))) * denfac[k],
+                              sq(c_min(c_max_r4first(Real(0.0), qrs3[k] / qci1[k]), Real(1.))) * denfac[k],
                           ncr2[k] / dtcld);
           // paacw, naacw: accretion of cloud water by averaged snow / graupel
           if (qsum > Real(1.e-15)) {
@@ -949,7 +949,7 @@ struct Wdm6Kernel {
                                 Real(10.) * rslope2[0] * rslope2[0] * rslope2[1] +
                                 Real(2.) * rslope3[0] * rslope3[1];
             psacr = pi * pi * ncr3[k] * Real(c.n0s) * n0sfac * abs(vt2ave - vt2r) * (c.denr / dn[k]) * acrfac;
-            psacr = psacr * sq(c_min(c_max(qrs2[k] / qrs1[k], Real(0.0)), Real(1.)));
+            psacr = psacr * sq(c_min(c_max(Real(0.0), qrs2[k] / qrs1[k]), Real(1.)));
             psacr = c_min(psacr, qrs1[k] / dtcld);
           }
           // nsacr: accretion of rain by snow [LH A23]
@@ -966,7 +966,7 @@ struct Wdm6Kernel {
                                 Real(10.) * rslope2[0] * rslope2[0] * rslope2[2] +
                                 Real(2.) * rslope3[0] * rslope3[2];
             pgacr = pi * pi * ncr3[k] * c.n0g * abs(vt2ave - vt2r) * (c.denr / dn[k]) * acrfac;
-            pgacr = pgacr * sq(c_min(c_max(qrs3[k] / qrs1[k], Real(0.0)), Real(1.)));
+            pgacr = pgacr * sq(c_min(c_max(Real(0.0), qrs3[k] / qrs1[k]), Real(1.)));
             pgacr = c_min(pgacr, qrs1[k] / dtcld);
           }
           // ngacr: accretion of rain by graupel [LH A24]
@@ -974,7 +974,7 @@ struct Wdm6Kernel {
             const Real acrfac = Real(1.5) * rslope2[0] * rslope[2] + Real(1.0) * rslope[0] * rslope2[2] +
                                 Real(.5) * rslope3[2];
             ngacr = pi * ncr3[k] * c.n0g * abs(vt2ave - vt2r) * acrfac;
-            ngacr = ngacr * sq(c_min(c_max(qrs3[k] / qrs1[k], Real(0.0)), Real(1.)));
+            ngacr = ngacr * sq(c_min(c_max(Real(0.0), qrs3[k] / qrs1[k]), Real(1.)));
             ngacr = c_min(ngacr, ncr3[k] / dtcld);
           }
           // pgacs: accretion of snow by graupel, eliminated (0) since V3.0
@@ -1030,7 +1030,7 @@ struct Wdm6Kernel {
                 pgdep = c_max(pgdep, -qrs3[k] / dtcld);
                 pgdep = c_max(c_max(pgdep, satdt / Real(2)), supice);
               } else {
-                pgdep = c_min(c_min(pgdep, satdt / Real(2)), supice);
+                pgdep = c_min(c_min(satdt / Real(2), pgdep), supice);
               }
               if (abs(prevp + pidep + psdep + pgdep) >= abs(satdt)) ifsat = 1;
             }
@@ -1283,7 +1283,7 @@ struct Wdm6Kernel {
         // pcact, ncact: CCN activation [LH 8] [KK 14] [LH A2] [KK 12]
         if (rh1[k] > Real(1.)) {
           Real ncact = c_max(((ncr1[k] + ncr2[k]) *
-                                            c_min(Real(1.), libm::pow((rh1[k] / Real(c.satmax)), Real(c.actk))) -
+                                            c_min(libm::pow((rh1[k] / Real(c.satmax)), Real(c.actk)), Real(1.)) -
                                         ncr2[k]), Real(0.)) /
                        dtcld;
           ncact = c_min(ncact, c_max(ncr1[k], Real(0.)) / dtcld);
@@ -1375,27 +1375,27 @@ struct WdmEffRadKernel {
     const Real R1 = Real(1.E-12), R2 = Real(1.E-6), obmr = Real(1.0 / 3.0);
     const Real rho = den(i, j, k), t = th(i, j, k) * pii(i, j, k);
     Real rc = re_qc_bg, ri = re_qi_bg, rs = re_qs_bg;
-    const Real rqc = c_max(R1, qc(i, j, k) * rho);
-    const Real rnc = c_max(R2, nc(i, j, k) * rho);
-    const Real rqi = c_max(R1, qi(i, j, k) * rho);
+    const Real rqc = c_max(qc(i, j, k) * rho, R1);
+    const Real rnc = c_max(nc(i, j, k) * rho, R2);
+    const Real rqi = c_max(qi(i, j, k) * rho, R1);
     Real temp = (rho * c_max(qi(i, j, k), qmin));
     temp = std::sqrt(std::sqrt(temp * temp * temp));
     const Real ni = c_min(c_max(Real(5.38e7) * temp, Real(1.e3)), Real(1.e6));
-    const Real rni = c_max(R2, ni * rho);
-    const Real rqs = c_max(R1, qs(i, j, k) * rho);
+    const Real rni = c_max(ni * rho, R2);
+    const Real rqs = c_max(qs(i, j, k) * rho, R1);
     if (!(rqc <= R1 || rnc <= R2)) {
       const Real lamc = Real(2.) * cdm2 * libm::pow((pidnc * nc(i, j, k) / rqc), obmr);
-      rc = c_max(Real(2.51e-6), c_min(Real(1.0) / lamc, Real(50.e-6)));
+      rc = c_max(c_min(Real(1.0) / lamc, Real(50.e-6)), Real(2.51e-6));
     }
     if (!(rqi <= R1 || rni <= R2)) {
       const Real diai = Real(11.9) * std::sqrt(rqi / ni);
-      ri = c_max(Real(10.01e-6), c_min(Real(0.75) * Real(0.163) * diai, Real(125.e-6)));
+      ri = c_max(c_min(Real(0.75) * Real(0.163) * diai, Real(125.e-6)), Real(10.01e-6));
     }
     if (!(rqs <= R1)) {
       const Real supcol = t0c - t;
       const Real n0sfac = c_max(c_min(libm::exp(alpha * supcol), n0smax / n0s), Real(1.));
       const Real lamdas = std::sqrt(std::sqrt(pidn0s * n0sfac / rqs));
-      rs = c_max(Real(25.e-6), c_min(Real(0.5) * (Real(1.) / lamdas), Real(999.e-6)));
+      rs = c_max(c_min(Real(0.5) * (Real(1.) / lamdas), Real(999.e-6)), Real(25.e-6));
     }
     re_qc(i, j, k) = c_max(re_qc_bg, c_min(rc, Real(50.e-6)));
     re_qi(i, j, k) = c_max(re_qi_bg, c_min(ri, Real(125.e-6)));

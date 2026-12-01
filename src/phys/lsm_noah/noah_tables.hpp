@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <stdexcept>
 #include <string>
 #include "core/precision.hpp"
 
@@ -67,6 +68,17 @@ struct NoahTables {
   real zbotvtbl[kMaxVegCats] = {0};
   int lcz[11] = {0};  // LCZ_1..LCZ_11 urban categories (after NATURAL)
 };
+
+// MAXALB(IVGTYP) of LSMINIT's SNOALB = MAXALB(IVGTYP)*0.01 without rdmaxalb (module_sf_noahdrv.F; the Pleim-Xiu LSM
+// calls it too). WRF's MAXALB has NLUS = 50 entries (module_sf_noahlsm.F): an IVGTYP outside 1 .. 50 (the MODIS LCZ
+// urban categories 51 .. 61 of num_land_cat = 61, LU_INDEX 0) reads outside the array, an undefined value: refused.
+inline real lsminit_maxalb(const NoahTables& t, int ivgtyp) {
+  if (ivgtyp < 1 || ivgtyp > kMaxVegCats)
+    throw std::runtime_error("LSMINIT: SNOALB = MAXALB(IVGTYP) with IVGTYP = " + std::to_string(ivgtyp) +
+                             " (outside 1 .. 50, WRF reads outside its MAXALB table) is not supported: give SNOALB in "
+                             "the input (rdmaxalb = .true.)");
+  return t.maxalb[ivgtyp - 1];
+}
 
 bool read_noah_tables(const std::string& table_dir,
                       const std::string& veg_dataset,

@@ -748,6 +748,7 @@ const char* fatal_message(int code) {
       return "sf_lake_physics = 1: a snow layer made this step on a lake with liquid water in it: WRF's SnowCompaction "
              "reads the undefined imelt(0) of LakeMain there (PhaseChange_Lake sets imelt only for existing layers); "
              "not supported";
+    case kFatalGodXland: return " xland is not 1. or 2., run stopped";
     default: return "unknown fatal condition in a physics kernel";
   }
 }

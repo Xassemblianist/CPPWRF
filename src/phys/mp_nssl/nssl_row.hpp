@@ -170,7 +170,7 @@ CPPWRF_HD inline void nssl_row(const NsslParams<Real>& P, Work W, const NsslRowA
         // icenucopt 1, imeyers5 false
         if (t0(ix, 1, kz) <= NR(268.15)) {
           const double dp1 =
-              dn1(ix, 1, kz) / P.rho00 * cnin20 * exp(c_min(NR(57.0), cnin2a * (ssival - NR(1.0)) - cnin2b));
+              dn1(ix, 1, kz) / P.rho00 * cnin20 * exp(c_min(cnin2a * (ssival - NR(1.0)) - cnin2b, NR(57.0)));
           t7(ix, 1, kz) = c_min(dp1, 1.0e30);
         }
       }
@@ -277,9 +277,9 @@ CPPWRF_HD inline void nssl_row(const NsslParams<Real>& P, Work W, const NsslRowA
     for (int kz = 1; kz <= nz; ++kz) {
       for (int ix = 1; ix <= nx; ++ix) {
         const int i = I(ix), k = K(kz);
-        A.re_cloud(i, jy, k) = c_max(NR(2.51E-6), c_min(t1(ix, 1, kz), NR(50.E-6)));
-        A.re_ice(i, jy, k) = c_max(NR(10.01E-6), c_min(t2(ix, 1, kz), NR(125.E-6)));
-        A.re_snow(i, jy, k) = c_max(NR(25.E-6), c_min(t3(ix, 1, kz), NR(999.E-6)));
+        A.re_cloud(i, jy, k) = c_max(c_min(t1(ix, 1, kz), NR(50.E-6)), NR(2.51E-6));
+        A.re_ice(i, jy, k) = c_max(c_min(t2(ix, 1, kz), NR(125.E-6)), NR(10.01E-6));
+        A.re_snow(i, jy, k) = c_max(c_min(t3(ix, 1, kz), NR(999.E-6)), NR(25.E-6));
       }
     }
   }
@@ -303,7 +303,7 @@ CPPWRF_HD inline void nssl_row(const NsslParams<Real>& P, Work W, const NsslRowA
       if (P.lhl > 1) A.qhl(i, jy, k) = an(ix, 1, kz, P.lhl);
       if (flag_ccn && P.lccn > 1 && !flag_qndrop) {
         if (P.lccna > 1) {
-          A.cn(i, jy, k) = c_max(an(ix, 1, kz, P.lccna), NR(0.0));
+          A.cn(i, jy, k) = c_max(NR(0.0), an(ix, 1, kz, P.lccna));
         } else {
           A.cn(i, jy, k) = an(ix, 1, kz, P.lccn);
         }

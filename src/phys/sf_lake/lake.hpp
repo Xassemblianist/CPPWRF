@@ -425,7 +425,7 @@ CPPWRF_HD inline void shal_lake_fluxes(r8 forc_t, r8 forc_pbot, r8 forc_psrf, r8
     r8 zeta = zldis * vkc * grav * thvstar / (ustar * ustar * thv);
     if (zeta >= 0.) {
       zeta = c_min(2., c_max(zeta, 0.01));
-      um = c_max(ur, 0.1);
+      um = c_max(0.1, ur);
     } else {
       zeta = c_max(-100., c_min(zeta, -0.01));
       const r8 wc = beta1 * libm::pow(-grav * ustar * thvstar * zii / thv, 0.333);
@@ -460,7 +460,7 @@ CPPWRF_HD inline void shal_lake_fluxes(r8 forc_t, r8 forc_pbot, r8 forc_psrf, r8
   o.t_ref2m = thm + temp1 * dth * (1. / temp12m - 1. / temp1);
   o.q_ref2m = forc_q + temp2 * dqh * (1. / temp22m - 1. / temp2);
   o.eflx_gnet = betaprime * sabg + forc_lwrad - (eflx_lwrad_out + o.eflx_sh_tot + o.eflx_lh_tot);
-  const r8 u2m = c_max(0.1, ustar / vkc * libm::log(2. / z0mg));
+  const r8 u2m = c_max(ustar / vkc * libm::log(2. / z0mg), 0.1);
   o.ws = 1.2e-03 * u2m;
   o.ks = 6.6 * std::sqrt(std::fabs(libm::sin(lat))) * (libm::pow(u2m, -1.84));
   o.eflx_sh_grnd = eflx_sh_grnd;
@@ -502,7 +502,7 @@ CPPWRF_HD inline void shal_lake_temperature(LakeColumn& col, const LakeSoil& so,
     const r8 vz = vkc * z_lake[j];
     const r8 num = 40. * n2 * (vz * vz);
     const r8 den = c_max((ws * ws) * libm::exp(-2. * ks * z_lake[j]), 1.e-10);
-    const r8 ri = (-1. + std::sqrt(c_max(1. + num / den, 0.))) / 20.;
+    const r8 ri = (-1. + std::sqrt(c_max(0., 1. + num / den))) / 20.;
     if (unfrozen) {
       r8 ke;
       if (t_lake[1] > 277.15) {
@@ -776,7 +776,7 @@ CPPWRF_HD inline void snow_water(LakeColumn& col, r8 dtime, r8 qflx_rain_grnd, r
   r8 vol_liq[6], vol_ice[6], eff_porosity[6];  // element j + 5, j = -4..0
   for (int j = -nlevsnow + 1; j <= 0; ++j) {
     if (j >= snl + 1) {
-      vol_ice[j + 5] = c_min(1., ice[j] / (dz[j] * denice));
+      vol_ice[j + 5] = c_min(ice[j] / (dz[j] * denice), 1.);
       eff_porosity[j + 5] = rl(1.) - vol_ice[j + 5];
       vol_liq[j + 5] = c_min(eff_porosity[j + 5], liq[j] / (dz[j] * denh2o));
     }
@@ -790,7 +790,7 @@ CPPWRF_HD inline void snow_water(LakeColumn& col, r8 dtime, r8 qflx_rain_grnd, r
           qout = 0.;
         } else {
           qout = c_max((vol_liq[j + 5] - ssi * eff_porosity[j + 5]) * dz[j], 0.);
-          qout = c_min(qout, (rl(1.) - vol_ice[j + 6] - vol_liq[j + 6]) * dz[j + 1]);
+          qout = c_min((rl(1.) - vol_ice[j + 6] - vol_liq[j + 6]) * dz[j + 1], qout);
         }
       } else {
         qout = c_max((vol_liq[j + 5] - ssi * eff_porosity[j + 5]) * dz[j], 0.);

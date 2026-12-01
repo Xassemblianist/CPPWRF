@@ -347,7 +347,7 @@ struct LinKernel {
               vt[k] = Real(3.29) * libm::pow(rhoz[k] * qz[k], Real(0.16));  // Heymsfield and Donner
             }
             if (k == 0)
-              del_tv = fmin_(del_tv, Real(0.9) * (zz[k] - zsfc) / vt[k]);
+              del_tv = fmin_(Real(0.9) * (zz[k] - zsfc) / vt[k], del_tv);
             else
               del_tv = fmin_(del_tv, Real(0.9) * (zz[k] - zz[k - 1]) / vt[k]);
           } else {
@@ -472,9 +472,9 @@ struct LinKernel {
           Real xni50 = qiz[k] * (Real(1.0) - libm::exp(-dtb * odtberg)) / Real(P::xmi50);
           xni50 = fmin_(xni50mx, xni50);
           tmp3 = odtb * tmp2 / save2 * (Real(1.0) - libm::exp(-save2 * xni50 * dtb));
-          psfw = fmin_(tmp3, qlzodt);
+          psfw = fmin_(qlzodt, tmp3);
           tmp1 = xni50 * Real(P::xmi50) - psfw;
-          psfi = fmin_(tmp1, qizodt);
+          psfi = fmin_(qizodt, tmp1);
         }
         if (qrz[k] > Real(0.0)) {
           // (4) cloud ice accretion by rain (praci); (5) rain accretion by cloud ice (piacr)
@@ -483,7 +483,7 @@ struct LinKernel {
           tmp1 = save1 * c.gambp3 * libm::pow(olambdar, c.bp3);
           praci = qizodt * (Real(1.0) - libm::exp(-tmp1 * dtb));
           tmp2 = qiz[k] * save1 * rhoz[k] * pio6 * rhowater * c.gambp6 * c.oxmi * libm::pow(olambdar, c.bp6);
-          piacr = fmin_(tmp2, qrzodt);
+          piacr = fmin_(qrzodt, tmp2);
         }
         if (qsz[k] > Real(0.0)) {
           // (6) ice crystal accretion by snow (psaci)
@@ -521,10 +521,10 @@ struct LinKernel {
             tmp1 = pi * pi * esr * xnor * xnos * abs(vtr - vts) * orho[k];
             tmp2 = tmpb * tmpb * olambdar * (Real(5.0) * tmpb + Real(2.0) * tmpc + Real(0.5) * tmpa);
             tmp3 = tmp1 * rhosnow * tmp2;
-            pracs = fmin_(tmp3, qszodt);
+            pracs = fmin_(qszodt, tmp3);
             tmp3 = tmpa * tmpa * olambdas * (Real(5.0) * tmpa + Real(2.0) * tmpc + Real(0.5) * tmpb);
             tmp4 = tmp1 * rhowater * tmp3;
-            psacr = fmin_(tmp4, qrzodt);
+            psacr = fmin_(qrzodt, tmp4);
           }
         }
       } else if (qsz[k] > Real(0.0)) {
@@ -540,7 +540,7 @@ struct LinKernel {
         tmp1 = pi * pi * esr * xnor * xnos * abs(vtr - vts) * orho[k];
         tmp2 = tmpa * tmpa * olambdas * (Real(5.0) * tmpa + Real(2.0) * tmpc + Real(0.5) * tmpb);
         tmp3 = tmp1 * rhowater * tmp2;
-        psacr = fmin_(tmp3, qrzodt);
+        psacr = fmin_(qrzodt, tmp3);
         // (3) melting of snow (psmlt, negative)
         const Real delrs = rs0 - qvz[k];
         const Real term1 = Real(2.0) * pi * orho[k] * (xlv * diffwv * rhoz[k] * delrs - xka * temcc);
@@ -549,7 +549,7 @@ struct LinKernel {
                (vf1s * olambdas * olambdas + vf2s * libm::pow(schmidt, Real(0.33334)) * c.gamdp5o2 * sqrt(tmp1));
         tmp3 = term1 * c.oxlf * tmp2 - c.cwoxlf * temcc * (psacw + psacr);
         tmp4 = fmin_(Real(0.0), tmp3);
-        psmlt = fmax_(tmp4, -qszodt);
+        psmlt = fmax_(-qszodt, tmp4);
         // (4) evaporation of melting snow (psmltevp, negative)
         tmpa = rvapor * xka * tem[k] * tem[k];
         tmpb = xlv * xlv * rhoz[k] * qswz[k] * diffwv;
@@ -604,7 +604,7 @@ struct LinKernel {
           tmp1 = olambdar * olambdar * olambdar;
           tmp2 = Real(20.) * pi * pi * Bp * xnor * rhowater * orho[k] * (libm::exp(-Ap * temcc) - Real(1.0)) * tmp1 *
                  tmp1 * olambdar;
-          pgfr = fmin_(tmp2, qrzodt);
+          pgfr = fmin_(qrzodt, tmp2);
         } else {
           pgfr = Real(0);
         }
@@ -614,10 +614,10 @@ struct LinKernel {
           const Real constg = sqrt(Real(4.) * grav * rhograul * Real(0.33334) * orho[k] * ocdrag);
           tmp1 = pio4 * xnog * c.gam3pt5 * constg * libm::pow(olambdag, Real(3.5));
           tmp2 = qlz[k] * egw * tmp1;
-          pgacw = fmin_(tmp2, qlzodt);
+          pgacw = fmin_(qlzodt, tmp2);
           const Real egi = Real(0.1);
           tmp2 = qiz[k] * egi * tmp1;
-          pgaci = fmin_(tmp2, qizodt);
+          pgaci = fmin_(qizodt, tmp2);
           const Real egs = libm::exp(Real(0.09) * temcc);
           tmpa = olambdas * olambdas;
           tmpb = olambdag * olambdag;
@@ -625,7 +625,7 @@ struct LinKernel {
           tmp1 = pi * pi * xnos * xnog * abs(vts - vtg) * orho[k];
           tmp2 = tmpa * tmpa * olambdag * (Real(5.0) * tmpa + Real(2.0) * tmpc + Real(0.5) * tmpb);
           tmp3 = tmp1 * egs * rhosnow * tmp2;
-          pgacs = fmin_(tmp3, qszodt);
+          pgacs = fmin_(qszodt, tmp3);
           const Real egr = Real(1.);
           tmpa = olambdar * olambdar;
           tmpb = olambdag * olambdag;
@@ -633,14 +633,14 @@ struct LinKernel {
           tmp1 = pi * pi * xnor * xnog * abs(vtr - vtg) * orho[k];
           tmp2 = tmpa * tmpa * olambdag * (Real(5.0) * tmpa + Real(2.0) * tmpc + Real(0.5) * tmpb);
           tmp3 = tmp1 * egr * rhowater * tmp2;
-          pgacr = fmin_(tmp3, qrzodt);
+          pgacr = fmin_(qrzodt, tmp3);
           // (7) total dry process
           pdry = pgacw + pgaci + pgacs + pgacr;
           // wet processes: pgacip, pgacsp, (5) wet growth (pgwet)
           tmp2 = Real(10.) * pgaci;
-          pgacip = fmin_(tmp2, qizodt);
+          pgacip = fmin_(qizodt, tmp2);
           tmp3 = pgacs * Real(1.0) / egs;
-          pgacsp = fmin_(tmp3, qszodt);
+          pgacsp = fmin_(qszodt, tmp3);
           if (temcc > Real(-40.)) {
             const Real term0 = constg * libm::pow(olambdag, Real(5.5)) / visc;
             const Real delrs = rs0 - qvz[k];
@@ -650,7 +650,7 @@ struct LinKernel {
                                  vf2s * libm::pow(schmidt, Real(0.33334)) * c.gam2pt75 * sqrt(term0);
             tmp3 = tmp1 * constg2 + (pgacip + pgacsp) * (Real(1) - Real(P::ci) * temcc * tmp0);
             tmp3 = fmax_(Real(0.0), tmp3);
-            pgwet = fmin_(tmp3, qlzodt + qszodt + qizodt);
+            pgwet = fmin_(qlzodt + qszodt + qizodt, tmp3);
             delta4 = pdry < pgwet ? Real(1.0) : Real(0.0);
           } else {
             delta4 = Real(1.0);
@@ -668,7 +668,7 @@ struct LinKernel {
           tmp2 = abg * xnog * constg2;
           pgdep = fmax_(Real(0.0), tmp2);
           pgsub = fmin_(Real(0.0), tmp2);
-          pgsub = fmax_(pgsub, -qgzodt);
+          pgsub = fmax_(-qgzodt, pgsub);
         }
       } else {
         // graupel production for T > 0 C: (1) pgacw, (2) pgacr
@@ -676,7 +676,7 @@ struct LinKernel {
         const Real constg = sqrt(Real(4.) * grav * rhograul * Real(0.33334) * orho[k] * ocdrag);
         tmp1 = pio4 * xnog * c.gam3pt5 * constg * libm::pow(olambdag, Real(3.5));
         tmp2 = qlz[k] * egw * tmp1;
-        pgacw = fmin_(tmp2, qlzodt);
+        pgacw = fmin_(qlzodt, tmp2);
         const Real egr = Real(1.);
         tmpa = olambdar * olambdar;
         tmpb = olambdag * olambdag;
@@ -684,7 +684,7 @@ struct LinKernel {
         tmp1 = pi * pi * xnor * xnog * abs(vtr - vtg) * orho[k];
         tmp2 = tmpa * tmpa * olambdag * (Real(5.0) * tmpa + Real(2.0) * tmpc + Real(0.5) * tmpb);
         tmp3 = tmp1 * egr * rhowater * tmp2;
-        pgacr = fmin_(tmp3, qrzodt);
+        pgacr = fmin_(qrzodt, tmp3);
         // (3) graupel melting (pgmlt, negative)
         const Real delrs = rs0 - qvz[k];
         const Real term1 = Real(2.0) * pi * orho[k] * (xlv * diffwv * rhoz[k] * delrs - xka * temcc);
@@ -695,7 +695,7 @@ struct LinKernel {
         tmp2 = xnog * constg2;
         tmp3 = term1 * c.oxlf * tmp2 - c.cwoxlf * temcc * (pgacw + pgacr);
         tmp4 = fmin_(Real(0.0), tmp3);
-        pgmlt = fmax_(tmp4, -qgzodt);
+        pgmlt = fmax_(-qgzodt, tmp4);
         // (4) evaporation of melting graupel (pgmltevp, negative)
         tmpa = rvapor * xka * tem[k] * tem[k];
         tmpb = xlv * xlv * rhoz[k] * qswz[k] * diffwv;
@@ -714,7 +714,7 @@ struct LinKernel {
         tmp1 = pi * pi * xnos * xnog * abs(vts - vtg) * orho[k];
         tmp2 = tmpa * tmpa * olambdag * (Real(5.0) * tmpa + Real(2.0) * tmpc + Real(0.5) * tmpb);
         tmp3 = tmp1 * egs * rhosnow * tmp2;
-        pgacs = fmin_(tmp3, qszodt);
+        pgacs = fmin_(qszodt, tmp3);
       }
 
       // combine the processes, no negative water

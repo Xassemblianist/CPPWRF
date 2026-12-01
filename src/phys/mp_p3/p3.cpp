@@ -161,7 +161,7 @@ P3Host<Real> p3_init(const std::string& dir) {
     }
     dum2 = c_max(dum2, Real(1.e-30));
     dum4 = c_max(dum4, Real(1.e-30));
-    dum5 = c_max(dum5, Real(1.e-30));
+    dum5 = c_max(Real(1.e-30), dum5);
     for (int ii = 1; ii <= 10; ++ii) {
       const int n = P3Tables<Real>::r2(jj, ii);
       h.vn[std::size_t(n)] = dum1 / dum2;

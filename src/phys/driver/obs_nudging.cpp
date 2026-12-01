@@ -483,7 +483,7 @@ struct KNudob {
   CPPWRF_HD real qv_scale(int i, int j, int k, real erfivr, real qvb_at_ob_loc) const {
     const real qvb_at_cur_loc = fmaxr(qvb(i, j, k), real(0.0));
     if ((erfivr < real(0)) && (qvb_at_cur_loc < qvb_at_ob_loc)) {
-      const real scale = fminr(real(1.0), std::fabs(qvb_at_cur_loc / erfivr));
+      const real scale = fminr(std::fabs(qvb_at_cur_loc / erfivr), real(1.0));
       erfivr = erfivr * scale;
     }
     return erfivr;
@@ -505,9 +505,9 @@ struct KNudob {
         if (add) wt2err[k] = wt2err[k] + timewt * timewt * wtij * wtij * wtsig * wtsig * erfivr;
       }
     } else {
-      const real dz_ramp = real(1.0) / fmaxr(real(1.0), vih2(i, j) - vih1(i, j));
+      const real dz_ramp = real(1.0) / fmaxr(vih2(i, j) - vih1(i, j), real(1.0));
       for (int k = 1; k <= c.kte; ++k) {
-        real wtsig = fminr(real(1.0), real(1.0) + (vih1(i, j) - zslab(i, j, k - 1) + terrh(i, j)) * dz_ramp);
+        real wtsig = fminr(real(1.0) + (vih1(i, j) - zslab(i, j, k - 1) + terrh(i, j)) * dz_ramp, real(1.0));
         wtsig = fmaxr(wtsig, real(0.0));
         if (wtsig <= real(0.0)) break;
         if (add) wt[k] = wt[k] + timewt * wtsig * wtij;
@@ -596,7 +596,7 @@ struct KNudob {
                 } else {
                   wtij = (ris - rsq) / (ris + rsq);
                   const real scratch = (std::fabs(psurf - real(.001) * pbase(i, j, 0)) * c.dcon);
-                  const real pdfac = real(1.) - fminr(real(1.0), scratch);
+                  const real pdfac = real(1.) - fminr(scratch, real(1.0));
                   wtij = wtij * pdfac;
                   wtij = fmaxr(wtij, real(0.0));
                 }
@@ -660,7 +660,7 @@ struct KNudob {
                       if ((ivar == 4) && (c.scl_neg_qv_innov > 0)) {
                         const real qvb_at_cur_loc = fmaxr(qvb(i, j, k - 1), real(0.0));
                         if ((erfivr < real(0)) && (qvb_at_cur_loc < qvb_at_ob_loc))
-                          reserf = reserf * fminr(real(1.0), std::fabs(qvb_at_cur_loc / erfivr));
+                          reserf = reserf * fminr(std::fabs(qvb_at_cur_loc / erfivr), real(1.0));
                       }
                       wt2err[k] = wt2err[k] + timewt * timewt * wtij * wtij * reserf * wtsig * wtsig;
                     }
@@ -724,7 +724,7 @@ struct KNudob {
                         const real qvb_at_cur_loc = qvb(i, j, k - 1);
                         const real qob = ERRF(10, nlo) + (ERRF(10, nhi) - ERRF(10, nlo)) * pdiffj;
                         if ((reserf < real(0)) && (qvb_at_cur_loc < qob))
-                          reserf = reserf * fminr(real(1.0), std::fabs(qvb_at_cur_loc / reserf));
+                          reserf = reserf * fminr(std::fabs(qvb_at_cur_loc / reserf), real(1.0));
                       }
                       wtsig = real(1.);
                     } while (false);

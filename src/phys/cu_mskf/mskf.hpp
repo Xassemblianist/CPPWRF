@@ -456,7 +456,7 @@ struct MSKFKernel {
             const T sourceht = z0[kpbl];
             rad = c_max(sourceht, rad);
             rad = c_min(static_cast<T>(4000.), rad);
-            rad = c_max(static_cast<T>(500.), rad);
+            rad = c_max(rad, static_cast<T>(500.));
 
             wu[k_lcl] = wlcl;
             au0 = static_cast<T>(0.01) * dxsq;
@@ -917,7 +917,7 @@ struct MSKFKernel {
         timec = c_max(tadvec, timec);
         int nic = static_cast<int>(lround_x86(timec / dt));
         timec = static_cast<T>(nic) * dt;
-        timec = c_min(timec, static_cast<T>(86400.));  // cap at 24 h (WRF 4.8.0)
+        timec = c_min(static_cast<T>(86400.), timec);  // cap at 24 h (WRF 4.8.0)
 
         T shsign = (wspd[ltop] > wspd[klcl]) ? static_cast<T>(1.0) : static_cast<T>(-1.0);
         T vws = (u0[ltop] - u0[klcl]) * (u0[ltop] - u0[klcl]) + (v0[ltop] - v0[klcl]) * (v0[ltop] - v0[klcl]);

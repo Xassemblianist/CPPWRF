@@ -954,9 +954,12 @@ class TestValidationAndWarnings(unittest.TestCase):
         for kw, msg in (({"mp": 15}, "mp_physics = 15"), ({"mp": 95}, "mp_physics = 95"),
                         ({"extra": ", do_radar_ref = 1"}, "do_radar_ref"), ({"extra": ", icloud = 0"}, "icloud = 0"),
                         ({"tc": "nwp_diagnostics = 1"}, "nwp_diagnostics"),
-                        ({"dom": "time_step = 60, use_adaptive_time_step = .true."}, "use_adaptive_time_step")):
+                        ({"dom": "time_step = 60, use_adaptive_time_step = .true."}, "use_adaptive_time_step"),
+                        ({"extra": ", bl_pbl_physics = 7, sf_sfclay_physics = 7, sf_surface_physics = 7"},
+                         "bl_pbl_physics = 7 (ACM2) with mp_physics = 5 (Ferrier-Aligo) is not supported")):
             t, _ = tr(**kw)
             self.assertIn(msg, " ".join(t.errors), kw)
+            self.assertNotIn("WRF stops without qc", " ".join(t.errors), kw)  # mp_physics 5 carries qc and qi
         doms = ("&domains time_step = 60, max_dom = 2, e_we = 100, 61, e_sn = 100, 61, e_vert = 45, 45,"
                 " parent_id = 0, 1, i_parent_start = 1, 30, j_parent_start = 1, 30,"
                 " parent_grid_ratio = 1, 3, parent_time_step_ratio = 1, 3 /\n")
@@ -989,12 +992,19 @@ class TestValidationAndWarnings(unittest.TestCase):
         self.assertTrue(any("mp_physics = 7" in x and "FP64 only" in x for x in t.warnings), t.warnings)
         t, g = tr(", do_radar_ref = 1, use_mp_re = 0")  # proven (GODR)
         self.assertEqual(t.errors, [])
+        t, g = tr(", scalar_pblmix = 1")  # NUWRF4ICESCHEME has no 4-D scalars: diff4d mixes nothing
+        self.assertEqual(t.errors, [])
         for kw, msg in (({"extra": ", ra_lw_physics = 1"}, "RRTMG LW and SW only"),
                         ({"extra": ", ra_sw_physics = 1"}, "RRTMG LW and SW only"),
                         ({"tc": "nwp_diagnostics = 1"}, "nwp_diagnostics"),
-                        ({"dom": "time_step = 60, use_adaptive_time_step = .true."}, "use_adaptive_time_step")):
+                        ({"dom": "time_step = 60, use_adaptive_time_step = .true."}, "use_adaptive_time_step"),
+                        ({"extra": ", bl_pbl_physics = 7"},
+                         "bl_pbl_physics = 7 (ACM2) with mp_physics = 7 (Goddard 4-ice) is not supported"),
+                        ({"extra": ", bl_pbl_physics = 5"},
+                         "bl_pbl_physics = 5 (MYNN) with mp_physics = 7 (Goddard 4-ice) is not supported")):
             t, _ = tr(**kw)
             self.assertIn(msg, " ".join(t.errors), kw)
+            self.assertNotIn("needs a microphysics with", " ".join(t.errors), kw)  # mp_physics 7 carries qc, qi, qs
         doms = ("&domains time_step = 60, max_dom = 2, e_we = 100, 61, e_sn = 100, 61, e_vert = 45, 45,"
                 " parent_id = 0, 1, i_parent_start = 1, 30, j_parent_start = 1, 30,"
                 " parent_grid_ratio = 1, 3, parent_time_step_ratio = 1, 3 /\n")

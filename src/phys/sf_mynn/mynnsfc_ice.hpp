@@ -141,7 +141,7 @@ CPPWRF_HD inline void mynnsfc_ice(const SfcIn& in, SfcPoint& o, const PsiTables&
     o.psih = c_min(o.psih, p9 * gz1ozt);
     o.psim = c_min(o.psim, p9 * o.gz1oz0);
     psih2 = c_min(psih2, p9 * gz2ozt);
-    psim10 = c_min(psim10, p9 * gz10oz0);
+    psim10 = c_min(p9 * gz10oz0, psim10);
     psih10 = c_min(psih10, p9 * gz10ozt);
     o.rmol = zol / za;
   }

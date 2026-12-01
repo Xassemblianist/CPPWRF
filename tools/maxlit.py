@@ -11,8 +11,15 @@ the second one: c_max(x, 0.0), not c_max(0.0, x). std::max / std::min return the
 must come first there), fmax / fmin choose by the C library. NaN operands are not covered: gfortran's choice for a
 NaN against a constant varies between sites (scalar or vectorised code) and kinds.
 
+The rule is a model, not what WRF's object code does at every site: the smax / smin insn is commutative, so the
+register allocator can put the constant in the destination of maxsd / minsd and the variable wins (tools/varmax.py's
+constant-operand oracle, tools/data/varmaxc_*.json.gz, reads it from the final RTL of WRF's r4, r8 and r8d8 builds:
+the variable wins at about one zero site in eight). A site the oracle decides follows the oracle; the rule judges
+only the sites it leaves open (no match, WRF's paths differ, several Fortran calls fit).
+
   maxlit.py [--root DIR] [--bad] [--summary] [--wrf WRF_DIR]
-      default: every site with a floating zero literal; --bad: the ones that do not follow the rule (exit 1 if any);
+      default: every site with a floating zero literal; --bad: the ones that do not follow the oracle, or the rule
+      where the oracle has no verdict (exit 1 if any), but those on a line marked "maxlit: keep";
       --wrf: match each site to the MAX / MIN calls with a zero literal of WRF's Fortran (phys, dyn_em, share): the
       call whose other operands hold the site's identifiers, its file and line, and where the zero stands
 """
@@ -209,14 +216,36 @@ def match(fn, arg, calls, d=None):
     return best
 
 
+def oracle_verdicts(root):
+    """The zero-literal calls tools/varmax.py's constant-operand oracles decide: (file, line, fn, args) -> 'ok' /
+    'swap' (the C++ returns the operand WRF's builds return on a tie, or not, under every oracle that decides it)."""
+    try:
+        import varmax
+    except ImportError:
+        return {}
+    if not varmax.default_const_oracles():
+        return {}
+    out = {}
+    for x in varmax.const_results(root).values():
+        vs = [v[0] for v in x['verdicts'].values() if v[0] in ('ok', 'swap', 'keep')]
+        if vs:
+            key = (os.path.join(root, x['file']), x['line'], x['fn'], tuple(x['args']))
+            v = 'ok' if all(y in ('ok', 'keep') for y in vs) else 'swap'
+            out[key] = 'swap' if out.get(key) == 'swap' else v
+    return out
+
+
 def fix(root, dirs):
     total = 0
+    orc = oracle_verdicts(root)
     while True:  # one pass swaps the innermost of nested bad calls; repeat until none is left
         edits = {}
         for p, line, fn, args, st, ae, end in sites(root, True):
             rel = os.path.relpath(p, root)
             if dirs and not any(rel.startswith(d.rstrip('/') + '/') for d in dirs):
                 continue
+            if (p, line, fn, tuple(args)) in orc:
+                continue  # the oracle's site: tools/varmax.py const --fix
             if verdict(fn, args) != 'swap' or not zero(args[0] if is_lit(args[0]) else args[1]):
                 continue
             edits.setdefault(p, []).append((ae, end, args))
@@ -259,7 +288,9 @@ def main():
     if a.fix is not None:
         sys.exit(fix(root, a.fix))
     calls = fortran_calls(a.wrf) if a.wrf else None
+    orc = oracle_verdicts(root)
     count, bad = {}, 0
+    text = {}
     for p, line, fn, args in sites(root):
         v = verdict(fn, args)
         if v is None or v == 'const':
@@ -267,12 +298,20 @@ def main():
         lit = args[0] if is_lit(args[0]) else args[1]
         if not zero(lit):
             continue
+        o = orc.get((p, line, fn, tuple(args)))
+        if o is not None:  # the oracle decides the site (WRF's object code), not the rule
+            v = 'oracle' if o == 'ok' else 'swap'
+        if v == 'swap':  # a line marked "maxlit: keep"
+            if p not in text:
+                text[p] = open(p, encoding='utf-8', errors='replace').read().split('\n')
+            if 'maxlit: keep' in text[p][line - 1]:
+                v = 'keep'
         rel = os.path.relpath(p, root)
         key = (os.path.dirname(rel), v)
         count[key] = count.get(key, 0) + 1
         if v in ('swap', 'libm'):
             bad += 1
-        if a.summary or (a.bad and v == 'ok'):
+        if a.summary or (a.bad and v in ('ok', 'keep', 'oracle')):
             continue
         a0, a1 = (' '.join(x.split())[:60] for x in args)
         msg = f'{rel}:{line}: {v}: {fn}({a0}, {a1})'
@@ -287,7 +326,7 @@ def main():
         print(msg)
     if a.summary:
         for (d, v), n in sorted(count.items()):
-            print(f'{n:5d} {v:5s} {d}')
+            print(f'{n:5d} {v:6s} {d}')
     if a.bad and bad:
         sys.exit(1)
 

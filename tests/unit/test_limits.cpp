@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The column-size guards of the physics runners are errors in every build type (Release: NDEBUG): a column above
 // kMaxLevels (or more soil / snow layers than the kernels hold) throws before any kernel is launched, with the
-// scheme, the size and the limit in the message (src/core/limits.hpp).
+// scheme, the size and the limit in the message (src/core/limits.hpp). LSMINIT's SNOALB = MAXALB(IVGTYP) without
+// rdmaxalb refuses an IVGTYP outside WRF's 50-entry MAXALB (the MODIS LCZ categories 51 .. 61, LU_INDEX 0).
 #include <cstdio>
 #include <stdexcept>
 #include <string>
@@ -11,6 +12,7 @@
 #include "phys/bl_ysu/ysu.hpp"
 #include "phys/cu_kf/kf.hpp"
 #include "phys/lsm_noah/noah.hpp"
+#include "phys/lsm_noah/noah_tables.hpp"
 #include "phys/lsm_noahmp/noahmp.hpp"
 #include "phys/mp_thompson/thompson.hpp"
 
@@ -74,6 +76,17 @@ int main() {
     mp::NoahmpInitKernel ki{};
     ki.nsoil = mp::kMaxSoilLayers + 1;
     expect("Noah-MP init", "Noah-MP: num_soil_layers", [&] { mp::run_noahmp_init(ki, cols); });
+  }
+  {
+    phys::noah::NoahTables t{};
+    for (int c = 0; c < phys::noah::kMaxVegCats; ++c) t.maxalb[c] = real(c + 1);
+    for (int v : {0, 51, 61})
+      expect("LSMINIT MAXALB", "IVGTYP = " + std::to_string(v) + " (outside 1 .. 50",
+             [&] { phys::noah::lsminit_maxalb(t, v); });
+    if (phys::noah::lsminit_maxalb(t, 1) != real(1) || phys::noah::lsminit_maxalb(t, 50) != real(50)) {
+      std::printf("FAIL LSMINIT MAXALB: IVGTYP 1 / 50 do not read MAXALB(1) / MAXALB(50)\n");
+      ++fails;
+    }
   }
   std::printf("%s (%d failures)\n", fails ? "FAIL" : "PASS", fails);
   return fails ? 1 : 0;

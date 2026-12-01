@@ -143,7 +143,7 @@ CPPWRF_HD inline Real sgmap(const GodParams& P, int isg, Real qcs, Real qcg, Rea
       if (qch2 * Real(1.e6) * r00 > Real(0.008)) hx = fmax_(Real(1.), qch2 * Real(1.e6) * r00 * Real(125.));
       if (qcg2 * Real(1.e6) * r00 > Real(0.040)) gx = fmax_(Real(1.), qcg2 * Real(1.e6) * r00 * Real(25.));
       hgx = hx + gx;
-      hgx = fmax_(Real(1.), hgx);
+      hgx = fmax_(hgx, Real(1.));
       const Real xs = Real(P.xs);
       const Real xx =
           xs - xs * fmin_(Real(P.slim), pow(fmax_(Real(0.), (qsg1 - sno1) / dsno1), sexp1));
@@ -156,7 +156,7 @@ CPPWRF_HD inline Real sgmap(const GodParams& P, int isg, Real qcs, Real qcg, Rea
       if (ftnsg * tns > tnsmax) ftnsg = tnsmax / tns;
       if (isg == 3) {
         const Real densno = Real(0.001996) * pow(ftnsg * tns / qsg / r00, Real(0.2995));
-        ftnsg = fmin_(densno, Real(0.9)) / Real(P.roqs);
+        ftnsg = fmin_(Real(0.9), densno) / Real(P.roqs);
       }
     } else if (isg == 2) {
       const Real gtt = Real(P.gtt), gtexp = Real(P.gtexp);
@@ -204,7 +204,7 @@ CPPWRF_HD inline Real vqrqi(const GodParams& P, int isg, Real r00, Real fv, Real
       Real ftnw = Real(1.);
       if (ql < cmin && tair > Real(P.t0)) {
         Real bin_factor = Real(0.11) * pow(Real(1000.) * qri, Real(-1.27)) + Real(0.98);
-        bin_factor = fmin_(bin_factor, Real(1.30));
+        bin_factor = fmin_(Real(1.30), bin_factor);
         ftnw = Real(1.) / pow(bin_factor, Real(3.35));
         const Real ftnwmin = r00 * qri / Real(P.draimax);
         if (qri <= Real(0.001)) ftnw = fmax_(ftnw, ftnwmin / Real(P.tnw));
@@ -727,7 +727,7 @@ struct GodKernel {
         y5 = Real(1.0);
         if (vr > Real(0.)) y5 = abs((vr - vi) / vr);
         dd = y5 * r5f * qi_ * y3 * (rn50 + rn51 * y1 + rn52 * y2 + rn53 * y3);
-        praci = fmax_(Real(0.0), dd);
+        praci = fmax_(dd, Real(0.0));  // maxlit: keep (WRF .o: the variable wins a tie)
         if (qr_ <= cmin) praci = Real(0.);
         y4 = y3 * y3;
         dd1 = y5 * r6f * qi_ * y4 * (rn60 + rn61 * y1 + rn62 * y2 + rn63 * y3);
@@ -750,7 +750,7 @@ struct GodKernel {
 
       // ---- loop 3: PSFW, PSFI (Bergeron)
       if (tair < t0) {
-        y1 = fmax_(fmin_(tairc, Real(-1.)), Real(-31.));
+        y1 = fmax_(Real(-31.), fmin_(tairc, Real(-1.)));
         const int it = int(abs(y1));
         y1 = Real(P.rn12a[it - 1]);
         y2 = Real(P.rn12b[it - 1]);
@@ -768,7 +768,7 @@ struct GodKernel {
         const Real c_nci = tairc < Real(-40.0) ? Real(P.cnci40) : Real(5.0e-6) * exp(Real(0.304) * abs(tairc));
         Real r_nci = c_nci;
         r_nci = fmax_(r_nci, r00 * qi_ / ami50);
-        dd = fmin_((r00 * qi_ / r_nci), ami40);
+        dd = fmin_(ami40, (r00 * qi_ / r_nci));
         const Real yy1 = Real(1.) - Real(P.aa2[it - 1]);
         const Real sfact = (pow(ami50, yy1) - pow(ami40, yy1)) / (pow(ami50, yy1) - pow(dd, yy1));
         esi = qsi / rp0 * c610;
@@ -909,7 +909,7 @@ struct GodKernel {
       y4 = Real(.08) * y3 * y3;
       y5 = Real(.05) * y3 * y4;
       dd = h16r * y1 * ftnh * (y3 / ipow<5>(zr) + y4 / ipow<3>(zr) + y5 / zr);
-      dhacr = r2ih * fmax_(Real(0.0), dd);
+      dhacr = r2ih * fmax_(dd, Real(0.0));  // maxlit: keep (WRF .o: the variable wins a tie)
       if (qh_ <= cmin) dhacr = Real(0.);
       if (qr_ <= cmin) dhacr = Real(0.);
       qhacr = dhacr;
@@ -1107,7 +1107,7 @@ struct GodKernel {
       dhacr = fmin_(y1, dhacr);
       psacr = fmin_(y1, psacr);
       pgfr = fmin_(y1, pgfr);
-      phfr = fmin_(y1, phfr);
+      phfr = fmin_(phfr, y1);  // WRF .o: phfr wins a tie
       Real del = Real(0.);
       if (whacr < Real(0.)) del = Real(1.);
       if (del == Real(1)) whacr = fmax_(-dhacw, whacr);
@@ -1135,7 +1135,7 @@ struct GodKernel {
       dgacs = fmin_(y1, dgacs);
       wgacs = fmin_(y1, wgacs);
       whacs = fmin_(y1, whacs);
-      pracs = fmin_(y1, pracs);
+      pracs = fmin_(pracs, y1);
       pwacs = fmin_(y1, pwacs);
 
       const Real prn = d2t * (dlt3 * piacr + dlt2 * dgacr + pgfr + dlt2 * psacr);
@@ -1229,7 +1229,7 @@ struct GodKernel {
       pidw = Real(0.0);
       if (tair < t0 && tair > t00) {
         tairc = tair - t0;
-        y1 = fmax_(fmin_(tairc, Real(-1.)), Real(-31.));
+        y1 = fmax_(Real(-31.), fmin_(tairc, Real(-1.)));
         int it = int(abs(y1));
         y2 = Real(P.aa1[it - 1]);
         y3 = Real(P.aa2[it - 1]);
@@ -1279,7 +1279,7 @@ struct GodKernel {
           if (qv_ + qb0 - qsw < Real(0.)) pcfr = Real(4.e-9) * Real(4.) * cpi * Rc * DIFFar * xccld * Cna * rr0 * d2t;
         } else {
           tairc = tair - t0;
-          y1 = fmax_(fmin_(tairc, Real(-1.)), Real(-31.));
+          y1 = fmax_(Real(-31.), fmin_(tairc, Real(-1.)));
           it = int(abs(y1));
           y2 = Real(P.aa1[it - 1]);
           y3 = Real(P.aa2[it - 1]);
@@ -1339,7 +1339,7 @@ struct GodKernel {
           if (qi_ <= cmin) pidep = Real(0.);
           dd = fmax_(Real(0.), Real(1.e-9) * r_nci / r00 - qci_in * Real(1.e-9) / ami50);
           pint = fmax_(Real(0.), fmin_(dd, dm));
-          pint = fmin_(pint + pidep, dep);
+          pint = fmin_(dep, pint + pidep);  // WRF .o: dep wins a tie
           pt = pt + ascp * pint;
           tair = (pt + tb0) * pi0;
           qv_ = qv_ - pint;
@@ -1448,15 +1448,15 @@ struct GodKernel {
         y2 = Real(.78) / (zh * zh) + h20bq * scv / pow(zh, bhh5);
         phdep = r2ih * fmax_(-qh_, h20t * ftnh * ssi * y2 / y1);
         if (qh_ <= cmin) phdep = Real(0.);
-        pssub = fmin_(Real(0.), psdep);
+        pssub = fmin_(psdep, Real(0.));  // maxlit: keep (WRF .o: the variable wins a tie)
         psdep = fmax_(Real(0.), psdep);
-        pgsub = fmin_(Real(0.), pgdep);
+        pgsub = fmin_(pgdep, Real(0.));  // maxlit: keep (WRF .o: the variable wins a tie)
         pgdep = fmax_(Real(0.), pgdep);
-        phsub = fmin_(Real(0.), phdep);
+        phsub = fmin_(phdep, Real(0.));  // maxlit: keep (WRF .o: the variable wins a tie)
         phdep = fmax_(Real(0.), phdep);
 
         y5 = fmin_(Real(0.), dd1);
-        dd1 = fmax_(Real(0.), dd1);
+        dd1 = fmax_(dd1, Real(0.));
         if (dlt1 == Real(1.)) {
           y1 = psdep + pgdep + phdep;
           if (y1 >= dd1) {
@@ -1515,17 +1515,17 @@ struct GodKernel {
         Real ftnw = Real(1.);
         if (qr_ > cmin && tair > t0) {
           Real bin_factor = Real(0.11) * pow(Real(1000.) * qr_, Real(-1.27)) + Real(0.98);
-          bin_factor = fmin_(bin_factor, Real(1.30));
+          bin_factor = fmin_(Real(1.30), bin_factor);
           ftnw = Real(1.) / pow(bin_factor, Real(3.35));
           const Real ftnwmin = r00 * qr_ / Real(P.draimax);
-          if (qr_ <= Real(0.001)) ftnw = fmax_(ftnw, ftnwmin / tnw);
+          if (qr_ <= Real(0.001)) ftnw = fmax_(ftnwmin / tnw, ftnw);
           y4 = r00 * qr_;
           y1 = sqrt(y4);
           y2 = sqrt(y1);
           zr = zrc / y2 * pow(ftnw, Real(0.25));
         }
         y1 = -r23t * ssw * (r231r / (zr * zr) + r232rf / ipow<3>(zr)) / dd * ftnw * fdwv;
-        ern = fmin_(fmin_(dd1, qr_), fmax_(Real(0.0), y1));
+        ern = fmin_(fmin_(qr_, dd1), fmax_(Real(0.0), y1));  // WRF .o: qr wins a tie with dd1
         pt = pt - avcp * ern;
         tair = (pt + tb0) * pi0;
         tairc = tair - t0;
@@ -1564,10 +1564,10 @@ struct GodKernel {
         const Real fdwv = dd / (term1 + term2 * dwv0 / dwv);
         y1 = ftng * r30t * ssw * (r191r / (zg * zg) + r192rf / pow(zg, bgh5)) / dd * fdwv;
         if (r00 * qg_ > qrog2) y1 = ftng * r30t * ssw * (r191r / (zg * zg) + r192rf2 / pow(zg, bgh5_2)) / dd * fdwv;
-        pmltg = r2ig * fmin_(qg_, fmax_(Real(0.0), y1));
+        pmltg = r2ig * fmin_(qg_, fmax_(y1, Real(0.0)));
         y1 = ftns * r33t * ssw * (r331r / (zs * zs) + r332rf / pow(zs, bsh5)) / dd * fdwv;
         pmlts = r2is * fmin_(qs_, fmax_(Real(0.0), y1));
-        y1 = fmin_(pmltg + pmlts, dd1);
+        y1 = fmin_(dd1, pmltg + pmlts);
         pmltg = y1 - pmlts;
         pt = pt - ascp * y1;
         tair = (pt + tb0) * pi0;
@@ -1592,8 +1592,9 @@ struct GodKernel {
       if (whacr < Real(0.)) del = Real(1.);
       const Real sccc = cnd;
       const Real seee = dd + ern;
-      const Real sddd = dep + fmax_(Real(0.0), pint) + psdep + pgdep + phdep;
-      const Real ssss = dd1 - fmin_(Real(0.0), pint) + pssub + pgsub + phsub + pmlts + pmltg;
+      // WRF .o: pint wins the ties of amax1(pint, 0.0) and amin1(pint, 0.0)
+      const Real sddd = dep + fmax_(pint, Real(0.0)) + psdep + pgdep + phdep;  // maxlit: keep
+      const Real ssss = dd1 - fmin_(pint, Real(0.0)) + pssub + pgsub + phsub + pmlts + pmltg;  // maxlit: keep
       const Real smmm = psmlt + pgmlt + pimlt + qracs + phmlt + qracg - del * whacr;
       const Real sfff = psacw * d2t + piacr * d2t + psfw * d2t + pgfr * d2t + dgacw * d2t + dgacr * d2t +
                         psacr * d2t + pihom + pidw + pimm + pcfr + pihms * d2t + pihmg * d2t + phfr * d2t +
@@ -1634,19 +1635,19 @@ struct GodKernel {
         Real ftnw = Real(1.);
         if (qr_ > cmin && qc_ < cmin) {
           Real bin_factor = Real(0.11) * pow(Real(1000.) * qr_, Real(-1.27)) + Real(0.98);
-          bin_factor = fmin_(bin_factor, Real(1.30));
+          bin_factor = fmin_(Real(1.30), bin_factor);
           ftnw = Real(1.) / pow(bin_factor, Real(3.50));
           const Real ftnwmin = r00 * qr_ / Real(P.draimax);
-          if (qr_ <= Real(0.001)) ftnw = fmax_(ftnw, ftnwmin / tnw);
+          if (qr_ <= Real(0.001)) ftnw = fmax_(ftnwmin / tnw, ftnw);
         }
         const Real a_11 = Real(P.ucor) * pow(fmax_(Real(0.), a_1), Real(1.75)) / pow(ftnw, Real(0.75));
         ftns = pow(ftns0, Real(0.75));
         ftng = pow(ftng0, Real(0.75));
         ftnh = pow(ftnh0, Real(0.75));
         fros = pow(fros0, Real(.25));
-        const Real a_22 = Real(P.ucos) * pow(fmax_(Real(0.), a_2), Real(1.75)) / ftns * fros;
-        Real a_33 = Real(P.ucog) * pow(fmax_(Real(0.), a_3), Real(1.75)) / ftng;
-        if (a_3 >= qrog2) a_33 = Real(P.ucog2) * pow(fmax_(Real(0.), a_3), Real(1.75)) / ftng;
+        const Real a_22 = Real(P.ucos) * pow(fmax_(a_2, Real(0.)), Real(1.75)) / ftns * fros;
+        Real a_33 = Real(P.ucog) * pow(fmax_(a_3, Real(0.)), Real(1.75)) / ftng;
+        if (a_3 >= qrog2) a_33 = Real(P.ucog2) * pow(fmax_(a_3, Real(0.)), Real(1.75)) / ftng;
         const Real a_44 = Real(P.ucoh) * pow(fmax_(Real(0.), a_4), Real(1.75)) / ftnh;
         Real dbz;
         if (tair < Real(273.16)) {
@@ -1689,10 +1690,9 @@ struct GodKernel {
           ccn_ref = Real(150);
           gamfac1 = Real(P.gamfac1_water);
           gamfac3 = Real(P.gamfac3_water);
-        } else {  // wrf_error_fatal(' xland is not 1. or 2., run stopped')
-#if defined(CPPWRF_DEVICE_CODE)
-          CPPWRF_TRAP();
-#endif
+        } else {  // wrf_error_fatal(' xland is not 1. or 2., run stopped'): the run stops (fatal_check after the
+                  // launch, run_gsfcgce); the values computed until then are not used
+          raise_fatal(kFatalGodXland);
           ccn_ref = gamfac1 = gamfac3 = Real(0.) / Real(0.);
         }
         const Real lambda =

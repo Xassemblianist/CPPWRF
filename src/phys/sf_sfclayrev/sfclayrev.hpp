@@ -431,9 +431,9 @@ struct SFClayRevKernel {
 
       psih(i, j) = c_min(real(0.9) * gz1oz0(i, j), psih(i, j));
       psim(i, j) = c_min(real(0.9) * gz1oz0(i, j), psim(i, j));
-      psih2 = c_min(psih2, real(0.9) * gz2oz0);
+      psih2 = c_min(real(0.9) * gz2oz0, psih2);
       psim10 = c_min(psim10, real(0.9) * gz10oz0);
-      psih10 = c_min(psih10, real(0.9) * gz10oz0);
+      psih10 = c_min(real(0.9) * gz10oz0, psih10);
       rmol(i, j) = zol(i, j) / za;
     } else if (br(i, j) == real(0.0)) {
       // Class 3: Forced convection
@@ -701,7 +701,7 @@ struct SFClayRevKernel {
     t2(i, j) = th2(i, j) * libm::pow(psfcpa(i, j) / p1000mb, rovcp);
 
     if ((xland(i, j) - real(1.5)) < real(0.0)) {
-      ust(i, j) = c_max(ust(i, j), real(0.001));
+      ust(i, j) = c_max(real(0.001), ust(i, j));
     }
     mol(i, j) = karman * dtg / psit / prt;
     real denomq = psiq;
@@ -727,7 +727,7 @@ struct SFClayRevKernel {
         }
 
         if (isftcflx != 0) {
-          real zw = c_min(libm::pow(ust(i, j) / real(1.06), real(0.3)), real(1.0));
+          real zw = c_min(real(1.0), libm::pow(ust(i, j) / real(1.06), real(0.3)));
           real zn1 = real(0.011) * ust(i, j) * ust(i, j) / g + ozo;
           real zn2 = real(10.0) * libm::exp(real(-9.5) * libm::pow(ust(i, j), real(-0.3333))) +
                      real(0.11) * real(1.5e-5) / c_max(ust(i, j), real(0.01));

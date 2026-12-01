@@ -177,7 +177,7 @@ CPPWRF_HD inline void wsm5_nislfv(const P& c, int km, const Real* den, const Rea
             wa[k] = c.pvtr * rslopeb * denfac[k];
           } else {
             const Real supcol = Real(273.15) - tk[k];
-            const Real n0sfac = c_max(c_min(libm::exp(Real(c.alpha) * supcol), Real(c.n0smax / c.n0s)), Real(1.));
+            const Real n0sfac = c_max(c_min(Real(c.n0smax / c.n0s), libm::exp(Real(c.alpha) * supcol)), Real(1.));
             if (qr[k] <= Real(c.qcrmin)) {
               rslopeb = c.rslopesbmax;
             } else {
@@ -188,7 +188,7 @@ CPPWRF_HD inline void wsm5_nislfv(const P& c, int km, const Real* den, const Rea
           }
         } else {  // slope_snow
           const Real supcol = Real(273.15) - tk[k];
-          const Real n0sfac = c_max(c_min(libm::exp(Real(c.alpha) * supcol), Real(c.n0smax / c.n0s)), Real(1.));
+          const Real n0sfac = c_max(c_min(Real(c.n0smax / c.n0s), libm::exp(Real(c.alpha) * supcol)), Real(1.));
           if (qr[k] <= Real(c.qcrmin)) {
             rslopeb = c.rslopesbmax;
           } else {
@@ -402,7 +402,7 @@ struct Wsm5Kernel {
       // melting of snow
       for (int k = kte - 1; k >= 0; --k) {
         const Real supcol = c.t0c - t[k];
-        n0sfac[k] = c_max(c_min(libm::exp(Real(c.alpha) * supcol), Real(c.n0smax / c.n0s)), Real(1.));
+        n0sfac[k] = c_max(c_min(Real(c.n0smax / c.n0s), libm::exp(Real(c.alpha) * supcol)), Real(1.));
         if (t[k] > c.t0c && qrs2[k] > Real(0.)) {
           const Real xlf = c.xlf0;
           const Real tk = t[k], tsq = tk * sqrt(tk);
@@ -567,7 +567,7 @@ struct Wsm5Kernel {
               psdep[k] = c_max(psdep[k], -qrs2[k] * rdtcld);
               psdep[k] = c_max(c_max(psdep[k], satdt * Real(.5)), supice);
             } else {
-              psdep[k] = c_min(c_min(psdep[k], satdt * Real(.5)), supice);
+              psdep[k] = c_min(c_min(satdt * Real(.5), psdep[k]), supice);
             }
             if (abs(prevp[k] + pidep[k] + psdep[k]) >= abs(satdt)) ifsat = 1;
           }

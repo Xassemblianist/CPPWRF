@@ -337,17 +337,17 @@ struct Wsm3Kernel {
         const Real rqs = c_max(R1, qs1d * rho);
         if (rqc > R1) {
           const Real lamdac = libm::pow(c.pidnc * nc0 / rqc, obmr);
-          rc = c_max(Real(2.51E-6), c_min(Real(1.5) * (Real(1.0) / lamdac), Real(50.E-6)));
+          rc = c_max(c_min(Real(1.5) * (Real(1.0) / lamdac), Real(50.E-6)), Real(2.51E-6));
         }
         if (rqi > R1 && rni > R2) {
           const Real diai = Real(11.9) * sqrt(rqi / nik);
-          ri = c_max(Real(10.01E-6), c_min(Real(0.75) * Real(0.163) * diai, Real(125.E-6)));
+          ri = c_max(c_min(Real(0.75) * Real(0.163) * diai, Real(125.E-6)), Real(10.01E-6));
         }
         if (rqs > R1) {
           const Real supcol = c.t0c - t1d;
           const Real n0sfac = c_max(c_min(libm::exp(Real(c.alpha) * supcol), Real(c.n0smax / c.n0s)), Real(1.));
           const Real lamdas = sqrt(sqrt(c.pidn0s * n0sfac / rqs));
-          rs = c_max(Real(25.E-6), c_min(Real(0.5) * (Real(1.) / lamdas), Real(999.E-6)));
+          rs = c_max(c_min(Real(0.5) * (Real(1.) / lamdas), Real(999.E-6)), Real(25.E-6));
         }
         re_cloud(i, j, k) = c_max(Real(2.49E-6), c_min(rc, Real(50.E-6)));
         re_ice(i, j, k) = c_max(Real(4.99E-6), c_min(ri, Real(125.E-6)));

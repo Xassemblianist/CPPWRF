@@ -145,9 +145,9 @@ struct NoahmpInitKernel {
       for (int ns = 0; ns < nsoil; ++ns) {
         smois(i, j, ns) = real(1.0);
         sh2o(i, j, ns) = real(0.0);
-        tslb(i, j, ns) = CPPWRF_STD_MIN(tslb(i, j, ns), real(263.15));
+        tslb(i, j, ns) = CPPWRF_STD_MIN(real(263.15), tslb(i, j, ns));
       }
-      snow(i, j) = CPPWRF_STD_MAX(snow(i, j), real(10.0));
+      snow(i, j) = CPPWRF_STD_MAX(real(10.0), snow(i, j));
       snowh(i, j) = snow(i, j) * real(0.005);
     } else {
       real bexp = tb.bexp[st];
@@ -163,7 +163,7 @@ struct NoahmpInitKernel {
                             ((tslb(i, j, ns) - t0) / tslb(i, j, ns))),
                            -(real(1.0) / bexp)) *
                       smcmax;
-            fk = CPPWRF_STD_MAX(fk, real(0.02));
+            fk = CPPWRF_STD_MAX(real(0.02), fk);
             sh2o(i, j, ns) = CPPWRF_STD_MIN(fk, smois(i, j, ns));
           } else {
             sh2o(i, j, ns) = smois(i, j, ns);
@@ -233,10 +233,10 @@ struct NoahmpInitKernel {
       if ((lai(i, j) > real(100.0)) || (lai(i, j) < real(0.0))) {
         lai(i, j) = real(0.0);
       }
-      lai(i, j) = CPPWRF_STD_MAX(lai(i, j), real(0.05));
-      xsaixy(i, j) = CPPWRF_STD_MAX(real(0.1) * lai(i, j), real(0.05));
+      lai(i, j) = CPPWRF_STD_MAX(real(0.05), lai(i, j));
+      xsaixy(i, j) = CPPWRF_STD_MAX(real(0.05), real(0.1) * lai(i, j));
       if (urbanpt_flag) {
-        lfmassxy(i, j) = lai(i, j) * real(1000.0) / CPPWRF_STD_MAX(tb.sla[tb.natural], real(1.0));
+        lfmassxy(i, j) = lai(i, j) * real(1000.0) / CPPWRF_STD_MAX(real(1.0), tb.sla[tb.natural]);
       } else {
         lfmassxy(i, j) = lai(i, j) * real(1000.0) / CPPWRF_STD_MAX(tb.sla[vt], real(1.0));
       }

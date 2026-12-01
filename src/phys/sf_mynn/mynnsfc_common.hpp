@@ -145,12 +145,12 @@ CPPWRF_HD inline void li_etal_2010(real& zl, real rib, real zaz0, real z0zt) {
     zl = au11 * alfa * (rib * rib) +
          ((bu11 * beta + bu12) * (alfa * alfa) + (bu21 * beta + bu22) * alfa + (bu31 * (beta * beta) + bu32 * beta + bu33)) * rib;
     zl = c_max(zl, real(-15.));
-    zl = c_min(zl, real(0.));
+    zl = c_min(real(0.), zl);
   } else if (rib > real(0.0) && rib <= real(0.2)) {
     zl = ((aw11 * beta + aw12) * alfa + (aw21 * beta + aw22)) * (rib * rib) +
          ((bw11 * beta + bw12) * alfa + (bw21 * beta + bw22)) * rib;
     zl = c_min(zl, real(4.));
-    zl = c_max(zl, real(0.));
+    zl = c_max(real(0.), zl);
   } else {
     zl = (as11 * alfa + as21) * rib + bs11 * alfa + bs21 * beta + bs22;
     zl = c_min(zl, real(20.));

@@ -41,16 +41,16 @@ CPPWRF_HD inline void ResistanceCanopyStomataBallBerry(NoahmpType& noahmp, int I
   real PhotosynLeafTmp = real(0.0);
   real RadPhotoActAbsTmp = real(0.0);
   if (IndexShade == 0) {
-    RadPhotoActAbsTmp = energy.flux.RadPhotoActAbsSunlit / CPPWRF_STD_MAX(energy.state.VegFrac, real(1.0e-6));
+    RadPhotoActAbsTmp = energy.flux.RadPhotoActAbsSunlit / CPPWRF_STD_MAX(real(1.0e-6), energy.state.VegFrac);
   }
   if (IndexShade == 1) {
-    RadPhotoActAbsTmp = energy.flux.RadPhotoActAbsShade / CPPWRF_STD_MAX(energy.state.VegFrac, real(1.0e-6));
+    RadPhotoActAbsTmp = energy.flux.RadPhotoActAbsShade / CPPWRF_STD_MAX(real(1.0e-6), energy.state.VegFrac);
   }
 
   if (RadPhotoActAbsTmp > real(0.0)) {
     real NitrogenFoliageFac =
-        CPPWRF_STD_MIN(biochem.state.NitrogenConcFoliage / CPPWRF_STD_MAX(MPE, biochem.param.NitrogenConcFoliageMax),
-                 real(1.0));
+        CPPWRF_STD_MIN(real(1.0),
+                 biochem.state.NitrogenConcFoliage / CPPWRF_STD_MAX(MPE, biochem.param.NitrogenConcFoliageMax));
     real TC = energy.state.TemperatureCanopy - ConstFreezePoint;
     real PPF = real(4.6) * RadPhotoActAbsTmp;
     real J = PPF * biochem.param.QuantumEfficiency25C;
@@ -124,10 +124,10 @@ CPPWRF_HD inline void ResistanceCanopyStomataJarvis(NoahmpType& noahmp, int Inde
 
   real RadPhotoActAbsTmp = real(0.0);
   if (IndexShade == 0) {
-    RadPhotoActAbsTmp = energy.flux.RadPhotoActAbsSunlit / CPPWRF_STD_MAX(energy.state.VegFrac, real(1.0e-6));
+    RadPhotoActAbsTmp = energy.flux.RadPhotoActAbsSunlit / CPPWRF_STD_MAX(real(1.0e-6), energy.state.VegFrac);
   }
   if (IndexShade == 1) {
-    RadPhotoActAbsTmp = energy.flux.RadPhotoActAbsShade / CPPWRF_STD_MAX(energy.state.VegFrac, real(1.0e-6));
+    RadPhotoActAbsTmp = energy.flux.RadPhotoActAbsShade / CPPWRF_STD_MAX(real(1.0e-6), energy.state.VegFrac);
   }
 
   real SpecHumidityTmp = real(0.622) * energy.state.PressureVaporCanAir /
@@ -141,15 +141,15 @@ CPPWRF_HD inline void ResistanceCanopyStomataJarvis(NoahmpType& noahmp, int Inde
   real RadFac = real(2.0) * RadPhotoActAbsTmp / energy.param.RadiationStressFac;
   real ResistanceSolar = (RadFac + energy.param.ResistanceStomataMin / energy.param.ResistanceStomataMax) /
                          (real(1.0) + RadFac);
-  ResistanceSolar = CPPWRF_STD_MAX(ResistanceSolar, real(0.0001));
+  ResistanceSolar = CPPWRF_STD_MAX(real(0.0001), ResistanceSolar);
 
   real ResistanceTemp =
       real(1.0) - real(0.0016) * rpow2c(energy.param.AirTempOptimTransp - energy.state.TemperatureCanopy);
-  ResistanceTemp = CPPWRF_STD_MAX(ResistanceTemp, real(0.0001));
+  ResistanceTemp = CPPWRF_STD_MAX(real(0.0001), ResistanceTemp);
 
   real ResistanceVapDef =
       real(1.0) / (real(1.0) + energy.param.VaporPresDeficitFac * CPPWRF_STD_MAX(real(0.0), MixingRatioSat - MixingRatioTmp));
-  ResistanceVapDef = CPPWRF_STD_MAX(ResistanceVapDef, real(0.01));
+  ResistanceVapDef = CPPWRF_STD_MAX(real(0.01), ResistanceVapDef);
 
   real ResistanceStomataTmp =
       energy.param.ResistanceStomataMin /
@@ -199,10 +199,10 @@ CPPWRF_HD inline void ResistanceAboveCanopyMOST(NoahmpType& noahmp,
     if (std::abs(TMP1) <= MPE) TMP1 = MPE;
     energy.state.MoLengthAbvCan = real(-1.0) * cppwrf::powi(energy.state.FrictionVelVeg, 3) / TMP1;
     energy.state.MoStabParaAbvCan =
-        CPPWRF_STD_MIN((energy.state.RefHeightAboveGrd - energy.state.ZeroPlaneDispSfc) / energy.state.MoLengthAbvCan,
-                 real(1.0));
+        CPPWRF_STD_MIN(real(1.0),
+                 (energy.state.RefHeightAboveGrd - energy.state.ZeroPlaneDispSfc) / energy.state.MoLengthAbvCan);
     energy.state.MoStabParaVeg2m =
-        CPPWRF_STD_MIN((real(2.0) + energy.state.RoughLenShCanopy) / energy.state.MoLengthAbvCan, real(1.0));
+        CPPWRF_STD_MIN(real(1.0), (real(2.0) + energy.state.RoughLenShCanopy) / energy.state.MoLengthAbvCan);
   }
 
   if (MOZOLD * energy.state.MoStabParaAbvCan < real(0.0)) MoStabParaSgn = MoStabParaSgn + 1;
@@ -321,7 +321,7 @@ CPPWRF_HD inline void ResistanceAboveCanopyChen97(NoahmpType& noahmp, int Iterat
   real CXCH = EXCM * RDZ;
   real DTHV = energy.state.TemperaturePotRefHeight - energy.state.TemperatureCanopyAir;
 
-  real DU2 = CPPWRF_STD_MAX(energy.state.WindSpdRefHeight * energy.state.WindSpdRefHeight, EPSU2);
+  real DU2 = CPPWRF_STD_MAX(EPSU2, energy.state.WindSpdRefHeight * energy.state.WindSpdRefHeight);
   real BTGH = BTG * HPBL;
   if (IterationInd == 1) {
     if ((BTGH * energy.state.ExchCoeffShAbvCan * DTHV) != real(0.0)) {
@@ -331,8 +331,8 @@ CPPWRF_HD inline void ResistanceAboveCanopyChen97(NoahmpType& noahmp, int Iterat
       energy.state.FrictionVelVertVeg = real(0.0);
     }
     energy.state.FrictionVelVeg =
-        CPPWRF_STD_MAX(std::sqrt(energy.state.ExchCoeffMomAbvCan * std::sqrt(DU2 + energy.state.FrictionVelVertVeg)),
-                 EPSUST);
+        CPPWRF_STD_MAX(EPSUST,
+                 std::sqrt(energy.state.ExchCoeffMomAbvCan * std::sqrt(DU2 + energy.state.FrictionVelVertVeg)));
     energy.state.MoStabParaAbvCan =
         ELFC * energy.state.ExchCoeffShAbvCan * DTHV / cppwrf::powi(energy.state.FrictionVelVeg, 3);
   }
@@ -369,8 +369,8 @@ CPPWRF_HD inline void ResistanceAboveCanopyChen97(NoahmpType& noahmp, int Iterat
       PSHZ = PSPHU(XT);
       SIMH = PSPHU(XLT) - PSHZ + RLOGT;
     } else {
-      ZETALU = CPPWRF_STD_MIN(ZETALU, ZTMAX);
-      ZETALT = CPPWRF_STD_MIN(ZETALT, ZTMAX);
+      ZETALU = CPPWRF_STD_MIN(ZTMAX, ZETALU);
+      ZETALT = CPPWRF_STD_MIN(ZTMAX, ZETALT);
       ZETAU = CPPWRF_STD_MIN(ZETAU, ZTMAX / (ZSLU / ZU));
       ZETAT = CPPWRF_STD_MIN(ZETAT, ZTMAX / (ZSLT / ZT));
       PSMZ = PSPMS(ZETAU);
@@ -395,8 +395,8 @@ CPPWRF_HD inline void ResistanceAboveCanopyChen97(NoahmpType& noahmp, int Iterat
   }
 
   energy.state.FrictionVelVeg =
-      CPPWRF_STD_MAX(std::sqrt(energy.state.ExchCoeffMomAbvCan * std::sqrt(DU2 + energy.state.FrictionVelVertVeg)),
-               EPSUST);
+      CPPWRF_STD_MAX(EPSUST,
+               std::sqrt(energy.state.ExchCoeffMomAbvCan * std::sqrt(DU2 + energy.state.FrictionVelVertVeg)));
 
   ZT = CPPWRF_STD_MAX(real(1.0e-6),
                 rexp(ZILFC * std::sqrt(energy.state.FrictionVelVeg * energy.state.RoughLenMomSfc)) *
@@ -464,10 +464,10 @@ CPPWRF_HD inline void ResistanceBareGroundMOST(NoahmpType& noahmp,
     if (std::abs(TMP1) <= MPE) TMP1 = MPE;
     energy.state.MoLengthBare = real(-1.0) * cppwrf::powi(energy.state.FrictionVelBare, 3) / TMP1;
     energy.state.MoStabParaBare =
-        CPPWRF_STD_MIN((energy.state.RefHeightAboveGrd - energy.state.ZeroPlaneDispGrd) / energy.state.MoLengthBare,
-                 real(1.0));
+        CPPWRF_STD_MIN(real(1.0),
+                 (energy.state.RefHeightAboveGrd - energy.state.ZeroPlaneDispGrd) / energy.state.MoLengthBare);
     energy.state.MoStabParaBare2m =
-        CPPWRF_STD_MIN((real(2.0) + energy.state.RoughLenShBareGrd) / energy.state.MoLengthBare, real(1.0));
+        CPPWRF_STD_MIN(real(1.0), (real(2.0) + energy.state.RoughLenShBareGrd) / energy.state.MoLengthBare);
   }
 
   if (MOZOLD * energy.state.MoStabParaBare < real(0.0)) MoStabParaSgn = MoStabParaSgn + 1;
@@ -587,7 +587,7 @@ CPPWRF_HD inline void ResistanceBareGroundChen97(NoahmpType& noahmp, int IndIter
   real CXCH = EXCM * RDZ;
   real DTHV = energy.state.TemperaturePotRefHeight - energy.state.TemperatureGrdBare;
 
-  real DU2 = CPPWRF_STD_MAX(energy.state.WindSpdRefHeight * energy.state.WindSpdRefHeight, EPSU2);
+  real DU2 = CPPWRF_STD_MAX(EPSU2, energy.state.WindSpdRefHeight * energy.state.WindSpdRefHeight);
   real BTGH = BTG * HPBL;
   if (IndIter == 1) {
     if ((BTGH * energy.state.ExchCoeffShBare * DTHV) != real(0.0)) {
@@ -661,8 +661,8 @@ CPPWRF_HD inline void ResistanceBareGroundChen97(NoahmpType& noahmp, int IndIter
   }
 
   energy.state.FrictionVelBare =
-      CPPWRF_STD_MAX(std::sqrt(energy.state.ExchCoeffMomBare * std::sqrt(DU2 + energy.state.FrictionVelVertBare)),
-               EPSUST);
+      CPPWRF_STD_MAX(EPSUST,
+               std::sqrt(energy.state.ExchCoeffMomBare * std::sqrt(DU2 + energy.state.FrictionVelVertBare)));
 
   ZT = CPPWRF_STD_MAX(real(1.0e-6),
                 rexp(ZILFC * std::sqrt(energy.state.FrictionVelBare * energy.state.RoughLenMomGrd)) *
@@ -730,7 +730,7 @@ CPPWRF_HD inline void SurfaceEnergyFluxVegetated(NoahmpType& noahmp) {
 
   real VegAreaIndTmp = CPPWRF_STD_MIN(real(6.0), energy.state.VegAreaIndEff);
   real LeafAreaIndSunEff = CPPWRF_STD_MIN(real(6.0), energy.state.LeafAreaIndSunlit);
-  real LeafAreaIndShdEff = CPPWRF_STD_MIN(real(6.0), energy.state.LeafAreaIndShade);
+  real LeafAreaIndShdEff = CPPWRF_STD_MIN(energy.state.LeafAreaIndShade, real(6.0));
 
   real TempTmp = TempUnitConv(energy.state.TemperatureGrdVeg);
   real VapPresSatWatTmp = real(0.0);
@@ -1522,7 +1522,7 @@ CPPWRF_HD inline void SoilSnowWaterPhaseChange(NoahmpType& noahmp) {
       WaterPhaseChg(1) = real(0.0);
       EnergyRes(1) = real(0.0);
     }
-    water.flux.MeltGroundSnow = CPPWRF_STD_MAX(real(0.0), SnowWaterPrev - water.state.SnowWaterEquiv) / domain.MainTimeStep;
+    water.flux.MeltGroundSnow = CPPWRF_STD_MAX(SnowWaterPrev - water.state.SnowWaterEquiv, real(0.0)) / domain.MainTimeStep;
     HeatLhTotPhsChg = ConstLatHeatFusion * water.flux.MeltGroundSnow;
     water.state.PondSfcThinSnwMelt = SnowWaterPrev - water.state.SnowWaterEquiv;
   }

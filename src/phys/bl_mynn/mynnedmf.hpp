@@ -26,9 +26,9 @@ CPPWRF_HD inline void moisture_check(int kte, real delt, A_dp dp, A_exner exner,
   constexpr real qvmin = real(1e-20), qcmin = zero, qimin = zero;
   real dqv2 = zero;
   for (int k = kte; k >= 1; --k) {
-    const real dqc2 = c_max(zero, qcmin - qc[k]);
-    const real dqi2 = c_max(zero, qimin - qi[k]);
-    const real dqs2 = c_max(zero, qimin - qs[k]);
+    const real dqc2 = c_max(qcmin - qc[k], zero);
+    const real dqi2 = c_max(qimin - qi[k], zero);
+    const real dqs2 = c_max(qimin - qs[k], zero);
     dqc[k] = dqc[k] + dqc2 / delt;
     dqi[k] = dqi[k] + dqi2 / delt;
     dqs[k] = dqs[k] + dqs2 / delt;
@@ -39,7 +39,7 @@ CPPWRF_HD inline void moisture_check(int kte, real delt, A_dp dp, A_exner exner,
     qs[k] = qs[k] + dqs2;
     qv[k] = qv[k] - dqc2 - dqi2 - dqs2;
     th[k] = th[k] + xlvcp / exner[k] * dqc2 + xlscp / exner[k] * (dqi2 + dqs2);
-    dqv2 = c_max(zero, qvmin - qv[k]);
+    dqv2 = c_max(qvmin - qv[k], zero);
     dqv[k] = dqv[k] + dqv2 / delt;
     qv[k] = qv[k] + dqv2;
     if (k != 1) {
@@ -304,7 +304,7 @@ CPPWRF_HD inline void mynn_tendencies(int kte, real delt, A_dz dz, A_rho rho, A_
       const real t = th_new * exner[k];
       const real qsat = qsat_blend(t, p[k]);
       if (sqc[k] > zero || sqi[k] > zero) {
-        sqv2[k] = c_min(sqw2[k], qsat);
+        sqv2[k] = c_min(qsat, sqw2[k]);
         const real portion_qc = sqc[k] / (sqc[k] + sqi[k]);
         const real portion_qi = sqi[k] / (sqc[k] + sqi[k]);
         const real condensate = c_max(sqw2[k] - qsat, zero);
@@ -576,8 +576,8 @@ CPPWRF_HD inline void mynnedmf_stage_a(Column<K>& c, Work<K>& w, Scalars& sc, co
   flq = flqv + flqc;
   flt = hfx / (c.rho[kts] * cpm) - xlvcp * flqc / c.ex[kts];
   fltv = flt + flqv * p608 * th_sfc;
-  rmol = -karman * gtr * fltv / c_max(ust * ust * ust, real(1.0e-6));
-  rmolh = -karman * gtr * flt / c_max(ust * ust * ust, real(1.0e-6));
+  rmol = -karman * gtr * fltv / c_max(real(1.0e-6), ust * ust * ust);
+  rmolh = -karman * gtr * flt / c_max(real(1.0e-6), ust * ust * ust);
   (void)rmolh;
   zet = p5 * c.dz[kts] * rmol;
   zet = c_max(zet, real(-10.));
