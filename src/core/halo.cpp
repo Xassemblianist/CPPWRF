@@ -95,7 +95,7 @@ struct HaloLineT {  // HaloLine with (tangential, slot) thread order
 
 // Several fields in one launch per direction; field f and level k are folded into the third
 // index (kk = f * nkmax + k). In the y pass the x index is the fastest thread index (coalesced).
-constexpr int kMaxFields = 8;
+constexpr int kMaxFields = 12;
 struct HaloMulti {
   int nf, nkmax;
   real* p[kMaxFields];
@@ -159,14 +159,29 @@ void fill_impl(real* p, const Layout& L, const Grid& g, bool ux, bool vy, Parity
 }  // namespace
 
 // exchanged: the exchange was made already (FillAsync)
-static void fill_many(const std::vector<HaloField>& v, const Grid& g, bool exchanged = false) {
-  if (v.empty()) return;
+static void fill_many(const std::vector<HaloField>& all, const Grid& g, bool exchanged = false) {
+  if (all.empty()) return;
   std::vector<const void*> b;
   if (tile::ctx.patch) {
-    b.reserve(v.size());
-    for (const HaloField& f : v) b.push_back(f.p - f.L.offset);
+    b.reserve(all.size());
+    for (const HaloField& f : all) b.push_back(f.p - f.L.offset);
     if (!exchanged) exchange_bases(b.data(), int(b.size()));
   }
+  // the boundary fill: the fields that are not exchanged only (in their order)
+  std::vector<HaloField> filled;
+  const std::vector<HaloField>* vp = &all;
+  if (std::any_of(all.begin(), all.end(), [](const HaloField& f) { return !f.fill; })) {
+    filled.reserve(all.size());
+    b.clear();
+    for (const HaloField& f : all)
+      if (f.fill) {
+        filled.push_back(f);
+        if (tile::ctx.patch) b.push_back(f.p - f.L.offset);
+      }
+    vp = &filled;
+  }
+  const std::vector<HaloField>& v = *vp;
+  if (v.empty()) return;
   const tile::Whole whole;
   const bool wrap_x = wraps(v[0].L, 0), wrap_y = !g.two_d() && wraps(v[0].L, 1);
   // each field's x pass before its y pass: every x pass, then every y pass (the fields are distinct)

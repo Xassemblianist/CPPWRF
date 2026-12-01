@@ -737,7 +737,7 @@ void ScalarTransport::run_stage(State& s, Tendencies& t, const BaseState& b, int
   if (!mono_n.empty()) update(s, t, b, mono_n, Mode::Mono, rk, dt_rk);
   if (!weno_n.empty()) update(s, t, b, weno_n, Mode::Weno, rk, dt_rk);
   if (!wenopd_n.empty()) update(s, t, b, wenopd_n, Mode::WenoPD, rk, dt_rk);
-  std::vector<Field3*> qs;  // halos of the new scalars, batched (one launch per 8 fields)
+  std::vector<Field3*> qs;  // halos of the new scalars, batched (one launch per 12 fields)
   for (int n = 0; n < ns; ++n) qs.push_back(&s.q_2[n]);
   fill_halos(qs, g);
 }

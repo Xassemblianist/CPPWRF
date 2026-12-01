@@ -818,11 +818,14 @@ void LargeStep::prep(State& s, const BaseState& b, int rk) const {
   // with these parities, then calc_p_rho_phi's p, al) left every halo point of these fields as this fill would write
   // it: the scalar transport and calc_p_rho_phi between them write none of the fields, and a fill of unchanged
   // fields (exchange, then the even / odd boundary copies) rewrites the same values. No exchange round here then.
+  // The stage 1 also fills mu_1 (RK3::step: MU_1 = MU_2, then set_physical_bc2d(mu_1); nothing reads mu_1 in between),
+  // and a specified boundary exchanges mu_2 only (tiles: the neighbours' points; a run without tiles reads them as
+  // they are): one exchange round for all.
   if (rk >= 2) {
-  } else if (!g.specified()) fill_halos({s.u_2, s.v_2, s.w_2, s.t_2, s.ph_2, s.p, s.al, s.mu_2}, g);
-  else {
-    fill_halos({&s.u_2, &s.v_2, &s.w_2, &s.t_2, &s.ph_2, &s.p, &s.al}, g);
-    tile::exchange(s.mu_2);  // tiles: the neighbours' points (a run without tiles reads them as they are)
+  } else if (!g.specified()) {
+    fill_halos({s.u_2, s.v_2, s.w_2, s.t_2, s.ph_2, s.p, s.al, s.mu_2, s.mu_1}, g);
+  } else {
+    fill_halos({s.u_2, s.v_2, s.w_2, s.t_2, s.ph_2, s.p, s.al, HaloField::exchange_only(s.mu_2), s.mu_1}, g);
   }
   VCoef c = VCoef::from(b);
   parallel_for(Range3D{0, g.nx + 1, 0, nyv, 0, 1},

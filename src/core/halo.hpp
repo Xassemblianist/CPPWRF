@@ -31,19 +31,29 @@ struct HaloField {
   Layout L;
   Stagger st;
   Parity px, py;
+  bool fill = true;  // false: exchanged only (exchange_only)
   HaloField(Field3& f, Parity x, Parity y) : p(f.data()), L(f.layout()), st(f.stagger()), px(x), py(y) {}
   HaloField(Field2& f, Parity x, Parity y) : p(f.data()), L(f.layout()), st(f.stagger()), px(x), py(y) {}
   HaloField(Field3& f)  // NOLINT: implicit, as the field itself in a list
       : HaloField(f, f.stagger() == Stagger::U ? Parity::Odd : Parity::Even,
                   f.stagger() == Stagger::V ? Parity::Odd : Parity::Even) {}
   HaloField(Field2& f) : HaloField(f, Parity::Even, Parity::Even) {}  // NOLINT
+  // the exchange only (tile::exchange of the field in the same round): the points the other patches own, no boundary
+  // fill (a run without a decomposition: nothing)
+  template <class F> static HaloField exchange_only(F& f) {
+    HaloField h(f);
+    h.fill = false;
+    return h;
+  }
   // a base-state field (both parities even: WRF set_physical_bc2d / 3d types 'r', 't', 'x', 'y', 'W')
   template <int R>
   explicit HaloField(BaseFieldT<R>& f)
       : p(f.data()), L(f.layout()), st(f.stagger()), px(Parity::Even), py(Parity::Even) {}
 };
-// Several fields of either rank and any parities, one launch per direction for up to 8 fields: the same values
-// as fill_halo of each field in turn (each field's x pass before its y pass; the fields must be distinct).
+// Several fields of either rank and any parities, one launch per direction for up to 12 fields: the same values
+// as fill_halo of each field in turn (each field's x pass before its y pass; the fields must be distinct). The
+// exchange-only fields take part in the exchange (one round for all) and in no boundary fill: the same values as
+// tile::exchange of them before or after the fill of the others.
 void fill_halos(std::initializer_list<HaloField> fs, const Grid& g);
 void fill_halos(const std::vector<HaloField>& fs, const Grid& g);
 

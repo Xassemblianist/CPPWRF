@@ -1038,7 +1038,7 @@ void med_nest_initial(const io::Config& parent_cfg, Model& parent,
 }
 
 namespace {
-// u, v, w, ph, t and the scalars of a domain, batched (one launch per direction for 8 fields; the same values as
+// u, v, w, ph, t and the scalars of a domain, batched (one launch per direction for 12 fields; the same values as
 // filling them one by one)
 void fill_state_halos(dyn::State& st, const Grid& g) {
   std::vector<Field3*> fs{&st.u_2, &st.v_2, &st.w_2, &st.ph_2, &st.t_2};

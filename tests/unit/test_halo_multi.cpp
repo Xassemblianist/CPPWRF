@@ -56,6 +56,25 @@ static void run(int nx, int ny, int nz, BC bx, BC by) {
     bad += host(m1) != host(m2);
     bad += host(n1) != host(n2);
   }
+  {  // more fields than one launch takes (two launches per direction), with an exchanged-only field among them: the
+     // filled ones as one by one, the exchanged-only one untouched (no decomposition: nothing to exchange)
+    std::vector<Field3> r1, r2;
+    r1.reserve(14); r2.reserve(14);
+    const Stagger st[4] = {Stagger::M, Stagger::U, Stagger::V, Stagger::W};
+    for (int q = 0; q < 14; ++q) { r1.emplace_back(g, st[q % 4], "r"); r2.emplace_back(g, st[q % 4], "r"); }
+    Field2 x1(g, Stagger::M, "mu"), x2(g, Stagger::M, "mu");
+    for (int q = 0; q < 14; ++q) { r1[q].fill_host(val); r2[q].fill_host(val); }
+    x1.fill_host(val); x2.fill_host(val);
+    for (Field3& f : r1) fill_halo(f, g);
+    std::vector<HaloField> hv;
+    for (int q = 0; q < 14; ++q) {
+      if (q == 5) hv.push_back(HaloField::exchange_only(x2));
+      hv.emplace_back(r2[q]);
+    }
+    fill_halos(hv, g);
+    for (int q = 0; q < 14; ++q) bad += host(r1[q]) != host(r2[q]);
+    bad += host(x1) != host(x2);
+  }
   if (bx == BC::Specified) {  // flat copy outward (WRF set_physical_bc for specified)
     std::vector<real> hm = host(a1), hu = host(b1);
     const Layout &Lm = a1.layout(), &Lu = b1.layout();
