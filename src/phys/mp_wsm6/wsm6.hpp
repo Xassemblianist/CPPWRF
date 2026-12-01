@@ -4,6 +4,8 @@
 #include <algorithm>
 #include <cassert>
 #include <cmath>
+#include <cstdlib>
+#include <cstring>
 #include <type_traits>
 
 #include "core/backend.hpp"
@@ -2501,9 +2503,16 @@ struct Wsm6StageC {
     }
 };
 
-// the GPU builds: the column stages' lean forms (the same values); CPPWRF_WSM6_LEAN=0 the forms before (A/B). CPU
-// builds: false (wsm6.cpp)
-bool wsm6_lean_on();
+// the GPU builds: the column stages' lean forms (the same values); CPPWRF_WSM6_LEAN=0 the forms before (A/B)
+#if defined(CPPWRF_USE_GPU)
+inline bool wsm6_lean_on() {
+    static const bool on = [] {
+        const char* e = std::getenv("CPPWRF_WSM6_LEAN");
+        return !(e && std::strcmp(e, "0") == 0);
+    }();
+    return on;
+}
+#endif
 
 // Wsm6Kernel over the columns r in stages; work: Wsm6Work<Real>::size(r, nz) values. Lean: the column stages' lean
 // forms
