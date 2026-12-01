@@ -17,6 +17,7 @@ rebuilt from the records (`report`). Nothing here compares model output: the bit
 """
 
 import gzip
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -264,11 +265,50 @@ def markdown(agg, job, probe=None):
     return "\n".join(out) + "\n"
 
 
+def output_sums(rundir):
+    """sha256 of a run's output files (path relative to the run's directory): not logs, run.json / run.ini or timing
+    files; diag.csv without its last column (wall_s)."""
+    sums = {}
+    for f in sorted(Path(rundir).rglob("*")):
+        if not f.is_file() or f.suffix == ".log" or f.name in ("run.json", "run.ini") or f.name.startswith("timing"):
+            continue
+        h = hashlib.sha256()
+        if f.name == "diag.csv":
+            for line in f.read_text(errors="replace").splitlines():
+                h.update((line.rsplit(",", 1)[0] + "\n").encode())
+        else:
+            with f.open("rb") as fh:
+                for block in iter(lambda: fh.read(1 << 20), b""):
+                    h.update(block)
+        sums[str(f.relative_to(rundir))] = h.hexdigest()
+    return sums
+
+
+def identity_lines(records):
+    """Per group: whether every successful run (timed or diagnostic, every build and variant) wrote the same files."""
+    out = []
+    groups = {}
+    for r in records:
+        if r.get("exit") == 0 and r.get("outputs"):
+            groups.setdefault(r["group"], []).append(r)
+    for g, rs in sorted(groups.items()):
+        ref = rs[0]["outputs"]
+        bad = sorted({k for r in rs for k in set(ref) | set(r["outputs"]) if ref.get(k) != r["outputs"].get(k)})
+        out.append(f"| {g} | {len(rs)} | {len(ref)} | {'identical' if not bad else 'DIFFER: ' + ', '.join(bad[:6])} |")
+    return out
+
+
 def write_report(out, job, records):
     agg = aggregate(job, records)
     probe = (out / "probe" / "probe.txt").read_text(errors="replace") if (out / "probe" / "probe.txt").is_file() else None
     (out / "results.json").write_text(json.dumps(agg, indent=1) + "\n")
-    (out / "results.md").write_text(markdown(agg, job, probe))
+    ident = identity_lines(records)
+    text = markdown(agg, job, probe)
+    if ident:
+        text += ("\n## Output identity per group\n\nEvery successful run of a group (every build and variant) against "
+                 "the group's first: sha256 of the output files (diag.csv without wall_s; no logs).\n\n"
+                 "| Group | runs | files | result |\n|---|---|---|---|\n" + "\n".join(ident) + "\n")
+    (out / "results.md").write_text(text)
     return agg
 
 
@@ -633,6 +673,11 @@ def run_one(spec, ctx):
                                 "measures", "estimate")}
     rec.update(exit=rc, wall=round(wall, 3), t0=t0, t1=t1, env=env_add, cool=cool, telemetry=tel,
                parsed=parse_log(text, wall, overlap_rule(spec)))
+    if rc == 0:
+        try:
+            rec["outputs"] = output_sums(rundir)
+        except OSError as e:
+            rec["outputs_error"] = str(e)
     if spec.get("profile") == "nsys" and rc == 0:
         try:
             profile_runs(spec, ctx, argv, env, rundir)

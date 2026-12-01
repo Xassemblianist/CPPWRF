@@ -566,7 +566,10 @@ std::size_t device_work_budget() {
   return std::min(total_b / 8, free_b / 4) / std::size_t(work_share);
 }
 Reducer::Reducer(int max_k) : max_k_(max_k), hpart_(max_k) { dpart_ = static_cast<double*>(dev_alloc(sizeof(double) * max_k)); }
-Reducer::~Reducer() { dev_free(dpart_); }
+Reducer::~Reducer() {
+  dev_free(dpart_);
+  dev_free(dvals_);
+}
 #else
 namespace {
 // Threaded memset/memcpy in contiguous static chunks: the same thread-to-memory mapping as the
