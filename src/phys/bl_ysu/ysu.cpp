@@ -1,8 +1,49 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "phys/bl_ysu/ysu.hpp"
+
+#include <cstdlib>
+
 #include "core/limits.hpp"
 
 namespace cppwrf::phys::ysu {
+
+#if defined(CPPWRF_USE_CUDA) && defined(__CUDACC__)
+namespace {
+// One warp per column (WarpPar), W columns per block, the column arrays in static shared memory (the launch's dynamic
+// shared memory carries the fatal-flag slot, core/backend.hpp). Columns are numbered i fastest within the range.
+template <int ML, int W>
+__global__ void __launch_bounds__(32 * W) k_ysu_warp(YSUKernel k, Range2D r) {
+  __shared__ real sh[W][kYsuArrays * (ML + 1)];
+  const int w = threadIdx.y, lane = threadIdx.x;
+  const long ni = r.i1 - r.i0;
+  const long col = long(blockIdx.x) * W + w;
+  const int j = r.j0 + int(col / ni), i = r.i0 + int(col % ni);
+  if (j >= r.j1) return;  // the whole warp
+  k.compute<ML>(i, j, WarpPar{lane, sh[w]});
+}
+template <int ML, int W> void launch_warp(Range2D r, const YSUKernel& k) {
+  tile::clip(r);
+  if (r.i1 <= r.i0 || r.j1 <= r.j0) return;
+  const long ncol = long(r.i1 - r.i0) * long(r.j1 - r.j0);
+  static thread_local const bool reserved =
+      (detail::reserve_local_memory(reinterpret_cast<const void*>(&k_ysu_warp<ML, W>), "YSU warp"), true);
+  (void)reserved;
+  const bool kt = ktime::on();
+  if (kt) ktime::begin();
+  k_ysu_warp<ML, W><<<unsigned((ncol + W - 1) / W), dim3(32, W, 1), detail::fatal_launch_smem(), gpu_launch_stream()>>>(k, r);
+  gpu_check_launch("ysu warp");
+  if (kt) ktime::end("YSU warp");
+}
+// CPPWRF_YSU_WARP=0: the one-thread-per-column kernel (YSURunner), as before (the same results)
+bool ysu_warp_on() {
+  static const bool on = [] {
+    const char* e = std::getenv("CPPWRF_YSU_WARP");
+    return !(e && *e == '0');
+  }();
+  return on;
+}
+}  // namespace
+#endif
 
 void run_ysu(
     View3<const real> ux,
@@ -76,6 +117,13 @@ void run_ysu(
       dt, nz, f_qc, f_qi, ysu_topdown_pblmix, have_surface_diag,
       cp, g, rovcp, rd, rovg, ep1, ep2, karman, xlv, rv};
 
+#if defined(CPPWRF_USE_CUDA) && defined(__CUDACC__)
+  if (ysu_warp_on()) {
+    if (nz <= 48) launch_warp<48, 2>(range, kernel);
+    else launch_warp<kMaxLevels, 1>(range, kernel);
+    return;
+  }
+#endif
   if (nz <= 48) {
     column_for(range, YSURunner<48>{kernel});
   } else {

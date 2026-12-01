@@ -158,6 +158,37 @@ CPPWRF_HD inline void get_pblh(
   zi = pblh_tke * (static_cast<T>(1.0) - wt) + zi * wt;
 }
 
+// How YSUKernel::compute runs a column. ThreadPar: the whole column on the calling thread, every loop in order (the
+// CPU builds and the HIP / fallback GPU kernel). WarpPar (CUDA): one warp per column, the column arrays in the block's
+// shared memory. A loop whose iterations are independent in WRF (each element written from values computed before the
+// loop) runs its iterations over the lanes; every order-dependent part (the zq sum, the tridiagonal set-ups and solves,
+// the surface flux sums, the update of u10 / v10) runs on lane 0; the scalar code runs on every lane alike (the same
+// values: every lane reads the same data). Each value is computed by the same expression from the same operands in
+// either case. kYsuArrays: the column arrays (MaxLevels + 1 values each).
+constexpr int kYsuArrays = 28;
+struct ThreadPar {
+  static constexpr bool kWarp = false;
+  template <class F> CPPWRF_HD void loop(int k0, int k1, F&& f) const {
+    for (int k = k0; k < k1; ++k) f(k);
+  }
+  template <class F> CPPWRF_HD void serial(F&& f) const { f(); }
+};
+#if defined(CPPWRF_USE_CUDA) && defined(__CUDACC__)
+struct WarpPar {
+  static constexpr bool kWarp = true;
+  int lane;
+  real* shared;  // kYsuArrays * (MaxLevels + 1) values of this warp's column
+  template <class F> __device__ void loop(int k0, int k1, F&& f) const {
+    for (int k = k0 + lane; k < k1; k += 32) f(k);
+    __syncwarp();
+  }
+  template <class F> __device__ void serial(F&& f) const {
+    if (lane == 0) f();
+    __syncwarp();
+  }
+};
+#endif
+
 struct YSUKernel {
   // 3D atmosphere inputs
   View3<const real> ux;
@@ -231,8 +262,8 @@ struct YSUKernel {
 
   CPPWRF_HD void operator()(int i, int j) const { compute<kMaxLevels>(i, j); }
 
-  template <int MaxLevels = kMaxLevels>
-  CPPWRF_HD void compute(int i, int j) const {
+  template <int MaxLevels = kMaxLevels, class P = ThreadPar>
+  CPPWRF_HD void compute(int i, int j, const P& par = P{}) const {
     using std::abs;
     using std::exp;
     using std::pow;
@@ -278,50 +309,52 @@ struct YSUKernel {
     const real dt2 = real(2.0) * dtstep;
     const real rdt = real(1.0) / dt2;
 
-    // Local column scratch arrays
-    real zq[MaxLevels + 1];
-    real za[MaxLevels];
-    real dzq[MaxLevels];
-    real del[MaxLevels];
-    real dza[MaxLevels];
-    real rhox2[MaxLevels];
-
-    real thx[MaxLevels];
-    real thvx[MaxLevels];
-    real thlix[MaxLevels];
-    real qcxl[MaxLevels];
-    real qixl[MaxLevels];
-
-    real xkzm[MaxLevels];
-    real xkzh[MaxLevels];
-    real xkzq[MaxLevels];
-    real xkzml[MaxLevels];
-    real xkzhl[MaxLevels];
-
-    real zfacent[MaxLevels];
-    real entfac[MaxLevels];
-
-    real au[MaxLevels];
-    real al[MaxLevels];
-    real ad[MaxLevels];
-    real f1[MaxLevels];
-    real f2[MaxLevels];
-    real r1[MaxLevels];
-    real r2[MaxLevels];
-    real cu[MaxLevels];
-    real ad1[MaxLevels];
-
-    real tke_ysu[MaxLevels];
+    // Local column scratch arrays: kYsuArrays of MaxLevels + 1 values, on the thread (ThreadPar) or in the warp's
+    // shared memory (WarpPar)
+    constexpr int ML1 = MaxLevels + 1;
+    real local_buf[P::kWarp ? 1 : kYsuArrays * ML1];
+    real* const buf = [&]() -> real* {
+      if constexpr (P::kWarp) return par.shared;
+      else return local_buf;
+    }();
+    real* const zq = buf + 0 * ML1;
+    real* const za = buf + 1 * ML1;
+    real* const dzq = buf + 2 * ML1;
+    real* const del = buf + 3 * ML1;
+    real* const dza = buf + 4 * ML1;
+    real* const rhox2 = buf + 5 * ML1;
+    real* const thx = buf + 6 * ML1;
+    real* const thvx = buf + 7 * ML1;
+    real* const thlix = buf + 8 * ML1;
+    real* const qcxl = buf + 9 * ML1;
+    real* const qixl = buf + 10 * ML1;
+    real* const xkzm = buf + 11 * ML1;
+    real* const xkzh = buf + 12 * ML1;
+    real* const xkzq = buf + 13 * ML1;
+    real* const xkzml = buf + 14 * ML1;
+    real* const xkzhl = buf + 15 * ML1;
+    real* const zfacent = buf + 16 * ML1;
+    real* const entfac = buf + 17 * ML1;
+    real* const au = buf + 18 * ML1;
+    real* const al = buf + 19 * ML1;
+    real* const ad = buf + 20 * ML1;
+    real* const f1 = buf + 21 * ML1;
+    real* const f2 = buf + 22 * ML1;
+    real* const r1 = buf + 23 * ML1;
+    real* const r2 = buf + 24 * ML1;
+    real* const cu = buf + 25 * ML1;
+    real* const ad1 = buf + 26 * ML1;
+    real* const tke_ysu = buf + 27 * ML1;
 
     // Hydrometeor flags (WRF lines 390-416)
-    for (int k = 0; k < nz; ++k) {
+    par.loop(0, nz, [&](int k) {
       qcxl[k] = f_qc ? qcx(i, j, k) : real(0.0);
       qixl[k] = f_qi ? qix(i, j, k) : real(0.0);
       thx[k] = tx(i, j, k) / pi2d(i, j, k);
       thlix[k] = (tx(i, j, k) - xlv * qcxl[k] / cp - real(2.834e6) * qixl[k] / cp) / pi2d(i, j, k);
       real tvcon = real(1.0) + ep1 * qvx(i, j, k);
       thvx[k] = thx[k] * tvcon;
-    }
+    });
 
     real uoxl = uox.p ? uox(i, j) : real(0.0);
     real voxl = vox.p ? vox(i, j) : real(0.0);
@@ -331,23 +364,22 @@ struct YSUKernel {
     real govrth = g / thx[0];
 
     // Height of levels (WRF lines 507-535)
-    zq[0] = real(0.0);
-    for (int k = 0; k < nz; ++k) {
-      zq[k + 1] = dz8w2d(i, j, k) + zq[k];
+    par.serial([&] {  // the running sum, in order
+      zq[0] = real(0.0);
+      for (int k = 0; k < nz; ++k) zq[k + 1] = dz8w2d(i, j, k) + zq[k];
+    });
+    par.loop(0, nz, [&](int k) {
       real tvcon = real(1.0) + ep1 * qvx(i, j, k);
       rhox2[k] = p2d(i, j, k) / (rd * tx(i, j, k) * tvcon);
       za[k] = real(0.5) * (zq[k] + zq[k + 1]);
       dzq[k] = zq[k + 1] - zq[k];
       del[k] = p2di(i, j, k) - p2di(i, j, k + 1);
-    }
+    });
 
-    dza[0] = za[0];
-    for (int k = 1; k < nz; ++k) {
-      dza[k] = za[k] - za[k - 1];
-    }
+    par.loop(0, nz, [&](int k) { dza[k] = k == 0 ? za[0] : za[k] - za[k - 1]; });
 
     // Initialize exchange coefficients and scratch arrays (WRF lines 538-592)
-    for (int k = 0; k < nz; ++k) {
+    par.loop(0, nz, [&](int k) {
       exch_hx(i, j, k) = real(0.0);
       exch_mx(i, j, k) = real(0.0);
       xkzh[k] = real(0.0);
@@ -355,7 +387,7 @@ struct YSUKernel {
       xkzm[k] = real(0.0);
       xkzml[k] = real(0.0);
       xkzq[k] = real(0.0);
-    }
+    });
 
     real wspd1 = sqrt((ux(i, j, 0) - uoxl) * (ux(i, j, 0) - uoxl) + (vx(i, j, 0) - voxl) * (vx(i, j, 0) - voxl)) + real(1.e-9);
 
@@ -663,17 +695,17 @@ struct YSUKernel {
     }
 
     // Entrainment factor entfac (WRF lines 927-935)
-    for (int k = 0; k < nz; ++k) {
+    par.loop(0, nz, [&](int k) {
       if (pblflg && k >= kpbl) {
         real ratio = (zq[k + 1] - hpbl(i, j)) / delta(i, j);
         entfac[k] = ratio * ratio;
       } else {
         entfac[k] = real(1.e30);
       }
-    }
+    });
 
     // Diffusion coefficients below PBL (WRF lines 939-979)
-    for (int k = 0; k < nz; ++k) {
+    par.loop(0, nz, [&](int k) {
       if (k < kpbl) {
         real zfac_k = c_min(c_max(real(1.0) - (zq[k + 1] - zl1) / (hpbl(i, j) - zl1), zfmin), real(1.0));
         zfacent[k] = libm::pow(real(1.0) - zfac_k, real(3.0));
@@ -719,10 +751,10 @@ struct YSUKernel {
         xkzh[k] = c_min(xkzh[k], xkzmax);
         xkzq[k] = c_min(xkzq[k], xkzmax);
       }
-    }
+    });
 
     // Diffusion coefficients in free atmosphere over PBL (WRF lines 983-1029)
-    for (int k = 0; k < nz - 1; ++k) {
+    par.loop(0, nz - 1, [&](int k) {
       if (k >= kpbl) {
         real du = ux(i, j, k + 1) - ux(i, j, k);
         real dv = vx(i, j, k + 1) - vx(i, j, k);
@@ -765,18 +797,19 @@ struct YSUKernel {
         xkzml[k] = xkzm[k];
         xkzhl[k] = xkzh[k];
       }
-    }
+    });
 
     // =========================================================================
     // Heat tridiagonal system (WRF lines 1033-1112)
     // =========================================================================
-    for (int k = 0; k < nz; ++k) {
+    par.loop(0, nz, [&](int k) {
       au[k] = real(0.0);
       al[k] = real(0.0);
       ad[k] = real(0.0);
       f1[k] = real(0.0);
-    }
+    });
 
+    par.serial([&] {  // f1 and ad of level k + 1 are set at k and changed at k + 1: in order
     ad[0] = real(1.0);
     f1[0] = thx[0] - real(300.0) + hfx(i, j) / cont / del[0] * dt2;
 
@@ -809,39 +842,46 @@ struct YSUKernel {
       ad[k + 1] = real(1.0) - al[k];
       exch_hx(i, j, k + 1) = xkzh[k];
     }
+    });
 
-    for (int k = 0; k < nz; ++k) {
+    par.loop(0, nz, [&](int k) {
       cu[k] = au[k];
       r1[k] = f1[k];
-    }
+    });
 
-    tridin_ysu(al, ad, cu, r1, au, f1, nz);
+    par.serial([&] { tridin_ysu(al, ad, cu, r1, au, f1, nz); });
 
     // bl_ysu.F90 (NEED_B4B_DURING_CCPP_TESTING == 1): ttend = (f1-thx+300)*rdt*pi2d is a
     // temperature tendency; the module_bl_ysu.F wrapper divides it by pi3d again for RTHBLTEN.
-    for (int k = nz - 1; k >= 0; --k) {
+    par.loop(0, nz, [&](int k) {
       real ttend = (f1[k] - thx[k] + real(300.0)) * rdt * pi2d(i, j, k);
       ttnp(i, j, k) = ttend / pi2d(i, j, k);
-      if (have_surface_diag) {
-        dtsfc(i, j) = dtsfc(i, j) + ttend * cont * del[k] / pi2d(i, j, k);
-      }
+    });
+    if (have_surface_diag) {
+      par.serial([&] {  // the column sum, from the top down
+        for (int k = nz - 1; k >= 0; --k) {
+          real ttend = (f1[k] - thx[k] + real(300.0)) * rdt * pi2d(i, j, k);
+          dtsfc(i, j) = dtsfc(i, j) + ttend * cont * del[k] / pi2d(i, j, k);
+        }
+      });
     }
 
     // =========================================================================
     // Moisture tridiagonal systems (WRF lines 1115-1239)
     // =========================================================================
-    for (int k = 0; k < nz - 1; ++k) {
+    par.loop(0, nz - 1, [&](int k) {
       if (k >= kpbl) xkzq[k] = xkzh[k];
-    }
+    });
 
-    for (int k = 0; k < nz; ++k) {
+    par.loop(0, nz, [&](int k) {
       au[k] = real(0.0);
       al[k] = real(0.0);
       ad[k] = real(0.0);
       f1[k] = real(0.0);
       r1[k] = real(0.0);
-    }
+    });
 
+    par.serial([&] {
     ad[0] = real(1.0);
     f1[0] = qvx(i, j, 0) + qfx(i, j) * g / del[0] * dt2;
 
@@ -873,59 +913,58 @@ struct YSUKernel {
       ad[k] = ad[k] - au[k];
       ad[k + 1] = real(1.0) - al[k];
     }
+    });
 
-    for (int k = 0; k < nz; ++k) {
+    par.loop(0, nz, [&](int k) {
       ad1[k] = ad[k];
       cu[k] = au[k];
       r1[k] = f1[k];
-    }
+    });
 
-    tridin_ysu(al, ad1, cu, r1, au, f1, nz);
+    par.serial([&] { tridin_ysu(al, ad1, cu, r1, au, f1, nz); });
 
-    for (int k = nz - 1; k >= 0; --k) {
-      real qtend = (f1[k] - qvx(i, j, k)) * rdt;
-      qvtnp(i, j, k) = qtend;
-      if (have_surface_diag) {
-        dqsfc(i, j) = dqsfc(i, j) + qtend * conq * del[k];
-      }
+    par.loop(0, nz, [&](int k) { qvtnp(i, j, k) = (f1[k] - qvx(i, j, k)) * rdt; });
+    if (have_surface_diag) {
+      par.serial([&] {
+        for (int k = nz - 1; k >= 0; --k) {
+          real qtend = (f1[k] - qvx(i, j, k)) * rdt;
+          dqsfc(i, j) = dqsfc(i, j) + qtend * conq * del[k];
+        }
+      });
     }
 
     // Cloud water (qc)
     if (f_qc) {
-      for (int k = 0; k < nz; ++k) {
+      par.loop(0, nz, [&](int k) {
         f1[k] = qcxl[k];
         r1[k] = f1[k];
-      }
-      tridin_ysu(al, ad, cu, r1, au, f1, nz);
-      for (int k = nz - 1; k >= 0; --k) {
-        qctnp(i, j, k) = (f1[k] - qcxl[k]) * rdt;
-      }
+      });
+      par.serial([&] { tridin_ysu(al, ad, cu, r1, au, f1, nz); });
+      par.loop(0, nz, [&](int k) { qctnp(i, j, k) = (f1[k] - qcxl[k]) * rdt; });
     }
 
     // Cloud ice (qi)
     if (f_qi) {
-      for (int k = 0; k < nz; ++k) {
+      par.loop(0, nz, [&](int k) {
         f1[k] = qixl[k];
         r1[k] = f1[k];
-      }
-      tridin_ysu(al, ad, cu, r1, au, f1, nz);
-      for (int k = nz - 1; k >= 0; --k) {
-        qitnp(i, j, k) = (f1[k] - qixl[k]) * rdt;
-      }
+      });
+      par.serial([&] { tridin_ysu(al, ad, cu, r1, au, f1, nz); });
+      par.loop(0, nz, [&](int k) { qitnp(i, j, k) = (f1[k] - qixl[k]) * rdt; });
     }
 
     // =========================================================================
     // Momentum tridiagonal system (WRF lines 1243-1408)
     // =========================================================================
-    for (int k = 0; k < nz; ++k) {
+    par.loop(0, nz, [&](int k) {
       au[k] = real(0.0);
       al[k] = real(0.0);
       ad[k] = real(0.0);
       f1[k] = real(0.0);
       f2[k] = real(0.0);
-    }
+    });
 
-    for (int k = 0; k < nz - 1; ++k) {
+    par.loop(0, nz - 1, [&](int k) {
       const real du = ux(i, j, k + 1) - ux(i, j, k), dv = vx(i, j, k + 1) - vx(i, j, k);
       real term_u = -hgamu / hpbl(i, j) + du / dza[k + 1];
       real term_v = -hgamv / hpbl(i, j) + dv / dza[k + 1];
@@ -948,8 +987,8 @@ struct YSUKernel {
       } else {
         tke_ysu[k] = libm::pow(tke_val, real(0.66));
       }
-    }
-    tke_ysu[nz - 1] = real(0.0);
+    });
+    par.serial([&] { tke_ysu[nz - 1] = real(0.0); });
 
     real pblh_ysu = real(0.0);
     get_pblh(nz, pblh_ysu, thvx, tke_ysu, zq, dzq, xland(i, j));
@@ -967,6 +1006,7 @@ struct YSUKernel {
     // module_bl_ysu.F always passes ctopo and ctopo2 (present() is true in bl_ysu_run)
     real vconvnew = real(0.9) * vconvfx + real(1.5) * (c_max((pblh_ysu - real(500.0)) / real(1000.0), real(0.0)));
     real vconvlim = c_min(vconvnew, real(1.0));
+    par.serial([&] {
     ad[0] = real(1.0) + fric * vconvlim + ctopo(i, j) * fric * (real(1.0) - vconvlim);
 
     f1[0] = ux(i, j, 0) + uoxl * (ust(i, j) * ust(i, j)) * rhox * g / del[0] * dt2 / wspd1 * (wspd_ratio * wspd_ratio);
@@ -1006,31 +1046,34 @@ struct YSUKernel {
       ad[k + 1] = real(1.0) - al[k];
       exch_mx(i, j, k + 1) = xkzm[k];
     }
+    });
 
-    for (int k = 0; k < nz; ++k) {
+    par.loop(0, nz, [&](int k) {
       ad1[k] = ad[k];
       cu[k] = au[k];
       r1[k] = f1[k];
       r2[k] = f2[k];
-    }
+    });
 
-    tridi2n(al, ad, ad1, cu, r1, r2, au, f1, f2, nz);
+    par.serial([&] { tridi2n(al, ad, ad1, cu, r1, r2, au, f1, f2, nz); });
 
-    for (int k = nz - 1; k >= 0; --k) {
-      real utend = (f1[k] - ux(i, j, k)) * rdt;
-      real vtend = (f2[k] - vx(i, j, k)) * rdt;
-      utnp(i, j, k) = utend;
-      vtnp(i, j, k) = vtend;
+    par.loop(0, nz, [&](int k) {
+      utnp(i, j, k) = (f1[k] - ux(i, j, k)) * rdt;
+      vtnp(i, j, k) = (f2[k] - vx(i, j, k)) * rdt;
+    });
+    par.serial([&] {  // the column sums from the top down; u10, v10 read before they are written (every lane)
       if (have_surface_diag) {
-        dusfc(i, j) = dusfc(i, j) + utend * conwrc * del[k];
-        dvsfc(i, j) = dvsfc(i, j) + vtend * conwrc * del[k];
+        for (int k = nz - 1; k >= 0; --k) {
+          real utend = (f1[k] - ux(i, j, k)) * rdt;
+          real vtend = (f2[k] - vx(i, j, k)) * rdt;
+          dusfc(i, j) = dusfc(i, j) + utend * conwrc * del[k];
+          dvsfc(i, j) = dvsfc(i, j) + vtend * conwrc * del[k];
+        }
       }
-    }
-
-    u10(i, j) = ctopo2(i, j) * u10(i, j) + (real(1.0) - ctopo2(i, j)) * ux(i, j, 0);
-    v10(i, j) = ctopo2(i, j) * v10(i, j) + (real(1.0) - ctopo2(i, j)) * vx(i, j, 0);
-
-    kpbl1d(i, j) = kpbl + 1;  // Fortran 1-based index
+      u10(i, j) = ctopo2(i, j) * u10(i, j) + (real(1.0) - ctopo2(i, j)) * ux(i, j, 0);
+      v10(i, j) = ctopo2(i, j) * v10(i, j) + (real(1.0) - ctopo2(i, j)) * vx(i, j, 0);
+      kpbl1d(i, j) = kpbl + 1;  // Fortran 1-based index
+    });
   }
 };
 
