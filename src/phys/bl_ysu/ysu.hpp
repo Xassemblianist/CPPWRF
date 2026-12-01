@@ -163,7 +163,8 @@ CPPWRF_HD inline void get_pblh(
 // shared memory. A loop whose iterations are independent in WRF (each element written from values computed before the
 // loop) runs its iterations over the lanes; every order-dependent part (the zq sum, the tridiagonal set-ups and solves,
 // the surface flux sums, the update of u10 / v10) runs on lane 0; the scalar code runs on every lane alike (the same
-// values: every lane reads the same data). Each value is computed by the same expression from the same operands in
+// values: every lane reads the same data) and keeps its results in lane-local scalars (hpbl, delta, wstar): every store
+// to a 2D output (the surface sums, hpbl, delta, wstar, u10, v10, kpbl) is made by lane 0 inside serial. Each value is computed by the same expression from the same operands in
 // either case. kYsuArrays: the column arrays (MaxLevels + 1 values each).
 constexpr int kYsuArrays = 28;
 struct ThreadPar {
@@ -398,21 +399,23 @@ struct YSUKernel {
     real vfxpbl = real(0.0);
     real hgamu = real(0.0);
     real hgamv = real(0.0);
-    delta(i, j) = real(0.0);
+    real delta_c = real(0.0);  // delta, hpbl, wstar: on every lane, stored once at the end (lane 0)
     real wstar3_2 = real(0.0);
 
     if (have_surface_diag) {
-      dusfc(i, j) = real(0.0);
-      dvsfc(i, j) = real(0.0);
-      dtsfc(i, j) = real(0.0);
-      dqsfc(i, j) = real(0.0);
+      par.serial([&] {
+        dusfc(i, j) = real(0.0);
+        dvsfc(i, j) = real(0.0);
+        dtsfc(i, j) = real(0.0);
+        dqsfc(i, j) = real(0.0);
+      });
     }
 
     real hgamt = real(0.0);
     real hgamq = real(0.0);
     real wscale = real(0.0);
     int kpbl = 0;  // 0-based in C++ (Fortran kpbl = 1)
-    hpbl(i, j) = zq[0];
+    real hpbl_c = zq[0];
     real zl1 = za[0];
     real thermal = thvx[0];
     real thermalli = thlix[0];
@@ -445,8 +448,8 @@ struct YSUKernel {
     } else {
       brint = (brcr - brdn) / (brup - brdn);
     }
-    hpbl(i, j) = za[kpbl - 1] + brint * (za[kpbl] - za[kpbl - 1]);
-    if (hpbl(i, j) < zq[1]) kpbl = 0;
+    hpbl_c = za[kpbl - 1] + brint * (za[kpbl] - za[kpbl - 1]);
+    if (hpbl_c < zq[1]) kpbl = 0;
     if (kpbl <= 0) pblflg = false;
 
     // Similarity functions and scales (WRF lines 650-679)
@@ -458,18 +461,18 @@ struct YSUKernel {
     } else {
       zol1 = c_max(zol1, zfmin);
     }
-    real hol1 = zol1 * hpbl(i, j) / zl1 * sfcfrac;
-    real phim, phih, wstar3;
+    real hol1 = zol1 * hpbl_c / zl1 * sfcfrac;
+    real phim, phih, wstar3, wstar_c;
     if (sfcflg) {
       phim = libm::pow(real(1.0) - aphi16 * hol1, real(-1.0 / 4.0));
       phih = libm::pow(real(1.0) - aphi16 * hol1, real(-1.0 / 2.0));
       real bfx0 = c_max(sflux, real(0.0));
-      wstar3 = govrth * bfx0 * hpbl(i, j);
-      wstar(i, j) = libm::pow(wstar3, h1);
+      wstar3 = govrth * bfx0 * hpbl_c;
+      wstar_c = libm::pow(wstar3, h1);
     } else {
       phim = real(1.0) + aphi5 * hol1;
       phih = phim;
-      wstar(i, j) = real(0.0);
+      wstar_c = real(0.0);
       wstar3 = real(0.0);
     }
     real ust3 = libm::pow(ust(i, j), real(3.0));
@@ -483,8 +486,8 @@ struct YSUKernel {
       hgamt = c_min(gamfac * hfx(i, j) / cp, gamcrt);
       hgamq = c_min(gamfac * qfx(i, j), gamcrq);
       real vpert = (hgamt + ep1 * thx[0] * hgamq) / bfac * afac;
-      thermal = thermal + c_max(vpert, real(0.0)) * c_min(za[0] / (sfcfrac * hpbl(i, j)), real(1.0));
-      thermalli = thermalli + c_max(vpert, real(0.0)) * c_min(za[0] / (sfcfrac * hpbl(i, j)), real(1.0));
+      thermal = thermal + c_max(vpert, real(0.0)) * c_min(za[0] / (sfcfrac * hpbl_c), real(1.0));
+      thermalli = thermalli + c_max(vpert, real(0.0)) * c_min(za[0] / (sfcfrac * hpbl_c), real(1.0));
       hgamt = c_max(hgamt, real(0.0));
       hgamq = c_max(hgamq, real(0.0));
       brint = real(-15.9) * ust(i, j) * ust(i, j) / wspd(i, j) * wstar3 / libm::pow(wscale, real(4.0));
@@ -497,7 +500,7 @@ struct YSUKernel {
     // Enhance PBL height by considering thermal (WRF lines 703-729)
     if (pblflg) {
       kpbl = 0;
-      hpbl(i, j) = zq[0];
+      hpbl_c = zq[0];
       stable = false;
       brup = br(i, j);
       brcr = brcr_ub;
@@ -546,13 +549,13 @@ struct YSUKernel {
       // kpbl = 0 (the first unstable level of the theta-li loop is its last, kte-1): WRF reads za(i, 0), below
       // its kts:kte array; the ground (0) instead, which gives hpbl < zq(2) and kpbl = 0 as below
       const real za_below = kpbl > 0 ? za[kpbl - 1] : real(0.0);
-      hpbl(i, j) = za_below + brint * (za[kpbl] - za_below);
-      if (hpbl(i, j) < zq[1]) kpbl = 0;
+      hpbl_c = za_below + brint * (za[kpbl] - za_below);
+      if (hpbl_c < zq[1]) kpbl = 0;
       if (kpbl <= 0) pblflg = false;
     }
 
     // Stable boundary layer (WRF lines 772-826)
-    if (!sfcflg && hpbl(i, j) < zq[1]) {
+    if (!sfcflg && hpbl_c < zq[1]) {
       brup = br(i, j);
       stable = false;
     } else {
@@ -583,7 +586,7 @@ struct YSUKernel {
         }
       }
 
-      if (!sfcflg && hpbl(i, j) < zq[1]) {
+      if (!sfcflg && hpbl_c < zq[1]) {
         if (brdn >= brcr) {
           brint = real(0.0);
         } else if (brup <= brcr) {
@@ -591,8 +594,8 @@ struct YSUKernel {
         } else {
           brint = (brcr - brdn) / (brup - brdn);
         }
-        hpbl(i, j) = za[kpbl - 1] + brint * (za[kpbl] - za[kpbl - 1]);
-        if (hpbl(i, j) < zq[1]) kpbl = 0;
+        hpbl_c = za[kpbl - 1] + brint * (za[kpbl] - za[kpbl - 1]);
+        if (hpbl_c < zq[1]) kpbl = 0;
         if (kpbl <= 0) pblflg = false;
       }
     }
@@ -607,7 +610,7 @@ struct YSUKernel {
       int k = kpbl - 1;
       real wm3 = wstar3 + real(5.0) * ust3;
       wm2 = libm::pow(wm3, h2);
-      bfxpbl = real(-0.15) * thvx[0] / g * wm3 / hpbl(i, j);
+      bfxpbl = real(-0.15) * thvx[0] / g * wm3 / hpbl_c;
       dthvx = c_max(thvx[k + 1] - thvx[k], tmin);
       we = c_max(bfxpbl / dthvx, -sqrt(wm2));
 
@@ -637,20 +640,20 @@ struct YSUKernel {
           radsum = c_max(radsum, real(0.0));
 
           real bfx0 = c_max(sflux, real(0.0));
-          wm3 = (govrth * bfx0 * hpbl(i, j)) + real(5.0) * ust3;
+          wm3 = (govrth * bfx0 * hpbl_c) + real(5.0) * ust3;
           wm2 = libm::pow(wm3, h2);
-          bfxpbl = real(-0.15) * thvx[0] / g * wm3 / hpbl(i, j);
+          bfxpbl = real(-0.15) * thvx[0] / g * wm3 / hpbl_c;
           dthvx = c_max(thvx[k + 1] - thvx[k], tmin);
           we = c_max(bfxpbl / dthvx, -sqrt(wm2));
 
           bfx0 = c_max(radsum / rhox2[k] / cp, real(0.0));
-          wm3 = (g / thvx[k] * bfx0 * hpbl(i, j));
+          wm3 = (g / thvx[k] * bfx0 * hpbl_c);
           wm2 = wm2 + libm::pow(wm3, h2);
           bfxpbl = -ent_eff * bfx0;
           dthvx = c_max(thvx[k + 1] - thvx[k], real(0.1));
           we = we + c_max(bfxpbl / dthvx, -sqrt(libm::pow(wm3, h2)));
 
-          wstar3_2 = (g / thvx[k] * bfx0 * hpbl(i, j));
+          wstar3_2 = (g / thvx[k] * bfx0 * hpbl_c);
           wscale = libm::pow(ust3 + phifac * karman * (wstar3 + wstar3_2) * real(0.5), h1);
           wscale = c_min(wscale, ust(i, j) * aphi16);
           wscale = c_max(wscale, ust(i, j) / aphi5);
@@ -690,14 +693,14 @@ struct YSUKernel {
         vfxpbl = real(0.0);
       }
 
-      real delb = govrth * d3 * hpbl(i, j);
-      delta(i, j) = c_min(d1 * hpbl(i, j) + d2 * wm2 / delb, real(100.0));
+      real delb = govrth * d3 * hpbl_c;
+      delta_c = c_min(d1 * hpbl_c + d2 * wm2 / delb, real(100.0));
     }
 
     // Entrainment factor entfac (WRF lines 927-935)
     par.loop(0, nz, [&](int k) {
       if (pblflg && k >= kpbl) {
-        real ratio = (zq[k + 1] - hpbl(i, j)) / delta(i, j);
+        real ratio = (zq[k + 1] - hpbl_c) / delta_c;
         entfac[k] = ratio * ratio;
       } else {
         entfac[k] = real(1.e30);
@@ -707,7 +710,7 @@ struct YSUKernel {
     // Diffusion coefficients below PBL (WRF lines 939-979)
     par.loop(0, nz, [&](int k) {
       if (k < kpbl) {
-        real zfac_k = c_min(c_max(real(1.0) - (zq[k + 1] - zl1) / (hpbl(i, j) - zl1), zfmin), real(1.0));
+        real zfac_k = c_min(c_max(real(1.0) - (zq[k + 1] - zl1) / (hpbl_c - zl1), zfmin), real(1.0));
         zfacent[k] = libm::pow(real(1.0) - zfac_k, real(3.0));
         real wscalek_k = libm::pow(ust3 + phifac * karman * wstar3 * (real(1.0) - zfac_k), h1);
         real wscalek2_k = libm::pow(phifac * karman * wstar3_2 * zfac_k, h1);
@@ -716,8 +719,8 @@ struct YSUKernel {
         if (sfcflg) {
           prfac = conpr;
           prfac2 = real(15.9) * (wstar3 + wstar3_2) / ust3 / (real(1.0) + real(4.0) * karman * (wstar3 + wstar3_2) / ust3);
-          real term = c_max(zq[k + 1] - sfcfrac * hpbl(i, j), real(0.0));
-          prnumfac = -(real(3.0) * (term * term) / (hpbl(i, j) * hpbl(i, j)));  // -3.*x**2./hpbl**2.
+          real term = c_max(zq[k + 1] - sfcfrac * hpbl_c, real(0.0));
+          prnumfac = -(real(3.0) * (term * term) / (hpbl_c * hpbl_c));  // -3.*x**2./hpbl**2.
         } else {
           prfac = real(0.0);
           prfac2 = real(0.0);
@@ -733,7 +736,7 @@ struct YSUKernel {
         // pow(x, 2.0) into x * x, which the CUDA FP64 build computes too (rpow2c; device code has no constant folding)
         static_assert(pfac == real(2.0));
         xkzm[k] = wscalek_k * karman * zq[k + 1] * rpow2c(zfac_k) +
-                  wscalek2_k * karman * (hpbl(i, j) - zq[k + 1]) * rpow2c(real(1.0) - zfac_k);
+                  wscalek2_k * karman * (hpbl_c - zq[k + 1]) * rpow2c(real(1.0) - zfac_k);
 
         if (k == kpbl - 1 && cloudflg && we < real(0.0)) {
           xkzm[k] = real(0.0);
@@ -821,7 +824,7 @@ struct YSUKernel {
       real tem1 = dsig * xkzh[k] * rdz;
 
       if (pblflg && k < kpbl) {
-        real dsdzt = tem1 * (-hgamt / hpbl(i, j) - hfxpbl * zfacent[k] / xkzh[k]);
+        real dsdzt = tem1 * (-hgamt / hpbl_c - hfxpbl * zfacent[k] / xkzh[k]);
         f1[k] = f1[k] + dtodsd * dsdzt;
         f1[k + 1] = thx[k + 1] - real(300.0) - dtodsu * dsdzt;
       } else if (pblflg && k >= kpbl && entfac[k] < real(4.6)) {
@@ -966,11 +969,11 @@ struct YSUKernel {
 
     par.loop(0, nz - 1, [&](int k) {
       const real du = ux(i, j, k + 1) - ux(i, j, k), dv = vx(i, j, k + 1) - vx(i, j, k);
-      real term_u = -hgamu / hpbl(i, j) + du / dza[k + 1];
-      real term_v = -hgamv / hpbl(i, j) + dv / dza[k + 1];
+      real term_u = -hgamu / hpbl_c + du / dza[k + 1];
+      real term_v = -hgamv / hpbl_c + dv / dza[k + 1];
       // WRF: (term)*(ux(k+1)-ux(k))/dza(k+1), i.e. (term*du)/dza
       real shear_ysu = xkzm[k] * (term_u * du / dza[k + 1] + term_v * dv / dza[k + 1]);
-      real buoy_ysu = xkzh[k] * g * (real(1.0) / thx[k]) * (-hgamt / hpbl(i, j) + (thx[k + 1] - thx[k]) / dza[k + 1]);
+      real buoy_ysu = xkzh[k] * g * (real(1.0) / thx[k]) * (-hgamt / hpbl_c + (thx[k + 1] - thx[k]) / dza[k + 1]);
 
       real zk = karman * zq[k + 1];
       real rlamdz;
@@ -1020,8 +1023,8 @@ struct YSUKernel {
       real tem1 = dsig * xkzm[k] * rdz;
 
       if (pblflg && k < kpbl) {
-        real dsdzu = tem1 * (-hgamu / hpbl(i, j) - ufxpbl * zfacent[k] / xkzm[k]);
-        real dsdzv = tem1 * (-hgamv / hpbl(i, j) - vfxpbl * zfacent[k] / xkzm[k]);
+        real dsdzu = tem1 * (-hgamu / hpbl_c - ufxpbl * zfacent[k] / xkzm[k]);
+        real dsdzv = tem1 * (-hgamv / hpbl_c - vfxpbl * zfacent[k] / xkzm[k]);
         f1[k] = f1[k] + dtodsd * dsdzu;
         f1[k + 1] = ux(i, j, k + 1) - dtodsu * dsdzu;
         f2[k] = f2[k] + dtodsd * dsdzv;
@@ -1073,6 +1076,9 @@ struct YSUKernel {
       u10(i, j) = ctopo2(i, j) * u10(i, j) + (real(1.0) - ctopo2(i, j)) * ux(i, j, 0);
       v10(i, j) = ctopo2(i, j) * v10(i, j) + (real(1.0) - ctopo2(i, j)) * vx(i, j, 0);
       kpbl1d(i, j) = kpbl + 1;  // Fortran 1-based index
+      hpbl(i, j) = hpbl_c;
+      wstar(i, j) = wstar_c;
+      delta(i, j) = delta_c;
     });
   }
 };

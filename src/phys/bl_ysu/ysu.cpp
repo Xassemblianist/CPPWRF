@@ -7,7 +7,13 @@
 
 namespace cppwrf::phys::ysu {
 
-#if defined(CPPWRF_USE_CUDA) && defined(__CUDACC__)
+// The warp kernel only in the builds that round every operation on its own (CPPWRF_LOCAL_ROUNDING: CUDA FP64 and FP32
+// identity, --fmad=false): there it gives the same values as YSURunner. The fast FP32 build (--fmad=true, where ptxas
+// contracts a*b + c depending on the code around it) keeps YSURunner.
+#if defined(CPPWRF_USE_CUDA) && defined(__CUDACC__) && defined(CPPWRF_LOCAL_ROUNDING)
+#define CPPWRF_YSU_WARP_KERNEL 1
+#endif
+#if defined(CPPWRF_YSU_WARP_KERNEL)
 namespace {
 // One warp per column (WarpPar), W columns per block, the column arrays in static shared memory (the launch's dynamic
 // shared memory carries the fatal-flag slot, core/backend.hpp). Columns are numbered i fastest within the range.
@@ -19,7 +25,8 @@ __global__ void __launch_bounds__(32 * W) k_ysu_warp(YSUKernel k, Range2D r) {
   const long col = long(blockIdx.x) * W + w;
   const int j = r.j0 + int(col / ni), i = r.i0 + int(col % ni);
   if (j >= r.j1) return;  // the whole warp
-  k.compute<ML>(i, j, WarpPar{lane, sh[w]});
+  CPPWRF_KFUNCTOR(YSUKernel, kl, k);  // nvcc 13.1: a local copy (core/backend.hpp)
+  kl.compute<ML>(i, j, WarpPar{lane, sh[w]});
 }
 template <int ML, int W> void launch_warp(Range2D r, const YSUKernel& k) {
   tile::clip(r);
@@ -117,7 +124,7 @@ void run_ysu(
       dt, nz, f_qc, f_qi, ysu_topdown_pblmix, have_surface_diag,
       cp, g, rovcp, rd, rovg, ep1, ep2, karman, xlv, rv};
 
-#if defined(CPPWRF_USE_CUDA) && defined(__CUDACC__)
+#if defined(CPPWRF_YSU_WARP_KERNEL)
   if (ysu_warp_on()) {
     if (nz <= 48) launch_warp<48, 2>(range, kernel);
     else launch_warp<kMaxLevels, 1>(range, kernel);
