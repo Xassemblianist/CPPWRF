@@ -55,7 +55,7 @@ static void test_advection_order() {
   for (int r = 0; r < 2; ++r) {
     Setup S(nxs[r], 10.0, 1.0, false);
     dyn::LargeStep ls(S.g, {});
-    ls.prep(*S.s, *S.b);
+    ls.prep(*S.s, *S.b, 1);
     ls.tendencies(*S.s, *S.t, *S.b, 1);
     auto tt = host(S.t->t_tend), mut = host(S.s->mut);
     const Layout &L = S.t->t_tend.layout(), &L2 = S.s->mut.layout();
@@ -89,7 +89,7 @@ static void test_advection_order() {
 static void test_balance_and_determinism() {
   Setup S(64, 0.0, 0.0, true);  // stratified, at rest: everything must vanish
   dyn::LargeStep ls(S.g, {});
-  ls.prep(*S.s, *S.b);
+  ls.prep(*S.s, *S.b, 1);
   ls.tendencies(*S.s, *S.t, *S.b, 1);
   double mx = 0;
   for (auto* f : {&S.t->ru_tend, &S.t->rw_tend, &S.t->t_tend, &S.t->ph_tend, &S.s->ww})
@@ -98,11 +98,11 @@ static void test_balance_and_determinism() {
 
   Setup B(64, 15.0, 3.0, true);  // non-trivial state for determinism
   dyn::LargeStep l2(B.g, {});
-  l2.prep(*B.s, *B.b);
+  l2.prep(*B.s, *B.b, 1);
   l2.tendencies(*B.s, *B.t, *B.b, 1);
   auto a1 = host(B.t->ru_tend), b1 = host(B.t->rw_tend), c1 = host(B.t->t_tend), d1 = host(B.t->ph_tend);
   for (int rep = 0; rep < 3; ++rep) {
-    l2.prep(*B.s, *B.b);
+    l2.prep(*B.s, *B.b, 1);
     l2.tendencies(*B.s, *B.t, *B.b, 1);
     CHECK(host(B.t->ru_tend) == a1 && host(B.t->rw_tend) == b1 && host(B.t->t_tend) == c1 && host(B.t->ph_tend) == d1,
           "rep %d differs", rep);
