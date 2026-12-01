@@ -12,7 +12,9 @@ must come first there), fmax / fmin choose by the C library. NaN operands are no
 NaN against a constant varies between sites (scalar or vectorised code) and kinds.
 
   maxlit.py [--root DIR] [--bad] [--summary] [--wrf WRF_DIR]
-      default: every site with a floating zero literal; --bad: the ones that do not follow the rule (exit 1 if any);
+      default: every site with a floating zero literal; --bad: the ones that do not follow the rule (exit 1 if any)
+      but those on a line marked "maxlit: keep", where WRF's object code gives the variable on a tie (the register
+      allocator put the zero in the destination of maxsd / minsd: the final RTL of tools/varmax.py's oracle);
       --wrf: match each site to the MAX / MIN calls with a zero literal of WRF's Fortran (phys, dyn_em, share): the
       call whose other operands hold the site's identifiers, its file and line, and where the zero stands
 """
@@ -260,6 +262,7 @@ def main():
         sys.exit(fix(root, a.fix))
     calls = fortran_calls(a.wrf) if a.wrf else None
     count, bad = {}, 0
+    text = {}
     for p, line, fn, args in sites(root):
         v = verdict(fn, args)
         if v is None or v == 'const':
@@ -267,12 +270,17 @@ def main():
         lit = args[0] if is_lit(args[0]) else args[1]
         if not zero(lit):
             continue
+        if v == 'swap':  # a line marked "maxlit: keep" (WRF's object code gives the variable on a tie there)
+            if p not in text:
+                text[p] = open(p, encoding='utf-8', errors='replace').read().split('\n')
+            if 'maxlit: keep' in text[p][line - 1]:
+                v = 'keep'
         rel = os.path.relpath(p, root)
         key = (os.path.dirname(rel), v)
         count[key] = count.get(key, 0) + 1
         if v in ('swap', 'libm'):
             bad += 1
-        if a.summary or (a.bad and v == 'ok'):
+        if a.summary or (a.bad and v in ('ok', 'keep')):
             continue
         a0, a1 = (' '.join(x.split())[:60] for x in args)
         msg = f'{rel}:{line}: {v}: {fn}({a0}, {a1})'

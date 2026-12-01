@@ -5,6 +5,21 @@ a verified configuration, of a configuration key or of an output file is a new m
 restart files (`restart_<step>.nc`) are not a stable interface: they are bound to the commit that wrote them; a run
 resumes across versions from WRF's wrfrst files.
 
+## Unreleased
+
+### Fixed
+- Goddard 4-ice (mp_physics 7): a cloudy point whose land mask XLAND is neither 1 nor 2 stops the run with WRF's
+  ' xland is not 1. or 2., run stopped' (a fatal code checked after the kernel) instead of carrying NaN radii on.
+- Goddard 4-ice: the operand WRF's object code returns on a signed-zero tie in praci, dhacr, PSSUB / PGSUB / PHSUB,
+  the amax1 / amin1 of pint in the deposition budget, phfr, pint = min(pint + pidep, dep) and ern (the final RTL of
+  the -r8 build: the register allocator put the zero literal in the destination of maxsd / minsd at the first
+  sites); tools/maxlit.py --bad accepts a line marked "maxlit: keep".
+- LSMINIT's SNOALB = MAXALB(IVGTYP) without rdmaxalb refuses an IVGTYP outside WRF's 50-entry MAXALB table (the
+  MODIS LCZ categories 51 to 61, LU_INDEX 0) instead of reading outside the table.
+- Refused (model and translator) as not proven against WRF: Ferrier-Aligo (mp_physics 5) with ACM2, Goddard 4-ice
+  with MYNN or ACM2; the translator no longer claims WRF stops for those pairs, and scalar_pblmix = 1 with Goddard
+  4-ice (no 4-D scalars) is a notice, not an error.
+
 ## 1.7.0 (2026-12-01)
 
 ### Added

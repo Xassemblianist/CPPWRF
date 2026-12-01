@@ -727,7 +727,7 @@ struct GodKernel {
         y5 = Real(1.0);
         if (vr > Real(0.)) y5 = abs((vr - vi) / vr);
         dd = y5 * r5f * qi_ * y3 * (rn50 + rn51 * y1 + rn52 * y2 + rn53 * y3);
-        praci = fmax_(Real(0.0), dd);
+        praci = fmax_(dd, Real(0.0));  // maxlit: keep (WRF .o: the variable wins a tie)
         if (qr_ <= cmin) praci = Real(0.);
         y4 = y3 * y3;
         dd1 = y5 * r6f * qi_ * y4 * (rn60 + rn61 * y1 + rn62 * y2 + rn63 * y3);
@@ -909,7 +909,7 @@ struct GodKernel {
       y4 = Real(.08) * y3 * y3;
       y5 = Real(.05) * y3 * y4;
       dd = h16r * y1 * ftnh * (y3 / ipow<5>(zr) + y4 / ipow<3>(zr) + y5 / zr);
-      dhacr = r2ih * fmax_(Real(0.0), dd);
+      dhacr = r2ih * fmax_(dd, Real(0.0));  // maxlit: keep (WRF .o: the variable wins a tie)
       if (qh_ <= cmin) dhacr = Real(0.);
       if (qr_ <= cmin) dhacr = Real(0.);
       qhacr = dhacr;
@@ -1107,7 +1107,7 @@ struct GodKernel {
       dhacr = fmin_(y1, dhacr);
       psacr = fmin_(y1, psacr);
       pgfr = fmin_(y1, pgfr);
-      phfr = fmin_(y1, phfr);
+      phfr = fmin_(phfr, y1);  // WRF .o: phfr wins a tie
       Real del = Real(0.);
       if (whacr < Real(0.)) del = Real(1.);
       if (del == Real(1)) whacr = fmax_(-dhacw, whacr);
@@ -1339,7 +1339,7 @@ struct GodKernel {
           if (qi_ <= cmin) pidep = Real(0.);
           dd = fmax_(Real(0.), Real(1.e-9) * r_nci / r00 - qci_in * Real(1.e-9) / ami50);
           pint = fmax_(Real(0.), fmin_(dd, dm));
-          pint = fmin_(pint + pidep, dep);
+          pint = fmin_(dep, pint + pidep);  // WRF .o: dep wins a tie
           pt = pt + ascp * pint;
           tair = (pt + tb0) * pi0;
           qv_ = qv_ - pint;
@@ -1448,11 +1448,11 @@ struct GodKernel {
         y2 = Real(.78) / (zh * zh) + h20bq * scv / pow(zh, bhh5);
         phdep = r2ih * fmax_(-qh_, h20t * ftnh * ssi * y2 / y1);
         if (qh_ <= cmin) phdep = Real(0.);
-        pssub = fmin_(Real(0.), psdep);
+        pssub = fmin_(psdep, Real(0.));  // maxlit: keep (WRF .o: the variable wins a tie)
         psdep = fmax_(Real(0.), psdep);
-        pgsub = fmin_(Real(0.), pgdep);
+        pgsub = fmin_(pgdep, Real(0.));  // maxlit: keep (WRF .o: the variable wins a tie)
         pgdep = fmax_(Real(0.), pgdep);
-        phsub = fmin_(Real(0.), phdep);
+        phsub = fmin_(phdep, Real(0.));  // maxlit: keep (WRF .o: the variable wins a tie)
         phdep = fmax_(Real(0.), phdep);
 
         y5 = fmin_(Real(0.), dd1);
@@ -1525,7 +1525,7 @@ struct GodKernel {
           zr = zrc / y2 * pow(ftnw, Real(0.25));
         }
         y1 = -r23t * ssw * (r231r / (zr * zr) + r232rf / ipow<3>(zr)) / dd * ftnw * fdwv;
-        ern = fmin_(fmin_(dd1, qr_), fmax_(Real(0.0), y1));
+        ern = fmin_(fmin_(qr_, dd1), fmax_(Real(0.0), y1));  // WRF .o: qr wins a tie with dd1
         pt = pt - avcp * ern;
         tair = (pt + tb0) * pi0;
         tairc = tair - t0;
@@ -1592,8 +1592,9 @@ struct GodKernel {
       if (whacr < Real(0.)) del = Real(1.);
       const Real sccc = cnd;
       const Real seee = dd + ern;
-      const Real sddd = dep + fmax_(Real(0.0), pint) + psdep + pgdep + phdep;
-      const Real ssss = dd1 - fmin_(Real(0.0), pint) + pssub + pgsub + phsub + pmlts + pmltg;
+      // WRF .o: pint wins the ties of amax1(pint, 0.0) and amin1(pint, 0.0)
+      const Real sddd = dep + fmax_(pint, Real(0.0)) + psdep + pgdep + phdep;  // maxlit: keep
+      const Real ssss = dd1 - fmin_(pint, Real(0.0)) + pssub + pgsub + phsub + pmlts + pmltg;  // maxlit: keep
       const Real smmm = psmlt + pgmlt + pimlt + qracs + phmlt + qracg - del * whacr;
       const Real sfff = psacw * d2t + piacr * d2t + psfw * d2t + pgfr * d2t + dgacw * d2t + dgacr * d2t +
                         psacr * d2t + pihom + pidw + pimm + pcfr + pihms * d2t + pihmg * d2t + phfr * d2t +
@@ -1689,10 +1690,9 @@ struct GodKernel {
           ccn_ref = Real(150);
           gamfac1 = Real(P.gamfac1_water);
           gamfac3 = Real(P.gamfac3_water);
-        } else {  // wrf_error_fatal(' xland is not 1. or 2., run stopped')
-#if defined(CPPWRF_DEVICE_CODE)
-          CPPWRF_TRAP();
-#endif
+        } else {  // wrf_error_fatal(' xland is not 1. or 2., run stopped'): the run stops (fatal_check after the
+                  // launch, run_gsfcgce); the values computed until then are not used
+          raise_fatal(kFatalGodXland);
           ccn_ref = gamfac1 = gamfac3 = Real(0.) / Real(0.);
         }
         const Real lambda =

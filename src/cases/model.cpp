@@ -489,6 +489,9 @@ Model Model::build(const io::Config& cfg) {
                                  "do_radar_ref: WRF computes no REFL_10CM for FER_MP_HIRES)");
       if (!wants_column_physics(cfg))
         throw std::runtime_error("phys.mp_physics = 5 (Ferrier-Aligo) needs the column physics suite (its SR)");
+      if (cfg.get_int("phys.bl_pbl_physics", 0) == 7)
+        throw std::runtime_error("phys.mp_physics = 5 (Ferrier-Aligo) with bl_pbl_physics = 7 (ACM2) is not supported "
+                                 "(not proven against WRF)");
     }
     if (pp.mp_physics == 7) {  // Goddard 4-ice (module_mp_gsfcgce_4ice_nuwrf.F; tests/phys/mp_gsfcgce, cases GOD1, GODR)
       if (cname != "real") throw std::runtime_error("phys.mp_physics = 7 (Goddard 4-ice): real-data runs only");
@@ -508,6 +511,9 @@ Model Model::build(const io::Config& cfg) {
       if (cfg.get_int("phys.swint_opt", 0) == 2)
         throw std::runtime_error("phys.mp_physics = 7 with swint_opt = 2 (FARMS) is an error in WRF "
                                  "(module_physics_init.F)");
+      if (const long pbl = cfg.get_int("phys.bl_pbl_physics", 0); pbl == 5 || pbl == 7)
+        throw std::runtime_error("phys.mp_physics = 7 (Goddard 4-ice) with bl_pbl_physics = " + std::to_string(pbl) +
+                                 (pbl == 5 ? " (MYNN)" : " (ACM2)") + " is not supported (not proven against WRF)");
     }
     if (pp.mp_physics == 15 || pp.mp_physics == 95)
       throw std::runtime_error("phys.mp_physics = " + std::to_string(pp.mp_physics) +

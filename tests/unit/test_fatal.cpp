@@ -11,10 +11,13 @@
 //  (d) of several codes raised in one call the smallest stops the run, whatever the threads' order (an atomic
 //      minimum): a large domain whose last column raises the smallest code; a decomposed run (tiles in this process)
 //      stops every worker with the smallest code any worker raised (tile::hooks.first_code), as one patch does;
+//  (f) Goddard 4-ice (gsfcgce_4ice_nuwrf) with a cloudy level at a point whose XLAND is not 1 or 2 (the Pleim-Xiu
+//      LSM's XLAND = 1 + FWAT) stops with WRF's ' xland is not 1. or 2., run stopped'; XLAND 1 and 2 run;
 //  (e) the fatal slots of ensemble members (set_fatal_slot): a code raised by a kernel of a thread with slot 3
 //      (the launch carries the slot) stops that thread only; a thread with slot 0 and one with slot 5 that
 //      raise nothing see no code, also while the other thread raises.
 // The kernels run on the backend of the build (CPU or CUDA device flag).
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -32,6 +35,7 @@
 #include "phys/driver/noah_ice.hpp"
 #include "phys/lsm_noah/noah.hpp"
 #include "phys/lsm_noah/noah_tables.hpp"
+#include "phys/mp_gsfcgce/gsfcgce.hpp"
 
 using namespace cppwrf;
 static int fails = 0;
@@ -169,6 +173,43 @@ static bool synthetic_tables(const std::filesystem::path& dir, phys::noah::NoahT
   return phys::noah::read_noah_tables(dir.string(), "SYNTH2", "STAS", tb);
 }
 
+// Goddard 4-ice on one saturated, cloudy column of 10 levels (1000 to 550 hPa) at a point with land mask xl
+static int goddard_column(real xl) {
+  const int nz = 10, n = nz + 1;
+  std::vector<real> th(n), qv(n), qc(n), zero(n, real(0)), rho(n), pii(n), p(n), z(n), dz(n, real(100.)), ht{real(0)},
+      xland{xl};
+  for (int k = 0; k < n; ++k) {
+    p[k] = real(1.e5 - 5000. * k);
+    pii[k] = real(std::pow(double(p[k]) / 1.e5, 0.2857));
+    th[k] = real(290. + 0.5 * k);
+    rho[k] = p[k] / (real(287.) * th[k] * pii[k]);
+    z[k] = real(50. + 100. * k);
+    qv[k] = real(0.012);
+    qc[k] = real(1.e-3);
+  }
+  std::vector<real*> bufs;
+  auto dev = [&](const std::vector<real>& h) {
+    real* d = static_cast<real*>(dev_alloc(sizeof(real) * h.size()));
+    copy_to_dev(d, h.data(), sizeof(real) * h.size());
+    bufs.push_back(d);
+    return d;
+  };
+  auto V3 = [&](const std::vector<real>& h) { return View3<real>{dev(h), 1, 1}; };
+  auto C3 = [&](const std::vector<real>& h) { return View3<const real>{dev(h), 1, 1}; };
+  auto V2 = [&]() { return View2<real>{dev(std::vector<real>(1, real(0))), 1}; };
+  const phys::gsfcgce::GodParams P = phys::gsfcgce::god_params();
+  const int code = stop_code([&] {
+    phys::gsfcgce::run_gsfcgce<real>(
+        P, real(20.), real(phys::gsfcgce::god_thresh_evap(3000.)), 2, false, one, nz, V3(th), V3(qv), V3(qc),
+        V3(zero), V3(zero), V3(zero), V3(zero), V3(zero), C3(rho), C3(pii), C3(p), C3(z), C3(dz), C3(zero),
+        BView2<const real>{dev(ht), 1, 1}, View2<const real>{dev(xland), 1}, V2(), V2(), V2(), V2(), V2(), V2(),
+        V2(), V2(), V2(), V3(zero), V3(zero), V3(zero), V3(zero), V3(zero), V3(zero), V3(zero), V3(zero), V3(zero),
+        V3(zero), V3(zero), V3(zero), V3(zero), V3(zero), V3(zero));
+  });
+  for (real* d : bufs) dev_free(d);
+  return code;
+}
+
 int main() {
   // (a) snow density > 1: 1 m of water in 0.5 m of snow
   CHECK(noah_land(real(1.0), real(0.5)) == kFatalSnowDensity, "noah land");
@@ -225,6 +266,10 @@ int main() {
     }
   }
   CHECK(stop_code([] {}) == 0, "flag cleared after the tiles");
+  // (f) Goddard 4-ice: XLAND other than 1 or 2 at a cloudy point
+  CHECK(goddard_column(real(1.0)) == 0, "goddard land");
+  CHECK(goddard_column(real(2.0)) == 0, "goddard water");
+  CHECK(goddard_column(real(1.5)) == kFatalGodXland, "goddard xland 1.5");
   // (e) per-thread slots
   for (int rep = 0; rep < 5; ++rep) {
     int a = -1, b = -1, c = -1;

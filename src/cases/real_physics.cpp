@@ -766,8 +766,9 @@ void init_real_physics(const io::Config& cfg, Model& m) {
       throw std::runtime_error("real physics: cannot read the Noah tables from " + o.table_dir);
     if (!rdmaxalb)
       for (std::size_t p = 0; p < n2; ++p)  // WRF real*4: MAXALB(IVGTYP)*0.01 in REAL
-        snoalb[p] = std::is_same_v<real, float> ? double(real(nt.maxalb[ivgtyp_of(lu[p]) - 1]) * real(0.01))
-                                                : nt.maxalb[ivgtyp_of(lu[p]) - 1] * 0.01;
+        snoalb[p] = std::is_same_v<real, float>
+                        ? double(phys::noah::lsminit_maxalb(nt, ivgtyp_of(lu[p])) * real(0.01))
+                        : phys::noah::lsminit_maxalb(nt, ivgtyp_of(lu[p])) * 0.01;
     put2(su.snoalb, snoalb);
     std::vector<double> sh2o(n2 * ns);
     for (std::size_t p = 0; p < n2; ++p) {
@@ -994,8 +995,8 @@ void phy_init_after_feedback(const io::Config& cfg, Model& m) {
     for (int j = L.j0(); j < L.j1(); ++j)
       for (int i = L.i0(); i < L.i1(); ++i) {
         const std::size_t p = i + std::size_t(nx) * j;
-        snoalb[p] = std::is_same_v<real, float> ? double(real(nt.maxalb[int(std::lround(lu[p])) - 1]) * real(0.01))
-                                                : nt.maxalb[int(std::lround(lu[p])) - 1] * 0.01;  // REAL in WRF
+        const real ma = phys::noah::lsminit_maxalb(nt, int(std::lround(lu[p])));
+        snoalb[p] = std::is_same_v<real, float> ? double(ma * real(0.01)) : ma * 0.01;  // REAL in WRF
       }
     put2(su.snoalb, snoalb);
   }
@@ -1207,7 +1208,8 @@ std::vector<double> phy_init_moved(const io::Config& cfg, Model& m, const std::v
       std::vector<double> snoalb(n2, 0.0);
       each([&](int i, int j, std::size_t p) {
         const int vt = ivg[su.ivgtyp.layout().index(i, j, 0)];
-        snoalb[p] = std::is_same_v<real, float> ? double(real(nt.maxalb[vt - 1]) * real(0.01)) : nt.maxalb[vt - 1] * 0.01;
+        const real ma = phys::noah::lsminit_maxalb(nt, vt);
+        snoalb[p] = std::is_same_v<real, float> ? double(ma * real(0.01)) : ma * 0.01;
       });
       put2(su.snoalb, snoalb);
     }

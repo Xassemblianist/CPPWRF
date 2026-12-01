@@ -100,7 +100,8 @@ class Sources(unittest.TestCase):
                          "a = b;  // was c_max(0.0, b)\n/* c_max(0.0, b) */\n")
             r = self.run_tool(d, "--bad")
             self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
-            self.assertEqual(r.stdout.count(": swap:"), 5, r.stdout)
+            self.assertEqual(r.stdout.count(": swap:"), 4, r.stdout)  # the kept one is not a swap
+            self.assertNotIn("maxlit: keep", r.stdout)
             r = self.run_tool(d, "--fix", "phys/x")
             self.assertEqual(r.returncode, 0, r.stderr)
             s = open(p).read()
@@ -110,7 +111,28 @@ class Sources(unittest.TestCase):
             self.assertIn("c_max(0.0, b);  // maxlit: keep", s)
             self.assertIn("// was c_max(0.0, b)\n/* c_max(0.0, b) */", s)  # comments are not sites
             r = self.run_tool(d, "--bad")
-            self.assertEqual(r.stdout.count(": swap:"), 1, r.stdout)  # the kept one
+            self.assertEqual(r.stdout.count(": swap:"), 0, r.stdout)  # the kept one: WRF's object code's tie
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            r = self.run_tool(d)
+            self.assertEqual(r.stdout.count(": keep:"), 1, r.stdout)
+
+
+class GoddardTies(unittest.TestCase):
+    """Goddard 4-ice sites where WRF's object code (module_mp_gsfcgce_4ice_nuwrf.o, -r8; final RTL of
+    tools/varmax.py's oracle: operand 2 of smax / smin, the source of maxsd / minsd) returns the variable on a tie, not
+    the zero literal or the other operand the source order suggests: praci, dhacr, PSSUB / PGSUB / PHSUB, the amax1 /
+    amin1 of pint in sddd / ssss (the register allocator put the zero in the destination); phfr = min(y1, phfr): phfr;
+    pint = min(pint + pidep, dep): dep; ern = min(dd1, qr, ...): qr over dd1. fmax_ / fmin_ return their first operand
+    on a tie (and on a NaN, as maxsd / minsd return the source), so WRF's winner comes first."""
+
+    def test_sites(self):
+        src = open(os.path.join(ROOT, "src", "phys", "mp_gsfcgce", "gsfcgce.hpp")).read()
+        for form in ("praci = fmax_(dd, Real(0.0));", "dhacr = r2ih * fmax_(dd, Real(0.0));",
+                     "phfr = fmin_(phfr, y1);", "pint = fmin_(dep, pint + pidep);",
+                     "pssub = fmin_(psdep, Real(0.));", "pgsub = fmin_(pgdep, Real(0.));",
+                     "phsub = fmin_(phdep, Real(0.));", "dep + fmax_(pint, Real(0.0)) + psdep",
+                     "dd1 - fmin_(pint, Real(0.0)) + pssub", "ern = fmin_(fmin_(qr_, dd1), fmax_(Real(0.0), y1));"):
+            self.assertEqual(src.count(form), 1, form)
 
 
 class NegZero(unittest.TestCase):

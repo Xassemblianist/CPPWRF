@@ -2840,8 +2840,9 @@ class WrfTranslator:
                     if bl_pbl == 5 and mp_physics == 28:
                         self.error("WRF bl_pbl_physics = 5 with mp_physics = 28 (MYNN mixing of the aerosols, "
                                    "bl_mynn_mixaerosols) is not supported by CPPWRF.")
-                    elif bl_pbl == 5 and mp_physics == 2:
-                        self.error("WRF bl_pbl_physics = 5 (MYNN) with mp_physics = 2 (Lin) is not supported by CPPWRF "
+                    elif bl_pbl == 5 and mp_physics in (2, 7):
+                        self.error(f"WRF bl_pbl_physics = 5 (MYNN) with mp_physics = {mp_physics} "
+                                   f"({'Lin' if mp_physics == 2 else 'Goddard 4-ice'}) is not supported by CPPWRF "
                                    "(not proven against WRF).")
                     elif bl_pbl == 5 and mp_physics not in (4, 6, 8, 10, 14, 16, 17, 18):
                         self.error("WRF bl_pbl_physics = 5 needs a microphysics with qc, qi and qs (mp_physics 4, 6, "
@@ -2865,9 +2866,10 @@ class WrfTranslator:
                 if bl_pbl == 7 and sf_sfclay not in (1, 7):
                     self.error("WRF bl_pbl_physics = 7 (ACM2) needs sf_sfclay_physics = 1 or 7 "
                                "(module_physics_init: use sfclay or pxsfc scheme for this pbl option).")
-                if bl_pbl == 7 and mp_physics == 2:
-                    self.error("WRF bl_pbl_physics = 7 (ACM2) with mp_physics = 2 (Lin) is not supported by CPPWRF "
-                               "(not proven against WRF).")
+                if bl_pbl == 7 and mp_physics in (2, 5, 7):
+                    mpn = {2: "Lin", 5: "Ferrier-Aligo", 7: "Goddard 4-ice"}[mp_physics]
+                    self.error(f"WRF bl_pbl_physics = 7 (ACM2) with mp_physics = {mp_physics} ({mpn}) is not supported "
+                               "by CPPWRF (not proven against WRF).")
                 elif bl_pbl == 7 and mp_physics not in (4, 6, 8, 10, 14, 16, 17, 18, 28, 50, 51):
                     self.error("WRF bl_pbl_physics = 7 (ACM2) needs a microphysics with qc and qi (mp_physics 4, 6, 8, "
                                "10, 14, 16, 17, 18, 28, 50 or 51): WRF stops without qc and reads an absent qi "
@@ -3033,13 +3035,13 @@ class WrfTranslator:
                 self.notice(f"Option &physics.icloud_bl = {icb}: no effect without MYNN PBL (bl_pbl_physics = 5).")
 
         # module_pbl_driver: scalar_pblmix > 0 mixes the 4-D scalars (Thompson's QNI, QNR, ...) with exch_h in
-        # diff4d after the PBL scheme (not ported; mp_physics 0, 1, 2, 3, 4 and 6 have no 4-D scalars); MYNN turns it
+        # diff4d after the PBL scheme (not ported; mp_physics 0, 1, 2, 3, 4, 6 and 7 have no 4-D scalars); MYNN turns it
         # off (check_a_mundo:2515-2530)
         scalar_pblmix = self.get_opt_list("physics", "scalar_pblmix")[:max(1, self._max_dom)]
         if any(isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0 for v in scalar_pblmix):
             if bl_pbl == 5:
                 self.notice("--- WARNING: MYNN is set to mix scalars, turning off scalar_pblmix")
-            elif bl_pbl != 0 and mp_physics not in (0, 1, 2, 3, 4, 6):
+            elif bl_pbl != 0 and mp_physics not in (0, 1, 2, 3, 4, 6, 7):
                 self.error("WRF scalar_pblmix = 1 (PBL mixing of the number concentrations with diff4d) is not "
                            "supported by CPPWRF.")
             else:
