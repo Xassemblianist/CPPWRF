@@ -121,7 +121,7 @@ void RK3::step(State& s, Tendencies& t, const BaseState& b) {
     double dt_rk = rk == 1 ? double(dtr / real(3)) : (rk == 2 ? double(real(0.5) * dtr) : dt);
     double dts_rk = rk == 1 ? dt_rk : dts;
     int ns = rk == 1 ? 1 : (rk == 2 ? n_sound_ / 2 : n_sound_);
-    large_.prep(s, b);
+    large_.prep(s, b, rk);
     if (rk == 1 && on_first_rk_prep) on_first_rk_prep();
     if (rk == 1 && cp_) {  // first_rk_step_part1: init_zero_tendency, then the column physics
       large_.zero_tendf(t);

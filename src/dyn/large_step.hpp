@@ -44,7 +44,9 @@ class LargeStep {
   LargeStep(const Grid& g, const LargeStepParams& p);
   // rk_step_prep: mut/muu/muv from mu_2; ru, rv, rw (couple_momentum); ww (calc_ww_cp);
   // alt = al + alb; php. Fills halos of the stage prognostics and of all derived fields.
-  void prep(State& s, const BaseState& b) const;
+  // rk: the stage (1..3). The stages 2 and 3 find the halos of u_2, v_2, w_2, t_2, ph_2, p, al and mu_2 filled
+  // already (the small step's end and calc_p_rho_phi, nothing writes them in between)
+  void prep(State& s, const BaseState& b, int rk) const;
   // rk_tendency + rk_addtend_dry. Diffusion is evaluated only when rk_step == 1 (*_tendf).
   void tendencies(const State& s, Tendencies& t, const BaseState& b, int rk_step) const;
   const LargeStepParams& params() const { return p_; }

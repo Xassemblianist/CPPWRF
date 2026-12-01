@@ -809,12 +809,17 @@ VCoef VCoef::from(const BaseState& b) {
                real(b.cf1), real(b.cf2), real(b.cf3), real(b.cfn), real(b.cfn1)};
 }
 
-void LargeStep::prep(State& s, const BaseState& b) const {
+void LargeStep::prep(State& s, const BaseState& b, int rk) const {
   const Grid& g = g_;
   const int nyv = g.nys(Stagger::V);
   // mu_2: WRF does not refresh its halo before rk_step_prep (calc_ww_cp reads it); the halo column
-  // follows small_step_finish there, and the boundary copy only after small_step_prep
-  if (!g.specified()) fill_halos({s.u_2, s.v_2, s.w_2, s.t_2, s.ph_2, s.p, s.al, s.mu_2}, g);
+  // follows small_step_finish there, and the boundary copy only after small_step_prep.
+  // The stages 2 and 3: the previous stage's last fills (SmallStep::run_stage's u_2, v_2, w_2, t_2, ph_2, ww, mu_2
+  // with these parities, then calc_p_rho_phi's p, al) left every halo point of these fields as this fill would write
+  // it: the scalar transport and calc_p_rho_phi between them write none of the fields, and a fill of unchanged
+  // fields (exchange, then the even / odd boundary copies) rewrites the same values. No exchange round here then.
+  if (rk >= 2) {
+  } else if (!g.specified()) fill_halos({s.u_2, s.v_2, s.w_2, s.t_2, s.ph_2, s.p, s.al, s.mu_2}, g);
   else {
     fill_halos({&s.u_2, &s.v_2, &s.w_2, &s.t_2, &s.ph_2, &s.p, &s.al}, g);
     tile::exchange(s.mu_2);  // tiles: the neighbours' points (a run without tiles reads them as they are)
