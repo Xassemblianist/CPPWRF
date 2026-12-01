@@ -8,6 +8,7 @@
 #include "core/constants.hpp"
 #include "core/halo.hpp"
 #include "dyn/diffusion_driver.hpp"
+#include "dyn/dyn_fuse.hpp"
 #include "dyn/kernels_common.hpp"
 #include "dyn/lateral_bc.hpp"
 
@@ -452,6 +453,18 @@ template <bool W> struct KTendVT {
 };
 using KTendV = KTendVT<false>;
 
+// fuse::kTendUV (dyn_fuse.hpp): the u and v tendencies at the points of their ranges in one kernel over both ranges
+// (they read the same stage fields: u, v, ru, rv, ww, rw, p, ph, alt, al, php, pb, mu); each part is the kernel above,
+// unchanged, and they write different fields
+template <bool W> struct KTendUVT {
+  KTendUT<W> u; KTendVT<W> v; Range3D ur, vr;
+  CPPWRF_HD static bool in(const Range3D& r, int i, int j) { return i >= r.i0 && i < r.i1 && j >= r.j0 && j < r.j1; }
+  CPPWRF_HD void operator()(int i, int j, int k) const {
+    if (in(ur, i, j)) u(i, j, k);
+    if (in(vr, i, j)) v(i, j, k);
+  }
+};
+
 // W (levels 1..nz): advect_w + pg_buoy_w (+ rw_tendf)
 template <bool W> struct KTendWT {
   C3 w, ru, rv, ww, p, tendf; C2 mu; B2 mub; VCoef c; kern::MoistCoef mc;
@@ -881,6 +894,7 @@ struct LargeStep::FaceScratch {
 LargeStep::LargeStep(const Grid& g, const LargeStepParams& p) : g_(g), p_(p) {
 #if defined(CPPWRF_DOUBLE)
   faces_ = std::make_shared<FaceScratch>(g);
+  if (fuse::on(fuse::kTendUV) && !g.two_d()) faces_v_ = std::make_shared<FaceScratch>(g);
 #endif
 }
 
@@ -889,7 +903,7 @@ namespace {
 // rk_tendency kernel k over r with its face fluxes computed first: fx over the x faces of r's cells
 // (i0 .. i1), fy over the y faces (j0 .. j1), fz over zr
 template <class K>
-void tend_with_faces(const LargeStep::FaceScratch& f, const Range3D& r, const Range3D& zr, bool do_y, K k) {
+K with_faces(const LargeStep::FaceScratch& f, const Range3D& r, const Range3D& zr, bool do_y, K k) {
   {
     const Range3D xf = tile::faces_of(r, 0), yf = tile::faces_of(r, 1);
     const tile::Whole faces;  // a tile: the faces of its cells
@@ -901,9 +915,18 @@ void tend_with_faces(const LargeStep::FaceScratch& f, const Range3D& r, const Ra
   k.fys = C3{f.v[1].p, f.v[1].sj, f.v[1].sk};
   k.fzs = C3{f.v[2].p, f.v[2].sj, f.v[2].sk};
   k.stored = true;
-  parallel_for(r, k);
+  return k;
+}
+template <class K>
+void tend_with_faces(const LargeStep::FaceScratch& f, const Range3D& r, const Range3D& zr, bool do_y, K k) {
+  parallel_for(r, with_faces(f, r, zr, do_y, k));
 }
 #endif
+// the bounding box of two ranges (both with the same levels)
+inline Range3D bbox(const Range3D& a, const Range3D& b) {
+  return Range3D{a.i0 < b.i0 ? a.i0 : b.i0, a.i1 > b.i1 ? a.i1 : b.i1, a.j0 < b.j0 ? a.j0 : b.j0,
+                 a.j1 > b.j1 ? a.j1 : b.j1, a.k0, a.k1};
+}
 }  // namespace
 
 kern::MoistCoef moist_coef(const State& s) {
@@ -952,15 +975,26 @@ void LargeStep::tendencies(const State& s, Tendencies& t, const BaseState& b, in
 #endif
   };
   auto tend_m = [&]<bool W>() {  // W: advect_weno_u / _v / _w (momentum_adv_opt 3, rk_step == rk_order)
-    launch_tend(ur, Range3D{ur.i0, ur.i1, ur.j0, ur.j1, ur.k0, ur.k1 + 1}, do_y, KTendUT<W>{s.u_2.cview(), s.ru.cview(), s.rv.cview(), s.ww.cview(), s.p.cview(), s.ph_2.cview(),
-                            s.alt.cview(), s.al.cview(), s.php.cview(), t.ru_tendf.cview(), s.mu_2.cview(),
-                            s.muu.cview(), b.pb.view(), c, moist_coef(s), t.ru_tend.view(), rdx, rdy, nz, do_y, p_.top_lid, tendf, hup, vup,
-                            s.v_2.cview(), s.rw.cview(), m, sp, s.mut.cview()});
-    if (do_y)
-      launch_tend(vr, Range3D{vr.i0, vr.i1, vr.j0, vr.j1, vr.k0, vr.k1 + 1}, true, KTendVT<W>{s.v_2.cview(), s.ru.cview(), s.rv.cview(), s.ww.cview(), s.p.cview(), s.ph_2.cview(),
-                              s.alt.cview(), s.al.cview(), s.php.cview(), t.rv_tendf.cview(), s.mu_2.cview(),
-                              s.muv.cview(), b.pb.view(), c, moist_coef(s), t.rv_tend.view(), rdx, rdy, nz, p_.top_lid, tendf, hup, vup,
-                              s.u_2.cview(), s.rw.cview(), m, sp, s.mut.cview()});
+    const Range3D uzr{ur.i0, ur.i1, ur.j0, ur.j1, ur.k0, ur.k1 + 1}, vzr{vr.i0, vr.i1, vr.j0, vr.j1, vr.k0, vr.k1 + 1};
+    const KTendUT<W> ku{s.u_2.cview(), s.ru.cview(), s.rv.cview(), s.ww.cview(), s.p.cview(), s.ph_2.cview(),
+                        s.alt.cview(), s.al.cview(), s.php.cview(), t.ru_tendf.cview(), s.mu_2.cview(),
+                        s.muu.cview(), b.pb.view(), c, moist_coef(s), t.ru_tend.view(), rdx, rdy, nz, do_y, p_.top_lid, tendf, hup, vup,
+                        s.v_2.cview(), s.rw.cview(), m, sp, s.mut.cview()};
+    const KTendVT<W> kv{s.v_2.cview(), s.ru.cview(), s.rv.cview(), s.ww.cview(), s.p.cview(), s.ph_2.cview(),
+                        s.alt.cview(), s.al.cview(), s.php.cview(), t.rv_tendf.cview(), s.mu_2.cview(),
+                        s.muv.cview(), b.pb.view(), c, moist_coef(s), t.rv_tend.view(), rdx, rdy, nz, p_.top_lid, tendf, hup, vup,
+                        s.u_2.cview(), s.rw.cview(), m, sp, s.mut.cview()};
+    if (do_y && fuse::on(fuse::kTendUV)) {  // one kernel over both ranges (FP64: each kernel's faces first, as below)
+#if defined(CPPWRF_DOUBLE)
+      parallel_for(bbox(ur, vr), KTendUVT<W>{with_faces(*faces_, ur, uzr, do_y, ku), with_faces(*faces_v_, vr, vzr, true, kv),
+                                             ur, vr});
+#else
+      parallel_for(bbox(ur, vr), KTendUVT<W>{ku, kv, ur, vr});
+#endif
+    } else {
+      launch_tend(ur, uzr, do_y, ku);
+      if (do_y) launch_tend(vr, vzr, true, kv);
+    }
     launch_tend(wr, Range3D{wr.i0, wr.i1, wr.j0, wr.j1, wr.k0 - 1, wr.k1 - 1}, do_y, KTendWT<W>{s.w_2.cview(), s.ru.cview(), s.rv.cview(), s.ww.cview(), s.p.cview(), t.rw_tendf.cview(),
                             s.mu_2.cview(), b.mub.view(), c, moist_coef(s), t.rw_tend.view(), rdx, rdy, nz, do_y, tendf, hup, vup,
                             s.u_2.cview(), s.v_2.cview(), m, sp, s.mut.cview(),

@@ -1370,6 +1370,96 @@ template <class... K> void parallel_fused(const Part<K>&... parts) {
   (parallel_for(parts.r, parts.k), ...);
 #endif
 }
+
+// ---- column blocks: a producer kernel and its consumer in one launch ----
+// column_phases<BX>(r1, r2, k): k.phase1(i, j, kk, ii, sh) at every point of r1, then k.phase2(i, j, kk, ii, sh) at
+// every point of r2. The columns run in blocks of BX consecutive i at one j, every level of a block's columns in the
+// block (GPU: a thread block of BX x levels threads, one point each, phase 2 after a barrier; CPU: phase 1 over the
+// block's points, then phase 2), ii = the column's place in its block. Phase 2 at a point may read what phase 1 wrote
+// at any level of the same column: in sh (K::Shared<BX>, the block's shared memory, [level][ii] arrays) or in memory.
+// Columns stay independent of each other, as in parallel_for, so every point computes what the two kernels launched
+// one after the other compute, from the same inputs. The ranges are clipped to the worker's patch (tile::clip).
+// false (nothing launched): the levels (r1 and r2 within 0 <= kk < K::kMaxLevels) do not fit, or a HIP build; the
+// caller then launches the two kernels one by one.
+namespace detail {
+CPPWRF_HD inline bool in_range(const Range3D& r, int i, int j, int k) {
+  return i >= r.i0 && i < r.i1 && j >= r.j0 && j < r.j1 && k >= r.k0 && k < r.k1;
+}
+struct PhaseBox {  // the columns and levels of the two (clipped) ranges
+  int i0, i1, j0, j1, k1;
+  bool empty;
+};
+inline PhaseBox phase_box(const Range3D& a, const Range3D& b) {
+  const bool ea = range_empty(a), eb = range_empty(b);
+  PhaseBox x{0, 0, 0, 0, 0, ea && eb};
+  if (x.empty) return x;
+  const Range3D& f = ea ? b : a;
+  x.i0 = f.i0; x.i1 = f.i1; x.j0 = f.j0; x.j1 = f.j1; x.k1 = f.k1;
+  if (!ea && !eb) {
+    x.i0 = a.i0 < b.i0 ? a.i0 : b.i0; x.i1 = a.i1 > b.i1 ? a.i1 : b.i1;
+    x.j0 = a.j0 < b.j0 ? a.j0 : b.j0; x.j1 = a.j1 > b.j1 ? a.j1 : b.j1;
+    x.k1 = a.k1 > b.k1 ? a.k1 : b.k1;
+  }
+  return x;
+}
+#if defined(CPPWRF_USE_GPU) && defined(CPPWRF_GPUCC) && !defined(CPPWRF_HIP_KSLOT)
+template <class K, int BX> __global__ void kcolph(K k, Range3D r1, Range3D r2, int i0, int j0) {
+  __shared__ typename K::template Shared<BX> sh;
+  const int ii = int(threadIdx.x), i = i0 + int(blockIdx.x) * BX + ii, j = j0 + int(blockIdx.y), kk = int(threadIdx.y);
+  CPPWRF_KFUNCTOR(K, kl, k);
+  if (in_range(r1, i, j, kk)) kl.phase1(i, j, kk, ii, sh);
+  __syncthreads();
+  if (in_range(r2, i, j, kk)) kl.phase2(i, j, kk, ii, sh);
+}
+#endif
+}  // namespace detail
+template <int BX, class K> bool column_phases(const Range3D& a, const Range3D& b, const K& k) {
+  static_assert(std::is_trivially_copyable_v<K>, "kernels are copied to the device: trivially copyable structs only");
+  Range3D r1 = a, r2 = b;
+  if (r1.k0 < 0 || r2.k0 < 0 || r1.k1 > K::kMaxLevels || r2.k1 > K::kMaxLevels) return false;
+  tile::clip(r1);
+  tile::clip(r2);
+  const detail::PhaseBox x = detail::phase_box(r1, r2);
+#if defined(CPPWRF_USE_GPU)
+#if defined(CPPWRF_HIP_KSLOT) || !defined(CPPWRF_GPUCC)
+  return false;
+#else
+  if (x.k1 * BX > 1024) return false;
+  if (x.empty) return true;
+  const dim3 bl(BX, unsigned(x.k1), 1), gr(unsigned(x.i1 - x.i0 + BX - 1) / BX, unsigned(x.j1 - x.j0), 1);
+  static thread_local const bool reserved = (detail::reserve_local_memory(reinterpret_cast<const void*>(&detail::kcolph<K, BX>), typeid(K).name()), true);
+  (void)reserved;
+  const bool kt = ktime::on();
+  if (kt) ktime::begin();
+  detail::kcolph<K, BX><<<gr, bl, detail::fatal_launch_smem(), gpu_launch_stream()>>>(k, r1, r2, x.i0, x.j0);
+  gpu_check_launch("column_phases");
+  if (kt) ktime::end(typeid(K).name());
+  return true;
+#endif
+#else
+  if (x.empty) return true;
+  const int nb = (x.i1 - x.i0 + BX - 1) / BX;
+  const int fs = detail::fatal_slot;
+#pragma omp parallel
+  {
+    detail::fatal_slot = fs;
+#pragma omp for collapse(2) schedule(static)
+    for (int j = x.j0; j < x.j1; ++j)
+      for (int ib = 0; ib < nb; ++ib) {
+        typename K::template Shared<BX> sh;
+        const int ib0 = x.i0 + ib * BX;
+        for (int kk = 0; kk < x.k1; ++kk)
+          for (int ii = 0; ii < BX; ++ii)
+            if (detail::in_range(r1, ib0 + ii, j, kk)) k.phase1(ib0 + ii, j, kk, ii, sh);
+        for (int kk = 0; kk < x.k1; ++kk)
+          for (int ii = 0; ii < BX; ++ii)
+            if (detail::in_range(r2, ib0 + ii, j, kk)) k.phase2(ib0 + ii, j, kk, ii, sh);
+      }
+  }
+  tile::after_launch(typeid(K).name());
+  return true;
+#endif
+}
 #endif
 
 // WRF's wrf_error_fatal inside a physics kernel. A kernel cannot stop the run: it records the

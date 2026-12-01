@@ -70,6 +70,7 @@ class LargeStep {
   const DiffusionDriver* dd_ = nullptr;
   mutable std::unique_ptr<Reducer> red_;
   std::shared_ptr<FaceScratch> faces_;
+  std::shared_ptr<FaceScratch> faces_v_;  // FP64, fused u and v tendencies (dyn_fuse.hpp kTendUV): the v kernel's faces
 };
 
 }  // namespace cppwrf::dyn

@@ -1279,6 +1279,34 @@ selective `wrfinput` reads (the reader is shared with the nests and the initiali
 fields would need proof); `__constant__` tables for the device's glibc float math (the indices differ between the
 threads of a warp, which the constant cache serialises: likely slower).
 
+## Dynamics kernel fusion (not measured yet)
+
+The dynamics stencils are memory-bound (67-85 % of DRAM bandwidth on the G4 profile at radt = 15), so only fewer
+bytes speed them up. `src/dyn/dyn_fuse.hpp` puts producer / consumer pairs (and kernels with the same inputs) into one
+launch; every value is computed by the same operations in the same order from the same inputs, and no fusion crosses
+a halo exchange or a boundary update. `CPPWRF_LOCAL_ROUNDING` builds only (the fast CUDA FP32 build compiles the
+kernels as before). `CPPWRF_DYN_FUSE`: unset or 1 every fusion, 0 none, another number a mask:
+
+- 2: advance_mu_t's sumflux of `ru_m` / `rv_m` in `KMuTDiv` (which forms the coupled stage velocities anyway), not
+  `KMuTPoint`.
+- 4: the sumflux of `ww_m` in `KMuTPoint` (one thread per level) instead of the serial loop of `KMuTCol`.
+- 8: the u and v tendencies of rk_tendency (`KTendUT`, `KTendVT`: twelve stage fields in common) as one kernel over
+  both ranges (FP64: each kernel's face fluxes first, into its own scratch).
+- 16: advance_w's explicit phi'' and w'' (`KWRhs`, `KWExpl`) as one column-block launch: t_2ave and the rhs reach
+  `KWExpl` in shared memory (t_2ave no longer goes to memory).
+- 32: small_step_prep and calc_p_rho (`KPrep`, `KPRho`) as one column-block launch (only when the stage's fills are
+  merged: no fill between them).
+
+The column blocks (`column_phases`, core/backend.hpp): `CPPWRF_DYN_FUSE_BX` (4, 8 default, 16) consecutive columns
+times every level per thread block, one point per thread; the producer's phase, a barrier, then the consumer's,
+which reads the column's values in shared memory. Up to 64 w levels (more: the separate kernels); HIP builds launch
+the separate kernels. The CPU builds run the same phases per block of columns.
+
+Not fused, with the reason: the u / v tendencies with `KUV` (the acoustic loop, `KPrep`, `KCoefW` and halo
+exchanges lie between them); `KWPost` with `KWPRho` (the specified boundary update of phi'' lies between them, and
+they share only phi''); `KWSolve` into a column block (its serial sweeps would run on one warp of a block, far
+fewer columns at a time than its own launch).
+
 ## RRTMG SW prep per layer (not measured yet)
 
 The SW prep (`KSwPrep`, one thread per column) ran inatm_sw, setcoef_sw and taumol_sw as serial layer loops in each
