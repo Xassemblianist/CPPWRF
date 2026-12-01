@@ -883,8 +883,8 @@ struct MorrisonKernel {
         // conversion of rimed cloud water onto snow to graupel (Reisner et al. 1998)
         if (PSACWS > Real(0.)) {
           if (QNI3D >= Real(0.1E-3) && QC3D >= Real(0.5E-3)) {
-            PGSACW = c_min(PSACWS, c.cons17 * DT * N0S * QC3D * QC3D * ASN * ASN /
-                                       (RHO * libm::pow(LAMS, Real(2.) * c.bs + Real(2.))));
+            PGSACW = c_min(c.cons17 * DT * N0S * QC3D * QC3D * ASN * ASN /
+                                       (RHO * libm::pow(LAMS, Real(2.) * c.bs + Real(2.))), PSACWS);
             DUM = c_max(c.rhosn / (c.rhog - c.rhosn) * PGSACW, Real(0.));
             NSCNG = DUM / c.mg0 * RHO;
             NSCNG = c_min(NSCNG, NS3D / DT);
@@ -902,7 +902,7 @@ struct MorrisonKernel {
             PGRACS = (Real(1.) - DUM) * PRACS;
             NGRACS = (Real(1.) - DUM) * NPRACS;
             NGRACS = c_min(NGRACS, NR3D / DT);
-            NGRACS = c_min(NGRACS, NS3D / DT);
+            NGRACS = c_min(NS3D / DT, NGRACS);
             PRACS = PRACS - PGRACS;
             NPRACS = NPRACS - NGRACS;
             PSACR = PSACR * (Real(1.) - DUM);
@@ -1246,7 +1246,7 @@ struct MorrisonKernel {
         UMS = c_min(UMS, Real(1.2) * DUM);
         UNS = c_min(UNS, Real(1.2) * DUM);
         UMI = c_min(UMI, Real(1.2) * libm::pow(c.rhosu / RHO, Real(0.35)));
-        UNI = c_min(UNI, Real(1.2) * libm::pow(c.rhosu / RHO, Real(0.35)));
+        UNI = c_min(Real(1.2) * libm::pow(c.rhosu / RHO, Real(0.35)), UNI);
         UMR = c_min(UMR, Real(9.1) * DUM);
         UNR = c_min(UNR, Real(9.1) * DUM);
         UMG = c_min(UMG, Real(20.) * DUM);
@@ -1538,7 +1538,7 @@ struct MorrisonKernel {
           }
         }
         // 500: upper bound on the ice number (0.3 cm-3)
-        NI3D = c_min(NI3D, Real(0.3E6) / rho[k]);
+        NI3D = c_min(Real(0.3E6) / rho[k], NI3D);
       }
     }
     // back to the driver: TH = T/PII, the precipitation of the step

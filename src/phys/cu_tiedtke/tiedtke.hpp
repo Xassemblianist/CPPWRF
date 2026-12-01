@@ -274,7 +274,7 @@ CPPWRF_HD inline void cubasmc(const TdConst<T>& c, int kk, ColCPtr<T> pten, ColC
     ptu[kk + 1] = (c.cpd * pten[kk] + pgeo[kk] - pgeoh[kk + 1]) * c.rcpd;
     pqu[kk + 1] = pqen[kk];
     plu[kk + 1] = T(0.);
-    T zzzmb = c_max(T(C::cmfcmin), -pverv[kk] / c.g);
+    T zzzmb = c_max(-pverv[kk] / c.g, T(C::cmfcmin));
     zzzmb = c_min(zzzmb, T(C::cmfcmax));
     pmfub = zzzmb;
     pmfu[kk + 1] = pmfub;
@@ -441,7 +441,7 @@ CPPWRF_HD inline void cuasc_new(const TdConst<T>& c, int klev, ColCPtr<T> ptenh,
         zodmax = c_max(T(0.), zodmax);
         zodetr[jk] = c_min(zodetr[jk], zodmax);
       }
-      zodetr[jk] = c_min(zodetr[jk], T(0.75) * pmfu[jk]);
+      zodetr[jk] = c_min(T(0.75) * pmfu[jk], zodetr[jk]);
       pmfu[jk] = pmfu[jk] + zoentr[jk] - zodetr[jk];
       T zqeen = pqenh[jk + 1] * zdmfen;
       zqeen = zqeen + pqenh[jk + 1] * zoentr[jk];
@@ -622,8 +622,8 @@ CPPWRF_HD inline void cuddraf(const TdConst<T>& c, int klev, ColCPtr<T> ptenh, C
     const T zqdde = pqd[jk - 1] * zdmfde;
     const T zmfdsk = pmfds[jk - 1] + zseen - zsdde;
     const T zmfdqk = pmfdq[jk - 1] + zqeen - zqdde;
-    pqd[jk] = zmfdqk * (T(1.) / c_min(-T(C::cmfcmin), pmfd[jk]));
-    ptd[jk] = (zmfdsk * (T(1.) / c_min(-T(C::cmfcmin), pmfd[jk])) - pgeoh[jk]) * c.rcpd;
+    pqd[jk] = zmfdqk * (T(1.) / c_min(pmfd[jk], -T(C::cmfcmin)));
+    ptd[jk] = (zmfdsk * (T(1.) / c_min(pmfd[jk], -T(C::cmfcmin))) - pgeoh[jk]) * c.rcpd;
     ptd[jk] = c_min(ptd[jk], T(400.));
     ptd[jk] = c_max(ptd[jk], T(100.));
     T zcond = pqd[jk];
@@ -640,8 +640,8 @@ CPPWRF_HD inline void cuddraf(const TdConst<T>& c, int klev, ColCPtr<T> ptenh, C
       if (pmfd[jk] < T(0.)) {
         const T zmfduk = pmfd[jk - 1] * pud[jk - 1] + zdmfen * puen[jk - 1] - zdmfde * pud[jk - 1];
         const T zmfdvk = pmfd[jk - 1] * pvd[jk - 1] + zdmfen * pven[jk - 1] - zdmfde * pvd[jk - 1];
-        pud[jk] = zmfduk * (T(1.) / c_min(-T(C::cmfcmin), pmfd[jk]));
-        pvd[jk] = zmfdvk * (T(1.) / c_min(-T(C::cmfcmin), pmfd[jk]));
+        pud[jk] = zmfduk * (T(1.) / c_min(pmfd[jk], -T(C::cmfcmin)));
+        pvd[jk] = zmfdvk * (T(1.) / c_min(pmfd[jk], -T(C::cmfcmin)));
       }
     }
   }
@@ -879,7 +879,7 @@ CPPWRF_HD inline int cumastr_first(const TdConst<T>& c, int klev, ColCPtr<T> pte
     ldcum = false;
   }
   const T zmfmax = (paph[ikb] - paph[ikb - 1]) * zcons2;
-  zmfub = c_min(zmfub, zmfmax);
+  zmfub = c_min(zmfmax, zmfub);
   // 4.0 (a) cloud height estimate for entrainment / detrainment
   ikb = kcbot;
   zhcbase = c.cpd * s.ptu[ikb] + s.zgeoh[ikb] + c.alv * s.pqu[ikb];

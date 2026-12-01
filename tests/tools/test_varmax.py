@@ -68,6 +68,55 @@ class Probe(unittest.TestCase):
         self.run_kind(8)
 
 
+class VecProbe(unittest.TestCase):
+    """The oracle against the probe program element by element (vector body and scalar epilogue), real*4 and real*8:
+    the packed maxps / maxpd / minps / minpd of vectorised loops (UNSPEC_IEEE_MAX / MIN), an operand computed by the
+    statement before, an automatic array, PARAMETERs folded to a constant. A decided call returns its winner in every
+    element; a call whose elements differ is undecided; every uniform probe is decided."""
+
+    def run_kind(self, kind):
+        if not shutil.which("gfortran"):
+            self.skipTest("no gfortran")
+        d = work_dir()
+        try:
+            prom = ["-fdefault-real-8"] if kind == 8 else []
+            lib = os.path.join(PROBE, "probe_vec_lib.F90")
+            subprocess.run(["gfortran", "-c"] + WRF_FLAGS + prom + [lib, "-o", "probe_lib.o", "-J", d,
+                            "-fdump-tree-optimized-lineno", "-fdump-rtl-final", "-dumpdir", d + "/"],
+                           cwd=d, check=True)
+            subprocess.run(["gfortran", "-cpp", f"-DRK={kind}", "-O0"] + prom + ["-I", d,
+                            os.path.join(PROBE, "probe_vec_main.F90"), "probe_lib.o", "-o", "probe"], cwd=d,
+                           check=True)
+            got = dict(l.split() for l in subprocess.run(["./probe"], cwd=d, check=True, capture_output=True,
+                                                         text=True).stdout.split("\n") if l.strip())
+            fs = os.listdir(d)
+            opt = [f for f in fs if f.endswith("optimized")][0]
+            fin = [f for f in fs if f.endswith("final")][0]
+            recs = varmax.oracle_file(lib, os.path.join(d, opt), os.path.join(d, fin), frozenset({"pmx", "pmn"}))
+            seen = set()
+            for r in recs:
+                w = varmax.winner(r)
+                g = got[r["func"]]
+                # the probe prints the NaN argument returned (1, 2) or 0 for the constant (vparam's argument 2)
+                g = g.replace("0", "2") if r["func"] == "vparam" else g
+                if len(set(g)) == 1:
+                    self.assertIsNotNone(w, (kind, r, g))
+                    self.assertEqual(str(w + 1), g[0], (kind, r, g))
+                else:
+                    self.assertIsNone(w, (kind, r, g))
+                seen.add(r["func"])
+            self.assertEqual(seen, set(got), "a probe call without an oracle record")
+            self.assertTrue(any(r.get("vector") for r in recs), "no packed min / max read")
+        finally:
+            shutil.rmtree(d, ignore_errors=True)
+
+    def test_real4(self):
+        self.run_kind(4)
+
+    def test_real8(self):
+        self.run_kind(8)
+
+
 class ConstProbe(unittest.TestCase):
     """The constant-operand oracle's tie side against the probe program's (a NaN variable: the constant or the NaN
     comes back), real*4 and real*8, WRF's flags; the probe has calls of both outcomes."""
@@ -262,6 +311,34 @@ class Data(unittest.TestCase):
             self.assertEqual(v[(x["file"], x["line"])], "swap")
         finally:
             shutil.rmtree(d, ignore_errors=True)
+
+
+    def test_mutants_vector(self):
+        """Swapping a site decided by the packed min / max of a vectorised loop (maxpd / minpd), one where WRF returns
+        the first C++ operand and one where it returns the second, makes ctest varmax fail."""
+        of = [f for f in varmax.default_oracles() if f.endswith("varmax_r8.json.gz")][0]
+        recs = varmax.load_oracle(of)
+        src = os.path.join(ROOT, "src")
+        res = [x for x in varmax.compare(src, recs, flavor="r8")
+               if x["verdict"] == "ok" and x["rec"] and x["rec"].get("vector")
+               and x["fn"] in ("c_max", "c_min", "CPPWRF_STD_MAX", "CPPWRF_STD_MIN")]
+        for want in (0, 1):
+            x = next(y for y in res if y["want"] == want)
+            dd = os.path.dirname(x["file"])
+            d = work_dir()
+            try:
+                shutil.copytree(os.path.join(src, dd), os.path.join(d, dd))
+                p = os.path.join(d, x["file"])
+                s = open(p).read()
+                body = s[x["ae"]:x["end"] - 1]
+                a0, a1 = x["args"]
+                i0 = body.index(a0); i1 = body.rindex(a1)
+                mut = body[:i0] + a1 + body[i0 + len(a0):i1] + a0 + body[i1 + len(a1):]
+                open(p, "w").write(s[:x["ae"]] + mut + s[x["end"] - 1:])
+                v = {(y["file"], y["line"], y["start"]): y["verdict"] for y in varmax.compare(d, recs, [dd], flavor="r8")}
+                self.assertEqual(v[(x["file"], x["line"], x["start"])], "swap", (want, x["file"], x["line"]))
+            finally:
+                shutil.rmtree(d, ignore_errors=True)
 
 
 class ConstData(unittest.TestCase):

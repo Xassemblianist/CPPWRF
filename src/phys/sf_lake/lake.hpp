@@ -790,7 +790,7 @@ CPPWRF_HD inline void snow_water(LakeColumn& col, r8 dtime, r8 qflx_rain_grnd, r
           qout = 0.;
         } else {
           qout = c_max((vol_liq[j + 5] - ssi * eff_porosity[j + 5]) * dz[j], 0.);
-          qout = c_min(qout, (rl(1.) - vol_ice[j + 6] - vol_liq[j + 6]) * dz[j + 1]);
+          qout = c_min((rl(1.) - vol_ice[j + 6] - vol_liq[j + 6]) * dz[j + 1], qout);
         }
       } else {
         qout = c_max((vol_liq[j + 5] - ssi * eff_porosity[j + 5]) * dz[j], 0.);

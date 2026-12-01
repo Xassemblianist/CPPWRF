@@ -157,7 +157,7 @@ CPPWRF_HD inline void transf(int nroot, const real* soiliqw, real tabs, real lai
   const real totcnd = (cmin + (cmax - cmin) * pctot * ftem * fsol) / cmax;
   transum = 0;
   for (int k = 1; k <= nroot; ++k) {
-    tranf[k] = c_max_r4first(cmin, tranf[k] * totcnd);
+    tranf[k] = c_max(tranf[k] * totcnd, cmin);
     transum = transum + tranf[k];
   }
 }
@@ -218,7 +218,7 @@ CPPWRF_HD inline void soilprop(int nzs, const real* fwsat, const real* lwsat, co
       real fach = real(1.);
       if (soilice[k] != real(0.)) fach = real(1.) - riw * soilice[k] / c_max(soilmois[k], real(1.e-8));
       const real am = c_max(ws - riw * soilice[k], real(1.e-8));
-      hydro[k] = c_min(sp.ksat, sp.ksat / am * libm::pow(soiliqw[k] / am, real(2.) * sp.bclh + real(2.)) * fach);
+      hydro[k] = c_min(sp.ksat / am * libm::pow(soiliqw[k] / am, real(2.) * sp.bclh + real(2.)) * fach, sp.ksat);
       if (hydro[k] < real(1.e-10)) hydro[k] = 0;
     }
   }
@@ -299,7 +299,7 @@ CPPWRF_HD inline void soilmoist(const Geo& g, real riw, const real* diffu, const
     fcr = real(1.) - libm::exp(-acrt) * sum;
   }
   infmax1 = infmax1 * fcr;
-  infmax = c_max(infmax1, hydro[1] * soilmois[1]);
+  infmax = c_max(hydro[1] * soilmois[1], infmax1);
   infmax = c_min(infmax, -totliq);
   if (-totliq > infmax) {
     runoff = -totliq - infmax;
@@ -327,7 +327,7 @@ CPPWRF_HD inline void soilmoist(const Geo& g, real riw, const real* diffu, const
     soilmois[1] = dqm;
     runoff = runoff + (flxsat - flx);
   } else {
-    soilmois[1] = c_min(dqm, c_max(qq, real(1.e-8)));
+    soilmois[1] = c_min(c_max(qq, real(1.e-8)), dqm);
   }
   for (int k = 2; k <= nzs; ++k) {
     const int kk = nzs - k + 1;
@@ -339,7 +339,7 @@ CPPWRF_HD inline void soilmoist(const Geo& g, real riw, const real* diffu, const
       if (k == nzs) runoff2 = runoff2 + ((qq - dqm) * (zsmain[k] - zshalf[k])) / delt;
       else runoff2 = runoff2 + ((qq - dqm) * (zshalf[k + 1] - zshalf[k])) / delt;
     } else {
-      soilmois[k] = c_min(dqm, c_max(qq, real(1.e-8)));
+      soilmois[k] = c_min(c_max(qq, real(1.e-8)), dqm);
     }
   }
   mavail = c_max(c_min((soilmois[1] / (ref - qmin) * (real(1.) - snowfrac) + real(1.) * snowfrac), real(1.)),
@@ -1343,7 +1343,7 @@ CPPWRF_HD inline void snowseaice(const Geo& g, const Atm& a, const Consts& c, co
       smelt = snoh / xlmelt * real(1.e-3);
       smelt = c_min(smelt, snwepr / delt - beta * epot * ras);
       smelt = c_max(smelt, real(0.));
-      smelt = c_min(smelt, real(5.6e-8) * meltfactor * c_max((soilt - real(273.15)), real(1.)));
+      smelt = c_min(real(5.6e-8) * meltfactor * c_max((soilt - real(273.15)), real(1.)), smelt);
       const real rr = snwepr / delt - beta * epot * ras;
       smelt = c_min(smelt, rr);
       const real snohgnew = smelt * xlmelt * real(1.e3);
@@ -1522,8 +1522,8 @@ CPPWRF_HD inline void sfctmp(const Geo& g, const Atm& a, const Consts& c, const 
       capice[k] = cice * rhosice[k];
       thdifice[k] = real(2.260872) / capice[k];
     }
-    albice = c_min(p.alb_snow_free,
-                   c_max(p.alb_snow_free - real(0.05), p.alb_snow_free - real(0.1) * (tice[1] + real(10.)) / real(10.)));
+    albice = c_min(c_max(p.alb_snow_free - real(0.05), p.alb_snow_free - real(0.1) * (tice[1] + real(10.)) / real(10.)),
+                   p.alb_snow_free);
   }
   if (p.snhei > real(0.0081) * real(1.e3) / p.rhosn) {
     const real bsn = delt / real(3600.) * c.c1sn *
@@ -1930,24 +1930,24 @@ CPPWRF_HD inline void lsmruc_point(const LsmConfig& cf, const RucTables& tb, con
     real prcpculiq, prcpcufr;
     if (in.frzfrac > real(0.) && tabs < real(273.)) {
       prcpculiq = c_max((in.rainbl - in.rainncv) * (real(1.) - in.frzfrac), real(0.));
-      prcpcufr = c_max((in.rainbl - in.rainncv) * in.frzfrac, real(0.));
+      prcpcufr = c_max_r4first((in.rainbl - in.rainncv) * in.frzfrac, real(0.));
     } else {
       if (tabs < real(273.)) {
-        prcpcufr = c_max((in.rainbl - in.rainncv), real(0.));
+        prcpcufr = c_max(real(0.), (in.rainbl - in.rainncv));
         prcpculiq = 0;
       } else {
         prcpcufr = 0;
-        prcpculiq = c_max((in.rainbl - in.rainncv), real(0.));
+        prcpculiq = c_max(real(0.), (in.rainbl - in.rainncv));
       }
     }
     prcpms = (prcpncliq + prcpculiq) / dt * real(1.e-3);
     newsnms = (prcpncfr + prcpcufr) / dt * real(1.e-3);
     const real graupamt = in.graupelncv;
     if ((prcpncfr + prcpcufr) > real(0.)) {
-      snowrat = c_min(real(1.), c_max(in.snowncv / (prcpncfr + prcpcufr), real(0.)));
-      grauprat = c_min(real(1.), c_max(graupamt / (prcpncfr + prcpcufr), real(0.)));
-      icerat = c_min(real(1.), c_max((prcpncfr - in.snowncv - graupamt) / (prcpncfr + prcpcufr), real(0.)));
-      curat = c_min(real(1.), c_max((prcpcufr / (prcpncfr + prcpcufr)), real(0.)));
+      snowrat = c_min(c_max(in.snowncv / (prcpncfr + prcpcufr), real(0.)), real(1.));
+      grauprat = c_min(c_max(graupamt / (prcpncfr + prcpcufr), real(0.)), real(1.));
+      icerat = c_min(c_max((prcpncfr - in.snowncv - graupamt) / (prcpncfr + prcpcufr), real(0.)), real(1.));
+      curat = c_min(c_max((prcpcufr / (prcpncfr + prcpcufr)), real(0.)), real(1.));
     }
   } else {
     if (tabs <= real(273.15)) {
@@ -2248,8 +2248,8 @@ CPPWRF_HD inline void sfcdiags_ruclsm(real hfx, real qfx, real tsk, real qsfc, r
   if (chs2 < real(1.E-5)) th2 = t3d * libm::pow(real(1.E5) / psfc, rovcp);
   else th2 = tsk * libm::pow(real(1.E5) / psfc, rovcp) - hfx / (rho * cp * chs2);
   t2 = th2 * libm::pow(real(1.E-5) * psfc, rovcp);
-  real x2m = c_max(c_min(tsk, t3d), t2);
-  t2 = c_min(c_max(tsk, t3d), x2m);
+  real x2m = c_max(t2, c_min(tsk, t3d));
+  t2 = c_min(x2m, c_max(tsk, t3d));
   th2 = t2 * libm::pow(real(1.E5) / psfc, rovcp);
   real qlev1 = qv3d;
   real tempc = t3d - real(273.15);
@@ -2263,7 +2263,7 @@ CPPWRF_HD inline void sfcdiags_ruclsm(real hfx, real qfx, real tsk, real qsfc, r
   q2 = c_min(x2m, c_max(qlev1, qsfcmr));
   tempc = t2 - real(273.15);
   qsat = tempc <= real(0.0) ? rsif(psfc, t2) : rslf(psfc, t2);
-  q2 = c_min(q2, qsat);
+  q2 = c_min(qsat, q2);
 }
 
 }  // namespace cppwrf::phys::ruc

@@ -99,7 +99,7 @@ struct FerTab {
   CPPWRF_HD real fpvs(real T, const FerParams& c) const {
     if (T >= real(XMIN) && T <= real(XMAX)) {
       const real XJ = c_min(c_max(c.c1xpvs + c.c2xpvs * T, real(1.)), real(NX));
-      const int JX = fint(c_min(XJ, real(NX - 1.)));
+      const int JX = fint(c_min(real(NX - 1.), XJ));
       const real* tb = t + kTBPVS - 1;
       return tb[JX] + (XJ - real(JX)) * (tb[JX + 1] - tb[JX]);
     } else if (T > real(XMAX)) {
@@ -110,7 +110,7 @@ struct FerTab {
   CPPWRF_HD real fpvs0(real T, const FerParams& c) const {
     if (T >= real(XMIN) && T <= real(XMAX)) {
       const real XJ1 = c_min(c_max(c.c1xpvs0 + c.c2xpvs0 * T, real(1.)), real(NX));
-      const int JX1 = fint(c_min(XJ1, real(NX - 1.)));
+      const int JX1 = fint(c_min(real(NX - 1.), XJ1));
       const real* tb = t + kTBPVS0 - 1;
       return tb[JX1] + (XJ1 - real(JX1)) * (tb[JX1 + 1] - tb[JX1]);
     }
@@ -271,7 +271,7 @@ CPPWRF_HD inline void egcp01column(const FerTab& tb, const FerParams& c, real& A
       real QSmICE = 0;
       Rcw = 0;
       if (TC < real(0.)) {
-        const real NSImax = c_max(real(NSI_max), real(0.1) * RHO * QI / tb.massi(MDImin));
+        const real NSImax = c_max(real(0.1) * RHO * QI / tb.massi(MDImin), real(NSI_max));
         NInuclei = c_min(real(0.01) * libm::exp(real(-0.6) * TC), NSImax);
         NInuclei = c_min(real(5.) * libm::exp(real(-0.304) * TC), NInuclei);
         if (QI > real(EPSQ)) {
@@ -322,7 +322,7 @@ CPPWRF_HD inline void egcp01column(const FerTab& tb, const FerParams& c, real& A
         for (int IPASS = 1; IPASS <= 2; ++IPASS) {
           DUM = real(1.E-6) * real(INDEXS);
           const real RFmx = c.rfmx1 * DUM * DUM * DUM / tb.massi(INDEXS);
-          RimeF1 = c_min(RimeF1, RFmx);
+          RimeF1 = c_min(RFmx, RimeF1);
           real VrimeF;
           if (RimeF1 <= real(1.)) {
             RimeF1 = 1;
@@ -351,7 +351,7 @@ CPPWRF_HD inline void egcp01column(const FerTab& tb, const FerParams& c, real& A
           const real XLIMASS = RimeF1 * tb.massi(INDEXS);
           NLICE = RQLICE / XLIMASS;
           if (IPASS >= 2 || (NLICE >= real(NLImin) && NLICE <= real(NSI_max))) break;
-          NLICE = c_max(real(NLImin), c_min(real(NSI_max), NLICE));
+          NLICE = c_max(c_min(real(NSI_max), NLICE), real(NLImin));
           const real XLI = RQLICE / (NLICE * RimeF1);
           if (XLI <= tb.massi(MDImin)) {
             INDEXS = MDImin;
@@ -400,7 +400,7 @@ CPPWRF_HD inline void egcp01column(const FerTab& tb, const FerParams& c, real& A
         DUM2 = DUM2 * DUM2;
         DUM = c.braut * DUM2 * QW;
         DUM1 = c.araut * DUM2;
-        PRAUT = c_min(QW, DUM * (real(1.) - libm::exp(-DUM1 * DUM1)));
+        PRAUT = c_min(DUM * (real(1.) - libm::exp(-DUM1 * DUM1)), QW);
       }
       if (QLICE > real(EPSQ)) {
         const real FWS = c_min(c.ciacw * VEL_INC * NLICE * tb.accri(INDEXS), real(1.));
@@ -501,7 +501,7 @@ CPPWRF_HD inline void egcp01column(const FerTab& tb, const FerParams& c, real& A
         N0r = c_min(real(N0r0) * DUM * fsqrt(DUM), real(1.E9));
         DUM1 = RQR / (real(PI * RHOL) * N0r);
         DUM = real(1.E6) * fsqrt(fsqrt(DUM1));
-        INDEXR = fint(c_max(real(XMRmin), c_min(DUM, real(XMRmax))));
+        INDEXR = fint(c_max(c_min(DUM, real(XMRmax)), real(XMRmin)));
         N0r = RQR / tb.massr(INDEXR);
       } else if (RQR >= c.rqr_drmax) {
         INDEXR = MDRmax;
@@ -509,7 +509,7 @@ CPPWRF_HD inline void egcp01column(const FerTab& tb, const FerParams& c, real& A
       } else {
         N0r = real(N0r0);
         DUM = c.cn0r0 * fsqrt(fsqrt(RQR));
-        INDEXR = fint(c_max(real(XMRmin), c_min(DUM, real(XMRmax))));
+        INDEXR = fint(c_max(c_min(DUM, real(XMRmax)), real(XMRmin)));
         if (STRAT && INDEXR < INDEXRmin) {
           INDEXR = INDEXRmin;
           N0r = RQR / tb.massr(INDEXR);
@@ -661,7 +661,7 @@ CPPWRF_HD inline void egcp01column(const FerTab& tb, const FerParams& c, real& A
           N0r = c_min(real(N0r0) * DUM * fsqrt(DUM), real(1.E9));
           DUM1 = RQRnew / (real(PI * RHOL) * N0r);
           DUM = real(1.E6) * fsqrt(fsqrt(DUM1));
-          INDEXR = fint(c_max(real(XMRmin), c_min(DUM, real(XMRmax))));
+          INDEXR = fint(c_max(c_min(DUM, real(XMRmax)), real(XMRmin)));
           N0r = RQRnew / tb.massr(INDEXR);
         } else if (RQRnew >= c.rqr_drmax) {
           INDEXR = MDRmax;
@@ -669,7 +669,7 @@ CPPWRF_HD inline void egcp01column(const FerTab& tb, const FerParams& c, real& A
         } else {
           N0r = real(N0r0);
           DUM = c.cn0r0 * fsqrt(fsqrt(RQRnew));
-          INDEXR = fint(c_max(real(XMRmin), c_min(DUM, real(XMRmax))));
+          INDEXR = fint(c_max(c_min(DUM, real(XMRmax)), real(XMRmin)));
           if (STRAT && INDEXR < INDEXRmin) {
             INDEXR = INDEXRmin;
             N0r = RQRnew / tb.massr(INDEXR);

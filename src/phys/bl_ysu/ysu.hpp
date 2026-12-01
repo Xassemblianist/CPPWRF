@@ -442,8 +442,8 @@ struct YSUKernel {
     }
     real ust3 = libm::pow(ust(i, j), real(3.0));
     wscale = libm::pow(ust3 + phifac * karman * wstar3 * real(0.5), h1);
-    wscale = c_min(wscale, ust(i, j) * aphi16);
-    wscale = c_max(wscale, ust(i, j) / aphi5);
+    wscale = c_min(ust(i, j) * aphi16, wscale);
+    wscale = c_max(ust(i, j) / aphi5, wscale);
 
     // Thermal estimation under unstable conditions (WRF lines 683-700)
     if (sfcflg && sflux > real(0.0)) {
@@ -576,7 +576,7 @@ struct YSUKernel {
       real wm3 = wstar3 + real(5.0) * ust3;
       wm2 = libm::pow(wm3, h2);
       bfxpbl = real(-0.15) * thvx[0] / g * wm3 / hpbl(i, j);
-      dthvx = c_max(thvx[k + 1] - thvx[k], tmin);
+      dthvx = c_max_r4first(thvx[k + 1] - thvx[k], tmin);
       we = c_max(bfxpbl / dthvx, -sqrt(wm2));
 
       if ((qcxl[k] + qixl[k]) > real(0.01e-3) && ysu_topdown_pblmix) {
@@ -608,7 +608,7 @@ struct YSUKernel {
           wm3 = (govrth * bfx0 * hpbl(i, j)) + real(5.0) * ust3;
           wm2 = libm::pow(wm3, h2);
           bfxpbl = real(-0.15) * thvx[0] / g * wm3 / hpbl(i, j);
-          dthvx = c_max(thvx[k + 1] - thvx[k], tmin);
+          dthvx = c_max_r4first(thvx[k + 1] - thvx[k], tmin);
           we = c_max(bfxpbl / dthvx, -sqrt(wm2));
 
           bfx0 = c_max(radsum / rhox2[k] / cp, real(0.0));
@@ -620,8 +620,8 @@ struct YSUKernel {
 
           wstar3_2 = (g / thvx[k] * bfx0 * hpbl(i, j));
           wscale = libm::pow(ust3 + phifac * karman * (wstar3 + wstar3_2) * real(0.5), h1);
-          wscale = c_min(wscale, ust(i, j) * aphi16);
-          wscale = c_max(wscale, ust(i, j) / aphi5);
+          wscale = c_min(ust(i, j) * aphi16, wscale);
+          wscale = c_max(ust(i, j) / aphi5, wscale);
           real gamfac = bfac / rhox / wscale;
           hgamt = c_min(gamfac * hfx(i, j) / cp, gamcrt);
           hgamq = c_min(gamfac * qfx(i, j), gamcrq);
@@ -716,7 +716,7 @@ struct YSUKernel {
         xkzh[k] = xkzh[k] + xkzminh;
         xkzq[k] = xkzq[k] + xkzminh;
         xkzm[k] = c_min(xkzm[k], xkzmax);
-        xkzh[k] = c_min(xkzh[k], xkzmax);
+        xkzh[k] = c_min(xkzmax, xkzh[k]);
         xkzq[k] = c_min(xkzq[k], xkzmax);
       }
     }
@@ -761,7 +761,7 @@ struct YSUKernel {
         xkzm[k] = xkzm[k] + xkzminm;
         xkzh[k] = xkzh[k] + xkzminh;
         xkzm[k] = c_min(xkzm[k], xkzmax);
-        xkzh[k] = c_min(xkzh[k], xkzmax);
+        xkzh[k] = c_min(xkzmax, xkzh[k]);
         xkzml[k] = xkzm[k];
         xkzhl[k] = xkzh[k];
       }
@@ -795,7 +795,7 @@ struct YSUKernel {
         xkzh[k] = -we * dza[kpbl] * libm::exp(-entfac[k]);
         xkzh[k] = sqrt(xkzh[k] * xkzhl[k]);
         xkzh[k] = c_max(xkzh[k], xkzminh);
-        xkzh[k] = c_min(xkzh[k], xkzmax);
+        xkzh[k] = c_min(xkzmax, xkzh[k]);
         f1[k + 1] = thx[k + 1] - real(300.0);
       } else {
         f1[k + 1] = thx[k + 1] - real(300.0);

@@ -321,7 +321,7 @@ CPPWRF_HD inline void ResistanceAboveCanopyChen97(NoahmpType& noahmp, int Iterat
   real CXCH = EXCM * RDZ;
   real DTHV = energy.state.TemperaturePotRefHeight - energy.state.TemperatureCanopyAir;
 
-  real DU2 = CPPWRF_STD_MAX(energy.state.WindSpdRefHeight * energy.state.WindSpdRefHeight, EPSU2);
+  real DU2 = CPPWRF_STD_MAX(EPSU2, energy.state.WindSpdRefHeight * energy.state.WindSpdRefHeight);
   real BTGH = BTG * HPBL;
   if (IterationInd == 1) {
     if ((BTGH * energy.state.ExchCoeffShAbvCan * DTHV) != real(0.0)) {
@@ -331,8 +331,8 @@ CPPWRF_HD inline void ResistanceAboveCanopyChen97(NoahmpType& noahmp, int Iterat
       energy.state.FrictionVelVertVeg = real(0.0);
     }
     energy.state.FrictionVelVeg =
-        CPPWRF_STD_MAX(std::sqrt(energy.state.ExchCoeffMomAbvCan * std::sqrt(DU2 + energy.state.FrictionVelVertVeg)),
-                 EPSUST);
+        CPPWRF_STD_MAX(EPSUST,
+                 std::sqrt(energy.state.ExchCoeffMomAbvCan * std::sqrt(DU2 + energy.state.FrictionVelVertVeg)));
     energy.state.MoStabParaAbvCan =
         ELFC * energy.state.ExchCoeffShAbvCan * DTHV / cppwrf::powi(energy.state.FrictionVelVeg, 3);
   }
@@ -369,8 +369,8 @@ CPPWRF_HD inline void ResistanceAboveCanopyChen97(NoahmpType& noahmp, int Iterat
       PSHZ = PSPHU(XT);
       SIMH = PSPHU(XLT) - PSHZ + RLOGT;
     } else {
-      ZETALU = CPPWRF_STD_MIN(ZETALU, ZTMAX);
-      ZETALT = CPPWRF_STD_MIN(ZETALT, ZTMAX);
+      ZETALU = CPPWRF_STD_MIN(ZTMAX, ZETALU);
+      ZETALT = CPPWRF_STD_MIN(ZTMAX, ZETALT);
       ZETAU = CPPWRF_STD_MIN(ZETAU, ZTMAX / (ZSLU / ZU));
       ZETAT = CPPWRF_STD_MIN(ZETAT, ZTMAX / (ZSLT / ZT));
       PSMZ = PSPMS(ZETAU);
@@ -395,8 +395,8 @@ CPPWRF_HD inline void ResistanceAboveCanopyChen97(NoahmpType& noahmp, int Iterat
   }
 
   energy.state.FrictionVelVeg =
-      CPPWRF_STD_MAX(std::sqrt(energy.state.ExchCoeffMomAbvCan * std::sqrt(DU2 + energy.state.FrictionVelVertVeg)),
-               EPSUST);
+      CPPWRF_STD_MAX(EPSUST,
+               std::sqrt(energy.state.ExchCoeffMomAbvCan * std::sqrt(DU2 + energy.state.FrictionVelVertVeg)));
 
   ZT = CPPWRF_STD_MAX(real(1.0e-6),
                 rexp(ZILFC * std::sqrt(energy.state.FrictionVelVeg * energy.state.RoughLenMomSfc)) *
@@ -587,7 +587,7 @@ CPPWRF_HD inline void ResistanceBareGroundChen97(NoahmpType& noahmp, int IndIter
   real CXCH = EXCM * RDZ;
   real DTHV = energy.state.TemperaturePotRefHeight - energy.state.TemperatureGrdBare;
 
-  real DU2 = CPPWRF_STD_MAX(energy.state.WindSpdRefHeight * energy.state.WindSpdRefHeight, EPSU2);
+  real DU2 = CPPWRF_STD_MAX(EPSU2, energy.state.WindSpdRefHeight * energy.state.WindSpdRefHeight);
   real BTGH = BTG * HPBL;
   if (IndIter == 1) {
     if ((BTGH * energy.state.ExchCoeffShBare * DTHV) != real(0.0)) {
@@ -661,8 +661,8 @@ CPPWRF_HD inline void ResistanceBareGroundChen97(NoahmpType& noahmp, int IndIter
   }
 
   energy.state.FrictionVelBare =
-      CPPWRF_STD_MAX(std::sqrt(energy.state.ExchCoeffMomBare * std::sqrt(DU2 + energy.state.FrictionVelVertBare)),
-               EPSUST);
+      CPPWRF_STD_MAX(EPSUST,
+               std::sqrt(energy.state.ExchCoeffMomBare * std::sqrt(DU2 + energy.state.FrictionVelVertBare)));
 
   ZT = CPPWRF_STD_MAX(real(1.0e-6),
                 rexp(ZILFC * std::sqrt(energy.state.FrictionVelBare * energy.state.RoughLenMomGrd)) *

@@ -12,18 +12,27 @@ SFCDIF_OFF gives USTARK / SIMM (CXCH, a dummy argument loaded first, becomes the
 gives a (MAX_EXPR <a, MAX_EXPR <b, c>>) while the vectorised loop gives c (left fold). So no source-level rule decides
 a site; the compiler's own optimized GIMPLE does.
 
-  varmax.py oracle --wrf-build DIR --out FILE.json [--only REGEX] [-j N]
-      preprocesses and compiles WRF's Fortran (phys, dyn_em, share) as its build does (the make rule's cpp pipeline,
-      FCOPTIM, PROMOTION) with -fdump-tree-optimized-lineno and records, for every real MAX_EXPR / MIN_EXPR of two
-      non-constant operands, which source arguments each operand holds (the SSA definitions traced to the variables they
-      load). A call whose operands differ between code paths (vector body, scalar epilogue) is 'mixed'.
+  varmax.py oracle --wrf-build DIR --out FILE.json [--only REGEX] [-j N] [--reparse]
+      preprocesses and compiles WRF's Fortran (phys, dyn_em, share) as its build does (the make rule's cpp pipeline
+      with the core switches ./compile sets, EM_CORE=1 and the rest 0; configure.wrf's own rule for
+      module_sf_ruclsm; FCOPTIM, PROMOTION) with -fdump-tree-optimized-lineno -fdump-rtl-final (the objects are WRF's:
+      their code is byte-identical to the build's) and records, for every MIN / MAX insn of the final RTL (scalar
+      smax / smin, and UNSPEC_IEEE_MAX / MIN: maxpd / maxps / minpd / minps of a vectorised loop and maxsd of an
+      if-converted compare; operand 2 wins a tie or a NaN, per lane alike), which source argument operand 2 holds:
+      the operands' trees (a reload or spill traced to what was stored; automatic arrays named by the declaration
+      their malloc points at), the GIMPLE node of the result (operand 1 tied to the destination), a plain load of the
+      variable that heads an argument, the expression the statement itself computes against a plain variable, the
+      leaves that hit the arguments' value-carrying names; a constant operand (a PARAMETER expression folded) is the
+      call's constant argument. A call whose operands differ between code paths (vector body, scalar epilogue) is
+      'mixed'; a call without a node whose GIMPLE MIN / MAX are integers is 'int' (no signed zero, no NaN).
   varmax.py [--root DIR] --oracle FILE.json [--bad] [--summary] [--dirs D ...]
       maps every C++ MIN / MAX call of two variables to the oracle's call (identifiers, kind, the directory's Fortran
       files) and compares the operand that wins a tie: 'ok', 'swap' (the C++ returns the other operand), 'mixed' (WRF
-      itself differs between paths), 'nomatch'. A line with `varmax: keep (reason)` is reported as 'keep'. --bad exits
-      1 on any 'swap'.
-  varmax.py --fix --oracle FILE.json DIR...  rewrites the 'swap' sites: c_max(a, b) -> c_max(b, a) (helpers that return
-      the first operand on a tie likewise).
+      itself differs between paths), 'ambiguous' (textually alike calls with different winners; resolved by the
+      Fortran lines the C++ file's neighbouring calls port when the remaining candidates agree), 'unknown' (no node),
+      'int', 'nomatch'. A line with `varmax: keep (reason)` is reported as 'keep'. --bad exits 1 on any 'swap'.
+  varmax.py check --fix  rewrites the 'swap' sites for both precisions at once: c_max(a, b) -> c_max(b, a) (helpers
+      that return the first operand on a tie likewise), c_m*_r4first(a, b) where the r4 and r8 builds differ.
 
 A variable against a constant (a literal or a PARAMETER) is no different: the smax / smin insn is commutative, so the
 register allocator decides whether the constant (a constant-pool load, a register set to it, a spilled copy) or the
@@ -75,7 +84,19 @@ SSA = re.compile(r'^(.*)_(\d+)(?:\(D\))?$')
 LOC = re.compile(r'\[([^\]:]+):(\d+):(\d+)(?: discrim \d+)?\]\s*')
 STMT = re.compile(r'^\s*(?:\[([^\]:]+):(\d+):(\d+)(?: discrim \d+)?\]\s*)?(#\s*)?([\w.$]+(?:\(D\))?)\s*=\s*(.*?);?\s*$')
 NODE = re.compile(r'^(MAX|MIN)_EXPR\s*<\s*(.*)\s*>$')
-CONST = re.compile(r'^[-+]?(?:\d|\.\d|inf|nan|\{)', re.I)
+CONST = re.compile(r'^[-+]?(?:\d|\.\d|inf|nan)', re.I)
+VCTOR = re.compile(r'^\{\s*([^{}]*)\}$')
+
+
+def const_tree(e):
+    """Whether a GIMPLE operand is a constant: a number, or a vector of numbers ({ 1.0e+0, 1.0e+0 }; a vector of SSA
+    names, {x_5, x_5}, is the loop-invariant splat of a variable)."""
+    e = e.strip()
+    m = VCTOR.match(e)
+    if m:
+        el = [x.strip() for x in m.group(1).split(',') if x.strip()]
+        return bool(el) and all(CONST.match(x) for x in el)
+    return bool(CONST.match(e))
 
 
 def temp_base(base):
@@ -89,7 +110,7 @@ def temp_base(base):
 
 
 def clean_base(base):
-    b = re.sub(r'__lsm\.\d+$', '', base)
+    b = re.sub(r'__lsm\d*\.\d+$', '', base)  # qmin__lsm0.3653: a load motion copy of qmin
     b = re.sub(r'^__\w+?_MOD_', '', b)
     b = re.sub(r'\.\d+$', '', b)
     return b.lower()
@@ -110,10 +131,50 @@ def split_top(s):
 
 class Func:
     def __init__(self, name):
-        self.name, self.types, self.defs, self.nodes = name, {}, {}, []
+        self.name, self.types, self.defs, self.nodes, self.heap, self.stores = name, {}, {}, [], {}, {}
+        self.dline = {}  # the source line of an SSA name's definition
 
 
-def parse_dump(path):
+STORE = re.compile(r'^\s*(?:\[[^\]]*\]\s*)*(MEM\b.*?|\*?[\w.$]+(?:\(D\))?\[.*?\]|\*[\w.$]+(?:\(D\))?)\s*=\s*'
+                   r'([\w.$]+(?:\(D\))?);\s*$')
+
+
+def heap_name(lines, ln, col):
+    """The array an automatic-array __builtin_malloc allocates: its location is the declaration's, the column on the
+    declarator's closing parenthesis (`zodetr(klon,klev)`) or on the name."""
+    if not lines or ln < 1 or ln > len(lines):
+        return None
+    s = lines[ln - 1]
+    i = col - 1
+    if i < 0 or i >= len(s):
+        return None
+    if s[i] == ')':
+        depth = 0
+        while i >= 0:
+            if s[i] == ')':
+                depth += 1
+            elif s[i] == '(':
+                depth -= 1
+                if depth == 0:
+                    break
+            i -= 1
+        i -= 1
+        while i >= 0 and s[i] == ' ':
+            i -= 1
+    if i < 0 or not (s[i].isalnum() or s[i] == '_'):
+        return None
+    j = i
+    while j >= 0 and (s[j].isalnum() or s[j] == '_'):
+        j -= 1
+    k = i
+    while k < len(s) and (s[k].isalnum() or s[k] == '_'):
+        k += 1
+    name = s[j + 1:k].lower()
+    return name if re.match(r'^[a-z]\w*$', name) else None
+
+
+def parse_dump(path, lines=None):
+    """The functions of an optimized GIMPLE dump; lines (the preprocessed source) names the malloc'd arrays."""
     funcs, f, in_decl = [], None, False
     for raw in open(path, encoding='latin-1'):
         if raw.startswith(';; Function '):
@@ -131,12 +192,21 @@ def parse_dump(path):
             continue
         m = STMT.match(line)
         if not m:
+            st = STORE.match(line)
+            if st and SSA.match(st.group(2)):  # a value stored to a variable / an array element
+                f.stores.setdefault(st.group(2), []).append(LOC.sub('', st.group(1)))
             continue
-        file_, ln, _, phi, lhs, rhs = m.groups()
+        file_, ln, col, phi, lhs, rhs = m.groups()
         rhs = LOC.sub('', rhs)
+        if file_ and lines is not None and ('__builtin_malloc' in rhs or '__builtin_alloca' in rhs):
+            nm = heap_name(lines, int(ln), int(col))
+            if nm:
+                f.heap[lhs] = nm
         if phi:
             rhs = 'PHI ' + rhs[rhs.find('<'):] if 'PHI' in rhs else rhs
         f.defs.setdefault(lhs, []).append(rhs)
+        if file_:
+            f.dline.setdefault(lhs, set()).add(int(ln))
         n = NODE.match(rhs)
         if n and file_:
             ops = split_top(n.group(2))
@@ -156,11 +226,17 @@ def leaves(f, expr, depth=0, seen=None):
     (index expressions skipped); 'CONST' for a constant."""
     seen = set() if seen is None else seen
     expr = expr.strip()
-    if CONST.match(expr):
+    if const_tree(expr):
         return {'CONST'}
     out = set()
     if depth > 40:
         return out
+    mv = VCTOR.match(expr)
+    if mv:  # a vector of variables (the splat of a loop invariant)
+        for x in mv.group(1).split(','):
+            if x.strip():
+                out |= leaves(f, x, depth + 1, seen)
+        return out - {'CONST'}
     # MEM <type> [(type *) base + off]: the base pointer
     for m in re.finditer(r'MEM\s*(?:<[^\[]*?>)?\s*\[\((?:[^()]|\([^()]*\))*\)\s*&?([\w.$]+(?:\(D\))?)', expr):
         out |= name_leaves(f, m.group(1), depth, seen)
@@ -201,9 +277,62 @@ def name_leaves(f, tok, depth, seen):
     out = set()
     for rhs in f.defs.get(tok, []) + (f.defs.get(key, []) if key != tok else []):
         if '__builtin_malloc' in rhs or '__builtin_alloca' in rhs:
-            return {'?heap'}  # an automatic or allocatable array: its name is gone
+            nm = f.heap.get(tok) or f.heap.get(key)  # an automatic array: named by its declaration (parse_dump)
+            return {nm} if nm else {'?heap'}
         out |= leaves(f, rhs, depth + 1, seen)
     return out
+
+
+def direct(f, tree, depth=0):
+    """The variable an operand is a plain load of (pretmp_7 = xvmn[ls] -> xvmn; a copy, a conversion followed), an
+    empty set for a computed value."""
+    tree = tree.strip()
+    if depth > 4 or const_tree(tree):
+        return set()
+    m = SSA.match(tree)
+    if not m:
+        return leaves(f, tree) - {'?heap', 'CONST'}  # a declaration / memory reference
+    if not temp_base(m.group(1)):
+        return {clean_base(m.group(1))}
+    rhss = f.defs.get(tree, []) + (f.defs.get(tree.replace('(D)', ''), []) if '(D)' in tree else [])
+    if len(rhss) != 1:
+        return set()
+    rhs = rhss[0].strip()
+    rhs = re.sub(r'^\((?:real|integer)\(kind=\d+\)\)\s*', '', rhs)  # a conversion
+    if re.match(r'^[\w.$]+(?:\(D\))?$', rhs):
+        return direct(f, rhs, depth + 1)
+    if re.match(r'^(?:MEM\b|\*|[\w.$]+\s*\[)', rhs) and not re.search(r'[-+*/] [\w.$]+_\d+\s*;?$', rhs.split(']')[-1]):
+        return leaves(f, rhs) - {'?heap', 'CONST'}
+    return set()
+
+
+ARITH = re.compile(r' [-+*/] |^-|^\(\(|__builtin_|\.(?:SQRT|FMA|POW)|(?:MAX|MIN)_EXPR|^[\w.]+\s*\(')
+
+
+def computed_at(f, tree, first, last):
+    """Whether an operand is an expression computed by the statement at lines first..last (not a load, a copy or a
+    value from another statement)."""
+    tree = tree.strip()
+    if not SSA.match(tree) or not temp_base(SSA.match(tree).group(1)):
+        return False
+    rhss = f.defs.get(tree, [])
+    ls = f.dline.get(tree, set())
+    if len(rhss) != 1 or not ls or not all(first <= x <= last for x in ls):
+        return False
+    rhs = re.sub(r'^\((?:real|integer)\(kind=\d+\)\)\s*', '', rhss[0].strip())
+    return bool(ARITH.search(rhs)) and not rhs.startswith(('MEM', 'PHI'))
+
+
+PLAIN = re.compile(r'^\s*[A-Za-z_][\w%]*\s*(?:\([^()]*\))?\s*$')
+
+
+def stored(f, tree):
+    """The variables an SSA value is stored to (praut(i,k) = ... keeps its value in a register for a later MIN):
+    the bases of the stores' memory references."""
+    out = set()
+    for lhs in f.stores.get(tree.strip(), []):
+        out |= leaves(f, lhs)
+    return out - {'?heap', 'CONST'}
 
 
 RTL_START = re.compile(r'^\((insn|jump_insn|call_insn|debug_insn|note|barrier|code_label|jump_table_data)[: ]')
@@ -313,6 +442,23 @@ def fcalls(stmt):
     return out
 
 
+def heads(arg):
+    """The names of an argument that carry its value: not the subscripts of an array (qx(mgs,li) -> qx), but the
+    arguments of an intrinsic (exp(alpha * supcol) -> alpha, supcol)."""
+    out, stack, prev = set(), [], None
+    for m in re.finditer(r'[A-Za-z_]\w*|\(|\)|%', arg):
+        tok = m.group(0)
+        if tok == '(':
+            stack.append(prev is not None and prev.lower() not in FINTR)
+        elif tok == ')':
+            if stack:
+                stack.pop()
+        elif tok != '%' and not any(stack):
+            out.add(tok.lower())
+        prev = tok if tok not in '()%' else None
+    return out - FINTR
+
+
 def assign(lv, ids):
     """The arguments a set of leaves comes from (a leaf found in several arguments counts for none)."""
     s = set()
@@ -323,12 +469,12 @@ def assign(lv, ids):
     return s
 
 
-def oracle_file(f90, dump, final=None):
+def oracle_file(f90, dump, final=None, params=frozenset()):
     lines = open(f90, encoding='latin-1').read().split('\n')
     if final:
-        return oracle_final(lines, dump, final)
+        return oracle_final(lines, dump, final, params)
     sites = {}
-    for fn in parse_dump(dump):
+    for fn in parse_dump(dump, lines):
         for kind, ln, lhs, op0, op1 in fn.nodes:
             if not is_real(fn, lhs):
                 continue
@@ -366,48 +512,235 @@ def oracle_file(f90, dump, final=None):
     return list(sites.values())
 
 
-def oracle_final(lines, dump, final):
-    """The tie side of each MAX / MIN from the final RTL: operand 2 of the smax / smin insn wins; its tree (an SSA name
-    or a memory reference) traced through the optimized GIMPLE to the variables, which name the source argument."""
-    funcs = {f.name: f for f in parse_dump(dump)}
+def oracle_final(lines, dump, final, params=frozenset()):
+    """The tie side of each MAX / MIN from the final RTL: operand 2 of the smax / smin insn, or of the UNSPEC_IEEE_MAX /
+    MIN insn (maxpd / maxps of a vectorised loop, maxsd of an if-converted compare: the same operand order per lane),
+    wins; its tree (an SSA name or a memory reference; a reload or spill traced to what was stored) traced through the
+    optimized GIMPLE to the variables, which name the source argument. An operand that is a constant (a literal or a
+    PARAMETER folded, params: the PARAMETER names) wins as the call's constant argument when the call has one (`MIN(x,
+    n0smax / n0s)`); calls whose constant arguments are literals only are the constant-operand oracle's."""
+    funcs = {f.name: f for f in parse_dump(dump, lines)}
     sites = {}
-    for fname, kind, ln, t1, t2, raw2 in parse_final(final):
-        f = funcs.get(fname)
-        if f is None:
+    for rf in parse_final_funcs(final):
+        g = funcs.get(rf.name)
+        if g is None:
             continue
-        if t2 is None:
-            if re.match(r'^\((const|mem/u/c)', raw2.strip()):
-                continue  # a constant: tools/maxlit.py's case
-            l2 = set()
-        else:
-            l2 = leaves(f, t2)
-        if 'CONST' in l2:
-            continue
-        l2.discard('?heap')
-        stmt, start = fortran_stmt(lines, ln)
-        calls = [c for c in fcalls(stmt) if c[0] == kind]
-        if not calls:
-            continue
-        best = None
-        for ci, (k, args, ids, off) in enumerate(fcalls(stmt)):
-            if k != kind:
+        for idx, t in enumerate(rf.insns):
+            if t is None:
                 continue
-            a2 = assign(l2, ids)
-            var = [i for i, x in enumerate(ids) if x]
-            if len(var) < 2:
+            mm = _minmax_ops(t)
+            if not mm:
                 continue
-            key = (1 if len(a2) == 1 else 0, -len(args), -ci)
-            if best is None or key > best[0]:
-                best = (key, ci, args, ids, sorted(a2))
-        if best is None:
-            continue
-        rec = sites.setdefault((start, kind, best[1]), {'line': start, 'kind': kind, 'func': fname,
-                                                        'stmt': stmt[:300], 'args': best[2],
-                                                        'ids': [sorted(i) for i in best[3]], 'nodes': []})
-        node = best[4] if best[4] else ['?'] + sorted(l2)[:6]
-        if node not in rec['nodes']:
-            rec['nodes'].append(node)
+            loc = re.search(r'"([^"]+)":(\d+):\d+', t)
+            if not loc:
+                continue
+            kind, o1, o2 = mm
+            k1, k2 = op_kind(rf, g, o1, idx, True), op_kind(rf, g, o2, idx)
+            if k1 == 'C' and k2 == 'C':
+                continue
+            t1, t2 = op_trees(rf, o1, idx), op_trees(rf, o2, idx)
+            l1 = set().union(*(leaves(g, x) for x in t1)) - {'?heap', 'CONST'}
+            l2 = set().union(*(leaves(g, x) for x in t2)) - {'?heap', 'CONST'}
+            # the GIMPLE node of the insn's result, MAX_EXPR <x, y>: operand 1 is often the result's own register
+            # (the destination is tied to it, so its tree names the result); an operand whose tree is x or y makes
+            # the other operand the other one; an untraced operand is the other one of the traced
+            dt = rtl_operand(_strip_vec(_insn_parts(t)[0] or ''))
+            nops = None
+            for rhs in (g.defs.get(dt, []) if dt else []):
+                n = NODE.match(rhs)
+                if n and n.group(1).lower() == kind:
+                    nops = split_top(n.group(2))
+                    break
+            tied = dt is not None and dt in t1
+            e1 = e2 = []
+            if tied:
+                l1 = set()
+            if nops and not any(const_tree(x) for x in nops):
+                nl = [leaves(g, x) - {'?heap', 'CONST'} for x in nops]
+                ns = nl
+
+                def near(l):  # which of the node's operands a leaf set is (0, 1), None when undecided
+                    ja, jb = (len(l & x) / max(1, len(l | x)) for x in nl)
+                    return 0 if ja > jb else (1 if jb > ja else None)
+                e2 = [i for i in (0, 1) if nops[i].strip() in t2]
+                e1 = [i for i in (0, 1) if nops[i].strip() in t1] if not tied else []
+                if len(e2) == 1:
+                    l2, l1 = ns[e2[0]], ns[1 - e2[0]]
+                elif len(e1) == 1:
+                    l1, l2 = ns[e1[0]], ns[1 - e1[0]]
+                elif l2 and not l1:
+                    w = near(l2)
+                    if w is not None:
+                        l2, l1 = ns[w], ns[1 - w]
+                elif l1 and not l2:
+                    w = near(l1)
+                    if w is not None:
+                        l1, l2 = ns[w], ns[1 - w]
+            d1 = set().union(*(direct(g, x) for x in t1)) if not tied else set()
+            d2 = set().union(*(direct(g, x) for x in t2))
+            ct1 = ct2 = None
+            if nops and not any(const_tree(x) for x in nops):
+                if len(e2) == 1:
+                    d2, d1 = direct(g, nops[e2[0]]), direct(g, nops[1 - e2[0]])
+                    ct2, ct1 = [nops[e2[0]]], [nops[1 - e2[0]]]
+                elif len(e1) == 1:
+                    d1, d2 = direct(g, nops[e1[0]]), direct(g, nops[1 - e1[0]])
+                    ct1, ct2 = [nops[e1[0]]], [nops[1 - e1[0]]]
+                elif tied and l2:
+                    w = None
+                    ja, jb = (len(l2 & x) / max(1, len(l2 | x)) for x in nl)
+                    w = 0 if ja > jb else (1 if jb > ja else None)
+                    if w is not None:
+                        ct2, ct1 = [nops[w]], [nops[1 - w]]
+            s1, s2 = set(l1), set(l2)  # with the variables the operands were stored to (a tie-breaker)
+            for x in ([] if tied else t1):
+                s1 |= stored(g, x)
+            for x in t2:
+                s2 |= stored(g, x)
+            stmt, start = fortran_stmt(lines, int(loc.group(2)))
+            last = start
+            while last < len(lines) and lines[last - 1].split('!')[0].rstrip().endswith('&'):
+                last += 1
+            best = None
+            for ci, (k, args, ids, off) in enumerate(fcalls(stmt)):
+                if k != kind:
+                    continue
+                var = [i for i, x in enumerate(ids) if x]
+                if len(var) < 2:
+                    continue
+                cargs = [i for i, a in enumerate(args) if fnum(a) is not None or (ids[i] and ids[i] <= params)]
+                a1, a2 = assign(l1, ids), assign(l2, ids)
+                if 'C' in (k1, k2) and cargs:
+                    if not any(ids[i] for i in cargs):
+                        continue  # a literal against a variable: the constant-operand oracle's
+                    if k2 == 'C':
+                        a2 = set(cargs) if len(cargs) == 1 else set()
+                    else:
+                        a2 = a2 - set(cargs)
+                        if not a2 and len(args) == 2:
+                            a2 = {1 - cargs[0]} if len(cargs) == 1 else set()
+                    a1 = set(cargs) if k1 == 'C' and len(cargs) == 1 else a1
+                elif len(args) == 2 and len(var) == 2:
+                    # two operands, two arguments: the pairing whose leaves hit the names that carry the arguments'
+                    # values more (then with the stored-to variables)
+                    hd = [heads(x) for x in args]
+                    a2 = set()
+                    # an operand that is a plain load of a variable heading one argument
+                    h2 = [i for i in (0, 1) if d2 & hd[i]]
+                    h1 = [i for i in (0, 1) if d1 & hd[i]]
+                    if len(h2) == 1 and h1 != h2:
+                        a2 = set(h2)
+                    elif len(h1) == 1 and h2 != h1:
+                        a2 = {1 - h1[0]}
+                    if not a2:
+                        # a plain variable against an expression: the operand this statement computes is the expression
+                        plain = [bool(PLAIN.match(x)) for x in args]
+                        if plain[0] != plain[1]:
+                            ex = plain.index(False)
+                            c1 = (not tied) and any(computed_at(g, x, start, last) for x in (ct1 or t1))
+                            c2 = any(computed_at(g, x, start, last) for x in (ct2 or t2))
+                            if c1 != c2:
+                                a2 = {ex} if c2 else {1 - ex}
+                    for la, lb in (((l1, l2), (s1, s2)) if not a2 else ()):
+                        h = [[len(l & hd[i]) for i in (0, 1)] for l in (la, lb)]
+                        sa, sb = h[0][0] + h[1][1], h[0][1] + h[1][0]
+                        if sa != sb:
+                            a2 = {1} if sa > sb else {0}
+                            break
+                    a1 = {1 - next(iter(a2))} if a2 else set()
+                full = len(a1) == 1 and len(a2) == 1 and a1 != a2
+                key = (1 if full else 0, 1 if len(a2) == 1 else 0, -len(args), -ci)
+                if best is None or key > best[0]:
+                    best = (key, ci, args, ids, sorted(a2))
+            if best is None:
+                continue
+            rec = sites.setdefault((start, kind, best[1]), {'line': start, 'kind': kind, 'func': rf.name,
+                                                            'stmt': stmt[:300], 'args': best[2],
+                                                            'ids': [sorted(i) for i in best[3]], 'nodes': []})
+            node = best[4] if len(best[4]) == 1 else ['?'] + sorted(l2)[:6]
+            if node not in rec['nodes']:
+                rec['nodes'].append(node)
+            if re.search(r'\((?:smax|smin|unspec):V\d', t):
+                rec['vector'] = True
     return list(sites.values())
+
+
+def _sub_ops(e):
+    """The operands of an RTL expression (plus:DF a b) -> [a, b]."""
+    i = e.find(' ')
+    out = []
+    while 0 <= i < len(e):
+        while i < len(e) and e[i] == ' ':
+            i += 1
+        if i >= len(e) or e[i] != '(':
+            break
+        x, i = sexpr(e, i)
+        out.append(x)
+    return out
+
+
+def op_trees(rf, op, idx, depth=0):
+    """The GIMPLE trees an RTL operand of insn idx holds: the register's / memory reference's own tree; for a register
+    without one (a reload, a pseudo the RTL passes made) the last set of the register in the block, else every set of
+    its pseudo in the function; for a spill slot what was stored to it; for an expression its operands' trees."""
+    op = _strip_vec(op)
+    if CONST_SRC.match(op):
+        return []
+    t = rtl_operand(op)
+    if t is not None and not t.startswith('%'):
+        return [t]
+    if depth > 5:
+        return []
+    if RTL_ARITH.match(op):
+        out = []
+        for x in _sub_ops(op):
+            out += op_trees(rf, x, idx, depth + 1)
+        return out
+    hr, sl, ps = _hardreg(op), _slot(op), _pseudo(op)
+    if hr is None and sl is None:
+        return []
+    for j in range(idx - 1, max(-1, idx - 400), -1):  # the last set in the block
+        pj = rf.parts[j]
+        if pj is None:
+            break
+        dest, src, notes = pj
+        if dest is None:
+            continue
+        if (hr is not None and _hardreg(dest) == hr and dest.lstrip().startswith(('(reg', '(subreg'))) or \
+                (sl is not None and _slot(dest) == sl):
+            dt = rtl_operand(_strip_vec(dest))
+            if dt is not None and not dt.startswith('%'):
+                return [dt]
+            return op_trees(rf, src, j, depth + 1) if src else []
+    if not hasattr(rf, 'sets_of'):  # the sets of each pseudo and stack slot of the function
+        rf.sets_of = {}
+        for j, pj in enumerate(rf.parts):
+            if not pj or pj[0] is None or pj[1] is None:
+                continue
+            p, q = _pseudo(pj[0]), _slot(pj[0])
+            if q is not None:
+                rf.sets_of.setdefault(('s', q), []).append(j)
+            elif p is not None:
+                rf.sets_of.setdefault(('p', p), []).append(j)
+        rf.memo = {}
+    key = ('s', sl) if sl is not None else ('p', ps)
+    if key in rf.memo:
+        return rf.memo[key]
+    rf.memo[key] = []  # a cycle (x = x * y) adds nothing
+    out = []
+    for j in rf.sets_of.get(key, []):  # live into the block: every set
+        for t in op_trees(rf, rf.parts[j][1], j, depth + 1):
+            if t not in out:
+                out.append(t)
+    rf.memo[key] = out
+    return out
+
+
+def op_leaves(rf, g, op, idx):
+    lv = set()
+    for t in op_trees(rf, op, idx):
+        lv |= leaves(g, t)
+    return lv - {'?heap', 'CONST'}
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -611,8 +944,10 @@ def gimple_kind(g, tree, depth=0):
     if g is None or tree is None or depth > 6:
         return '?'
     tree = tree.strip()
-    if CONST.match(tree):
+    if const_tree(tree):
         return 'C'
+    if VCTOR.match(tree):
+        return 'V'  # a splat of a variable
     if not SSA.match(tree):
         return 'V'  # a declaration in memory (a variable, an array element)
     rhss = g.defs.get(tree, []) + g.defs.get(tree.replace('(D)', ''), [])
@@ -625,9 +960,9 @@ def gimple_kind(g, tree, depth=0):
             ks.add('?')
         elif rhs.startswith('PHI'):
             args = [x.strip() for x in re.sub(r'\(\d+\)', '', rhs[rhs.find('<') + 1:rhs.rfind('>')]).split(',')]
-            sub = {gimple_kind(g, x, depth + 1) if not CONST.match(x) else 'C' for x in args if x}
+            sub = {gimple_kind(g, x, depth + 1) if not const_tree(x) else 'C' for x in args if x}
             ks.add(sub.pop() if len(sub) == 1 else '?')
-        elif CONST.match(rhs):
+        elif const_tree(rhs):
             ks.add('C')
         elif re.match(r'^[\w.$]+(?:\(D\))?$', rhs):
             ks.add(gimple_kind(g, rhs, depth + 1))
@@ -686,7 +1021,7 @@ def const_file(f90, dump, final, params=frozenset()):
     2) or 'V' (the variable is). Records: args, ids, cidx (the constant arguments), vset (the arguments the variable
     operand holds), ws (the winners of all the call's insns for that vset), cw ('C', 'V', None: mixed or unknown)."""
     lines = open(f90, encoding='latin-1').read().split('\n')
-    gfun = {f.name: f for f in parse_dump(dump)}
+    gfun = {f.name: f for f in parse_dump(dump, lines)}
     sites = {}
     for rf in parse_final_funcs(final):
         g = gfun.get(rf.name)
@@ -742,7 +1077,7 @@ def const_file(f90, dump, final, params=frozenset()):
                 lv = leaves(g, tree)
             if g is not None and dnode and (not lv or lv <= {'?heap', 'CONST'}):
                 for x in dnode:
-                    if not CONST.match(x.strip()):
+                    if not const_tree(x):
                         lv |= leaves(g, x)
             lv.discard('?heap')
             lv.discard('CONST')
@@ -854,6 +1189,8 @@ def const_oracle(a):
             if not x.endswith('.final') or '.f90.' not in x:
                 continue
             stem = x.split('.f90.')[0]
+            if stem in NOOPT_RULE:
+                continue
             f90 = os.path.join(dp, stem + '.f90')
             dumps = [y for y in fs if y.startswith(stem + '.f90.') and y.endswith('optimized')]
             if not os.path.exists(f90) or not dumps:
@@ -877,11 +1214,16 @@ def const_oracle(a):
     return 0
 
 
-def source_calls(f90, rel, recs):
+def source_calls(f90, rel, recs, dump=None):
     """Adds the MAX / MIN calls of two or more non-constant arguments that the optimized GIMPLE has no node for (folded
     into other code, or real operands the trace did not reach): a C++ site that ports one is 'unknown', not matched to
     a neighbour."""
     lines = open(f90, encoding='latin-1').read().split('\n')
+    kinds = {}  # (line, kind) -> the types of the GIMPLE MAX_EXPR / MIN_EXPR at that line ('int' / 'real')
+    if dump:
+        for fn in parse_dump(dump, lines):
+            for kind, ln, lhs, op0, op1 in fn.nodes:
+                kinds.setdefault((ln, kind), set()).add('real' if is_real(fn, lhs) else 'int')
     have = {(r['line'], r['kind'], r['stmt'][:300]) for r in recs if r['file'] == rel and r['args']}
     seen_lines = {r['line'] for r in recs if r['file'] == rel}
     out, n = [], 0
@@ -896,9 +1238,12 @@ def source_calls(f90, rel, recs):
                 continue
             if start in seen_lines and any(h[0] == start and h[1] == k for h in have):
                 continue
+            ty = set()
+            for ln in range(start, nxt + 1):
+                ty |= kinds.get((ln, k), set())
             out.append({'file': rel, 'line': start, 'kind': k, 'func': '', 'stmt': stmt[:300], 'args': args,
                         'ids': [sorted(i) for i in ids], 'nodes': [], 'winner': None, 'mixed': False,
-                        'no_node': True})
+                        'no_node': True, 'int': ty == {'int'}})
     return out
 
 
@@ -943,8 +1288,15 @@ def winner(rec):
     return w[0] if len(w) == 1 else None
 
 
+# files configure.wrf builds with a rule of their own (standard.exe on the .F, one cpp pass; FCREDUCEDOPT = FCOPTIM)
+OWN_RULE = {'module_sf_ruclsm'}
+# files configure.wrf builds with FCNOOPT (-O0; I/O, no ported MIN / MAX): left out of the oracle
+NOOPT_RULE = {'module_wps_io_arw', 'wrf_bdyout', 'wrf_bdyin', 'input_wrf', 'output_wrf'}
+
+
 def build_one(job):
     src, wrf, out_dir, flags, modi = job[:5]
+    params = job[6] if len(job) > 6 else frozenset()
     stem = os.path.splitext(os.path.basename(src))[0]
     rel = os.path.relpath(src, wrf)
     wd = os.path.join(out_dir, os.path.dirname(rel))
@@ -956,24 +1308,33 @@ def build_one(job):
             if os.path.isdir(wd) else []
         if not os.path.exists(f90) or not dumps or not finals:
             return rel, None, 'no earlier dump'
-        recs = oracle_file(f90, os.path.join(wd, dumps[0]), os.path.join(wd, finals[0]))
+        recs = oracle_file(f90, os.path.join(wd, dumps[0]), os.path.join(wd, finals[0]), params)
         for r in recs:
             r['file'] = rel
-        return rel, recs + source_calls(f90, rel, recs), ''
+        return rel, recs + source_calls(f90, rel, recs, os.path.join(wd, dumps[0])), ''
     os.makedirs(wd, exist_ok=True)
     f90 = os.path.join(wd, stem + '.f90')
     shutil.copy(src, os.path.join(wd, os.path.basename(src)))
-    sed = subprocess.run(['sed', '-e', r"s/^\!.*'.*//", '-e', r"s/^ *\!.*'.*//", os.path.basename(src)], cwd=wd,
-                         capture_output=True, text=True).stdout
-    open(os.path.join(wd, stem + '.G'), 'w').write(sed)
-    bb = subprocess.run(['/lib/cpp', '-P', '-nostdinc', '-I' + os.path.join(wrf, 'inc')] + flags['cpp'] +
-                        ['-I.', '-I' + os.path.dirname(src), stem + '.G'], cwd=wd, capture_output=True, text=True).stdout
-    open(os.path.join(wd, stem + '.bb'), 'w').write(bb)
-    std = subprocess.run([os.path.join(wrf, 'tools', 'standard.exe'), stem + '.bb'], cwd=wd, capture_output=True,
-                         text=True).stdout
-    txt = subprocess.run(['/lib/cpp', '-P', '-nostdinc', '-traditional-cpp'] + flags['cpp2'], input=std, cwd=wd,
-                         capture_output=True, text=True).stdout
-    open(f90, 'w').write(txt)
+    if stem in OWN_RULE:  # configure.wrf's own rule: $(SED_FTN) $*.F > $*.b; $(CPP) ... $*.b > $*.f90
+        b = subprocess.run([os.path.join(wrf, 'tools', 'standard.exe'), os.path.basename(src)], cwd=wd,
+                           capture_output=True, text=True).stdout
+        open(os.path.join(wd, stem + '.b'), 'w').write(b)
+        txt = subprocess.run(['/lib/cpp', '-P', '-nostdinc', '-I' + os.path.join(wrf, 'inc')] + flags['cpp'] +
+                             [stem + '.b'], cwd=wd, capture_output=True, text=True).stdout
+        open(f90, 'w').write(txt)
+    else:
+        sed = subprocess.run(['sed', '-e', r"s/^\!.*'.*//", '-e', r"s/^ *\!.*'.*//", os.path.basename(src)], cwd=wd,
+                             capture_output=True, text=True).stdout
+        open(os.path.join(wd, stem + '.G'), 'w').write(sed)
+        bb = subprocess.run(['/lib/cpp', '-P', '-nostdinc', '-I' + os.path.join(wrf, 'inc')] + flags['cpp'] +
+                            ['-I.', '-I' + os.path.dirname(src), stem + '.G'], cwd=wd, capture_output=True,
+                            text=True).stdout
+        open(os.path.join(wd, stem + '.bb'), 'w').write(bb)
+        std = subprocess.run([os.path.join(wrf, 'tools', 'standard.exe'), stem + '.bb'], cwd=wd, capture_output=True,
+                             text=True).stdout
+        txt = subprocess.run(['/lib/cpp', '-P', '-nostdinc', '-traditional-cpp'] + flags['cpp2'], input=std, cwd=wd,
+                             capture_output=True, text=True).stdout
+        open(f90, 'w').write(txt)
     for x in os.listdir(wd):
         if x.startswith(stem + '.f90.') and x.endswith(('optimized', 'final')):
             os.remove(os.path.join(wd, x))
@@ -984,14 +1345,17 @@ def build_one(job):
     finals = [x for x in os.listdir(wd) if x.startswith(stem + '.f90.') and x.endswith('final')]
     if p.returncode or not dumps or not finals:
         return rel, None, p.stderr[-400:]
-    recs = oracle_file(f90, os.path.join(wd, dumps[0]), os.path.join(wd, finals[0]))
+    recs = oracle_file(f90, os.path.join(wd, dumps[0]), os.path.join(wd, finals[0]), params)
     for r in recs:
         r['file'] = rel
-    return rel, recs + source_calls(f90, rel, recs), ''
+    return rel, recs + source_calls(f90, rel, recs, os.path.join(wd, dumps[0])), ''
 
 
 def make_flags(wrf):
-    out = subprocess.run(['make', '-n', '-W', 'module_mp_kessler.F', 'module_mp_kessler.o', 'WRF_SRC_ROOT_DIR=' + wrf],
+    # the core switches ./compile em_real exports (configure.wrf: -DEM_CORE=$(WRF_EM_CORE) ...): without them make -n
+    # leaves -DEM_CORE= empty and cpp takes the #else of every `#if ( EM_CORE == 1 )` (WRF's compile.log has 1 / 0)
+    out = subprocess.run(['make', '-n', '-W', 'module_mp_kessler.F', 'module_mp_kessler.o', 'WRF_SRC_ROOT_DIR=' + wrf,
+                          'WRF_EM_CORE=1', 'WRF_NMM_CORE=0', 'WRF_DA_CORE=0', 'WRF_PLUS_CORE=0', 'WRF_NMM_NEST=0'],
                          cwd=os.path.join(wrf, 'phys'), capture_output=True, text=True).stdout.split('\n')
     cpp1 = next(l for l in out if l.startswith('/lib/cpp') and '.G' in l).split()
     cpp1 = [x for x in cpp1[3:] if x not in ('module_mp_kessler.G', '>', 'module_mp_kessler.bb') and not x.startswith('-I')]
@@ -1010,15 +1374,17 @@ def oracle(a):
     for sub in ('phys', 'dyn_em', 'share'):
         for d, _, fs in os.walk(os.path.join(wrf, sub)):
             for x in sorted(fs):
-                if x.endswith(('.F', '.F90')) and os.path.exists(os.path.join(d, os.path.splitext(x)[0] + '.o')):
+                if x.endswith(('.F', '.F90')) and os.path.exists(os.path.join(d, os.path.splitext(x)[0] + '.o')) \
+                        and os.path.splitext(x)[0] not in NOOPT_RULE:
                     p = os.path.join(d, x)
                     if a.only and not re.search(a.only, os.path.relpath(p, wrf)):
                         continue
                     srcs.append(p)
     out_dir = os.path.abspath(a.work)
+    params = frozenset(parameter_names(out_dir)) if os.path.isdir(out_dir) else frozenset()
     allrecs, fails = [], []
     with cf.ThreadPoolExecutor(a.jobs) as ex:
-        for rel, recs, err in ex.map(build_one, [(s, wrf, out_dir, flags, modi, a.reparse) for s in srcs]):
+        for rel, recs, err in ex.map(build_one, [(s, wrf, out_dir, flags, modi, a.reparse, params) for s in srcs]):
             if recs is None:
                 fails.append((rel, err))
                 print(f'oracle: {rel} failed: {err.strip()[-200:]}', file=sys.stderr)
@@ -1151,8 +1517,9 @@ def match_site(fn, args, pool):
     if best is None:
         return None
     # the calls that match as well: when they disagree about the operand that wins a tie, the site is ambiguous
-    tie = {(c[1]['winner'] == c[3], c[1]['mixed']) for c in cands if abs(c[0] - best[0]) < 1e-9}
-    return best + (len(tie) > 1,)
+    tied = [c for c in cands if abs(c[0] - best[0]) < 1e-9]
+    tie = {(c[1]['winner'] == c[3], c[1]['mixed']) for c in tied}
+    return best + (len(tie) > 1, tied)
 
 
 def compare(root, recs, dirs=None, threshold=0.5, flavor=None):
@@ -1161,6 +1528,8 @@ def compare(root, recs, dirs=None, threshold=0.5, flavor=None):
     for rel, line, fn, args, st, ae, end in cxx_sites(root, dirs):
         d = os.path.dirname(rel)
         if flavor and not flavor_applies(flavor, d):
+            continue
+        if flavor == 'r4' and rel.startswith(FP64_ONLY):
             continue
         if d not in pools:
             pools[d] = fortran_pool(recs, d)
@@ -1171,14 +1540,17 @@ def compare(root, recs, dirs=None, threshold=0.5, flavor=None):
         keep = re.search(r'varmax: keep(?: \(([^)]*)\))?', text) or re.search(r'varmax: keep(?: \(([^)]*)\))?',
                                                                               src[src.rfind('\n', 0, ls - 1) + 1:ls])
         m = match_site(fn, args, pools[d]) if pools[d] else None
+        want = None
         if m is None or m[0] < threshold:
             v, r = 'nomatch', (m[1] if m else None)
         else:
-            s, r, i0, i1, amb = m
+            s, r, i0, i1, amb, tied = m
             w = r['winner']
             cw = i1 if cxx_tie(fn, flavor) == 1 else i0
+            if w is not None and not amb and not r['mixed'] and not r.get('no_node'):
+                want = 0 if w == i0 else 1  # the C++ operand that has to win a tie
             if r.get('no_node'):
-                v = 'unknown'
+                v = 'int' if r.get('int') else 'unknown'  # an integer MAX / MIN: no signed zero, no NaN
             elif amb:
                 v = 'ambiguous'
             elif r['mixed'] or w is None:
@@ -1188,10 +1560,53 @@ def compare(root, recs, dirs=None, threshold=0.5, flavor=None):
         if keep and v == 'swap':
             v = 'keep'
         out.append({'file': rel, 'line': line, 'fn': fn, 'args': args, 'verdict': v, 'start': st, 'ae': ae,
-                    'end': end, 'score': round(m[0], 2) if m else 0,
+                    'end': end, 'score': round(m[0], 2) if m else 0, 'want': want, 'keep': bool(keep),
+                    'rec': r if m and m[0] >= threshold else None, 'tied': m[5] if m and v == 'ambiguous' else [],
                     'fortran': f"{r['file']}:{r['line']} {r['stmt'][:120]}" if r else '',
                     'wrf_nodes': r['nodes'] if r else None})
+    var_order_resolve(out, flavor)
     return out
+
+
+def var_order_resolve(out, flavor):
+    """Ambiguous calls (textually alike Fortran calls with different winners) between two matched calls of the same
+    C++ file: the candidates whose Fortran line lies between the lines those neighbours port (the ports keep the source
+    order within a routine); resolved when the remaining candidates agree."""
+    byfile = {}
+    for x in out:
+        byfile.setdefault(x['file'], []).append(x)
+    for xs in byfile.values():
+        xs.sort(key=lambda y: y['start'])
+        anchors = [(i, y['rec']['file'], y['rec']['line']) for i, y in enumerate(xs)
+                   if y['verdict'] in ('ok', 'swap', 'mixed', 'keep') and y['rec']]
+        for i, x in enumerate(xs):
+            if x['verdict'] != 'ambiguous':
+                continue
+            prev = [a for a in anchors if a[0] < i]
+            nxt = [a for a in anchors if a[0] > i]
+            keep = []
+            for c in x['tied']:
+                r = c[1]
+                lo = next((a[2] for a in reversed(prev) if a[1] == r['file']), None)
+                hi = next((a[2] for a in nxt if a[1] == r['file']), None)
+                if lo is None and hi is None:
+                    continue
+                if (lo is None or r['line'] >= lo) and (hi is None or r['line'] <= hi):
+                    keep.append(c)
+            if not keep or len({(c[1]['winner'] == c[3], c[1]['mixed'], bool(c[1].get('no_node'))) for c in keep}) != 1:
+                continue
+            _, r, i0, i1 = keep[0][:4]
+            x['rec'], x['how'] = r, 'order'
+            x['fortran'] = f"{r['file']}:{r['line']} {r['stmt'][:120]}"
+            x['wrf_nodes'] = r['nodes']
+            if r.get('no_node'):
+                x['verdict'] = 'int' if r.get('int') else 'unknown'
+            elif r['mixed'] or r['winner'] is None:
+                x['verdict'] = 'mixed'
+            else:
+                x['want'] = 0 if r['winner'] == i0 else 1
+                cw = i1 if cxx_tie(x['fn'], flavor) == 1 else i0
+                x['verdict'] = 'ok' if cw == r['winner'] else ('keep' if x['keep'] else 'swap')
 
 
 def fix(root, recs, dirs, min_score=0.0, flavor=None):
@@ -1215,6 +1630,68 @@ def fix(root, recs, dirs, min_score=0.0, flavor=None):
             n += 1
         open(p, 'w').write(s)
     print(f'swapped {n} calls')
+    return n
+
+
+def var_results(root, oracles=None, dirs=None):
+    """Per C++ call of two variables: the verdict under each oracle that applies and the operand each precision
+    needs (fp64: r8 / r8d8, fp32: r4)."""
+    res = {}
+    for of in (oracles or default_oracles()):
+        fl = flavor_of(of)
+        for x in compare(root, load_oracle(of), dirs, flavor=fl):
+            r = res.setdefault((x['file'], x['ae']), dict(x, fp64=None, fp32=None, verdicts={}))
+            r['verdicts'][fl] = (x['verdict'], x['fortran'], x['wrf_nodes'])
+            if x['want'] is not None and x['verdict'] in ('ok', 'swap'):
+                r['fp32' if fl == 'r4' else 'fp64'] = x['want']
+    return res
+
+
+def var_fix(root, results):
+    """Rewrites the C++ calls of two variables so that the operand WRF's builds return on a tie comes out (both
+    precisions: operand order; c_m*_r4first(a, b) where the r4 and r8 builds differ)."""
+    by = {}
+    for x in results:
+        by.setdefault(x['file'], []).append(x)
+    n = 0
+    for rel, xs in by.items():
+        path = os.path.join(root, rel)
+        s = open(path).read()
+        done = []
+        for x in sorted(xs, key=lambda y: y['ae'], reverse=True):
+            fn, ae, end, args = x['fn'], x['ae'], x['end'], x['args']
+            if any(ae <= a0 < end for a0 in done):
+                continue  # holds a call rewritten in this pass: the next pass takes it
+            w64, w32 = x['fp64'], x['fp32']
+            cur64, cur32 = cxx_tie(fn, 'r8'), cxx_tie(fn, 'r4')
+            if w64 is None:
+                w64 = w32 if fn not in SPLIT else cur64
+            if w32 is None:
+                w32 = w64 if fn not in SPLIT else cur32
+            if w64 is None or (cur64, cur32) == (w64, w32):
+                continue
+            body = s[ae:end - 1]
+            i0 = body.index(args[0]); i1 = body.rindex(args[1])
+            fs = x['start']
+            if w64 == w32:
+                if fn in SPLIT:  # c_m*_r4first -> c_m*: the second operand in both
+                    newfn, sw = fn.replace('_r4first', ''), (w64 == 0)
+                else:
+                    newfn, sw = fn, True
+            else:  # c_m*_r4first(a, b): b in FP64, a in FP32
+                if fn not in maxlit.SECOND | maxlit.FIRST or 'x86' in fn or fn.startswith(('fm', 'sel_')):
+                    print(f'{rel}:{x["line"]}: {fn}: r8 and r4 differ; left for a hand fix'); continue
+                newfn = ('c_max_r4first' if 'max' in fn.lower() else 'c_min_r4first')
+                sw = (w64 == 0)
+            a0, a1 = (args[1], args[0]) if sw else (args[0], args[1])
+            newbody = body[:i0] + a0 + body[i0 + len(args[0]):i1] + a1 + body[i1 + len(args[1]):]
+            head = s[fs:ae]
+            if newfn != fn:
+                head = newfn + head[len(fn):]
+            s = s[:fs] + head + newbody + s[end - 1:]
+            done.append(fs)
+            n += 1
+        open(path, 'w').write(s)
     return n
 
 
@@ -1616,14 +2093,38 @@ def main():
     if a.cmd != 'check':
         ap.print_help(); sys.exit(2)
     root = os.path.normpath(a.root)
+    if a.fix:
+        total, known, seen = 0, {}, set()
+        while True:  # nested calls: one pass rewrites the innermost
+            res = var_results(root, a.oracle, a.dirs)
+            todo = []
+            for x in res.values():
+                # the operand each precision needs, kept across passes by its text: a call one oracle leaves
+                # ambiguous in one operand order (the neighbours' Fortran lines) may be decided in the other
+                key = (x['file'], x['line'], frozenset(' '.join(y.split()) for y in x['args']))
+                k = known.setdefault(key, {})
+                for p in ('fp64', 'fp32'):
+                    if x[p] is not None:
+                        k[p] = ' '.join(x['args'][x[p]].split())
+                    elif p in k:
+                        x[p] = [' '.join(y.split()) for y in x['args']].index(k[p])
+                if any(v[0] == 'swap' for v in x['verdicts'].values()):
+                    todo.append(x)
+            state = frozenset((x['file'], x['ae'], x['fn']) for x in todo)
+            if state in seen:
+                print('rewrites repeat; left:', ', '.join(f"{x['file']}:{x['line']}" for x in todo))
+                break
+            seen.add(state)
+            n = var_fix(root, todo)
+            total += n
+            if n == 0:
+                break
+        print(f'rewrote {total} calls')
+        return
     allbad = 0
     for of in (a.oracle or default_oracles()):
         recs = load_oracle(of)
         tag = os.path.basename(of)
-        if a.fix:
-            while fix(root, recs, a.dirs, a.min_score, flavor_of(of)):
-                pass
-            continue
         res = compare(root, recs, a.dirs, flavor=flavor_of(of))
         count = {}
         for x in res:

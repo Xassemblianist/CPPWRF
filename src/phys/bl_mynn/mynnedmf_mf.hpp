@@ -184,14 +184,14 @@ CPPWRF_HD inline void dmp_mf_a(int kte, real dt, A zw1, A dz1, A pres1, A rho1,
   const real maxwidth_dx = c_min(dx * dcut, lmax);
   const real maxwidth_pbl = c_min(real(1.1) * pblh, lmax);
   real maxwidth_cld;
-  if ((landsea - real(1.5)) < zero) maxwidth_cld = c_min(lmax, c_max(real(0.5) * cloud_base, real(300.)));
-  else maxwidth_cld = c_min(lmax, c_max(real(0.8) * cloud_base, real(300.)));
+  if ((landsea - real(1.5)) < zero) maxwidth_cld = c_min(c_max(real(0.5) * cloud_base, real(300.)), lmax);
+  else maxwidth_cld = c_min(c_max(real(0.8) * cloud_base, real(300.)), lmax);
   const real wspd_pbl = std::sqrt(c_max(u1[kts] * u1[kts] + v1[kts] * v1[kts], real(0.01)));
   real maxwidth_flx;
   if ((landsea - real(1.5)) < zero)
-    maxwidth_flx = c_max(c_min(real(1000.) * (real(0.6) * libm::tanh((fltv - real(0.040)) / real(0.04)) + p5), real(1000.)), zero);
+    maxwidth_flx = c_max(zero, c_min(real(1000.) * (real(0.6) * libm::tanh((fltv - real(0.040)) / real(0.04)) + p5), real(1000.)));
   else
-    maxwidth_flx = c_max(c_min(real(1000.) * (real(0.6) * libm::tanh((fltv - real(0.007)) / real(0.02)) + p5), real(1000.)), zero);
+    maxwidth_flx = c_max(zero, c_min(real(1000.) * (real(0.6) * libm::tanh((fltv - real(0.007)) / real(0.02)) + p5), real(1000.)));
   real maxwidth = c_min(maxwidth_dx, maxwidth_pbl);
   maxwidth = c_min(maxwidth, maxwidth_cld);
   maxwidth = c_min(maxwidth, maxwidth_flx);
@@ -269,9 +269,9 @@ CPPWRF_HD inline void dmp_mf_a(int kte, real dt, A zw1, A dz1, A pres1, A rho1,
         const real zagl = zw1[k] + p5 * dz1[k];
         const real wmin = p3 + l * real(0.0005);
         real entfac = real(0.21) * c_min(c_max(std::sqrt(qkebl), real(1.30)), real(1.57));
-        const real wt2 = c_min(one, c_max(zero, zagl - pblh) / real(500.));
+        const real wt2 = c_min(one, c_max(zagl - pblh, zero) / real(500.));
         entfac = entfac * (one - wt2) + wt2 * real(0.33);
-        ENT[k][ip] = entfac / (c_min(c_max(UPW[k - 1][ip], wmin), one) * l);
+        ENT[k][ip] = entfac / (c_min(c_max(wmin, UPW[k - 1][ip]), one) * l);
         ENT[k][ip] = c_max(ENT[k][ip], real(0.0003));
         if (zw1[k] >= c_min(pblh + real(1500.), real(4000.)))
           ENT[k][ip] = ENT[k][ip] + (zw1[k] - c_min(pblh + real(1500.), real(4000.))) * real(5.0E-6);
@@ -507,14 +507,14 @@ CPPWRF_HD inline void dmp_mf_b(int kte, real dt, A zw1, A dz1, A pres1, A rho1,
         real Q1 = qmq / sigq;
         real cf_mf;
         if ((landsea - real(1.5)) >= zero) {
-          const real cffac = c_min(c_max(zero, mf_at_cb - real(0.05)) / real(0.05), one);
+          const real cffac = c_min(c_max(mf_at_cb - real(0.05), zero) / real(0.05), one);
           cf_mf = c_min(c_max(p5 + real(0.36) * libm::atan(real(1.8) * (Q1 + p2 + cffac)), real(0.01)), one);
           cf_mf = c_max(cf_mf, real(1.2) * Aup);
         } else {
           cf_mf = c_min(c_max(p5 + real(0.36) * libm::atan(real(1.8) * (Q1 + p2)), real(0.01)), one);
           cf_mf = c_max(cf_mf, real(1.8) * Aup);
         }
-        const real qcfac = real(1.20) + real(1.0) * c_min(c_max(zero, mf_at_cb - real(0.04)) / real(0.05), one);
+        const real qcfac = real(1.20) + real(1.0) * c_min(c_max(mf_at_cb - real(0.04), zero) / real(0.05), one);
         real qc_mf;
         if ((landsea - real(1.5)) >= zero) {
           qc_mf = qcfac * (QCp * Aup);
@@ -522,7 +522,7 @@ CPPWRF_HD inline void dmp_mf_b(int kte, real dt, A zw1, A dz1, A pres1, A rho1,
           if (QCp * Aup > real(5e-5)) qc_mf = real(1.86) * (QCp * Aup) - real(2.2e-5);
           else qc_mf = real(1.20) * (QCp * Aup);
         }
-        const real wt2 = one - c_min(one, c_max(zero, (cf_mf - thirty)) / (hundred - thirty));
+        const real wt2 = one - c_min(one, c_max((cf_mf - thirty), zero) / (hundred - thirty));
         const real qc_mf_min = wt2 * qsat_tk * real(0.01) * cf_mf + (one - wt2) * qsat_tk * real(0.025) * cf_mf;
         qc_mf = c_max(qc_mf_min, qc_mf);
         const real cf_strat = cldfra_bl1[k];

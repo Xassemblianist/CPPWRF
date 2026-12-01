@@ -266,7 +266,7 @@ CPPWRF_HD inline void GroundAlbedo(NoahmpType& noahmp) {
 
     if (domain.SurfaceType == 1) {  // soil
       energy.state.AlbedoSoilDir(IndSwBnd) =
-          CPPWRF_STD_MIN(energy.param.AlbedoSoilSat(IndSwBnd) + AlbedoSoilAdjWet, energy.param.AlbedoSoilDry(IndSwBnd));
+          CPPWRF_STD_MIN(energy.param.AlbedoSoilDry(IndSwBnd), energy.param.AlbedoSoilSat(IndSwBnd) + AlbedoSoilAdjWet);
       energy.state.AlbedoSoilDif(IndSwBnd) = energy.state.AlbedoSoilDir(IndSwBnd);
     } else if (energy.state.TemperatureGrd > ConstFreezePoint) {  // unfrozen lake, wetland
       energy.state.AlbedoSoilDir(IndSwBnd) =
@@ -525,13 +525,13 @@ CPPWRF_HD inline void SurfaceAlbedo(NoahmpType& noahmp) {
     real StemWgt = energy.state.StemAreaIndEff / CPPWRF_STD_MAX(energy.state.VegAreaIndEff, MinThr);
     for (int IndBand = 1; IndBand <= domain.NumSwRadBand; ++IndBand) {
       energy.state.ReflectanceVeg(IndBand) =
-          CPPWRF_STD_MAX(energy.param.ReflectanceLeaf(IndBand) * LeafWgt +
-                       energy.param.ReflectanceStem(IndBand) * StemWgt,
-                   MinThr);
+          CPPWRF_STD_MAX(MinThr,
+                   energy.param.ReflectanceLeaf(IndBand) * LeafWgt +
+                       energy.param.ReflectanceStem(IndBand) * StemWgt);
       energy.state.TransmittanceVeg(IndBand) =
-          CPPWRF_STD_MAX(energy.param.TransmittanceLeaf(IndBand) * LeafWgt +
-                       energy.param.TransmittanceStem(IndBand) * StemWgt,
-                   MinThr);
+          CPPWRF_STD_MAX(MinThr,
+                   energy.param.TransmittanceLeaf(IndBand) * LeafWgt +
+                       energy.param.TransmittanceStem(IndBand) * StemWgt);
     }
 
     if (nml.OptSnowAlbedo == 1) SnowAlbedoBats(noahmp);
@@ -551,7 +551,7 @@ CPPWRF_HD inline void SurfaceAlbedo(NoahmpType& noahmp) {
         std::sqrt(real(1.0) - energy.state.ReflectanceVeg(1) - energy.state.TransmittanceVeg(1));
     energy.state.CanopySunlitFrac =
         (real(1.0) - rexp(-LightExtDir * energy.state.VegAreaIndEff)) /
-        CPPWRF_STD_MAX(LightExtDir * energy.state.VegAreaIndEff, MinThr);
+        CPPWRF_STD_MAX(MinThr, LightExtDir * energy.state.VegAreaIndEff);
     LightExtDir = energy.state.CanopySunlitFrac;
     if (LightExtDir < real(0.01)) {
       LeafWgt = real(0.0);

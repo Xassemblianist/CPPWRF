@@ -431,9 +431,9 @@ struct SFClayRevKernel {
 
       psih(i, j) = c_min(real(0.9) * gz1oz0(i, j), psih(i, j));
       psim(i, j) = c_min(real(0.9) * gz1oz0(i, j), psim(i, j));
-      psih2 = c_min(psih2, real(0.9) * gz2oz0);
+      psih2 = c_min(real(0.9) * gz2oz0, psih2);
       psim10 = c_min(psim10, real(0.9) * gz10oz0);
-      psih10 = c_min(psih10, real(0.9) * gz10oz0);
+      psih10 = c_min(real(0.9) * gz10oz0, psih10);
       rmol(i, j) = zol(i, j) / za;
     } else if (br(i, j) == real(0.0)) {
       // Class 3: Forced convection

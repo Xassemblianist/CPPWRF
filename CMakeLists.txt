@@ -490,8 +490,9 @@ set_tests_properties(fp32_double_rounding PROPERTIES LABELS unit)
 add_test(NAME maxlit COMMAND python3 ${CMAKE_SOURCE_DIR}/tools/maxlit.py --bad WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(maxlit PROPERTIES LABELS unit)
 # every MIN / MAX of two variables in src/ that ports a WRF call whose tie side the committed oracles decide
-# (tools/data/varmax_*.json.gz: WRF 4.8.0 r4, r8, r8d8 compiled by gfortran 14.2 -O2) returns the same operand on a
-# tie (tools/varmax.py; lines marked "varmax: keep" excepted)
+# (tools/data/varmax_*.json.gz: the final RTL of WRF 4.8.0 r4, r8, r8d8 compiled by gfortran 14.2 -O2, scalar maxsd /
+# minsd and the packed maxpd / maxps / minpd / minps of vectorised loops) returns the same operand on a tie
+# (tools/varmax.py; lines marked "varmax: keep" excepted)
 add_test(NAME varmax COMMAND python3 ${CMAKE_SOURCE_DIR}/tools/varmax.py check --bad WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(varmax PROPERTIES LABELS unit)
 # every MIN / MAX of src/ with a literal constant operand (zero or not) that ports a WRF call whose tie side the

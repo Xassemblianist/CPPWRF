@@ -114,7 +114,7 @@ CPPWRF_HD inline void mynnsfc_water(const SfcIn& in, real lakemask, SfcPoint& o,
   const real dthvdz = (thv_1 - thvsk);
   const real fluxc = c_max(o.hfx / rho_1 / cp + ep1 * thvsk * o.qfx / rho_1, zero);
   o.wstar = vconvc * libm::pow(grav / tsk * in.pblh * fluxc, p333);
-  const real vsgd = c_min(p25 * libm::pow(c_max(in.dx / real(5000.) - one, zero), p333), p5);
+  const real vsgd = c_min(p5, p25 * libm::pow(c_max(in.dx / real(5000.) - one, zero), p333));
   o.wspd = std::sqrt(o.wspd * o.wspd + o.wstar * o.wstar + vsgd * vsgd);
   o.wspd = c_max(o.wspd, wmin);
   o.rb = govrth * za * dthvdz / (o.wspd * o.wspd);
@@ -193,7 +193,7 @@ CPPWRF_HD inline void mynnsfc_water(const SfcIn& in, real lakemask, SfcPoint& o,
     o.psih = c_min(o.psih, p9 * gz1ozt);
     o.psim = c_min(o.psim, p9 * o.gz1oz0);
     psih2 = c_min(psih2, p9 * gz2ozt);
-    psim10 = c_min(psim10, p9 * gz10oz0);
+    psim10 = c_min(p9 * gz10oz0, psim10);
     psih10 = c_min(psih10, p9 * gz10ozt);
     o.rmol = zol / za;
   }
@@ -208,7 +208,7 @@ CPPWRF_HD inline void mynnsfc_water(const SfcIn& in, real lakemask, SfcPoint& o,
 
   o.ust = p5 * o.ust + p5 * karman * o.wspd / o.psix;
   o.stress = o.ust * o.ust;
-  const real wspdi = c_max(std::sqrt(in.u_1 * in.u_1 + in.v_1 * in.v_1), wmin);
+  const real wspdi = c_max(wmin, std::sqrt(in.u_1 * in.u_1 + in.v_1 * in.v_1));
   o.ustm = p5 * o.ustm + p5 * karman * wspdi / o.psix;
   real dtg = thv_1 - thvsk;
   o.mol = karman * dtg / o.psit / prt;

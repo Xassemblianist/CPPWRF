@@ -595,7 +595,7 @@ struct ThompsonKernel {
             ilamr[k] = N0_r[k] = 0.0;
             if (qr(i, j, k) > Real(R1)) {
                 rr[k] = qr(i, j, k) * rho;
-                const Real nrk = c_max(Real(R2), nr(i, j, k) * rho);
+                const Real nrk = c_max(nr(i, j, k) * rho, Real(R2));
                 const double lamr = libm::pow(Real(am_r) * tables.crg[2] * tables.org2 * nrk / rr[k], tables.obmr);
                 ilamr[k] = 1. / lamr;
                 N0_r[k] = double(nrk * tables.org2) * libm::pow(lamr, double(tables.cre[1]));
@@ -614,7 +614,7 @@ struct ThompsonKernel {
             }
             if (qg(i, j, k) > Real(R2)) {
                 rg[k] = qg(i, j, k) * rho;
-                ng[k] = c_max(Real(R2), ng1d[k] * rho);
+                ng[k] = c_max(ng1d[k] * rho, Real(R2));
                 L_qg[k] = true;
                 any_qg = true;
             } else {
@@ -896,7 +896,7 @@ struct ThompsonKernel {
             rho[k] = Real(0.622) * pres[k] / (Real(R_d) * temp[k] * (qv_loc[k] + Real(0.622)));
             if (aero) {  // aer_init_opt < 2 (constant or climatology)
                 nwfa[k] = c_max(c_min(nwfa1d[k] * rho[k], Real(9999.E6)), Real(11.1E6));
-                nifa[k] = c_max(Real(naIN1 * 0.01), c_min(nifa1d[k] * rho[k], Real(9999.E6)));
+                nifa[k] = c_max(c_min(nifa1d[k] * rho[k], Real(9999.E6)), Real(naIN1 * 0.01));
             }
 
             // Cloud water
@@ -915,8 +915,8 @@ struct ThompsonKernel {
                     } else if (xDc > Real(D0r * 2.)) {
                         lamc = tables.cce[1][nu_idx] / Real(D0r * 2.);
                     }
-                    nc[k] = static_cast<Real>(c_min(static_cast<double>(Real(Nt_c_max)),  // DBLE(Nt_c_max)
-                                  tables.ccg[0][nu_idx] * tables.ocg2[nu_idx] * rc[k] / Real(am_r) * libm::pow(lamc, Real(bm_r))));
+                    nc[k] = static_cast<Real>(c_min(tables.ccg[0][nu_idx] * tables.ocg2[nu_idx] * rc[k] / Real(am_r) * libm::pow(lamc, Real(bm_r)),  // DBLE(Nt_c_max)
+                                  static_cast<double>(Real(Nt_c_max))));
                 } else {
                     nc[k] = Real(Nt_c);
                 }
@@ -1334,10 +1334,10 @@ struct ThompsonKernel {
                 Real Ef_ra = eff_aero(mvd_r[k], Real(0.04E-6), visco[k], rho[k], temp[k], 'r');
                 const double lamr = Real(1.0) / ilamr[k];
                 pna_rca[k] = rhof[k] * tables.t1_qr_qc * Ef_ra * nwfa[k] * N0_r[k] * libm::pow(lamr + Real(fv_r), -tables.cre[8]);
-                pna_rca[k] = c_min(static_cast<double>(nwfa[k] * odts), pna_rca[k]);
+                pna_rca[k] = c_min(pna_rca[k], static_cast<double>(nwfa[k] * odts));
                 Ef_ra = eff_aero(mvd_r[k], Real(0.8E-6), visco[k], rho[k], temp[k], 'r');
                 pnd_rcd[k] = rhof[k] * tables.t1_qr_qc * Ef_ra * nifa[k] * N0_r[k] * libm::pow(lamr + Real(fv_r), -tables.cre[8]);
-                pnd_rcd[k] = c_min(static_cast<double>(nifa[k] * odts), pnd_rcd[k]);
+                pnd_rcd[k] = c_min(pnd_rcd[k], static_cast<double>(nifa[k] * odts));
             }
         } while (false);
 
@@ -1460,10 +1460,10 @@ struct ThompsonKernel {
             if (aero && rs[k] > tables.r_s[0]) {
                 Real Ef_sa = eff_aero(xDs, Real(0.04E-6), visco[k], rho[k], temp[k], 's');
                 pna_sca[k] = rhof[k] * tables.t1_qs_qc * Ef_sa * nwfa[k] * smoe[k];
-                pna_sca[k] = c_min(static_cast<double>(nwfa[k] * odts), pna_sca[k]);
+                pna_sca[k] = c_min(pna_sca[k], static_cast<double>(nwfa[k] * odts));
                 Ef_sa = eff_aero(xDs, Real(0.8E-6), visco[k], rho[k], temp[k], 's');
                 pnd_scd[k] = rhof[k] * tables.t1_qs_qc * Ef_sa * nifa[k] * smoe[k];
-                pnd_scd[k] = c_min(static_cast<double>(nifa[k] * odts), pnd_scd[k]);
+                pnd_scd[k] = c_min(pnd_scd[k], static_cast<double>(nifa[k] * odts));
             }
             if (aero && rg[k] > tables.r_g[0]) {
                 const Real xDg = (Real(bm_g) + Real(mu_g) + Real(1.)) * ilamg[k];
@@ -2215,8 +2215,8 @@ struct ThompsonKernel {
                         idx_n = idx_n > 1 ? idx_n : 1;
                         const int idx_c = (rc[k] > tables.r_c[0]) ? tables.get_table_index(rc[k], tables.nic2, ntb_c) : 1;
                         prw_vcd[k] = c_max(prw_vcd[k], static_cast<double>(-rc[k] * Real(0.99) * orho * odt));
-                        pnc_wcd[k] = c_max(static_cast<double>(-nc[k] * Real(0.99) * orho * odt),
-                                           -tables.tnc_wev[tables.idx_wev(idx_d - 1, idx_c - 1, idx_n - 1)] * orho * odt);
+                        pnc_wcd[k] = c_max(-tables.tnc_wev[tables.idx_wev(idx_d - 1, idx_c - 1, idx_n - 1)] * orho * odt,
+                                           static_cast<double>(-nc[k] * Real(0.99) * orho * odt));
                     }
                 } else {
                     prw_vcd[k] = -rc[k] * orho * odt;
@@ -2705,9 +2705,9 @@ struct ThompsonKernel {
                 qc(i, j, k) = qc_final;
             }
             if (aero) {
-                Real ncf = c_max(Real(2.) / rho[k], c_min(nc1d[k] + ncten[k] * dt, Real(Nt_c_max)));
+                Real ncf = c_max(c_min(nc1d[k] + ncten[k] * dt, Real(Nt_c_max)), Real(2.) / rho[k]);
                 nwfa1d[k] = c_max(c_min((nwfa1d[k] + nwfaten[k] * dt), Real(9999.E6)), Real(11.1E6));
-                nifa1d[k] = c_max(Real(naIN1 * 0.01), c_min((nifa1d[k] + nifaten[k] * dt), Real(9999.E6)));
+                nifa1d[k] = c_max(c_min((nifa1d[k] + nifaten[k] * dt), Real(9999.E6)), Real(naIN1 * 0.01));
                 if (qc_final <= Real(R1)) {
                     ncf = Real(0.0);
                 } else {
@@ -2781,7 +2781,7 @@ struct ThompsonKernel {
                 qg(i, j, k) = qg_final;
             }
             if (refl.p) {  // ng1d of the update (not hail aware: am_g(idx_bg1)); only calc_refl10cm reads it
-                ng1d[k] = c_max(Real(R2) / rho[k], ng1d[k] + ngten[k] * dt);
+                ng1d[k] = c_max(ng1d[k] + ngten[k] * dt, Real(R2) / rho[k]);
                 if (qg_final <= Real(R1)) {
                     ng1d[k] = Real(0.0);
                 } else {

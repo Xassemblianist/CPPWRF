@@ -251,7 +251,7 @@ CPPWRF_HD inline void find_indices_1a(int& dumi, int& dumjj, int& dumii, Real& d
   if (rhop <= Real(650.)) dum5 = (rhop - Real(50.)) * Real(0.005) + Real(1.);
   else dum5 = (rhop - Real(650.)) * Real(0.004) + Real(4.);
   dumjj = int(dum5);
-  dum5 = c_min(dum5, Real(densize));
+  dum5 = c_min(Real(densize), dum5);
   dum5 = c_max(dum5, Real(1.));
   dumjj = dumjj > 1 ? dumjj : 1;
   dumjj = densize - 1 < dumjj ? densize - 1 : dumjj;
@@ -855,7 +855,7 @@ struct P3Kernel {
           const Real uu2 = Real(2.) * libm::log(sm2 / sup_cld) / (Real(4.242) * libm::log(C.sig2));
           dum1 = C.nanew1 * Real(0.5) * (Real(1.) - derf(uu1));
           dum2 = C.nanew2 * Real(0.5) * (Real(1.) - derf(uu2));
-          dum2 = c_min((C.nanew1 + C.nanew2), dum1 + dum2);
+          dum2 = c_min(dum1 + dum2, (C.nanew1 + C.nanew2));
           dum2 = (dum2 - NC) * odt;
           dum2 = c_max(dum2, Real(0.));
           ncnuc = dum2;
@@ -1108,7 +1108,7 @@ struct P3Kernel {
           Co_max = c_max(Co_max, va[k] * dt_left * inv_dzq[k]);
         }
         const int tmpint1 = int(Co_max + Real(1.));
-        const Real dt_sub = c_min(dt_left, dt_left / Real(tmpint1));
+        const Real dt_sub = c_min(dt_left / Real(tmpint1), dt_left);
         const int k_temp = k_qxbot == kbot ? k_qxbot : k_qxbot - 1;
         for (int k = k_temp; k <= k_qxtop; ++k) fluxes(k);
         if (k_qxbot == kbot) prt_accum = prt_accum + fa[kbot] * dt_sub;

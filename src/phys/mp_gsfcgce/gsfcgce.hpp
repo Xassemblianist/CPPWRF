@@ -768,7 +768,7 @@ struct GodKernel {
         const Real c_nci = tairc < Real(-40.0) ? Real(P.cnci40) : Real(5.0e-6) * exp(Real(0.304) * abs(tairc));
         Real r_nci = c_nci;
         r_nci = fmax_(r_nci, r00 * qi_ / ami50);
-        dd = fmin_((r00 * qi_ / r_nci), ami40);
+        dd = fmin_(ami40, (r00 * qi_ / r_nci));
         const Real yy1 = Real(1.) - Real(P.aa2[it - 1]);
         const Real sfact = (pow(ami50, yy1) - pow(ami40, yy1)) / (pow(ami50, yy1) - pow(dd, yy1));
         esi = qsi / rp0 * c610;
@@ -1135,7 +1135,7 @@ struct GodKernel {
       dgacs = fmin_(y1, dgacs);
       wgacs = fmin_(y1, wgacs);
       whacs = fmin_(y1, whacs);
-      pracs = fmin_(y1, pracs);
+      pracs = fmin_(pracs, y1);
       pwacs = fmin_(y1, pwacs);
 
       const Real prn = d2t * (dlt3 * piacr + dlt2 * dgacr + pgfr + dlt2 * psacr);
@@ -1518,7 +1518,7 @@ struct GodKernel {
           bin_factor = fmin_(Real(1.30), bin_factor);
           ftnw = Real(1.) / pow(bin_factor, Real(3.35));
           const Real ftnwmin = r00 * qr_ / Real(P.draimax);
-          if (qr_ <= Real(0.001)) ftnw = fmax_(ftnw, ftnwmin / tnw);
+          if (qr_ <= Real(0.001)) ftnw = fmax_(ftnwmin / tnw, ftnw);
           y4 = r00 * qr_;
           y1 = sqrt(y4);
           y2 = sqrt(y1);
@@ -1567,7 +1567,7 @@ struct GodKernel {
         pmltg = r2ig * fmin_(qg_, fmax_(y1, Real(0.0)));
         y1 = ftns * r33t * ssw * (r331r / (zs * zs) + r332rf / pow(zs, bsh5)) / dd * fdwv;
         pmlts = r2is * fmin_(qs_, fmax_(Real(0.0), y1));
-        y1 = fmin_(pmltg + pmlts, dd1);
+        y1 = fmin_(dd1, pmltg + pmlts);
         pmltg = y1 - pmlts;
         pt = pt - ascp * y1;
         tair = (pt + tb0) * pi0;
@@ -1638,7 +1638,7 @@ struct GodKernel {
           bin_factor = fmin_(Real(1.30), bin_factor);
           ftnw = Real(1.) / pow(bin_factor, Real(3.50));
           const Real ftnwmin = r00 * qr_ / Real(P.draimax);
-          if (qr_ <= Real(0.001)) ftnw = fmax_(ftnw, ftnwmin / tnw);
+          if (qr_ <= Real(0.001)) ftnw = fmax_(ftnwmin / tnw, ftnw);
         }
         const Real a_11 = Real(P.ucor) * pow(fmax_(Real(0.), a_1), Real(1.75)) / pow(ftnw, Real(0.75));
         ftns = pow(ftns0, Real(0.75));

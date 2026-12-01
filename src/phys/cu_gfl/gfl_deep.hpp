@@ -893,7 +893,7 @@ cppwrf_cw_);
   kzdown = 0;
   if (ierr == 0) {
     real zktop = (zo_cup[ktop] - z1) * R(0.6);
-    zktop = min(zktop + z1, zcutdown + z1);
+    zktop = min(zcutdown + z1, zktop + z1);
     for (int k = 1; k <= ktf; ++k) {
       if (zo_cup[k] > zktop) {
         kzdown = k;

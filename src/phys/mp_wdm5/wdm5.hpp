@@ -190,7 +190,7 @@ struct Wdm5Kernel {
         const wdm6::WdmSlope<Real> s = wdm5_slope(c, qrs1[k], qrs2[k], ncr3[k], dn[k], denfac[k], t[k]);
         rsl31[k] = s.r3[0];
         const Real supcol = c.t0c - t[k];
-        const Real n0sfac = c_max(c_min(libm::exp(Real(c.alpha) * supcol), Real(c.n0smax / c.n0s)), Real(1.));
+        const Real n0sfac = c_max(c_min(Real(c.n0smax / c.n0s), libm::exp(Real(c.alpha) * supcol)), Real(1.));
         if (t[k] > c.t0c && qrs2[k] > Real(0.)) {
           const Real xlf = c.xlf0;
           const Real visc = wdm6::wdm_viscos(t[k], dn[k]);
@@ -394,7 +394,7 @@ struct Wdm5Kernel {
             prevp = (rh1[k] - Real(1.)) * ncr3[k] * (c.precr1 * rslope[0] + c.precr2 * work2 * coeres) / work11;
             if (prevp < Real(0.)) {
               prevp = c_max(prevp, -qrs1[k] / dtcld);
-              prevp = c_max(prevp, satdt / Real(2));
+              prevp = c_max(satdt / Real(2), prevp);
               // Nrevp: evaporation / condensation rate of rain [LH A14] (NR -> NCCN)
               if (prevp == -qrs1[k] / dtcld) {
                 ncr1[k] = ncr1[k] + ncr3[k];

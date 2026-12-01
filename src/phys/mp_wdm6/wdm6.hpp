@@ -224,7 +224,7 @@ template <typename Real, class P>
 CPPWRF_HD inline void wdm_slope_snow(const P& c, Real qs, Real den, Real denfac, Real t, Real& rs, Real& rb, Real& r2,
                                      Real& r3, Real& vt) {
   const Real supcol = Real(273.15) - t;
-  const Real n0sfac = c_max(c_min(libm::exp(Real(c.alpha) * supcol), Real(c.n0smax / c.n0s)), Real(1.));
+  const Real n0sfac = c_max(c_min(Real(c.n0smax / c.n0s), libm::exp(Real(c.alpha) * supcol)), Real(1.));
   if (qs <= Real(c.qcrmin)) {
     rs = c.rslopesmax;
     rb = c.rslopesbmax;
@@ -612,7 +612,7 @@ struct Wdm6Kernel {
         const WdmSlope<Real> s = wdm6_slope(c, qrs1[k], qrs2[k], qrs3[k], ncr3[k], dn[k], denfac[k], t[k]);
         rsl31[k] = s.r3[0];
         const Real supcol = c.t0c - t[k];
-        const Real n0sfac = c_max(c_min(libm::exp(Real(c.alpha) * supcol), Real(c.n0smax / c.n0s)), Real(1.));
+        const Real n0sfac = c_max(c_min(Real(c.n0smax / c.n0s), libm::exp(Real(c.alpha) * supcol)), Real(1.));
         if (t[k] > c.t0c) {
           // psmlt: melting of snow [HL A33] [RH83 A25]
           const Real xlf = c.xlf0;
@@ -836,7 +836,7 @@ struct Wdm6Kernel {
             prevp = (rh1[k] - Real(1.)) * ncr3[k] * (c.precr1 * rslope[0] + c.precr2 * work2 * coeres) / work11;
             if (prevp < Real(0.)) {
               prevp = c_max(prevp, -qrs1[k] / dtcld);
-              prevp = c_max(prevp, satdt / Real(2));
+              prevp = c_max(satdt / Real(2), prevp);
               // Nrevp: evaporation / condensation rate of rain [LH A14] (NR -> NCCN)
               if (prevp == -qrs1[k] / dtcld) {
                 ncr1[k] = ncr1[k] + ncr3[k];
@@ -1030,7 +1030,7 @@ struct Wdm6Kernel {
                 pgdep = c_max(pgdep, -qrs3[k] / dtcld);
                 pgdep = c_max(c_max(pgdep, satdt / Real(2)), supice);
               } else {
-                pgdep = c_min(c_min(pgdep, satdt / Real(2)), supice);
+                pgdep = c_min(c_min(satdt / Real(2), pgdep), supice);
               }
               if (abs(prevp + pidep + psdep + pgdep) >= abs(satdt)) ifsat = 1;
             }
@@ -1375,14 +1375,14 @@ struct WdmEffRadKernel {
     const Real R1 = Real(1.E-12), R2 = Real(1.E-6), obmr = Real(1.0 / 3.0);
     const Real rho = den(i, j, k), t = th(i, j, k) * pii(i, j, k);
     Real rc = re_qc_bg, ri = re_qi_bg, rs = re_qs_bg;
-    const Real rqc = c_max(R1, qc(i, j, k) * rho);
-    const Real rnc = c_max(R2, nc(i, j, k) * rho);
-    const Real rqi = c_max(R1, qi(i, j, k) * rho);
+    const Real rqc = c_max(qc(i, j, k) * rho, R1);
+    const Real rnc = c_max(nc(i, j, k) * rho, R2);
+    const Real rqi = c_max(qi(i, j, k) * rho, R1);
     Real temp = (rho * c_max(qi(i, j, k), qmin));
     temp = std::sqrt(std::sqrt(temp * temp * temp));
     const Real ni = c_min(c_max(Real(5.38e7) * temp, Real(1.e3)), Real(1.e6));
-    const Real rni = c_max(R2, ni * rho);
-    const Real rqs = c_max(R1, qs(i, j, k) * rho);
+    const Real rni = c_max(ni * rho, R2);
+    const Real rqs = c_max(qs(i, j, k) * rho, R1);
     if (!(rqc <= R1 || rnc <= R2)) {
       const Real lamc = Real(2.) * cdm2 * libm::pow((pidnc * nc(i, j, k) / rqc), obmr);
       rc = c_max(c_min(Real(1.0) / lamc, Real(50.e-6)), Real(2.51e-6));

@@ -397,7 +397,7 @@ struct NoahKernel {
                                real bexp, real dksat, real dwsat, real sicemax) {
     real factr1 = real(0.05) / smcmax;
     real factr2 = smc / smcmax;
-    factr1 = CPPWRF_STD_MIN(factr1, factr2);
+    factr1 = CPPWRF_STD_MIN(factr2, factr1);
     real expon = bexp + real(2.0);
     wdf = dwsat * libm::pow(factr2, expon);
     if (sicemax > real(0.0)) {

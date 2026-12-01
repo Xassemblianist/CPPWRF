@@ -833,7 +833,7 @@ struct Wsm6Params {
                 qs1 = CPPWRF_STD_MIN(qs1, static_cast<Real>(0.99) * p[k]);
                 qs1 = ep2 * qs1 / (p[k] - qs1);
                 qsat[k][0] = CPPWRF_STD_MAX(qs1, qmin);
-                rh[k][0] = CPPWRF_STD_MAX(q[k] / qsat[k][0], qmin);
+                rh[k][0] = CPPWRF_STD_MAX(qmin, q[k] / qsat[k][0]);
 
                 Real qs2;
                 if (t[k] < ttp) {
@@ -844,7 +844,7 @@ struct Wsm6Params {
                 qs2 = CPPWRF_STD_MIN(qs2, static_cast<Real>(0.99) * p[k]);
                 qs2 = ep2 * qs2 / (p[k] - qs2);
                 qsat[k][1] = CPPWRF_STD_MAX(qs2, qmin);
-                rh[k][1] = CPPWRF_STD_MAX(q[k] / qsat[k][1], qmin);
+                rh[k][1] = CPPWRF_STD_MAX(qmin, q[k] / qsat[k][1]);
             }
 
             Real xni[MaxLevels];
@@ -997,8 +997,8 @@ struct Wsm6Params {
                 // pihtf
                 if (supcol > wlit<Real>(0.0) && qc[k] > qmin) {
                     Real supcolt = CPPWRF_STD_MIN(supcol, static_cast<Real>(50.0));
-                    Real pfrzdtc = CPPWRF_STD_MIN(pfrz1 * (libm::exp(pfrz2 * supcolt) - static_cast<Real>(1.0))
-                        * den[k] / denr / xncr * qc[k] * qc[k] * dtcld, qc[k]);
+                    Real pfrzdtc = CPPWRF_STD_MIN(qc[k], pfrz1 * (libm::exp(pfrz2 * supcolt) - static_cast<Real>(1.0))
+                        * den[k] / denr / xncr * qc[k] * qc[k] * dtcld);
                     qi[k] += pfrzdtc;
                     t[k] += (xlf / cpm[k]) * pfrzdtc;
                     qc[k] -= pfrzdtc;
@@ -1033,7 +1033,7 @@ struct Wsm6Params {
                 // praut
                 if (qc[k] > qc0) {
                     praut = qck1 * libm::pow(qc[k], static_cast<Real>(7.0 / wlit<Real>(3.0)));
-                    praut = CPPWRF_STD_MIN(qc[k] / dtcld, praut);
+                    praut = CPPWRF_STD_MIN(praut, qc[k] / dtcld);
                 }
                 // pracw
                 if (qr[k] > qcrmin && qc[k] > qmin) {
@@ -1085,27 +1085,27 @@ struct Wsm6Params {
                         praci = pi * qi[k] * n0r * std::abs(vt2r - vt2i) * acrfac / wlit<Real>(4.0);
                         Real eff = CPPWRF_STD_MIN(static_cast<Real>(1.0), CPPWRF_STD_MAX(static_cast<Real>(0.0), qr[k] / qi[k]));
                         praci = praci * (eff * eff);
-                        praci = CPPWRF_STD_MIN(qi[k] / dtcld, praci);
+                        praci = CPPWRF_STD_MIN(praci, qi[k] / dtcld);
 
                         piacr = (pi * pi) * avtr * n0r * denr * xni[k] * denfac[k]
                             * g6pbr * rslope3[k][0] * rslope3[k][0]
                             * rslopeb[k][0] / wlit<Real>(24.0) / den[k];
                         Real eff2 = CPPWRF_STD_MIN(static_cast<Real>(1.0), CPPWRF_STD_MAX(static_cast<Real>(0.0), qi[k] / qr[k]));
                         piacr = piacr * (eff2 * eff2);
-                        piacr = CPPWRF_STD_MIN(qr[k] / dtcld, piacr);
+                        piacr = CPPWRF_STD_MIN(piacr, qr[k] / dtcld);
                     }
                     if (qs[k] > qcrmin) {
                         Real acrfac = wlit<Real>(2.0) * rslope3[k][1] + wlit<Real>(2.0) * diameter * rslope2[k][1]
                             + diameter * diameter * rslope[k][1];
                         psaci = pi * qi[k] * eacrs * n0s * n0sfac_val * std::abs(vt2ave - vt2i) * acrfac / wlit<Real>(4.0);
-                        psaci = CPPWRF_STD_MIN(qi[k] / dtcld, psaci);
+                        psaci = CPPWRF_STD_MIN(psaci, qi[k] / dtcld);
                     }
                     if (qg[k] > qcrmin) {
                         Real egi = libm::exp(wlit<Real>(0.07) * (-supcol));
                         Real acrfac = wlit<Real>(2.0) * rslope3[k][2] + wlit<Real>(2.0) * diameter * rslope2[k][2]
                             + diameter * diameter * rslope[k][2];
                         pgaci = pi * egi * qi[k] * n0g * std::abs(vt2ave - vt2i) * acrfac / wlit<Real>(4.0);
-                        pgaci = CPPWRF_STD_MIN(qi[k] / dtcld, pgaci);
+                        pgaci = CPPWRF_STD_MIN(pgaci, qi[k] / dtcld);
                     }
                 }
 
@@ -1148,7 +1148,7 @@ struct Wsm6Params {
                         * (denr / den[k]) * acrfac;
                     Real eff = CPPWRF_STD_MIN(static_cast<Real>(1.0), CPPWRF_STD_MAX(static_cast<Real>(0.0), qs[k] / qr[k]));
                     psacr = psacr * (eff * eff);
-                    psacr = CPPWRF_STD_MIN(qr[k] / dtcld, psacr);
+                    psacr = CPPWRF_STD_MIN(psacr, qr[k] / dtcld);
                 }
 
                 Real pgacr = wlit<Real>(0.0);
@@ -1159,7 +1159,7 @@ struct Wsm6Params {
                     pgacr = (pi * pi) * n0r * n0g * std::abs(vt2ave - vt2r) * (denr / den[k]) * acrfac;
                     Real eff = CPPWRF_STD_MIN(static_cast<Real>(1.0), CPPWRF_STD_MAX(static_cast<Real>(0.0), qg[k] / qr[k]));
                     pgacr = pgacr * (eff * eff);
-                    pgacr = CPPWRF_STD_MIN(qr[k] / dtcld, pgacr);
+                    pgacr = CPPWRF_STD_MIN(pgacr, qr[k] / dtcld);
                 }
 
                 Real pgacs = wlit<Real>(0.0);
@@ -1275,7 +1275,7 @@ struct Wsm6Params {
                     }
 
                     // cloud ice
-                    value = CPPWRF_STD_MAX(qmin, qi[k]);
+                    value = CPPWRF_STD_MAX(qi[k], qmin);
                     source = (psaut - pigen - pidep + praci + psaci + pgaci) * dtcld;
                     if (source > value) {
                         Real factor = value / source;
@@ -1541,7 +1541,7 @@ struct Wsm6Params {
             qs1 = CPPWRF_STD_MIN(qs1, static_cast<Real>(0.99) * p);
             qs1 = ep2 * qs1 / (p - qs1);
             qsat[0] = CPPWRF_STD_MAX(qs1, qmin);
-            rh[0] = CPPWRF_STD_MAX(q / qsat[0], qmin);
+            rh[0] = CPPWRF_STD_MAX(qmin, q / qsat[0]);
 
             Real qs2;
             if (t < ttp) {
@@ -1552,7 +1552,7 @@ struct Wsm6Params {
             qs2 = CPPWRF_STD_MIN(qs2, static_cast<Real>(0.99) * p);
             qs2 = ep2 * qs2 / (p - qs2);
             qsat[1] = CPPWRF_STD_MAX(qs2, qmin);
-            rh[1] = CPPWRF_STD_MAX(q / qsat[1], qmin);
+            rh[1] = CPPWRF_STD_MAX(qmin, q / qsat[1]);
         }
         Real rslope[3], rslopeb[3], rslope2[3], rslope3[3], vt[3];
         slope_level(qr, qs, qg, den, denfac, t, rslope, rslopeb, rslope2, rslope3, vt);
@@ -1659,8 +1659,8 @@ struct Wsm6Params {
             // pihtf
             if (supcol > wlit<Real>(0.0) && qc > qmin) {
                 Real supcolt = CPPWRF_STD_MIN(supcol, static_cast<Real>(50.0));
-                Real pfrzdtc = CPPWRF_STD_MIN(pfrz1 * (libm::exp(pfrz2 * supcolt) - static_cast<Real>(1.0))
-                    * den / denr / xncr * qc * qc * dtcld, qc);
+                Real pfrzdtc = CPPWRF_STD_MIN(qc, pfrz1 * (libm::exp(pfrz2 * supcolt) - static_cast<Real>(1.0))
+                    * den / denr / xncr * qc * qc * dtcld);
                 qi += pfrzdtc;
                 t += (xlf / cpm) * pfrzdtc;
                 qc -= pfrzdtc;
@@ -1693,7 +1693,7 @@ struct Wsm6Params {
             // praut
             if (qc > qc0) {
                 praut = qck1 * libm::pow(qc, static_cast<Real>(7.0 / wlit<Real>(3.0)));
-                praut = CPPWRF_STD_MIN(qc / dtcld, praut);
+                praut = CPPWRF_STD_MIN(praut, qc / dtcld);
             }
             // pracw
             if (qr > qcrmin && qc > qmin) {
@@ -1745,27 +1745,27 @@ struct Wsm6Params {
                     praci = pi * qi * n0r * std::abs(vt2r - vt2i) * acrfac / wlit<Real>(4.0);
                     Real eff = CPPWRF_STD_MIN(static_cast<Real>(1.0), CPPWRF_STD_MAX(static_cast<Real>(0.0), qr / qi));
                     praci = praci * (eff * eff);
-                    praci = CPPWRF_STD_MIN(qi / dtcld, praci);
+                    praci = CPPWRF_STD_MIN(praci, qi / dtcld);
 
                     piacr = (pi * pi) * avtr * n0r * denr * xni * denfac
                         * g6pbr * rslope3[0] * rslope3[0]
                         * rslopeb[0] / wlit<Real>(24.0) / den;
                     Real eff2 = CPPWRF_STD_MIN(static_cast<Real>(1.0), CPPWRF_STD_MAX(static_cast<Real>(0.0), qi / qr));
                     piacr = piacr * (eff2 * eff2);
-                    piacr = CPPWRF_STD_MIN(qr / dtcld, piacr);
+                    piacr = CPPWRF_STD_MIN(piacr, qr / dtcld);
                 }
                 if (qs > qcrmin) {
                     Real acrfac = wlit<Real>(2.0) * rslope3[1] + wlit<Real>(2.0) * diameter * rslope2[1]
                         + diameter * diameter * rslope[1];
                     psaci = pi * qi * eacrs * n0s * n0sfac_val * std::abs(vt2ave - vt2i) * acrfac / wlit<Real>(4.0);
-                    psaci = CPPWRF_STD_MIN(qi / dtcld, psaci);
+                    psaci = CPPWRF_STD_MIN(psaci, qi / dtcld);
                 }
                 if (qg > qcrmin) {
                     Real egi = libm::exp(wlit<Real>(0.07) * (-supcol));
                     Real acrfac = wlit<Real>(2.0) * rslope3[2] + wlit<Real>(2.0) * diameter * rslope2[2]
                         + diameter * diameter * rslope[2];
                     pgaci = pi * egi * qi * n0g * std::abs(vt2ave - vt2i) * acrfac / wlit<Real>(4.0);
-                    pgaci = CPPWRF_STD_MIN(qi / dtcld, pgaci);
+                    pgaci = CPPWRF_STD_MIN(pgaci, qi / dtcld);
                 }
             }
 
@@ -1808,7 +1808,7 @@ struct Wsm6Params {
                     * (denr / den) * acrfac;
                 Real eff = CPPWRF_STD_MIN(static_cast<Real>(1.0), CPPWRF_STD_MAX(static_cast<Real>(0.0), qs / qr));
                 psacr = psacr * (eff * eff);
-                psacr = CPPWRF_STD_MIN(qr / dtcld, psacr);
+                psacr = CPPWRF_STD_MIN(psacr, qr / dtcld);
             }
 
             Real pgacr = wlit<Real>(0.0);
@@ -1819,7 +1819,7 @@ struct Wsm6Params {
                 pgacr = (pi * pi) * n0r * n0g * std::abs(vt2ave - vt2r) * (denr / den) * acrfac;
                 Real eff = CPPWRF_STD_MIN(static_cast<Real>(1.0), CPPWRF_STD_MAX(static_cast<Real>(0.0), qg / qr));
                 pgacr = pgacr * (eff * eff);
-                pgacr = CPPWRF_STD_MIN(qr / dtcld, pgacr);
+                pgacr = CPPWRF_STD_MIN(pgacr, qr / dtcld);
             }
 
             Real pgacs = wlit<Real>(0.0);
@@ -1935,7 +1935,7 @@ struct Wsm6Params {
                 }
 
                 // cloud ice
-                value = CPPWRF_STD_MAX(qmin, qi);
+                value = CPPWRF_STD_MAX(qi, qmin);
                 source = (psaut - pigen - pidep + praci + psaci + pgaci) * dtcld;
                 if (source > value) {
                     Real factor = value / source;
@@ -2497,7 +2497,7 @@ struct Wsm6EffRadKernel {
         Real rc = re_qc_bg, ri = re_qi_bg, rs = re_qs_bg;
         const Real rqc = CPPWRF_STD_MAX(R1, qc(i, j, k) * rho);
         const Real rqi = CPPWRF_STD_MAX(R1, qi(i, j, k) * rho);
-        Real temp = rho * CPPWRF_STD_MAX(qi(i, j, k), qmin);
+        Real temp = rho * CPPWRF_STD_MAX(qmin, qi(i, j, k));
         temp = std::sqrt(std::sqrt(temp * temp * temp));
         const Real ni = CPPWRF_STD_MIN(Real(1.e6), CPPWRF_STD_MAX(Real(1.e3), Real(5.38e7) * temp));
         const Real rni = CPPWRF_STD_MAX(R2, ni * rho);
@@ -2560,7 +2560,7 @@ struct Wsm6ReflKernel {
             }
             if (qs(i, j, k) > Real(1.e-9)) {
                 rs[k] = qs(i, j, k) * rho;
-                n0_s[k] = double(c_min(n0smax, n0s * libm::exp(-alpha * temp_c)));
+                n0_s[k] = double(c_min(n0s * libm::exp(-alpha * temp_c), n0smax));
                 const double lams = libm::pow(double(t.xam_s * t.xcsg[2]) * n0_s[k] / double(rs[k]),
                                              double(Real(1.) / t.xcse[0]));
                 ilams[k] = 1. / lams;

@@ -124,7 +124,7 @@ CPPWRF_HD inline void bl_gwdo_run(GwdoColumn<T>& c, int kte, T dx_factor, bool i
     const int idir = int(std::lround(fdir * wdir) % mdir) + 1;
     const int nwd = nwdir[idir - 1];
     oa = T(1 - 2 * ((nwd - 1) / 4)) * oa4[(nwd - 1) % 4 + 1];
-    ol = c_max(ol4[(nwd - 1) % 4 + 1], olmin);
+    ol = c_max(olmin, ol4[(nwd - 1) % 4 + 1]);
     oc = c_min(c_max(oc_min, c.oc1), oc_max);
     ol4p[1] = ol4[2]; ol4p[2] = ol4[1]; ol4p[3] = ol4[4]; ol4p[4] = ol4[3];
     olp = c_max(olmin, ol4p[(nwd - 1) % 4 + 1]);
@@ -261,12 +261,12 @@ CPPWRF_HD inline void bl_gwdo_run(GwdoColumn<T>& c, int kte, T dx_factor, bool i
   for (int k = kts; k <= kte; ++k) taud[k] = T(1.) * (taup[k + 1] - taup[k]) * g_ / del[k];
   // damping factor against wind reversal
   for (int k = kts; k <= kgwdmax - 1; ++k)
-    if (std::fabs(taud[k]) >= qmin) dtfac[k] = c_min(dtfac[k], std::fabs(velco[k] / (deltim * taud[k])));
+    if (std::fabs(taud[k]) >= qmin) dtfac[k] = c_min(std::fabs(velco[k] / (deltim * taud[k])), dtfac[k]);
   // mesosphere drag limiter
   for (int k = kgwdmax; k <= kte - 1; ++k) {
     if (std::fabs(taud[k]) >= qmin && c.prsl[k] <= pcutoff) {
       denfac = c_min(rho[k] / pcutoff_den, T(1.));
-      dtfac[k] = c_min(dtfac[k], denfac * std::fabs(velco[k] / (deltim * taud[k])));
+      dtfac[k] = c_min(denfac * std::fabs(velco[k] / (deltim * taud[k])), dtfac[k]);
     }
   }
   dtfac[kte] = dtfac[kte - 1];

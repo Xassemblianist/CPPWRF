@@ -877,7 +877,7 @@ CPPWRF_HD inline void cup_output_ens_3d(W& w, int& ierr, R& pre, R& xmb, int kto
       xmb_ave = R(0.);
     }
 #endif
-    xmb = c_max(R(.1) * xmb_ave, xmb_ave - tuning * xmb_std);
+    xmb = c_max(xmb_ave - tuning * xmb_std, R(.1) * xmb_ave);
     const R clos_wei = R(16.) / c_max(closure_n, R(1.));
     if (xland1 < R(0.5)) xmb = xmb * clos_wei;
     if (xmb == R(0.)) ierr = 19;
