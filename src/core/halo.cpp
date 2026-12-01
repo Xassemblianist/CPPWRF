@@ -244,6 +244,14 @@ void fill_halos(std::initializer_list<Field2*> fs, const Grid& g) { fill_ptrs(st
 void fill_halos(std::initializer_list<HaloField> fs, const Grid& g) { fill_many(std::vector<HaloField>(fs), g); }
 void fill_halos(const std::vector<HaloField>& fs, const Grid& g) { fill_many(fs, g); }
 
+bool halo_merge_on() {
+  static const bool on = [] {
+    const char* e = std::getenv("CPPWRF_HALO_MERGE");
+    return !(e && *e == '0') && !std::getenv("CPPWRF_VM_DUMP");
+  }();
+  return on;
+}
+
 bool halo_overlap_on() {
   static const bool env = [] {
     const char* e = std::getenv("CPPWRF_HALO_OVERLAP");

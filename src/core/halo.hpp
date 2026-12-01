@@ -70,6 +70,11 @@ void fill_halos(const std::vector<HaloField>& fs, const Grid& g);
 // launches nothing and launch_rest launches all points at once (the launches of a run without it). Other collectives
 // (fills, exchanges, fatal checks) must not be called between begin and finish.
 bool halo_overlap_on();
+// The dynamics' merged halo rounds (a fill whose fields no launch since the previous fill of them wrote is left out;
+// fills that no launch between them separates by a halo read or a write are one round; docs/MPI.md section 3.4):
+// on, unless CPPWRF_HALO_MERGE=0 (the rounds one by one, for an A/B in one binary) or CPPWRF_VM_DUMP is set (the vm
+// dump writes the halos between the fills). The values are the same either way.
+bool halo_merge_on();
 class FillAsync {
  public:
   FillAsync() = default;
