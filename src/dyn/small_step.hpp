@@ -10,7 +10,10 @@
 //   K_w   : advance_w      vertically implicit w-phi, then calc_p_rho (+ smdiv) per column
 // After the loop, small_step_finish re-couples. calc_p_rho_phi (p, al from the new state) is a
 // separate call because WRF runs it after the scalar update (solve_em), with the new moisture.
+#include <vector>
+
 #include "core/field.hpp"
+#include "core/halo.hpp"
 #include "core/grid.hpp"
 #include "dyn/state.hpp"
 
@@ -33,8 +36,10 @@ class SmallStep {
   void run_stage(State& s, const Tendencies& tend, const BaseState& base, real dt_stage, real dts, int n_small,
                  int rk_step);
   // calc_p_rho_phi (non-hydrostatic, hypsometric_opt = 1): al, p from mu_2, ph_2, t_2 (+ moisture).
-  void calc_p_rho_phi(State& s, const BaseState& base);
-  void calc_p_rho_phi_interior(State& s, const BaseState& b, int spec_zone);
+  // extra: fields filled in the same halo round as p and al (calc_p_rho_phi reads only its own column of mu_2, muts,
+  // ph_2 and t_2 and writes only p and al: fields of a fill that would come before it, which it does not read)
+  void calc_p_rho_phi(State& s, const BaseState& base, const std::vector<HaloField>& extra = {});
+  void calc_p_rho_phi_interior(State& s, const BaseState& b, int spec_zone, const std::vector<HaloField>& extra = {});
   void set_lateral_bc(const LateralBC* bc) { bc_ = bc; }
 
  private:

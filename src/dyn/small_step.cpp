@@ -705,20 +705,23 @@ void SmallStep::run_stage(State& s, const Tendencies& tend, const BaseState& b, 
   fill_halos({s.u_2, s.v_2, s.w_2, s.t_2, s.ph_2, s.ww, s.mu_2}, g);
 }
 
-void SmallStep::calc_p_rho_phi(State& s, const BaseState& b) {
+void SmallStep::calc_p_rho_phi(State& s, const BaseState& b, const std::vector<HaloField>& extra) {
   const Grid& g = g_;
   const VCoef c = VCoef::from(b);
   parallel_for(g.mass_cells(), KPRhoPhi{s.al.view(), s.p.view(), s.ph_2.cview(), s.t_2.cview(), s.mu_2.cview(),
                                         s.muts.cview(), b.alb.view(), b.pb.view(), c, p_.hypsometric_opt,
                                         b.phb.view(), b.c3h.view(), b.c4h.view(), b.c3f.view(), b.c4f.view(),
                                         real(b.p_top), g.nx});
-  fill_halos({&s.p, &s.al}, g);
+  std::vector<HaloField> fs(extra);
+  fs.emplace_back(s.p);
+  fs.emplace_back(s.al);
+  fill_halos(fs, g);
 }
 
 // solve_em after spec_bdy_final: calc_p_rho_phi again on the interior (its = ids+spec_zone ..
 // ide-1-spec_zone, same in j). The values only change where the shorter i loop moves an element
 // between libm's vector lanes and the scalar remainder.
-void SmallStep::calc_p_rho_phi_interior(State& s, const BaseState& b, int sz) {
+void SmallStep::calc_p_rho_phi_interior(State& s, const BaseState& b, int sz, const std::vector<HaloField>& extra) {
   const Grid& g = g_;
   const VCoef c = VCoef::from(b);
   const bool px = g.bc_x == BC::Periodic, py = g.bc_y == BC::Periodic;
@@ -728,7 +731,10 @@ void SmallStep::calc_p_rho_phi_interior(State& s, const BaseState& b, int sz) {
              b.c4f.view(), real(b.p_top), i1 - i0};
   k.i0 = i0;
   parallel_for(Range3D{i0, i1, j0, j1, 0, g.nz}, k);
-  fill_halos({&s.p, &s.al}, g);
+  std::vector<HaloField> fs(extra);
+  fs.emplace_back(s.p);
+  fs.emplace_back(s.al);
+  fill_halos(fs, g);
 }
 
 }  // namespace cppwrf::dyn

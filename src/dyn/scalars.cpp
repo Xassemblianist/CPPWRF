@@ -707,7 +707,8 @@ void ScalarTransport::update(State& s, Tendencies& t, const BaseState& b, const 
   }
 }
 
-void ScalarTransport::run_stage(State& s, Tendencies& t, const BaseState& b, int rk, real dt_rk) {
+void ScalarTransport::run_stage(State& s, Tendencies& t, const BaseState& b, int rk, real dt_rk,
+                                std::vector<Field3*>* defer) {
   const Grid& g = g_;
   const int ns = s.n_scalars();
   if (ns == 0) return;
@@ -739,7 +740,8 @@ void ScalarTransport::run_stage(State& s, Tendencies& t, const BaseState& b, int
   if (!wenopd_n.empty()) update(s, t, b, wenopd_n, Mode::WenoPD, rk, dt_rk);
   std::vector<Field3*> qs;  // halos of the new scalars, batched (one launch per 12 fields)
   for (int n = 0; n < ns; ++n) qs.push_back(&s.q_2[n]);
-  fill_halos(qs, g);
+  if (defer) defer->insert(defer->end(), qs.begin(), qs.end());
+  else fill_halos(qs, g);
 }
 
 }  // namespace cppwrf::dyn

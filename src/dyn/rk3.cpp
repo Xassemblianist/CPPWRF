@@ -84,6 +84,15 @@ void RK3::set_dt(double dt, int n_sound) {
   large_.set_dt(dt);
 }
 
+namespace {
+[[maybe_unused]] std::vector<HaloField> halo_fields(const std::vector<Field3*>& fs) {  // default parities
+  std::vector<HaloField> v;
+  v.reserve(fs.size());
+  for (Field3* f : fs) v.emplace_back(*f);
+  return v;
+}
+}  // namespace
+
 void RK3::step(State& s, Tendencies& t, const BaseState& b) {
 #ifndef CPPWRF_HAVE_SMALL_STEP
   (void)s; (void)t; (void)b;
@@ -164,11 +173,14 @@ void RK3::step(State& s, Tendencies& t, const BaseState& b) {
     }
     vmdump::dump("vm_tend_rk", rk, {&t.ru_tend, &t.rv_tend, &t.rw_tend, &t.ph_tend, &t.t_tend, &s.ru, &s.rv, &s.php, &s.alt, &s.ww}, {&s.muu, &s.mut});
     small_->ss.run_stage(s, t, b, real(dt_rk), real(dts_rk), ns, rk);
-    scalars_.run_stage(s, t, b, rk, real(dt_rk));
+    // the new scalars' halos in calc_p_rho_phi's round (it reads no scalar; nothing reads their halos in between).
+    // A vm dump keeps the fills apart
+    std::vector<Field3*> qd;
+    scalars_.run_stage(s, t, b, rk, real(dt_rk), merge_fills ? &qd : nullptr);
     vmdump::dump_raw("vm_raw_state_rk", rk, {&s.u_2, &s.v_2, &s.w_2, &s.t_2, &s.ph_2, &s.ww, &s.ww_m, &s.ru_m, &s.rv_m},
                      {&s.mu_2, &s.muts});
     vmdump::dump("vm_state_rk", rk, {&s.u_2, &s.v_2, &s.w_2, &s.t_2, &s.ph_2, s.P_QV >= 0 ? &s.q_2[s.P_QV] : nullptr, &s.ww, &s.ru_m, &s.rv_m, &s.ww_m}, {&s.mu_2, &s.muts});
-    small_->ss.calc_p_rho_phi(s, b);
+    small_->ss.calc_p_rho_phi(s, b, halo_fields(qd));
     vmdump::dump("vm_p_rk", rk, {&s.p, &s.al});
     vmdump::on() = false;
   }

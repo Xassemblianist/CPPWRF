@@ -30,7 +30,8 @@ class ScalarTransport {
   ScalarTransport(const Grid& g, const ScalarParams& p);
   // One RK stage, after small_step_finish. Uses s.ru_m, s.rv_m, s.ww_m, s.muts (end of stage),
   // s.mu_1, s.mu_2, s.alt, s.mut; updates s.q_2 from s.q_1. rk = 1..3, dt_rk = stage length.
-  void run_stage(State& s, Tendencies& t, const BaseState& b, int rk, real dt_rk);
+  // defer: the halo fill of the new scalars is left to the caller (their fields appended): the next fill round
+  void run_stage(State& s, Tendencies& t, const BaseState& b, int rk, real dt_rk, std::vector<Field3*>* defer = nullptr);
   const ScalarParams& params() const { return p_; }
   void set_lateral_bc(const LateralBC* bc) { bc_ = bc; }
   void set_diffusion(const DiffusionDriver* d) { dd_ = d; }
