@@ -198,7 +198,7 @@ def parse_ab_envs(text):
 
 
 def plan_runs(blocks, builds, reps, single_cases=("P1", "P4", "P8", "MORR", "D0", "N3"), base=False, ab_envs=(),
-              ab_cases=("M", "L", "P4")):
+              ab_cases=("M", "L", "P4"), prof_cases=("M", "L"), ncu_top=12):
     p = Planner()
     if "ab" in blocks:
         for case, reps_c in ((c, min(reps, 3) if c.startswith("L") else reps) for c in ab_cases):
@@ -245,7 +245,7 @@ def plan_runs(blocks, builds, reps, single_cases=("P1", "P4", "P8", "MORR", "D0"
                      ("M9", "plain", "1x2", "wall"), ("M9", "plain", "2x1", "wall")]
                 p.group("big", ["M9"], case, f"big/{case}/{build}", v, d, reps_c, comparisons=c)
     if "prof" in blocks:
-        for case in ("M", "L"):
+        for case in prof_cases:
             for build in builds:
                 if build != "id":
                     continue
@@ -256,7 +256,7 @@ def plan_runs(blocks, builds, reps, single_cases=("P1", "P4", "P8", "MORR", "D0"
         for r in p.runs:
             if r["block"] == "prof" and "nsys" in r["variant"]:
                 r["profile"] = "nsys"
-                r["ncu_top"] = 12 if (r["case"] == "M" and r["variant"] == "plain nsys") else 0
+                r["ncu_top"] = ncu_top if (r["case"] == prof_cases[0] and r["variant"] == "plain nsys") else 0
                 r["estimate"] = round(r["estimate"] * 1.5 + 90 * r["ncu_top"])
     if "single" in blocks:
         for case in single_cases:
@@ -336,7 +336,11 @@ def make_job(args, src, commit, release):
     ab_cases = tuple(c for c in getattr(args, "ab_cases", "M,L,P4").split(",") if c)
     if any(c not in CASES for c in ab_cases):
         raise ValueError(f"--ab-cases: names of {', '.join(CASES)}")
-    runs, comps = plan_runs(blocks, builds, args.reps, base=base, ab_envs=ab_envs, ab_cases=ab_cases)
+    prof_cases = tuple(c for c in getattr(args, "prof_cases", "M,L").split(",") if c)
+    if any(c not in CASES for c in prof_cases):
+        raise ValueError(f"--prof-cases: names of {', '.join(CASES)}")
+    runs, comps = plan_runs(blocks, builds, args.reps, base=base, ab_envs=ab_envs, ab_cases=ab_cases,
+                            prof_cases=prof_cases, ncu_top=getattr(args, "ncu_top", 12))
     if not runs:
         raise ValueError("the selection plans no run")
     cases = {r["case"] for r in runs}
@@ -485,6 +489,9 @@ def main():
     ap.add_argument("--reps", type=int, default=3, help="rounds of each timed group (default 3; nest/day: at most 2)")
     ap.add_argument("--builds", default="dp,id", help="dp, id, sp (default dp,id)")
     ap.add_argument("--base", help="the base revision of the ab block: its builds run next to --rev's")
+    ap.add_argument("--prof-cases", default="M,L", help="the prof block's cases (default M,L)")
+    ap.add_argument("--ncu-top", type=int, default=12, help="ncu on this many largest kernels of the first prof case "
+                    "(0: none; Kaggle denies the GPU performance counters)")
     ap.add_argument("--ab-cases", default="M,L,P4", help="the ab block's cases (default M,L,P4; also M15, L15: radt 15)")
     ap.add_argument("--ab-env", default="", help='environment variants of the ab block on --rev\'s builds: '
                     '"NAME=V+NAME=V;NAME=V"')
