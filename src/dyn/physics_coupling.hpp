@@ -10,6 +10,7 @@
 #include <string>
 
 #include "core/field.hpp"
+#include "core/halo.hpp"
 #include "dyn/state.hpp"
 #include "phys/mp_fer/fer_hires.hpp"
 #include "phys/mp_gsfcgce/gsfcgce.hpp"
@@ -49,7 +50,9 @@ class PhysicsCoupling {
  public:
   PhysicsCoupling(const Grid& g, const PhysicsParams& p);
   // One call per time step, after the RK3 loop (before the final calc_p_rho_phi).
-  void step(State& s, const BaseState& b, real dt);
+  // defer: the closing halo fill (t_2, h_diabatic, the moist species and the number concentrations) is left to the
+  // caller, its fields appended: the next fill round
+  void step(State& s, const BaseState& b, real dt, std::vector<HaloField>* defer = nullptr);
   // mp_physics = 28: thompson_init's aerosol part (start_domain, also at a restart): without initial CCN
   // (MAXVAL(nwfa) < eps) the boundary-layer following nwfa profile and its emission qnwfa2d, likewise nifa
   void init_aerosols(State& s, const BaseState& b);

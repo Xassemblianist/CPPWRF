@@ -406,7 +406,7 @@ PhysicsCoupling::PhysicsCoupling(const Grid& g, const PhysicsParams& p)
   }
 }
 
-void PhysicsCoupling::step(State& s, const BaseState& b, real dt) {
+void PhysicsCoupling::step(State& s, const BaseState& b, real dt, std::vector<HaloField>* defer) {
   if (p_.mp_physics == 0) return;
   if (s.P_QV < 0 || s.P_QC < 0 || s.P_QR < 0) throw std::runtime_error("microphysics needs qv, qc, qr");
   if (p_.mp_physics == 2 && (s.P_QI < 0 || s.P_QS < 0 || s.P_QG < 0))
@@ -797,7 +797,11 @@ void PhysicsCoupling::step(State& s, const BaseState& b, real dt) {
   for (int n : {s.P_QNI, s.P_QNS, s.P_QNR, s.P_QNG, s.P_QNC, s.P_QNWFA, s.P_QNIFA, s.P_QNBCA, s.P_QIR, s.P_QIB,
                 s.P_QNDROP, s.P_QNH, s.P_QNN, s.P_QVOLG, s.P_QVOLH, s.P_QT})
     if (n >= 0) fs.push_back(&s.q_2[n]);
-  fill_halos(fs, g);
+  if (defer) {
+    for (Field3* f : fs) defer->emplace_back(*f);
+  } else {
+    fill_halos(fs, g);
+  }
 }
 
 // module_mp_thompson.F thompson_init (is_aerosol_aware, wif_input_opt /= 2), on the host as a setup step. hgt is

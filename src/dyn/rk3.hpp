@@ -26,7 +26,9 @@ struct AcousticParams {
 
 // WRF set_w_surface: w(surface) = u . grad(ht) from u, v (fill: also w(k) = w(surface) znw(k)^2,
 // as start_em does for an initial state without w).
-void set_w_surface(Field3& w, Field3& u, Field3& v, const BaseState& b, const Grid& g, bool fill);
+// uv_filled: the halos of u and v are filled already (else the first thing it does)
+void set_w_surface(Field3& w, Field3& u, Field3& v, const BaseState& b, const Grid& g, bool fill,
+                   bool uv_filled = false);
 
 class SmallStepHolder;
 class LateralBC;  // wraps the SmallStep (src/dyn/small_step.hpp) when present

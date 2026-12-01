@@ -186,28 +186,47 @@ void RK3::step(State& s, Tendencies& t, const BaseState& b) {
   }
   ++vm_step_;
   if (cp_) cp_->after_rk(s, b);  // phy_prep_part2
-  if (phys_ && phys_->params().mp_physics != 0) {  // moist_physics_prep/microphysics/finish, calc_p_rho_phi
+  const bool mp = phys_ && phys_->params().mp_physics != 0;
+  if (mp) {  // moist_physics_prep/microphysics/finish, calc_p_rho_phi
     vmdump::on() = vm_step_ - 1 == vm_dump_step();
-    phys_->step(s, b, real(dt));
+    // the microphysics' closing fill (t_2, h_diabatic, the species) in calc_p_rho_phi's round: it reads only its own
+    // column and none of those fields, and spec_bdy_final comes after both, as before
+    std::vector<HaloField> mpf;
+    phys_->step(s, b, real(dt), merge_fills ? &mpf : nullptr);
     vmdump::on() = false;
     // solve_em scalar_tile_loop_1ba: calc_p_rho_phi on the tile without the spec zone
-    if (bc_) small_->ss.calc_p_rho_phi_interior(s, b, bc_->spec_zone());
-    else small_->ss.calc_p_rho_phi(s, b);
+    if (bc_) small_->ss.calc_p_rho_phi_interior(s, b, bc_->spec_zone(), mpf);
+    else small_->ss.calc_p_rho_phi(s, b, mpf);
   }
+  // set_w_surface's fill of u_2, v_2 (it reads their halos) in the round after spec_bdy_final below
+  const bool uv_filled = bc_ && merge_fills && !b.ht.uniform();
   if (bc_) {  // spec_bdy_final: exact boundary values at t + dt
     bc_->final(s, b);
     // WRF (serial) does not refresh any halo after spec_bdy_final: until the next refresh the halos
     // keep the values from before it (read e.g. by calc_cq for q and by calc_ww_cp for mu_2).
     // A decomposed run: the boundary values the neighbours own (solve_em's HALO_EM_MOIST_E / SCALAR_E /
-    // TRACER_E after spec_bdy_final; the advection of the next step reads them across the patch's edge)
-    tile::exchange(s.q_2);
+    // TRACER_E after spec_bdy_final; the advection of the next step reads them across the patch's edge): the scalars
+    // exchanged only, in one round with set_w_surface's fill of u_2 and v_2 (nothing between them reads a halo of
+    // these fields or writes them)
+    std::vector<HaloField> fx;
+    for (Field3& q : s.q_2) fx.push_back(HaloField::exchange_only(q));
+    if (uv_filled) {
+      fx.emplace_back(s.u_2);
+      fx.emplace_back(s.v_2);
+    }
     // solve_em's scalar_tile_loop_1ba runs calc_p_rho_phi on the tile without the spec zone once per step, after
     // the microphysics test. With microphysics it ran above already: spec_bdy_final writes only the spec zone and
     // neither p nor al, and calc_p_rho_phi reads only its own column, so a second pass would rewrite the same values.
-    if (!(phys_ && phys_->params().mp_physics != 0)) small_->ss.calc_p_rho_phi_interior(s, b, bc_->spec_zone());
+    // Without microphysics the round above is its fill of p and al (it reads no scalar, u_2 or v_2).
+    if (!mp && merge_fills) {
+      small_->ss.calc_p_rho_phi_interior(s, b, bc_->spec_zone(), fx);
+    } else {
+      fill_halos(fx, g_);
+      if (!mp) small_->ss.calc_p_rho_phi_interior(s, b, bc_->spec_zone());
+    }
   }
   // solve_em: "reset surface w for consistency" (kinematic condition from the new u, v)
-  if (!b.ht.uniform()) set_w_surface(s.w_2, s.u_2, s.v_2, b, g_, false);
+  if (!b.ht.uniform()) set_w_surface(s.w_2, s.u_2, s.v_2, b, g_, false, uv_filled);
   if (cp_) cp_->after_all_rk_steps();  // solve_em: after_all_rk_steps (diagnostics_driver)
   if (cp_) cp_->nwp_diagnostics(s, b, phys_.get());  // its diagnostic_output_nwp
   graph.end();
@@ -236,8 +255,8 @@ struct KSetWSurface {  // WRF module_bc_em set_w_surface
 // The ht halo supplies i-1, i+1. WRF clamps the stencil at non-periodic edges (im1 = ids,
 // ip1 = ide-1), i.e. ht(i) - ht(im1) = 0 there; the flat (specified) and mirror (symmetric)
 // mass-point halos of ht give exactly the same value.
-void set_w_surface(Field3& w, Field3& u, Field3& v, const BaseState& b, const Grid& g, bool fill) {
-  fill_halos({&u, &v}, g);
+void set_w_surface(Field3& w, Field3& u, Field3& v, const BaseState& b, const Grid& g, bool fill, bool uv_filled) {
+  if (!uv_filled) fill_halos({&u, &v}, g);
   column_for(g.columns(), KSetWSurface{w.view(), u.cview(), v.cview(), b.ht.view(), b.msftx.view(), b.msfty.view(),
                                        b.znw.view(), real(b.cf1), real(b.cf2), real(b.cf3), real(b.rdx),
                                        real(b.rdy), g.nz, fill});
