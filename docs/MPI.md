@@ -141,6 +141,14 @@ none of their halos; no other collective may run in between (checked). Without a
 `CPPWRF_TILE_CHECK` (whose launch sequence is the one-patch run's) or with `CPPWRF_HALO_OVERLAP=0` advance_uv is one
 launch after the fill, as before. The vm dump (one patch) keeps the fills one by one.
 
+The RK stage outside the small steps follows the same rule (core/halo.hpp `halo_merge_on`): rk_step_prep of stages
+2 and 3 fills nothing (the previous stage's last fills left the same halo values: nothing writes u_2 ... al and mu_2
+in between); stage 1 fills mu_1 and exchanges mu_2 (specified: exchange only, `HaloField::exchange_only`) with the
+state; mut, ru ... muv and ww are one round after calc_ww_cp; the new scalars go with calc_p_rho_phi's p, al; at the
+step's end the microphysics' fill goes with p, al and the scalars' exchange after spec_bdy_final with set_w_surface's
+u_2, v_2. P4 with n_sound 4: 36 exchanges per time step instead of 53. `CPPWRF_HALO_MERGE=0` makes the rounds one by
+one as before (the same values).
+
 Rejected: one-sided pulls from the neighbours' arrays (`cudaMemcpy3D` between tiles' copies): needs every
 worker's memory in one address space. Not done: CUDA IPC between the ranks of a node (a neighbour's device buffer
 mapped once), which a GPU-aware MPI does itself over NVLink / PCIe where it can.
@@ -153,7 +161,7 @@ mapped once), which a GPU-aware MPI does itself over NVLink / PCIe where it can.
 | sums (diagnostics) | the summands go to the root in global order; the root adds them in the serial order |
 | "any point in the row" / scans in WRF's loop order (Tiedtke rows, Noah's carried RC) | a collective per-row reduction / west-to-east hand-over |
 | a value at one point (ideal `u_base` = column (0, 0)) | the owner sends it to all |
-| fatal stops | each worker's code; the smallest non-zero code wins everywhere (WRF's first stop) |
+| fatal stops | each worker's code; the smallest non-zero code wins everywhere (WRF's first stop). Inside a time step an MPI rank (GPU builds) reads its checks without a collective each and takes, at the step's end, the first raised check over the ranks and its smallest code: the same code, at the step's end (`CPPWRF_FATAL_DEFER=0`: a collective per check) |
 
 The maxima, the fatal codes, the per-row reductions and the owner's value reach every worker in one `MPI_Allgather`
 (each value behind the header that names the collective, checked on arrival); every worker then combines them in
