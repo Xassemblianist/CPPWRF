@@ -35,6 +35,24 @@ resumes across versions from WRF's wrfrst files.
 - Refused (model and translator) as not proven against WRF: Ferrier-Aligo (mp_physics 5) with ACM2, Goddard 4-ice
   with MYNN or ACM2; the translator no longer claims WRF stops for those pairs, and scalar_pblmix = 1 with Goddard
   4-ice (no 4-D scalars) is a notice, not an error.
+- MIN / MAX with a literal or PARAMETER constant: the operand WRF's object code returns on a signed-zero tie and on a
+  NaN, site by site, from the final RTL of WRF 4.8.0's r4, r8 and r8d8 builds (gfortran 14.2 -O2): the register
+  allocator decides which operand of the commutative maxsd / minsd is second, so "the constant wins" held at most but
+  not all zero sites. About 470 calls in 43 files take WRF's operand order (c_max_r4first / c_min_r4first where the
+  real*4 and real*8 builds differ). New oracles tools/data/varmaxc_{r4,r8,r8d8}.json.gz, `tools/varmax.py const`
+  and the ctest varmax_const.
+- MIN / MAX of two variables: the oracle now reads the packed and if-converted min / max of vectorised loops
+  (UNSPEC_IEEE_MAX / MIN, operand 2 per lane), traces each operand through reloads and spills, and covers the
+  cumulus, PBL, surface, microphysics and radiation driver modules; the oracle build now defines EM_CORE = 1 as WRF's
+  compile does (it took the #else branch of 25 files before; 288 of 293 oracle objects are code-identical to WRF's
+  build). About 340 two-variable calls in 35 files are rewritten to WRF's operand (NSSL, MYNN, Noah-MP, WSM6, Lin,
+  RUC, New Tiedtke, Thompson, Ferrier, WDM6, YSU, Tiedtke, obs nudging and others); values change only on a
+  signed-zero tie or a NaN.
+- New Tiedtke (cu_physics 16): every MIN / MAX was glibc's fmax / fmin, which ignores a NaN operand; they now return
+  the operand WRF's maxsd / minsd returns on a NaN or a tie (c_max / c_min, integer-domain selections on the device),
+  with the operand order the oracles decide (the shallow and deep passes of the shared parcel step each with their
+  own). Finite non-tie values are unchanged. Unit test test_ntiedtke_minmax (cuadjtqn with NaN and signed-zero
+  inputs, double and float, host and device).
 
 ## 1.7.0 (2026-12-01)
 
