@@ -264,7 +264,7 @@ struct MFSHCONVKernel {
     const real ztmax = real(2.0), zrmax = real(1.E-3);
     thl_up[1] = thlm_f[1] + c_max(c_min(ztmax, (psfth / std::sqrt(tkem_f[1])) * XALP_PERT), real(0.));
     rt_up[1] = rtm_f[1] + c_max(c_min(zrmax, (psfrv / std::sqrt(tkem_f[1])) * XALP_PERT), real(0.));
-    w_up2[1] = c_max(real(0.0001), (real(2.) / real(3.)) * tkem_f[1]);
+    w_up2[1] = c_max((real(2.) / real(3.)) * tkem_f[1], real(0.0001));
     rc_up[1] = th_r_from_thl_rt(pres_f[1], thl_up[1], rt_up[1], li, ln).rl;
     // closure: L_up from the ground (ZTKEM_F(:,KK) = 0), the surface buoyancy flux, the mass flux at level 1
     const real g1 = XG / thvm_f[1];

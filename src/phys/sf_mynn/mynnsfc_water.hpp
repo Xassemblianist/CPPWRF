@@ -14,7 +14,7 @@ inline constexpr real g_inv = real(1.) / grav;
 CPPWRF_HD inline void edson_etal_2013(real& z_0, real ustar, real wsp10, real visc, real zu) {
   constexpr real m = real(0.0017), b = real(-0.005);
   real wsp10m = wsp10 * libm::log(ten / real(1e-4)) / libm::log(zu / real(1e-4));
-  wsp10m = c_min(real(19.), wsp10m);
+  wsp10m = c_min(wsp10m, real(19.));
   real czc = m * wsp10m + b;
   czc = c_max(czc, zero);
   z_0 = czc * ustar * ustar * g_inv + (real(0.11) * visc / c_max(ustar, real(0.05)));
@@ -36,7 +36,7 @@ CPPWRF_HD inline void davis_etal_2008(real& z_0, real ustar) {
   const real zw = c_min(libm::pow(ustar / real(1.06), real(0.3)), one);
   const real zn1 = real(0.011) * ustar * ustar * g_inv + ozo;
   const real zn2 = ten * libm::exp(-(real(9.5) * libm::pow(ustar, -p333))) +
-                   real(0.11) * real(1.5e-5) / c_max(ustar, real(0.01));
+                   real(0.11) * real(1.5e-5) / c_max(real(0.01), ustar);
   z_0 = (one - zw) * zn1 + zw * zn2;
   z_0 = c_max(z_0, real(1.27e-7));
   z_0 = c_min(z_0, real(2.85e-3));

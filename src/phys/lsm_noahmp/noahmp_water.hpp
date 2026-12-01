@@ -174,7 +174,7 @@ CPPWRF_HD inline void ProcessAtmosForcing(NoahmpType& noahmp) {
   SnowfallRefHeight = PrecipTotRefHeight * FrozenPrecipFrac;
 
   // wind speed at reference height for turbulence calculation
-  WindSpdRefHeight = CPPWRF_STD_MAX(std::sqrt(rpow2c(WindEastwardRefHeight) + rpow2c(WindNorthwardRefHeight)), real(1.0));
+  WindSpdRefHeight = CPPWRF_STD_MAX(real(1.0), std::sqrt(rpow2c(WindEastwardRefHeight) + rpow2c(WindNorthwardRefHeight)));
 }
 
 // ============================================================================
@@ -298,7 +298,7 @@ CPPWRF_HD inline void PhenologyMain(NoahmpType& noahmp) {
   ThicknessCanBury   = CPPWRF_STD_MIN(CPPWRF_STD_MAX(real(0.0), SnowDepth - HeightCanopyBot), (HeightCanopyTop - HeightCanopyBot));
   CanopyFracSnowBury = ThicknessCanBury / CPPWRF_STD_MAX(real(1.0e-06), (HeightCanopyTop - HeightCanopyBot));
   if ((HeightCanopyTop > real(0.0)) && (HeightCanopyTop <= real(1.0))) {
-    SnowDepthVegBury   = HeightCanopyTop * rexp(-CPPWRF_STD_MIN(SnowDepth, real(10.0)) / real(0.2));
+    SnowDepthVegBury   = HeightCanopyTop * rexp(-CPPWRF_STD_MIN(real(10.0), SnowDepth) / real(0.2));
     CanopyFracSnowBury = CPPWRF_STD_MIN(SnowDepthVegBury, SnowDepth) / SnowDepthVegBury;
   }
 
@@ -489,7 +489,7 @@ CPPWRF_HD inline void CanopyWaterIntercept(NoahmpType& noahmp) {
   } else {
     CanopyWetFrac = CPPWRF_STD_MAX(real(0.0), CanopyLiqWater) / CPPWRF_STD_MAX(CanopyLiqWaterMax, real(1.0e-06));
   }
-  CanopyWetFrac    = rpow(CPPWRF_STD_MIN(CanopyWetFrac, real(1.0)), real(0.667));
+  CanopyWetFrac    = rpow(CPPWRF_STD_MIN(real(1.0), CanopyWetFrac), real(0.667));
   CanopyTotalWater = CanopyLiqWater + CanopyIce;
 
   RainfallGround = DripCanopyRain + ThroughfallRain;
@@ -553,12 +553,12 @@ CPPWRF_HD inline void PrecipitationHeatAdvect(NoahmpType& noahmp) {
     HeatPrecipAdvBareGrd = real(0.0);
   }
 
-  HeatPrecipAdvCanopy  = CPPWRF_STD_MAX(HeatPrecipAdvCanopy,  real(-20.0));
-  HeatPrecipAdvCanopy  = CPPWRF_STD_MIN(HeatPrecipAdvCanopy,  real( 20.0));
-  HeatPrecipAdvVegGrd  = CPPWRF_STD_MAX(HeatPrecipAdvVegGrd,  real(-20.0));
-  HeatPrecipAdvVegGrd  = CPPWRF_STD_MIN(HeatPrecipAdvVegGrd,  real( 20.0));
+  HeatPrecipAdvCanopy  = CPPWRF_STD_MAX(real(-20.0),  HeatPrecipAdvCanopy);
+  HeatPrecipAdvCanopy  = CPPWRF_STD_MIN(real( 20.0),  HeatPrecipAdvCanopy);
+  HeatPrecipAdvVegGrd  = CPPWRF_STD_MAX(real(-20.0),  HeatPrecipAdvVegGrd);
+  HeatPrecipAdvVegGrd  = CPPWRF_STD_MIN(real( 20.0),  HeatPrecipAdvVegGrd);
   HeatPrecipAdvBareGrd = CPPWRF_STD_MAX(HeatPrecipAdvBareGrd, real(-20.0));
-  HeatPrecipAdvBareGrd = CPPWRF_STD_MIN(HeatPrecipAdvBareGrd, real( 20.0));
+  HeatPrecipAdvBareGrd = CPPWRF_STD_MIN(real( 20.0), HeatPrecipAdvBareGrd);
 }
 
 // ============================================================================
@@ -617,7 +617,7 @@ CPPWRF_HD inline void CanopyHydrology(NoahmpType& noahmp) {
     EvapCanopyLiq   = real(0.0);
     DewCanopyLiq    = real(0.0);
     SublimCanopyIce = CPPWRF_SEL_GT(HeatLatentCanopy / ConstLatHeatSublim, real(0.0));
-    FrostCanopyIce  = std::abs(CPPWRF_STD_MIN(real(0.0), HeatLatentCanopy / ConstLatHeatSublim));
+    FrostCanopyIce  = std::abs(CPPWRF_STD_MIN(HeatLatentCanopy / ConstLatHeatSublim, real(0.0)));
   }
 
   EvapCanopyLiq  = CPPWRF_STD_MIN(CanopyLiqWater / MainTimeStep, EvapCanopyLiq);
@@ -635,7 +635,7 @@ CPPWRF_HD inline void CanopyHydrology(NoahmpType& noahmp) {
   } else {
     CanopyWetFrac = CPPWRF_STD_MAX(real(0.0), CanopyLiqWater) / CPPWRF_STD_MAX(CanopyLiqWaterMax, real(1.0e-06));
   }
-  CanopyWetFrac    = rpow(CPPWRF_STD_MIN(CanopyWetFrac, real(1.0)), real(0.667));
+  CanopyWetFrac    = rpow(CPPWRF_STD_MIN(real(1.0), CanopyWetFrac), real(0.667));
   CanopyTotalWater = CanopyLiqWater + CanopyIce;
 
   if ((CanopyIce > real(1.0e-6)) && (TemperatureCanopy > ConstFreezePoint)) {
@@ -2175,7 +2175,7 @@ CPPWRF_HD inline void SoilMoistureSolver(NoahmpType& noahmp,
       SoilSaturationExcess       = CPPWRF_STD_MAX(real(0.0), (SoilMoistureToWT - SoilMoistureSat(NumSoilLayer))) *
                                    ThicknessSnowSoilLayer(NumSoilLayer);
       WatDefiTmp                 = CPPWRF_STD_MAX(real(0.0), (real(1.0e-4) - SoilMoistureToWT)) * ThicknessSnowSoilLayer(NumSoilLayer);
-      SoilMoistureToWT           = CPPWRF_STD_MAX(CPPWRF_STD_MIN(SoilMoistureToWT, SoilMoistureSat(NumSoilLayer)), real(1.0e-4));
+      SoilMoistureToWT           = CPPWRF_STD_MAX(real(1.0e-4), CPPWRF_STD_MIN(SoilMoistureToWT, SoilMoistureSat(NumSoilLayer)));
       SoilLiqWater(NumSoilLayer) = SoilLiqWater(NumSoilLayer) +
                                    SoilSaturationExcess / ThicknessSnowSoilLayer(NumSoilLayer);
       DrainSoilBot               = DrainSoilBot - SoilSaturationExcess / TimeStep;
@@ -2827,7 +2827,7 @@ CPPWRF_HD inline void CarbonFluxNatureVeg(NoahmpType& noahmp) {
     RespReductionFac = real(1.0);
   }
 
-  RespFacNitrogenFoliage = CPPWRF_STD_MIN(NitrogenConcFoliage / CPPWRF_STD_MAX(real(1.0e-06), NitrogenConcFoliageMax), real(1.0));
+  RespFacNitrogenFoliage = CPPWRF_STD_MIN(real(1.0), NitrogenConcFoliage / CPPWRF_STD_MAX(NitrogenConcFoliageMax, real(1.0e-06)));
   RespFacTemperature     = rpow(RespMaintQ10, (TemperatureCanopy - real(298.16)) / real(10.0));
   RespirationLeaf        = RespMaintLeaf25C * RespFacTemperature * RespFacNitrogenFoliage * LeafAreaIndex *
                            RespReductionFac * (real(1.0) - SoilWaterStress);

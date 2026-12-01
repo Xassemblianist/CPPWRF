@@ -311,6 +311,7 @@ CPPWRF_HD inline void cutypen(const NtConst<T>& c, int klev, ColCPtr<T> pqen, Co
       if (plu[jk] > T(0.) && klab[jk + 1] == 1) {
         const int ik = jk + 1;
         T zqsu = foeewm(c, ptu[ik]) / paph[ik];
+        // varmax: keep (glibc fmax_x86 / fmin_x86 as everywhere in this port; a non-zero constant: a NaN only)
         zqsu = fmin_x86(T(0.5), zqsu);
         T zcor = T(1.) / (T(1.) - c.vtmpc1 * zqsu);
         zqsu = zqsu * zcor;
@@ -763,6 +764,7 @@ CPPWRF_HD inline void cuascn(const NtConst<T>& c, int klev, ColPtr<T> ptenh, Col
         if (lndj == 1) zdshrd = T(5.e-4);
         else zdshrd = T(3.e-4);
         if (plu[jk] > zdshrd) {
+          // varmax: keep (glibc fmax_x86 / fmin_x86 as everywhere in this port; a non-zero constant: a NaN only)
           const T zwu = fmin_x86(T(15.0), std::sqrt(T(2.) * fmax_x86(T(0.1), kup[jk + 1])));
           const T zprcon = zprcdgw / (T(0.75) * zwu);
           const T zdt = fmin_x86(T(C::rtber) - T(C::rtice), fmax_x86(T(C::rtber) - ptu[jk], T(0.)));
@@ -794,6 +796,7 @@ CPPWRF_HD inline void cuascn(const NtConst<T>& c, int klev, ColPtr<T> ptenh, Col
           const T zvv = zalfaw * zvw + (T(1.) - zalfaw) * zvi;
           const T zrold = zlrain[jk] - zprecip;
           const T zc = zprecip;
+          // varmax: keep (glibc fmax_x86 / fmin_x86 as everywhere in this port; a non-zero constant: a NaN only)
           const T zwu = fmin_x86(T(15.0), std::sqrt(T(2.) * fmax_x86(T(0.1), kup[jk])));
           const T zd = zvv / zwu;
           const T zint = libm::exp(-zd);

@@ -95,7 +95,7 @@ CPPWRF_HD inline real esi_poly(real XC) {
 }
 
 CPPWRF_HD inline real esat_blend(real t) {
-  const real XC = c_max(real(-80.), t - t0c);
+  const real XC = c_max(t - t0c, real(-80.));
   if (t >= (t0c - real(6.))) return esl_poly(XC);
   if (t <= tice) return esi_poly(XC);
   const real ESL = esl_poly(XC);
@@ -105,7 +105,7 @@ CPPWRF_HD inline real esat_blend(real t) {
 }
 
 CPPWRF_HD inline real qsat_blend(real t, real P) {
-  const real XC = c_max(real(-80.), t - t0c);
+  const real XC = c_max(t - t0c, real(-80.));
   if (t >= (t0c - real(6.))) {
     real ESL = esl_poly(XC);
     ESL = c_min(ESL, P * real(0.15));

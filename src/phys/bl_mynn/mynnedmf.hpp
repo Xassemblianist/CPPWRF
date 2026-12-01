@@ -576,8 +576,8 @@ CPPWRF_HD inline void mynnedmf_stage_a(Column<K>& c, Work<K>& w, Scalars& sc, co
   flq = flqv + flqc;
   flt = hfx / (c.rho[kts] * cpm) - xlvcp * flqc / c.ex[kts];
   fltv = flt + flqv * p608 * th_sfc;
-  rmol = -karman * gtr * fltv / c_max(ust * ust * ust, real(1.0e-6));
-  rmolh = -karman * gtr * flt / c_max(ust * ust * ust, real(1.0e-6));
+  rmol = -karman * gtr * fltv / c_max(real(1.0e-6), ust * ust * ust);
+  rmolh = -karman * gtr * flt / c_max(real(1.0e-6), ust * ust * ust);
   (void)rmolh;
   zet = p5 * c.dz[kts] * rmol;
   zet = c_max(zet, real(-10.));

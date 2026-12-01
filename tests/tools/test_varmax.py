@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""tools/varmax.py: the tie side of WRF's MAX / MIN of two variables, read from gfortran's final RTL (operand 2 of
-smax / smin, maxsd's source operand), checked against what the compiled code returns (tests/tools/varmax_probe: every
-operand a NaN of its own payload, which maxsd / minsd treat as a tie), and the C++ comparison with its mutants."""
+"""tools/varmax.py: the tie side of WRF's MAX / MIN of two variables and of a variable and a constant, read from
+gfortran's final RTL (operand 2 of smax / smin, maxsd's source operand), checked against what the compiled code returns
+(tests/tools/varmax_probe: NaN operands, which maxsd / minsd treat as a tie), and the C++ comparisons with their
+mutants."""
 
 import json
 import os
@@ -65,6 +66,112 @@ class Probe(unittest.TestCase):
 
     def test_real8(self):
         self.run_kind(8)
+
+
+class ConstProbe(unittest.TestCase):
+    """The constant-operand oracle's tie side against the probe program's (a NaN variable: the constant or the NaN
+    comes back), real*4 and real*8, WRF's flags; the probe has calls of both outcomes."""
+
+    def run_kind(self, kind):
+        if not shutil.which("gfortran"):
+            self.skipTest("no gfortran")
+        d = work_dir()
+        try:
+            prom = ["-fdefault-real-8"] if kind == 8 else []
+            lib = os.path.join(PROBE, "probe_const_lib.F90")
+            subprocess.run(["gfortran", "-c"] + WRF_FLAGS + prom + [lib, "-o", "probe_lib.o", "-J", d,
+                            "-fdump-tree-optimized-lineno", "-fdump-rtl-final", "-dumpdir", d + "/"],
+                           cwd=d, check=True)
+            subprocess.run(["gfortran", "-cpp", f"-DRK={kind}", "-O0"] + prom + ["-I", d,
+                            os.path.join(PROBE, "probe_const_main.F90"), "probe_lib.o", "-o", "probe"], cwd=d,
+                           check=True)
+            got = dict(l.split() for l in subprocess.run(["./probe"], cwd=d, check=True, capture_output=True,
+                                                         text=True).stdout.split("\n") if l.strip())
+            fs = os.listdir(d)
+            opt = [f for f in fs if f.endswith("optimized")][0]
+            fin = [f for f in fs if f.endswith("final")][0]
+            recs = varmax.const_file(lib, os.path.join(d, opt), os.path.join(d, fin), {"epsq"})
+            seen = {}
+            for r in recs:
+                self.assertIsNotNone(r["cw"], r)
+                self.assertTrue(r["args"], r)
+                seen[r["func"]] = r["cw"]
+            self.assertEqual(seen, got, kind)
+            self.assertEqual(set(got.values()), {"C", "V"})  # both outcomes exercised
+        finally:
+            shutil.rmtree(d, ignore_errors=True)
+
+    def test_real4(self):
+        self.run_kind(4)
+
+    def test_real8(self):
+        self.run_kind(8)
+
+
+def crec(cw, args=("qa", "0."), cidx=1, kind="max", file="phys/module_mp_x.F", line=10, cval=0.0):
+    vset = [1 - cidx]
+    return {"file": file, "line": line, "kind": kind, "func": "f", "stmt": f"r = {kind}({', '.join(args)})",
+            "args": list(args), "ids": [[] if i == cidx else [args[i]] for i in range(2)], "cidx": [cidx],
+            "vset": vset, "ws": [cw] if cw else ["C", "V"], "cw": cw, "cval": [cval], "mixed": cw is None,
+            "winner": None, "nodes": [], "const": True}
+
+
+class ConstCompare(unittest.TestCase):
+    """The C++ side of the constant-operand check: each helper's tie side for a literal, against the oracle, the split
+    of r8 and r4 into c_m*_r4first, and --fix."""
+
+    def setUp(self):
+        self.root = work_dir()
+        os.makedirs(os.path.join(self.root, "phys", "mp_x"))
+        varmax.SOURCES["phys/mp_x"] = ["module_mp_x"]
+
+    def tearDown(self):
+        shutil.rmtree(self.root, ignore_errors=True)
+
+    def verdicts(self, code, recs, flavor="r8"):
+        p = os.path.join(self.root, "phys", "mp_x", "x.hpp")
+        open(p, "w").write(code)
+        return [x["verdict"] for x in varmax.const_compare(self.root, recs, flavor=flavor)]
+
+    def test_helpers(self):
+        for cw, code, want in [("C", "r = c_max(qa, Real(0.));", "ok"), ("C", "r = c_max(Real(0.), qa);", "swap"),
+                               ("V", "r = c_max(qa, Real(0.));", "swap"), ("V", "r = c_max(Real(0.), qa);", "ok"),
+                               ("C", "r = std::max(0.0, qa);", "ok"), ("V", "r = std::max(0.0, qa);", "swap"),
+                               ("V", "r = CPPWRF_STD_MAX(qa, 0.0);", "ok"), ("V", "r = fmax_(qa, Real(0.));", "ok"),
+                               ("C", "r = fmax_x86(0.0, qa);", "ok"), ("V", "r = fmax_x86(qa, 0.0);", "swap"),
+                               ("C", "r = c_max(qa, Real(1.5));", "nomatch"),  # another constant
+                               ("C", "r = c_min(qa, Real(0.));", "nomatch"),  # a MIN does not port a MAX
+                               ("V", "r = c_max(qa, Real(0.));  // varmax: keep (test)", "keep")]:
+            self.assertEqual(self.verdicts(code, [crec(cw)]), [want], (cw, code))
+        self.assertEqual(self.verdicts("r = c_max(qa, Real(0.));", [crec(None)]), ["mixed"])
+        self.assertEqual(self.verdicts("r = c_max(qa, Real(0.));", [crec("C"), crec("V", line=20)]), ["ambiguous"])
+        # c_m*_r4first: the second operand in FP64 (r8), the first in FP32 (r4)
+        self.assertEqual(self.verdicts("r = c_max_r4first(qa, Real(0.));", [crec("C")], "r8"), ["ok"])
+        self.assertEqual(self.verdicts("r = c_max_r4first(qa, Real(0.));", [crec("V")], "r4"), ["ok"])
+        self.assertEqual(self.verdicts("r = c_max_r4first(qa, Real(0.));", [crec("C")], "r4"), ["swap"])
+
+    def test_fix(self):
+        p = os.path.join(self.root, "phys", "mp_x", "x.hpp")
+        src = "r = c_max(Real(0.), qa) + std::min(qb, Real(2.)) + c_max(qc, Real(0.));\n"
+        open(p, "w").write(src)
+        r8 = [crec("C", line=1), crec("C", ("qb", "2."), kind="min", line=2, cval=2.0), crec("C", ("qc", "0."), line=3)]
+        r4 = [crec("C", line=1), crec("C", ("qb", "2."), kind="min", line=2, cval=2.0), crec("V", ("qc", "0."), line=3)]
+        d = work_dir()
+        try:
+            files = []
+            for fl, recs in (("r8", r8), ("r4", r4)):
+                f = os.path.join(d, f"varmaxc_{fl}.json")
+                json.dump({"sites": recs}, open(f, "w"))
+                files.append(f)
+            n = varmax.const_fix(self.root, [x for x in varmax.const_results(self.root, files).values()
+                                             if any(v[0] == "swap" for v in x["verdicts"].values())])
+            self.assertEqual(n, 3)
+            self.assertEqual(open(p).read(), "r = c_max(qa, Real(0.)) + std::min(Real(2.), qb) + "
+                                             "c_max_r4first(qc, Real(0.));\n")
+            res = varmax.const_results(self.root, files)
+            self.assertEqual({v[0] for x in res.values() for v in x["verdicts"].values()}, {"ok"})
+        finally:
+            shutil.rmtree(d, ignore_errors=True)
 
 
 def oracle(winner, args=("qa", "qb"), kind="max", file="phys/module_mp_x.F", line=10, ids=None):
@@ -155,6 +262,41 @@ class Data(unittest.TestCase):
             self.assertEqual(v[(x["file"], x["line"])], "swap")
         finally:
             shutil.rmtree(d, ignore_errors=True)
+
+
+class ConstData(unittest.TestCase):
+    """The committed constant-operand oracles (tools/data/varmaxc_*.json.gz) and ctest varmax_const's scan of src/."""
+
+    def test_scan_clean(self):
+        self.assertEqual(len(varmax.default_const_oracles()), 3)
+        p = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "varmax.py"), "const", "--bad"],
+                           capture_output=True, text=True)
+        self.assertEqual(p.returncode, 0, p.stdout[-2000:])
+
+    def test_mutants(self):
+        """Swapping a decided zero-literal site, one where the constant wins and one where the variable wins, makes
+        ctest varmax_const fail."""
+        recs = varmax.load_oracle([f for f in varmax.default_const_oracles() if f.endswith("varmaxc_r8.json.gz")][0])
+        src = os.path.join(ROOT, "src")
+        res = [x for x in varmax.const_compare(src, recs, ["phys/mp_nssl"], flavor="r8")
+               if x["verdict"] == "ok" and x["zero"] and x["how"] == "ids"]
+        for cw in ("C", "V"):
+            x = next(y for y in res if y["cw"] == cw)
+            d = work_dir()
+            try:
+                shutil.copytree(os.path.join(src, "phys", "mp_nssl"), os.path.join(d, "phys", "mp_nssl"))
+                p = os.path.join(d, "phys", "mp_nssl", os.path.basename(x["file"]))
+                s = open(p).read()
+                body = s[x["ae"]:x["end"] - 1]
+                a0, a1 = x["args"]
+                i0 = body.index(a0); i1 = body.rindex(a1)
+                mut = body[:i0] + a1 + body[i0 + len(a0):i1] + a0 + body[i1 + len(a1):]
+                open(p, "w").write(s[:x["ae"]] + mut + s[x["end"] - 1:])
+                v = {(y["file"], y["line"], y["start"]): y["verdict"]
+                     for y in varmax.const_compare(d, recs, ["phys/mp_nssl"], flavor="r8")}
+                self.assertEqual(v[(x["file"], x["line"], x["start"])], "swap", (cw, x["line"]))
+            finally:
+                shutil.rmtree(d, ignore_errors=True)
 
 
 if __name__ == "__main__":

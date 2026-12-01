@@ -528,7 +528,7 @@ struct MorrisonKernel {
           NS3D = c_max(NS3D, Real(0.));
           NC3D = c_max(NC3D, Real(0.));
           NR3D = c_max(NR3D, Real(0.));
-          NG3D = c_max(NG3D, Real(0.));
+          NG3D = c_max(Real(0.), NG3D);
           if (QR3D >= QSMALL) rain();
           if (QC3D >= QSMALL) droplets();
           if (QNI3D >= QSMALL) snow();
@@ -665,27 +665,27 @@ struct MorrisonKernel {
           nr3dten[k] = nr3dten[k] + (NPRC1 + NRAGG - NPRACG);
           if (PRE < Real(0.)) {
             DUM = PRE * DT / QR3D;
-            DUM = c_max(Real(-1.), DUM);
+            DUM = c_max(DUM, Real(-1.));
             NSUBR = DUM * NR3D / DT;
           }
           if (EVPMS + PSMLT < Real(0.)) {
             DUM = (EVPMS + PSMLT) * DT / QNI3D;
-            DUM = c_max(Real(-1.), DUM);
+            DUM = c_max(DUM, Real(-1.));
             NSMLTS = DUM * NS3D / DT;
           }
           if (PSMLT < Real(0.)) {
             DUM = PSMLT * DT / QNI3D;
-            DUM = c_max(Real(-1.0), DUM);
+            DUM = c_max(DUM, Real(-1.0));
             NSMLTR = DUM * NS3D / DT;
           }
           if (EVPMG + PGMLT < Real(0.)) {
             DUM = (EVPMG + PGMLT) * DT / QG3D;
-            DUM = c_max(Real(-1.), DUM);
+            DUM = c_max(DUM, Real(-1.));
             NGMLTG = DUM * NG3D / DT;
           }
           if (PGMLT < Real(0.)) {
             DUM = PGMLT * DT / QG3D;
-            DUM = c_max(Real(-1.0), DUM);
+            DUM = c_max(DUM, Real(-1.0));
             NGMLTR = DUM * NG3D / DT;
           }
           ns3dten[k] = ns3dten[k] + (NSMLTS);
@@ -714,7 +714,7 @@ struct MorrisonKernel {
         NS3D = c_max(NS3D, Real(0.));
         NC3D = c_max(NC3D, Real(0.));
         NR3D = c_max(NR3D, Real(0.));
-        NG3D = c_max(NG3D, Real(0.));
+        NG3D = c_max(Real(0.), NG3D);
         if (QI3D >= QSMALL) {
           lami[k] = libm::pow(c.cons12 * NI3D / QI3D, Real(1.) / c.di);
           N0I = NI3D * lami[k];
@@ -1124,22 +1124,22 @@ struct MorrisonKernel {
         // sublimation of number with the mass
         if (EPRD < Real(0.)) {
           DUM = EPRD * DT / QI3D;
-          DUM = c_max(Real(-1.), DUM);
+          DUM = c_max(DUM, Real(-1.));
           NSUBI = DUM * NI3D / DT;
         }
         if (EPRDS < Real(0.)) {
           DUM = EPRDS * DT / QNI3D;
-          DUM = c_max(Real(-1.), DUM);
+          DUM = c_max(DUM, Real(-1.));
           NSUBS = DUM * NS3D / DT;
         }
         if (PRE < Real(0.)) {
           DUM = PRE * DT / QR3D;
-          DUM = c_max(Real(-1.), DUM);
+          DUM = c_max(DUM, Real(-1.));
           NSUBR = DUM * NR3D / DT;
         }
         if (EPRDG < Real(0.)) {
           DUM = EPRDG * DT / QG3D;
-          DUM = c_max(Real(-1.), DUM);
+          DUM = c_max(DUM, Real(-1.));
           NSUBG = DUM * NG3D / DT;
         }
         ni3dten[k] = ni3dten[k] + NSUBI;

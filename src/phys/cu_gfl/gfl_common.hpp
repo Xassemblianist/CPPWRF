@@ -155,7 +155,7 @@ CPPWRF_HOST_DEVICE inline void cup_env(int ktf, int kte, int ierr, int itest,
 
   if (itest == 1 || itest == 0) {
     z[1] =
-        max(R(0.0), z1) - (libm::log(p[1]) - libm::log(psur)) * R(287.0) * tv[1] / R(9.81);
+        max(z1, R(0.0)) - (libm::log(p[1]) - libm::log(psur)) * R(287.0) * tv[1] / R(9.81);
     for (int k = 2; k <= ktf; ++k) {
       real tvbar = R(0.5) * tv[k] + R(0.5) * tv[k - 1];
       z[k] =

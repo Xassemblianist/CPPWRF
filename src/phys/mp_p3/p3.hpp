@@ -705,7 +705,7 @@ struct P3Kernel {
         // rime density (Cober and List 1993)
         if (qccol >= qsmall && T < Real(273.15)) {
           const Real vtrmi1 = f1pr02 * rhofaci[k];
-          const Real iTc = Real(1.) / c_min(Real(-0.001), T - Real(273.15));
+          const Real iTc = Real(1.) / c_min(T - Real(273.15), Real(-0.001));
           if (QC >= qsmall) {
             const Real Vt_qc = acn[k] * libm::tgamma(Real(4.) + C.bcn + mu_c[k]) /
                                (libm::pow(lamc[k], C.bcn) * libm::tgamma(mu_c[k] + Real(4.)));
@@ -779,7 +779,7 @@ struct P3Kernel {
                 (qvs[k] - dumqvi) * (Real(1.) + xxls * inv_cp * dqsdT) * oabi * epsi_tot;
         else
           aaa = (QV - qv_old(i, j, k)) * odt - dqsdT * (-dum * g * inv_cp);
-        xx = c_max(Real(1.e-20), xx);
+        xx = c_max(xx, Real(1.e-20));
         const Real oxx = Real(1.) / xx;
         ssat_cld = ssat[k];
         ssat_r = ssat[k];
@@ -912,14 +912,14 @@ struct P3Kernel {
       } else {
         if (tmp1 > Real(0.) && tmp1 > qcon_satadj) {
           ratio = c_max(qcon_satadj, Real(0.)) / tmp1;
-          ratio = c_min(Real(1.), ratio);
+          ratio = c_min(ratio, Real(1.));
           qccon = qccon * ratio;
           qrcon = qrcon * ratio;
           qcnuc = qcnuc * ratio;
           ncnuc = ncnuc * ratio;
         } else if (qcevp + qrevp > Real(0.)) {
           ratio = c_max(-qcon_satadj, Real(0.)) / (qcevp + qrevp);
-          ratio = c_min(Real(1.), ratio);
+          ratio = c_min(ratio, Real(1.));
           qcevp = qcevp * ratio;
           qrevp = qrevp * ratio;
           nrevp = nrevp * ratio;
@@ -938,15 +938,15 @@ struct P3Kernel {
         ninuc = Real(0.);
       } else {
         if (tmp1 > Real(0.) && tmp1 > qdep_satadj) {
-          ratio = c_max(qdep_satadj, Real(0.)) / tmp1;
-          ratio = c_min(Real(1.), ratio);
+          ratio = c_max(Real(0.), qdep_satadj) / tmp1;
+          ratio = c_min(ratio, Real(1.));
           qidep = qidep * ratio;
           qinuc = qinuc * ratio;
           ninuc = ninuc * ratio;
         }
         dum = c_max(qisub, Real(1.e-20));
-        qisub = qisub * c_min(Real(1.), c_max(-qdep_satadj, Real(0.)) / c_max(Real(0) + qisub, Real(1.e-20)));
-        nisub = nisub * c_min(Real(1.), qisub / dum);
+        qisub = qisub * c_min(c_max(-qdep_satadj, Real(0.)) / c_max(Real(0) + qisub, Real(1.e-20)), Real(1.));
+        nisub = nisub * c_min(qisub / dum, Real(1.));
       }
       // cloud
       Real sinks = (qcaut + qcacc + (Real(0) + qccol) + qcevp + (Real(0) + qchetc) + (Real(0) + qcheti) +
@@ -1080,7 +1080,7 @@ struct P3Kernel {
       } else {
         log_hydrometeorsPresent = true;
       }
-      QV = c_max(QV, Real(0.));
+      QV = c_max(Real(0.), QV);
       impose_max_total_ni(C, NI, inv_rho[k]);
       (void)ssat_r;
     }

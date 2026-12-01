@@ -100,17 +100,17 @@ CPPWRF_HD inline void cuadjtq(const TdConst<T>& c, int kk, T pp, ColPtr<T> pt, C
     const T zqp = T(1.) / pp;
     T tt = pt[kk];
     T zqsat = tlucua(c, tt) * zqp;
-    zqsat = c_min(T(0.5), zqsat);
+    zqsat = c_min(zqsat, T(0.5));
     T zcor = T(1.) / (T(1.) - c.vtmpc1 * zqsat);
     zqsat = zqsat * zcor;
     T zcond = (pq[kk] - zqsat) / (T(1.) + zqsat * zcor * tlucub(c, tt));
-    zcond = kcall == 1 ? c_max(zcond, T(0.)) : c_min(zcond, T(0.));
+    zcond = kcall == 1 ? c_max(T(0.), zcond) : c_min(T(0.), zcond);
     pt[kk] = pt[kk] + tlucuc(c, tt) * zcond;
     pq[kk] = pq[kk] - zcond;
     if (zcond != T(0.)) {
       tt = pt[kk];
       zqsat = tlucua(c, tt) * zqp;
-      zqsat = c_min(T(0.5), zqsat);
+      zqsat = c_min(zqsat, T(0.5));
       zcor = T(1.) / (T(1.) - c.vtmpc1 * zqsat);
       zqsat = zqsat * zcor;
       const T zcond1 = (pq[kk] - zqsat) / (T(1.) + zqsat * zcor * tlucub(c, tt));
@@ -123,7 +123,7 @@ CPPWRF_HD inline void cuadjtq(const TdConst<T>& c, int kk, T pp, ColPtr<T> pt, C
     const T zqp = T(1.) / pp;
     T tt = pt[kk];
     T zqsat = tlucua(c, tt) * zqp;
-    zqsat = c_min(T(0.5), zqsat);
+    zqsat = c_min(zqsat, T(0.5));
     T zcor = T(1.) / (T(1.) - c.vtmpc1 * zqsat);
     zqsat = zqsat * zcor;
     const T zcond = (pq[kk] - zqsat) / (T(1.) + zqsat * zcor * tlucub(c, tt));
@@ -132,7 +132,7 @@ CPPWRF_HD inline void cuadjtq(const TdConst<T>& c, int kk, T pp, ColPtr<T> pt, C
     if (zcond != T(0.)) {
       tt = pt[kk];
       zqsat = tlucua(c, tt) * zqp;
-      zqsat = c_min(T(0.5), zqsat);
+      zqsat = c_min(zqsat, T(0.5));
       zcor = T(1.) / (T(1.) - c.vtmpc1 * zqsat);
       zqsat = zqsat * zcor;
       const T zcond1 = (pq[kk] - zqsat) / (T(1.) + zqsat * zcor * tlucub(c, tt));
@@ -438,7 +438,7 @@ CPPWRF_HD inline void cuasc_new(const TdConst<T>& c, int klev, ColCPtr<T> ptenh,
         if (znevn <= T(0.)) znevn = T(1.);
         const T zdprho = (pgeoh[jk] - pgeoh[jk + 1]) * c.zrg;
         T zodmax = ((phcbase - zmse) / znevn) * zdprho * pmfu[jk + 1];
-        zodmax = c_max(zodmax, T(0.));
+        zodmax = c_max(T(0.), zodmax);
         zodetr[jk] = c_min(zodetr[jk], zodmax);
       }
       zodetr[jk] = c_min(zodetr[jk], T(0.75) * pmfu[jk]);
@@ -464,8 +464,8 @@ CPPWRF_HD inline void cuasc_new(const TdConst<T>& c, int klev, ColCPtr<T> ptenh,
       plu[jk] = zmfulk * (T(1.) / c_max(T(C::cmfcmin), pmfu[jk]));
       pqu[jk] = zmfuqk * (T(1.) / c_max(T(C::cmfcmin), pmfu[jk]));
       ptu[jk] = (zmfusk * (T(1.) / c_max(T(C::cmfcmin), pmfu[jk])) - pgeoh[jk]) * c.rcpd;
-      ptu[jk] = c_max(T(100.), ptu[jk]);
-      ptu[jk] = c_min(T(400.), ptu[jk]);
+      ptu[jk] = c_max(ptu[jk], T(100.));
+      ptu[jk] = c_min(ptu[jk], T(400.));
       zqold = pqu[jk];
     }
     // corrections for moist ascent
@@ -521,7 +521,7 @@ CPPWRF_HD inline void cuasc_new(const TdConst<T>& c, int klev, ColCPtr<T> ptenh,
       const T zdrodz = -libm::log(pten[jk - 1] / pten[jk]) / zdz - c.g / (c.rd * ptenh[jk]);
       zbuoy = zbuoy + zbuoyz * zdz;
       zoentr[jk - 1] = zbuoyz * T(0.5) / (T(1.) + zbuoy) + zdrodz;
-      zoentr[jk - 1] = c_min(zoentr[jk - 1], T(1.e-3));
+      zoentr[jk - 1] = c_min(T(1.e-3), zoentr[jk - 1]);
       zoentr[jk - 1] = c_max(zoentr[jk - 1], T(0.));
     }
   }
@@ -624,8 +624,8 @@ CPPWRF_HD inline void cuddraf(const TdConst<T>& c, int klev, ColCPtr<T> ptenh, C
     const T zmfdqk = pmfdq[jk - 1] + zqeen - zqdde;
     pqd[jk] = zmfdqk * (T(1.) / c_min(-T(C::cmfcmin), pmfd[jk]));
     ptd[jk] = (zmfdsk * (T(1.) / c_min(-T(C::cmfcmin), pmfd[jk])) - pgeoh[jk]) * c.rcpd;
-    ptd[jk] = c_min(T(400.), ptd[jk]);
-    ptd[jk] = c_max(T(100.), ptd[jk]);
+    ptd[jk] = c_min(ptd[jk], T(400.));
+    ptd[jk] = c_max(ptd[jk], T(100.));
     T zcond = pqd[jk];
     cuadjtq(c, jk, zph, ptd, pqd, llo2, 2);
     zcond = zcond - pqd[jk];
@@ -746,8 +746,8 @@ CPPWRF_HD inline void cuflx(const TdConst<T>& c, int klev, ColCPtr<T> pqen, ColC
     }
   }
   const T zdpevap = zpsubcl - (prfl + psfl);
-  prfl = prfl + zdpevap * prfl * (T(1.) / c_max(T(1.e-20), prfl + psfl));
-  psfl = psfl + zdpevap * psfl * (T(1.) / c_max(T(1.e-20), prfl + psfl));
+  prfl = prfl + zdpevap * prfl * (T(1.) / c_max(prfl + psfl, T(1.e-20)));
+  psfl = psfl + zdpevap * psfl * (T(1.) / c_max(prfl + psfl, T(1.e-20)));
 }
 
 // cudtdq: t and q tendencies, surface precipitation rates (the global budgets are diagnostics only)
@@ -761,7 +761,7 @@ CPPWRF_HD inline void cudtdq(const TdConst<T>& c, int klev, int ktopm2, ColCPtr<
   for (int jk = ktopm2; jk <= klev; ++jk) {
     if (!ldcum) continue;
     const T zalv = pten[jk] > T(C::tmelt) ? c.alv : c.als;
-    const T rhk = c_min(T(1.0), pqen[jk] / pqsen[jk]);
+    const T rhk = c_min(pqen[jk] / pqsen[jk], T(1.0));
     const T rhcoe = c_max((rhk - rhc) / (rhm - rhc), T(0.0));
     const T pldfd = c_max(rhcoe * fdbk * plude[jk], T(0.0));
     if (jk < klev) {
@@ -990,7 +990,7 @@ CPPWRF_HD inline void cumastr_new(const TdConst<T>& c, int klev, ColCPtr<T> pten
       }
     }
     if (zrelh >= T(C::crirh)) {
-      const T zht = c_max((zcape - T(0.0)), T(0.0)) / (T(C::ztau) * zheat);
+      const T zht = c_max(T(0.0), (zcape - T(0.0))) / (T(C::ztau) * zheat);
       zmfub1 = c_max(zmfub * zht, T(0.01));
       const T zmfmax = (paph[ikb] - paph[ikb - 1]) * zcons2;
       zmfub1 = c_min(zmfub1, zmfmax);
@@ -1068,7 +1068,7 @@ CPPWRF_HD inline void tiecnv_prep(const TdConst<T>& c, int km, const TdInput<T>&
     pgeo[k] = c.g * in.poz[k];
     const T tt = ztp1[k];
     zqsat[k] = tlucua(c, tt, lane, nlane) / in.pap[k];  // vectorised loop: libmvec exp
-    zqsat[k] = c_min(T(0.5), zqsat[k]);
+    zqsat[k] = c_min(zqsat[k], T(0.5));
     zqsat[k] = zqsat[k] / (T(1.) - c.vtmpc1 * zqsat[k]);
     pqte[k] = in.pqvf[k] + in.pqvbl[k];
     zqq[k] = pqte[k];

@@ -81,7 +81,7 @@ CPPWRF_HD inline void cup_env(A z, A qes, A he, A hes, A t, A q, A p, R z1, R ps
     tv[k] = t[k] + R(.608) * q[k] * t[k];
   }
   if (itest != 2) {
-    z[1] = c_max(z1, R(0.)) - (rlog(p[1]) - rlog(psur)) * R(287.) * tv[1] / R(9.81);
+    z[1] = c_max(R(0.), z1) - (rlog(p[1]) - rlog(psur)) * R(287.) * tv[1] / R(9.81);
     for (int k = 2; k <= ktf; ++k) {
       const R tvbar = R(.5) * tv[k] + R(.5) * tv[k - 1];
       z[k] = z[k - 1] - (rlog(p[k]) - rlog(p[k - 1])) * R(287.) * tvbar / R(9.81);
@@ -89,7 +89,7 @@ CPPWRF_HD inline void cup_env(A z, A qes, A he, A hes, A t, A q, A p, R z1, R ps
   } else {
     for (int k = 1; k <= ktf; ++k) {
       z[k] = (he[k] - R(1004.) * t[k] - R(2.5e6) * q[k]) / R(9.81);
-      z[k] = c_max(R(1.e-3), z[k]);
+      z[k] = c_max(z[k], R(1.e-3));
     }
   }
   for (int k = 1; k <= ktf; ++k) {
@@ -180,7 +180,7 @@ CPPWRF_HD inline void cup_kbcon(R cap_inc, int iloop, int& k22, int& kbcon, A he
     if (kbcon - k22 == 1) return;
     if (iloop == 5 && (kbcon - k22) == 0) return;
     R pbcdif = -p_cup[kbcon] + p_cup[k22];
-    R plus = c_max(R(25.), cap_max - R(iloop - 1) * cap_inc);
+    R plus = c_max(cap_max - R(iloop - 1) * cap_inc, R(25.));
     if (iloop == 4) plus = cap_max;
     if (iloop == 5) plus = R(25.);
     if (iloop == 5 && cap_max > R(25)) pbcdif = -p_cup[kbcon] + cap_max;
@@ -527,7 +527,7 @@ CPPWRF_HD inline void cup_axx(W& w, R tcrit, int kbmax, R z1, R psur, R xl, R rv
         if (qx[kn(k, n)] > qes[k]) qx[kn(k, n)] = qes[k];
         tv[k] = tx[kn(k, n)] + R(.608) * qx[kn(k, n)] * tx[kn(k, n)];
       }
-      z[1] = c_max(z1, R(0.)) - (rlog(p[1]) - rlog(psur)) * R(287.) * tv[1] / R(9.81);
+      z[1] = c_max(R(0.), z1) - (rlog(p[1]) - rlog(psur)) * R(287.) * tv[1] / R(9.81);
       for (int k = 2; k <= ktf; ++k) {
         const R tvbar = R(.5) * tv[k] + R(.5) * tv[k - 1];
         z[k] = z[k - 1] - (rlog(p[k]) - rlog(p[k - 1])) * R(287.) * tvbar / R(9.81);
@@ -708,13 +708,13 @@ CPPWRF_HD inline void cup_forcing_ens_3d(R& closure_n, R xland, R& aa0, R aa1, c
       xf_ens[nall + 5] = c_max(xff_ens3[5] + massfld, R(0.));
       xf_ens[nall + 6] = c_max(xff_ens3[6] + massfld, R(0.));
       xf_ens[nall + 14] = c_max(xff_ens3[14] + massfld, R(0.));
-      R a1 = c_max(R(1.e-3), pr_ens[nall + 7]);
+      R a1 = c_max(pr_ens[nall + 7], R(1.e-3));
       xf_ens[nall + 7] = c_max(xff_ens3[7] / a1, R(0.));
-      a1 = c_max(R(1.e-3), pr_ens[nall + 8]);
+      a1 = c_max(pr_ens[nall + 8], R(1.e-3));
       xf_ens[nall + 8] = c_max(xff_ens3[8] / a1, R(0.));
-      a1 = c_max(R(1.e-3), pr_ens[nall + 9]);
+      a1 = c_max(pr_ens[nall + 9], R(1.e-3));
       xf_ens[nall + 9] = c_max(xff_ens3[9] / a1, R(0.));
-      a1 = c_max(R(1.e-3), pr_ens[nall + 15]);
+      a1 = c_max(pr_ens[nall + 15], R(1.e-3));
       xf_ens[nall + 15] = c_max(xff_ens3[15] / a1, R(0.));
       if (xk[ne] < R(0.)) {
         xf_ens[nall + 10] = c_max(-xff_ens3[10] / xk[ne], R(0.)) + massfld;
@@ -800,20 +800,20 @@ CPPWRF_HD inline void massflx_stats(A xf_ens, R& xt_ave, R& xt_std, int ierr, in
   for (int k = 1; k <= MAXENS3; ++k) {
     if (x_std[k] > R(0.)) {
       x_std[k] = x_std[k] / R(num);
-      R a3 = c_max(R(1.e-6), x_std[k]);
+      R a3 = c_max(x_std[k], R(1.e-6));
       x_std[k] = std::sqrt(a3);
-      a3 = c_max(R(1.e-6), x_std[k] * x_std[k] * x_std[k]);
-      const R a4 = c_max(R(1.e-6), (x_std[k] * x_std[k]) * (x_std[k] * x_std[k]));
+      a3 = c_max(x_std[k] * x_std[k] * x_std[k], R(1.e-6));
+      const R a4 = c_max((x_std[k] * x_std[k]) * (x_std[k] * x_std[k]), R(1.e-6));
       x_ske[k] = x_ske[k] / R(num) / a3;
       x_cur[k] = x_cur[k] / R(num) / a4;
     }
   }
   if (xt_std > R(0.)) {
     xt_std = xt_std / R(MAXENS3);
-    R a3 = c_max(R(1.e-6), xt_std);
+    R a3 = c_max(xt_std, R(1.e-6));
     xt_std = std::sqrt(a3);
-    a3 = c_max(R(1.e-6), xt_std * xt_std * xt_std);
-    const R a4 = c_max(R(1.e-6), (xt_std * xt_std) * (xt_std * xt_std));
+    a3 = c_max(xt_std * xt_std * xt_std, R(1.e-6));
+    const R a4 = c_max((xt_std * xt_std) * (xt_std * xt_std), R(1.e-6));
     xt_ske = xt_ske / R(MAXENS3) / a3;
     xt_cur = xt_cur / R(MAXENS3) / a4;
     if (itest == 1) {
@@ -878,7 +878,7 @@ CPPWRF_HD inline void cup_output_ens_3d(W& w, int& ierr, R& pre, R& xmb, int kto
     }
 #endif
     xmb = c_max(R(.1) * xmb_ave, xmb_ave - tuning * xmb_std);
-    const R clos_wei = R(16.) / c_max(R(1.), closure_n);
+    const R clos_wei = R(16.) / c_max(closure_n, R(1.));
     if (xland1 < R(0.5)) xmb = xmb * clos_wei;
     if (xmb == R(0.)) ierr = 19;
     if (xmb > R(100.)) ierr = 19;
@@ -1155,13 +1155,13 @@ CPPWRF_HD inline void cup_enss_3d(W& w, G3Scalars<R>& s, const G3Opts& o, R dtim
           blqe = blqe + R(100.) * w.dhdt[k] * (w.p_cup[k] - w.p_cup[k + 1]) / g;
         trash = c_max((w.hc3[kbcon3] - w.he_cup[kbcon3]), R(1.e1));
         xff_shal[7] = c_max(blqe / trash, R(0.));
-        xff_shal[7] = c_min(R(0.1), xff_shal[7]);
+        xff_shal[7] = c_min(xff_shal[7], R(0.1));
       } else {
         xff_shal[7] = R(0.);
       }
       if ((xkshal < R(-1.1e-04)) && ((aa3 - aa3_0 > R(0.)) || (xff_shal[7] > R(0)))) {
         xff_shal[4] = c_max(-aa3 / (xkshal * tscl_kf), R(0.));
-        xff_shal[4] = c_min(R(0.1), xff_shal[4]);
+        xff_shal[4] = c_min(xff_shal[4], R(0.1));
         xff_shal[5] = xff_shal[4];
         xff_shal[6] = xff_shal[4];
       } else {
@@ -1172,7 +1172,7 @@ CPPWRF_HD inline void cup_enss_3d(W& w, G3Scalars<R>& s, const G3Opts& o, R dtim
       xff_shal[8] = xff_shal[7];
       xff_shal[9] = xff_shal[7];
       for (int k = 1; k <= 9; ++k) xmb3 = xmb3 + xff_shal[k];
-      xmb3 = c_min(R(.1), xmb3 / R(9.));
+      xmb3 = c_min(xmb3 / R(9.), R(.1));
       if (xmb3 == R(0.)) ierr5 = 22;
       if (xmb3 < R(0.)) ierr5 = 21;
     }
@@ -1195,7 +1195,7 @@ CPPWRF_HD inline void cup_enss_3d(W& w, G3Scalars<R>& s, const G3Opts& o, R dtim
         if (trash < R(1.e-12)) {
           trash = ((R(1.e-12) - q[k]) / dtime) / ((w.dsubq3[k] + w.dellaq3[k]) * xmb3);
           trash = c_max(trash, R(0.));
-          trash = c_min(R(1.), trash);
+          trash = c_min(trash, R(1.));
           xmb3 = trash * xmb3;
         }
       }
@@ -1548,7 +1548,7 @@ CPPWRF_HD inline void g3_spread(const S& f, int i, int j, int nx, int ny, int nz
         const R qmem2 = (thresh - f.qv(i, j, k - 1)) / dt;
         qmemf = c_min(qmem2 / qmem1, qmemf);
         qmemf = c_max(qmemf, R(0.));
-        qmemf = c_min(R(1.), qmemf);
+        qmemf = c_min(qmemf, R(1.));
       }
     }
   }
@@ -1623,7 +1623,7 @@ CPPWRF_HD inline void g3drv(const G3Call<R>& c, const F& f, const O& o, int i, i
   G3Out<R> out;
   g3_column<R>(c, f, i, j, w, s, out);
   const R subcenter = R(0.);
-  R sub_spread = c_max(R(1.), R(c.cugd_avedx * c.cugd_avedx - 1));
+  R sub_spread = c_max(R(c.cugd_avedx * c.cugd_avedx - 1), R(1.));
   sub_spread = (R(1.) - subcenter) / sub_spread;
   const R cuten = s.pre > R(0.) ? R(1.) : R(0.);
   for (int k = 1; k <= ktf; ++k) {

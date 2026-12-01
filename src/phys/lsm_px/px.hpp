@@ -638,7 +638,7 @@ struct KPx {
     const real theta1 = th3d(i, j, 0);
     const real snobs = snow(i, j);  // the snow stays the model's (no snow analysis)
     const real ust_ = ust(i, j);
-    const real ustar = c_max(ust_, real(0.005));
+    const real ustar = c_max(real(0.005), ust_);
     if (ifland >= real(1.5)) znt_ = czo * ust_ * ust_ / c.g + ozo;  // over water
     znt(i, j) = znt_;
     const real z0 = znt_;

@@ -268,7 +268,7 @@ CPPWRF_HD inline void dmp_mf_a(int kte, real dt, A zw1, A dz1, A pres1, A rho1,
       for (k = kts + 1; k <= kte - 2; ++k) {
         const real zagl = zw1[k] + p5 * dz1[k];
         const real wmin = p3 + l * real(0.0005);
-        real entfac = real(0.21) * c_min(real(1.57), c_max(real(1.30), std::sqrt(qkebl)));
+        real entfac = real(0.21) * c_min(c_max(std::sqrt(qkebl), real(1.30)), real(1.57));
         const real wt2 = c_min(one, c_max(zero, zagl - pblh) / real(500.));
         entfac = entfac * (one - wt2) + wt2 * real(0.33);
         ENT[k][ip] = entfac / (c_min(c_max(UPW[k - 1][ip], wmin), one) * l);
@@ -297,10 +297,10 @@ CPPWRF_HD inline void dmp_mf_a(int kte, real dt, A zw1, A dz1, A pres1, A rho1,
         const real BCOEFF = (B > real(0.)) ? real(0.15) : real(0.2);
         real Wn;
         if (UPW[k - 1][ip] < real(0.2))
-          Wn = UPW[k][ip] + (-(real(2.) * ENT[k][ip] * UPW[k][ip]) + BCOEFF * B / c_max(UPW[k][ip], real(0.2))) *
-                                c_min(dz1[k], real(250.));
+          Wn = UPW[k][ip] + (-(real(2.) * ENT[k][ip] * UPW[k][ip]) + BCOEFF * B / c_max(real(0.2), UPW[k][ip])) *
+                                c_min(real(250.), dz1[k]);
         else
-          Wn = UPW[k][ip] + (-(real(2.) * ENT[k][ip] * UPW[k][ip]) + BCOEFF * B / UPW[k][ip]) * c_min(dz1[k], real(250.));
+          Wn = UPW[k][ip] + (-(real(2.) * ENT[k][ip] * UPW[k][ip]) + BCOEFF * B / UPW[k][ip]) * c_min(real(250.), dz1[k]);
         if (Wn > UPW[k][ip] + c_min(real(1.25) * dz1[k] / real(200.), two))
           Wn = UPW[k][ip] + c_min(real(1.25) * dz1[k] / real(200.), two);
         if (Wn < UPW[k][ip] - c_min(real(1.25) * dz1[k] / real(200.), two))
@@ -399,7 +399,7 @@ CPPWRF_HD inline void dmp_mf_b(int kte, real dt, A zw1, A dz1, A pres1, A rho1,
       flx1 = zero;
     const real flt2 = c_max(fltv, zero);
     if (flx1 > fluxportion * flt2 / dz1[kts] && flx1 > zero) {
-      const real adjustment = c_max(real(0.01), fluxportion * flt2 / dz1[kts] / flx1);
+      const real adjustment = c_max(fluxportion * flt2 / dz1[kts] / flx1, real(0.01));
       for (int k = kts; k <= kte + 1; ++k) {
         s_aw1[k] = s_aw1[k] * adjustment;
         s_awthl1[k] = s_awthl1[k] * adjustment;
@@ -500,7 +500,7 @@ CPPWRF_HD inline void dmp_mf_b(int kte, real dt, A zw1, A dz1, A pres1, A rho1,
         const real alpha = p608 * pt;
         const real beta = pt * xl / (tk1[k] * cp) - real(1.61) * pt;
         const real tauc = real(1800.);
-        real sigq = five * Aup * edmf_w1[k] * c_max(real(4e-3), tauc * c_max(zero, dqwdz));
+        real sigq = five * Aup * edmf_w1[k] * c_max(tauc * c_max(zero, dqwdz), real(4e-3));
         sigq = c_max(sigq, three * Aup * (QTp - qt1[k]));
         const real qmq = qt1[k] - qsat_tk;
         if (qmq > zero) sigq = c_min(sigq, qsat_tk * real(0.015));

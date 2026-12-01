@@ -442,7 +442,7 @@ CPPWRF_HOST_DEVICE inline void cup_output_ens_3d(
         xmb_ave = max(R(0.0), xmb_ave);
       }
       real clos_wei = R(16.0) / max(R(1.0), closure_n);
-      xmb_ave = min(xmb_ave, R(100.0));
+      xmb_ave = min(R(100.0), xmb_ave);
       xmb = clos_wei * sig * xmb_ave;
       if (xmb < R(1.e-16)) ierr = 19;
     }
@@ -786,7 +786,7 @@ cppwrf_cw_);
   cup_minimi(heso_cup, kbcon, kstabm, ierr, kstabi);
 
   if (ierr == 0) {
-    frh = min(qo_cup[kbcon] / qeso_cup[kbcon], R(1.0));
+    frh = min(R(1.0), qo_cup[kbcon] / qeso_cup[kbcon]);
     if (!(frh >= C::rh_thresh && sig <= sig_thresh)) {
       real x_add0 = R(0.0);
       for (int k = kbcon + 1; k <= ktf; ++k) {
@@ -809,7 +809,7 @@ cppwrf_cw_);
   if (ierr == 0) {
     kbcon = max(2, kbcon);
     for (int k = 2; k <= ktf; ++k) {
-      frh = min(qo_cup[k] / qeso_cup[k], R(1.0));
+      frh = min(R(1.0), qo_cup[k] / qeso_cup[k]);
       entr_rate_2d[k] = entr_rate * (R(1.3) - frh);
     }
   }
@@ -1155,7 +1155,7 @@ cppwrf_cw_);
   if (ierr == 0) {
     real wmean = R(3.0);
     tau_ecmwf = (zo_cup[ktop] - zo_cup[kbcon]) / wmean;
-    tau_ecmwf = max(tau_ecmwf, R(720.0));
+    tau_ecmwf = max(R(720.0), tau_ecmwf);
     tau_ecmwf = tau_ecmwf * (R(1.0061) + R(1.23e-2) * (dx / R(1000.0)));
   }
 

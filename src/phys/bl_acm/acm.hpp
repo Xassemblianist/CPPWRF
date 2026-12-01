@@ -479,9 +479,9 @@ struct AcmKernel {
         ez = edyz;
         ezm = c_min(edyz * real(0.8), edyzm);
       }
-      ez = c_min(real(1000.0), ez);
+      ez = c_min(ez, real(1000.0));
       ez = c_max(kzo, ez);
-      ezm = c_min(real(1000.0), ezm);
+      ezm = c_min(ezm, real(1000.0));
       ezm = c_max(kzo, ezm);
       c.eddyz[k] = ez;
       c.eddyzm[k] = ezm;

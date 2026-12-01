@@ -69,7 +69,7 @@ CPPWRF_HD inline real pbl_height(int kte, const real* dz, const real* z, const r
   const real thsfc = thv[1] + real(0.5);
   for (int iz = 2; iz <= kte; ++iz)
     if (pblh == real(0) && thv[iz] > thsfc)
-      pblh = zc[iz - 1] + (thsfc - thv[iz - 1]) / (c_max(real(0.01), thv[iz] - thv[iz - 1])) * (zc[iz] - zc[iz - 1]);
+      pblh = zc[iz - 1] + (thsfc - thv[iz - 1]) / (c_max(thv[iz] - thv[iz - 1], real(0.01))) * (zc[iz] - zc[iz - 1]);
   return pblh;
 }
 

@@ -266,7 +266,7 @@ CPPWRF_HD inline Real eff_aero(Real D, Real Da, Real visc, Real rhoa, Real Temp,
                     Real(0.16) * std::sqrt(Re) * std::sqrt(Sc)) +
                Real(4.) * Da / D * (Real(0.02) + Da / D * (Real(1.) + Real(2.) * std::sqrt(Re)));
     if (St > St2) Eff = Eff + libm::pow((St - St2) / (St - St2 + Real(0.666667)), Real(1.5));
-    return c_max(Real(1.E-5), c_min(Eff, Real(1.0)));
+    return c_max(c_min(Eff, Real(1.0)), Real(1.E-5));
 }
 
 // module_mp_thompson.F activ_ncloud: activated CCN from the table of activated fractions (CCN number varies
@@ -322,7 +322,7 @@ CPPWRF_HD inline Real activ_ncloud(Real Tt, Real Ww, Real NCCN, const ThompsonTa
 template <typename Real>
 CPPWRF_HD inline Real ice_demott(Real tempc, Real rho, Real nifa) {
     constexpr double rho_not0 = kThompsonR4 ? double(101325.f / (287.05f * 273.15f)) : 101325. / (287.05 * 273.15);
-    const Real nifa_cc = c_max(Real(0.5), nifa * Real(rho_not0) * Real(1.E-6) / rho);
+    const Real nifa_cc = c_max(nifa * Real(rho_not0) * Real(1.E-6) / rho, Real(0.5));
     Real xni = (Real(5.94e-5) * libm::pow(-tempc, Real(3.33))) *
                libm::pow(nifa_cc, (-(Real(0.0264) * tempc)) + Real(0.0033));
     xni = xni * rho / Real(rho_not0) * Real(1000.);
@@ -498,7 +498,7 @@ struct ThompsonKernel {
         for (int k = 0; k < nz; ++k) {
             const Real rho = Real(0.622) * p1d[k] / (Real(R_d) * t1d[k] * (qv(i, j, k) + Real(0.622)));
             rc[k] = c_max(Real(R1), qc(i, j, k) * rho);
-            ncl[k] = aero ? c_max(Real(2.), c_min(nc1d[k] * rho, Real(Nt_c_max))) : Real(Nt_c);
+            ncl[k] = aero ? c_max(c_min(nc1d[k] * rho, Real(Nt_c_max)), Real(2.)) : Real(Nt_c);
             const Real nc = ncl[k];
             if (rc[k] > Real(R1) && nc > Real(R2)) has_qc = true;
             ri[k] = c_max(Real(R1), qi(i, j, k) * rho);
@@ -522,9 +522,9 @@ struct ThompsonKernel {
                 }
                 const double lamc = libm::pow(nc * Real(am_r) * g_ratio[inu_c - 1] / rc[k], obmr);
                 // SNGL(0.5D0 * DBLE(3.+inu_c)/lamc)
-                re_cloud(i, j, k) = c_max(Real(2.51E-6),
-                                          c_min(static_cast<Real>(0.5 * static_cast<double>(Real(3.) + Real(inu_c)) / lamc),
-                                                Real(50.E-6)));
+                re_cloud(i, j, k) = c_max(c_min(static_cast<Real>(0.5 * static_cast<double>(Real(3.) + Real(inu_c)) / lamc),
+                                                Real(50.E-6)),
+                                          Real(2.51E-6));
             }
         }
         if (has_qi) {
@@ -532,16 +532,16 @@ struct ThompsonKernel {
                 if (ri[k] <= Real(R1) || ni_c[k] <= Real(R2)) continue;
                 const double lami = libm::pow(Real(am_i) * tables.cig[1] * tables.oig1 * ni_c[k] / ri[k], obmi);
                 // SNGL(0.5D0 * DBLE(3.+mu_i)/lami)
-                re_ice(i, j, k) = c_max(Real(2.51E-6),
-                                        c_min(static_cast<Real>(0.5 * static_cast<double>(Real(3.) + Real(mu_i)) / lami),
-                                              Real(125.E-6)));
+                re_ice(i, j, k) = c_max(c_min(static_cast<Real>(0.5 * static_cast<double>(Real(3.) + Real(mu_i)) / lami),
+                                              Real(125.E-6)),
+                                        Real(2.51E-6));
             }
         }
         if (has_qs) {
             const Real cse1 = tables.cse[0];
             for (int k = 0; k < nz; ++k) {
                 if (rs[k] <= Real(R1)) continue;
-                const Real tc0 = c_min(Real(-0.1), t1d[k] - Real(273.15));
+                const Real tc0 = c_min(t1d[k] - Real(273.15), Real(-0.1));
                 const Real smob = rs[k] * tables.oams;
                 const Real smo2 = smob;  // bm_s = 2
                 const Real loga_ = tables.sa[0] + tables.sa[1] * tc0 + tables.sa[2] * cse1 + tables.sa[3] * tc0 * cse1 +
@@ -554,7 +554,7 @@ struct ThompsonKernel {
                                 tables.sb[6] * tc0 * tc0 * cse1 + tables.sb[7] * tc0 * cse1 * cse1 +
                                 tables.sb[8] * tc0 * tc0 * tc0 + tables.sb[9] * cse1 * cse1 * cse1;
                 const Real smoc = a_ * libm::pow(smo2, b_);
-                re_snow(i, j, k) = c_max(Real(5.01E-6), c_min(Real(0.5) * (smoc / smob), Real(999.E-6)));
+                re_snow(i, j, k) = c_max(c_min(Real(0.5) * (smoc / smob), Real(999.E-6)), Real(5.01E-6));
             }
         }
         for (int k = 0; k < nz; ++k) {  // mp_gt_driver: MAX(RE_*_BG, MIN(re, limit))
@@ -628,7 +628,7 @@ struct ThompsonKernel {
         if (any_qs) {
             for (int k = 0; k < nz; ++k) {
                 if (!L_qs[k]) continue;
-                const Real tc0 = c_min(Real(-0.1), temp[k] - Real(273.15));
+                const Real tc0 = c_min(temp[k] - Real(273.15), Real(-0.1));
                 smob[k] = rs[k] * tables.oams;
                 const Real smo2 = smob[k];
                 auto moment = [&](Real c) {
@@ -684,7 +684,7 @@ struct ThompsonKernel {
         if (melti && k_0 >= 1) {
             for (int k = k_0 - 1; k >= 0; --k) {
                 if (!(L_qs[k] && L_qs[k_0])) continue;
-                const double fmelt_s = c_max(0.05, c_min(1.0 - double(rs[k] / rs[k_0]), 0.99));
+                const double fmelt_s = c_max(c_min(1.0 - double(rs[k] / rs[k_0]), 0.99), 0.05);
                 double eta = 0.;
                 const Real oM3 = Real(1.) / smoc[k];
                 const Real M0 = smob[k] * oM3;
@@ -706,7 +706,7 @@ struct ThompsonKernel {
         for (int k = nz - 1; k >= 0; --k) {
             const double ze = double(ze_rain[k] + ze_snow[k] + ze_graupel[k]) * 1.e18;
             const Real dbz = Real(double(Real(10.)) * vm::log10(ze, nz - 1 - k, nz));
-            refl(i, j, k) = c_max(Real(-35.), dbz);
+            refl(i, j, k) = c_max(dbz, Real(-35.));
         }
     }
 
@@ -895,8 +895,8 @@ struct ThompsonKernel {
             qv_loc[k] = (qv_in > Real(1.0e-10)) ? qv_in : Real(1.0e-10);
             rho[k] = Real(0.622) * pres[k] / (Real(R_d) * temp[k] * (qv_loc[k] + Real(0.622)));
             if (aero) {  // aer_init_opt < 2 (constant or climatology)
-                nwfa[k] = c_max(Real(11.1E6), c_min(Real(9999.E6), nwfa1d[k] * rho[k]));
-                nifa[k] = c_max(Real(naIN1 * 0.01), c_min(Real(9999.E6), nifa1d[k] * rho[k]));
+                nwfa[k] = c_max(c_min(nwfa1d[k] * rho[k], Real(9999.E6)), Real(11.1E6));
+                nifa[k] = c_max(Real(naIN1 * 0.01), c_min(nifa1d[k] * rho[k], Real(9999.E6)));
             }
 
             // Cloud water
@@ -904,7 +904,7 @@ struct ThompsonKernel {
                 no_micro = false;
                 rc[k] = qc1d[k] * rho[k];
                 if (aero) {
-                    nc[k] = c_max(Real(2.), c_min(nc1d[k] * rho[k], Real(Nt_c_max)));
+                    nc[k] = c_max(c_min(nc1d[k] * rho[k], Real(Nt_c_max)), Real(2.));
                     int nu_c = static_cast<int>(std::round(Real(1000.0e6) / nc[k])) + 2;
                     if (nu_c > 15) nu_c = 15;
                     const int nu_idx = nu_c - 1;
@@ -1121,7 +1121,7 @@ struct ThompsonKernel {
                 // the level below (already replaced) and the one above (input)
                 if (qv(i, j, k) < Real(0.0)) {
                     if (k + 1 < nz - 2 && k + 1 > 2)
-                        qv(i, j, k) = c_max(Real(1.E-7), Real(0.5) * (qv(i, j, k - 1) + qv(i, j, k + 1)));
+                        qv(i, j, k) = c_max(Real(0.5) * (qv(i, j, k - 1) + qv(i, j, k + 1)), Real(1.E-7));
                     else
                         qv(i, j, k) = Real(1.E-7);
                 }
@@ -2028,12 +2028,12 @@ struct ThompsonKernel {
             tcond[k] = (Real(5.69) + Real(0.0168) * tempc) * Real(1.0e-5) * Real(418.936);  // WRF: (..)*1.0E-5 * 418.936
             ocp[k] = Real(1.0) / (Real(Cp_val) * (Real(1.0) + Real(0.887) * qv_loc[k]));
             lvt2[k] = lvap[k] * lvap[k] * ocp[k] * Real(oRv_val) * otemp * otemp;
-            if (aero) nwfa[k] = c_max(Real(11.1E6), (nwfa1d[k] + nwfaten[k] * dt) * rho[k]);
+            if (aero) nwfa[k] = c_max((nwfa1d[k] + nwfaten[k] * dt) * rho[k], Real(11.1E6));
 
             Real qc_new = qc1d[k] + qcten[k] * dt;
             if (qc_new > Real(R1)) {
                 rc[k] = qc_new * rho[k];
-                nc[k] = aero ? c_max(Real(2.), c_min((nc1d[k] + ncten[k] * dt) * rho[k], Real(Nt_c_max))) : Real(Nt_c);
+                nc[k] = aero ? c_max(c_min((nc1d[k] + ncten[k] * dt) * rho[k], Real(Nt_c_max)), Real(2.)) : Real(Nt_c);
                 L_qc[k] = true;
             } else {
                 rc[k] = Real(R1);
@@ -2182,7 +2182,7 @@ struct ThompsonKernel {
                 if (xrc > Real(R1)) {
                     prw_vcd[k] = clap * odt;
                     if (clap > Real(eps_val)) {  // droplet nucleation
-                        Real xnc = aero ? c_max(Real(2.), activ_ncloud(temp[k], w(i, j, k), nwfa[k], tables)) : Real(Nt_c);
+                        Real xnc = aero ? c_max(activ_ncloud(temp[k], w(i, j, k), nwfa[k], tables), Real(2.)) : Real(Nt_c);
                         Real diff_nc = xnc - nc[k];
                         pnc_wcd[k] = Real(0.5) * (diff_nc + std::abs(diff_nc)) * odts * orho;
                     } else if (clap < -Real(eps_val) && ssatw[k] < Real(-1.E-6) && aero) {  // evaporation
@@ -2196,7 +2196,7 @@ struct ThompsonKernel {
                         const Real gamsc = lvap[k] * diffu[k] / tcond[k] * rvs_p;
                         Real alphsc = Real(0.5) * (gamsc / (Real(1.) + gamsc)) * (gamsc / (Real(1.) + gamsc))
                                       * rvs_pp / rvs_p * rvs / rvs_p;
-                        alphsc = c_max(Real(1.E-9), alphsc);
+                        alphsc = c_max(alphsc, Real(1.E-9));
                         Real xsat = ssatw[k];
                         if (std::abs(xsat) < Real(1.E-9)) xsat = Real(0.);
                         const Real t1_evap = Real(2. * PI_CONST) * (Real(1.0) - alphsc * xsat
@@ -2706,8 +2706,8 @@ struct ThompsonKernel {
             }
             if (aero) {
                 Real ncf = c_max(Real(2.) / rho[k], c_min(nc1d[k] + ncten[k] * dt, Real(Nt_c_max)));
-                nwfa1d[k] = c_max(Real(11.1E6), c_min(Real(9999.E6), (nwfa1d[k] + nwfaten[k] * dt)));
-                nifa1d[k] = c_max(Real(naIN1 * 0.01), c_min(Real(9999.E6), (nifa1d[k] + nifaten[k] * dt)));
+                nwfa1d[k] = c_max(c_min((nwfa1d[k] + nwfaten[k] * dt), Real(9999.E6)), Real(11.1E6));
+                nifa1d[k] = c_max(Real(naIN1 * 0.01), c_min((nifa1d[k] + nifaten[k] * dt), Real(9999.E6)));
                 if (qc_final <= Real(R1)) {
                     ncf = Real(0.0);
                 } else {

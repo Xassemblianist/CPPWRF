@@ -431,7 +431,7 @@ struct YSUKernel {
     if (sfcflg) {
       phim = libm::pow(real(1.0) - aphi16 * hol1, real(-1.0 / 4.0));
       phih = libm::pow(real(1.0) - aphi16 * hol1, real(-1.0 / 2.0));
-      real bfx0 = c_max(sflux, real(0.0));
+      real bfx0 = c_max(real(0.0), sflux);
       wstar3 = govrth * bfx0 * hpbl(i, j);
       wstar(i, j) = libm::pow(wstar3, h1);
     } else {
@@ -956,7 +956,7 @@ struct YSUKernel {
 
     real vconv = real(0.0);
     if (xland(i, j) < real(1.5)) {
-      real fluxc = c_max(sflux, real(0.0));
+      real fluxc = c_max(real(0.0), sflux);
       vconv = libm::pow(g / thvx[0] * pblh_ysu * fluxc, real(0.33));
     }
     real vconvfx = vconv;
@@ -965,7 +965,7 @@ struct YSUKernel {
     real fric = ust(i, j) * ust(i, j) / wspd1 * rhox * g / del[0] * dt2 * (wspd_ratio * wspd_ratio);
 
     // module_bl_ysu.F always passes ctopo and ctopo2 (present() is true in bl_ysu_run)
-    real vconvnew = real(0.9) * vconvfx + real(1.5) * (c_max((pblh_ysu - real(500.0)) / real(1000.0), real(0.0)));
+    real vconvnew = real(0.9) * vconvfx + real(1.5) * (c_max(real(0.0), (pblh_ysu - real(500.0)) / real(1000.0)));
     real vconvlim = c_min(vconvnew, real(1.0));
     ad[0] = real(1.0) + fric * vconvlim + ctopo(i, j) * fric * (real(1.0) - vconvlim);
 

@@ -629,7 +629,7 @@ void init_thompson_tables(ThompsonHostTables<Real>& tables, const std::string& w
                 Ef_rw = (yc0 + p) * (yc0 + p) / ((1.0 + p) * (1.0 + p));
             }
             // MAX(0.0, MIN(SNGL(Ef_rw), 0.95)): in REAL
-            tables.t_Efrw[view.idx_efrw(i, j)] = double(std::max(R(0.0), std::min(R(Ef_rw), R(0.95))));
+            tables.t_Efrw[view.idx_efrw(i, j)] = double(std::max(R(0.0), std::min(R(0.95), R(Ef_rw))));
         }
     }
 
@@ -654,7 +654,7 @@ void init_thompson_tables(ThompsonHostTables<Real>& tables, const std::string& w
                 double yc0 = 2.0 / d(PI) * libm::atan(H);
                 Ef_sw = (yc0 + p) * (yc0 + p) / ((1.0 + p) * (1.0 + p));
             }
-            tables.t_Efsw[view.idx_efsw(i, j)] = double(std::max(R(0.0), std::min(R(Ef_sw), R(0.95))));
+            tables.t_Efsw[view.idx_efsw(i, j)] = double(c_max_r4first(R(0.0), std::min(R(0.95), R(Ef_sw))));
         }
     }
 

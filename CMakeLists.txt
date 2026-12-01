@@ -484,8 +484,9 @@ set_tests_properties(lint_fatal_check PROPERTIES LABELS unit)
 add_test(NAME fp32_double_rounding COMMAND python3 ${CMAKE_SOURCE_DIR}/tools/fp32_double_rounding.py -v
          ${CMAKE_SOURCE_DIR}/src)
 set_tests_properties(fp32_double_rounding PROPERTIES LABELS unit)
-# every MIN / MAX of src/ with a floating zero literal has it where the helper returns it on a tie (gfortran returns the
-# constant: c_max(x, 0.0), std::max(0.0, x); tools/maxlit.py, lines marked "maxlit: keep" excepted)
+# every MIN / MAX of src/ with a floating zero literal returns on a tie the operand WRF's object code returns where the
+# constant-operand oracles decide it (tools/varmax.py const), elsewhere the constant (c_max(x, 0.0), std::max(0.0, x);
+# tools/maxlit.py, lines marked "maxlit: keep" excepted)
 add_test(NAME maxlit COMMAND python3 ${CMAKE_SOURCE_DIR}/tools/maxlit.py --bad WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(maxlit PROPERTIES LABELS unit)
 # every MIN / MAX of two variables in src/ that ports a WRF call whose tie side the committed oracles decide
@@ -493,6 +494,13 @@ set_tests_properties(maxlit PROPERTIES LABELS unit)
 # tie (tools/varmax.py; lines marked "varmax: keep" excepted)
 add_test(NAME varmax COMMAND python3 ${CMAKE_SOURCE_DIR}/tools/varmax.py check --bad WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(varmax PROPERTIES LABELS unit)
+# every MIN / MAX of src/ with a literal constant operand (zero or not) that ports a WRF call whose tie side the
+# committed constant-operand oracles decide (tools/data/varmaxc_*.json.gz: the final RTL of WRF 4.8.0 r4, r8, r8d8,
+# gfortran 14.2 -O2; the register allocator decides whether the constant or the variable is maxsd's source) returns
+# the same operand on a tie (a signed zero) and on a NaN (tools/varmax.py const; lines marked "varmax: keep" excepted)
+add_test(NAME varmax_const COMMAND python3 ${CMAKE_SOURCE_DIR}/tools/varmax.py const --bad
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+set_tests_properties(varmax_const PROPERTIES LABELS unit)
 # deliberate faults the model refuses: unknown configuration keys, nz above a column limit, a restart with other
 # options; the non-finite check of every step (tests/robustness/run_test.sh, analytic cases)
 if(TARGET cppwrf)

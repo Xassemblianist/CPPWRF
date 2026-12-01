@@ -47,8 +47,8 @@ CPPWRF_HD inline void PrecipitationHeatAdvectGlacier(NoahmpType& noahmp) {
                          (forcing.TemperatureAirRefHeight - energy.state.TemperatureGrd);
 
   energy.flux.HeatPrecipAdvBareGrd = HeatPrcpAirToGrd;
-  energy.flux.HeatPrecipAdvBareGrd = CPPWRF_STD_MAX(energy.flux.HeatPrecipAdvBareGrd, real(-20.0));
-  energy.flux.HeatPrecipAdvBareGrd = CPPWRF_STD_MIN(energy.flux.HeatPrecipAdvBareGrd, real(20.0));
+  energy.flux.HeatPrecipAdvBareGrd = CPPWRF_STD_MAX(real(-20.0), energy.flux.HeatPrecipAdvBareGrd);
+  energy.flux.HeatPrecipAdvBareGrd = CPPWRF_STD_MIN(real(20.0), energy.flux.HeatPrecipAdvBareGrd);
 }
 
 // ============================================================================
@@ -664,7 +664,7 @@ CPPWRF_HD inline void GlacierPhaseChange(NoahmpType& noahmp) {
         EnergyRes(1) = real(0.0);
       }
       water.flux.MeltGroundSnow =
-          CPPWRF_STD_MAX(real(0.0), SnowWaterPrev - water.state.SnowWaterEquiv) / domain.MainTimeStep;
+          CPPWRF_STD_MAX(SnowWaterPrev - water.state.SnowWaterEquiv, real(0.0)) / domain.MainTimeStep;
       HeatLhTotPhsChg = ConstLatHeatFusion * water.flux.MeltGroundSnow;
       water.state.PondSfcThinSnwMelt = SnowWaterPrev - water.state.SnowWaterEquiv;
     }
@@ -776,7 +776,7 @@ CPPWRF_HD inline void GlacierPhaseChange(NoahmpType& noahmp) {
         water.state.IndexPhaseChange(1) = 0;
       }
       water.flux.MeltGroundSnow =
-          CPPWRF_STD_MAX(real(0.0), (SnowWaterPrev - water.state.SnowWaterEquiv)) / domain.MainTimeStep;
+          CPPWRF_STD_MAX((SnowWaterPrev - water.state.SnowWaterEquiv), real(0.0)) / domain.MainTimeStep;
       HeatLhTotPhsChg = ConstLatHeatFusion * water.flux.MeltGroundSnow;
       water.state.PondSfcThinSnwMelt = SnowWaterPrev - water.state.SnowWaterEquiv;
     }

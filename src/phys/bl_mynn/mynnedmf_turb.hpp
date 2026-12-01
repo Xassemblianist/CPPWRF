@@ -50,7 +50,7 @@ CPPWRF_HD inline void mym_level2_k(int k, real ckmod, int bl_mynn_ess, A_zw zw, 
     duz = duz / (dzk * dzk);
     const real dtz = (thl[k] - thl[k - 1]) / dzk;
     const real dqz = (qw[k] - qw[k - 1]) / dzk;
-    const real wt = c_min(one, c_max(zero, zw[k] - (pblh + hundred)) / c_max(real(400.), p3 * pblh));
+    const real wt = c_min(one, c_max(zero, zw[k] - (pblh + hundred)) / c_max(p3 * pblh, real(400.)));
     real clam = clam0 * (one - wt) + p2 * wt;
     clam = clam * c_min(one, c_max(zero, zw[k] - twenty) / real(200.0));
     const real thv1 = thvp * thv[k] + (one - thvp) * thlv[k];
@@ -67,7 +67,7 @@ CPPWRF_HD inline void mym_level2_k(int k, real ckmod, int bl_mynn_ess, A_zw zw, 
     real qkei = c_max(qkemin, p5 * (qke[k] + qke[k - 1]));
     qkei = c_min(p5, std::sqrt(p25 * qkei)) * p2;
     real cldfrai = p5 * (cldfra[k] + cldfra[k - 1]);
-    const real cfac = c_max(real(0.01), c_min(real(2.7) * ((cldfrai - one) * (cldfrai - one)), one));
+    const real cfac = c_max(c_min(real(2.7) * ((cldfrai - one) * (cldfrai - one)), one), real(0.01));
     cldfrai = c_min(p1, cldfrai * cfac) * ten;
     const real lambda = clam * c_max(mfi, qkei) * cldfrai;
     const real dtq = (thv1 - thv0) / dzk + lambda * c_min(zero, (eth1 - eth0) / dzk);
@@ -243,8 +243,8 @@ CPPWRF_HD inline Length1Consts length1_consts(real xland, real dx, A_u1 u1, A_v1
   L.alp4 = ((xland - real(1.5)) >= zero) ? twenty * L.wt_u2 : real(15.0);
   L.alp5 = p3;
   L.alp6 = fifty;
-  L.pblh2 = c_max(pblh, real(200.));
-  L.h1 = c_max(p3 * L.pblh2, real(300.));
+  L.pblh2 = c_max(real(200.), pblh);
+  L.h1 = c_max(real(300.), p3 * L.pblh2);
   L.h1 = c_min(L.h1, real(600.));
   L.h2 = L.h1 * p5;
   return L;
@@ -274,7 +274,7 @@ CPPWRF_HD inline void length1_pre(int kte, real xland, A_dz dz, real dx, A_zw zw
   vsc = real(1.0e-5);
   int k = kts + 1;
   real zwk = zw[k];
-  while (k <= kte && zwk <= pblh2 + c_max(real(200.), c_min(p3 * pblh2, real(600.)))) {
+  while (k <= kte && zwk <= pblh2 + c_max(c_min(p3 * pblh2, real(600.)), real(200.))) {
     const real dzk = p5 * (dz[k] + dz[k - 1]);
     const real qdz = c_min(c_max(qkw[k], real(0.01)), real(30.0)) * dzk;
     elt = elt + qdz * zwk;
@@ -420,7 +420,7 @@ CPPWRF_HD inline void mym_length2(int kte, A_dz dz, A_zw zw, real rmol, real flt
   constexpr real ctau = real(1000.);
   const real cns = real(3.5), alp1 = real(0.22), alp2 = p3, alp3 = real(2.5), alp4 = five, alp5 = alp2, alp6 = fifty;
   real qtke[K + 2];
-  const real pblh2 = c_max(pblh, real(200.));
+  const real pblh2 = c_max(real(200.), pblh);
   real h1 = c_max(p3 * pblh2, real(300.));
   h1 = c_min(h1, real(600.));
   const real h2 = h1 * p5;
@@ -447,7 +447,7 @@ CPPWRF_HD inline void mym_length2(int kte, A_dz dz, A_zw zw, real rmol, real flt
     k = k + 1;
     zwk = zw[k];
   }
-  elt = c_min(c_max(alp1 * elt / vsc, ten), real(400.));
+  elt = c_min(real(400.), c_max(alp1 * elt / vsc, ten));
   const real vflx = fltv;
   vsc = rpow(gtr * elt * c_max(vflx, zero), p333);
   el[kts] = zero;
@@ -462,7 +462,7 @@ CPPWRF_HD inline void mym_length2(int kte, A_dz dz, A_zw zw, real rmol, real flt
       elb_mf = c_max(alp2 * qkw[k], alp6 * qkw_mf) / bv * (one + alp3 * std::sqrt(vsc / (bv * elt)));
       elb = c_min(c_max(alp5 * qkw[k], alp6 * qkw_mf) / bv, zwk);
       const real wstar = real(1.25) * rpow(gtr * pblh * c_max(vflx, real(1.0e-4)), p333);
-      real tau_cloud = c_min(c_max(ctau * wstar / grav, real(30.)), real(150.));
+      real tau_cloud = c_min(c_max(real(30.), ctau * wstar / grav), real(150.));
       const real wt = p5 * libm::tanh((zwk - (pblh2 + h1)) / h2) + p5;
       tau_cloud = tau_cloud * (real(1.) - wt) + fifty * wt;
       elf = c_min(c_max(alp6 * qkw_mf / bv, tau_cloud * std::sqrt(c_min(qtke[k], forty))), zwk);
@@ -471,7 +471,7 @@ CPPWRF_HD inline void mym_length2(int kte, A_dz dz, A_zw zw, real rmol, real flt
       real tau_cloud = c_min(c_max(ctau * wstar / grav, fifty), real(200.));
       const real wt = p5 * libm::tanh((zwk - (pblh2 + h1)) / h2) + p5;
       tau_cloud = tau_cloud * (one - wt) + c_max(hundred, dzk * p25) * wt;
-      elb = c_min(tau_cloud * std::sqrt(c_min(qtke[k], real(40.))), zwk);
+      elb = c_min(tau_cloud * std::sqrt(c_min(real(40.), qtke[k])), zwk);
       elf = elb;
       elb_mf = elb;
     }
@@ -548,7 +548,7 @@ CPPWRF_HD inline void mym_initialize(int kte, real ckmod, real taue, real xland,
   }
   real phm = phh * b2 / rpow(b1 * pmz, p333);
   tsq[kts] = c_min(three, phm * ((c_max(zero, flt) / ustm) * (c_max(zero, flt) / ustm)));
-  qsq[kts] = c_min(real(5e-6), phm * ((c_max(zero, flq) / ustm) * (c_max(zero, flq) / ustm)));
+  qsq[kts] = c_min(phm * ((c_max(zero, flq) / ustm) * (c_max(zero, flq) / ustm)), real(5e-6));
   cov[kts] = phm * (flt / ustm) * (flq / ustm);
   qpe[kts] = c_min(three, c_max(zero, two * tsq[kts] * (gtr * gtr) * (taue * taue)));
   for (int k = kts + 1; k <= kte; ++k) {
@@ -575,7 +575,7 @@ CPPWRF_HD inline void mym_initialize(int kte, real ckmod, real taue, real xland,
     if (initialize_qke) qke[kts] = one * (ustm * ustm) * rpow(b1 * pmz * elv, p666);
     phm = phh * b2 / rpow(b1 * pmz / (elv * elv), p333);
     tsq[kts] = c_min(three, phm * ((c_max(zero, flt) / ustm) * (c_max(zero, flt) / ustm)));
-    qsq[kts] = c_min(real(5e-6), phm * ((c_max(zero, flq) / ustm) * (c_max(zero, flq) / ustm)));
+    qsq[kts] = c_min(phm * ((c_max(zero, flq) / ustm) * (c_max(zero, flq) / ustm)), real(5e-6));
     cov[kts] = phm * (flt / ustm) * (flq / ustm);
     for (int k = kts + 1; k <= kte - 1; ++k) {
       const real b1l = b1 * real(0.25) * (el[k + 1] + el[k]);
@@ -585,7 +585,7 @@ CPPWRF_HD inline void mym_initialize(int kte, real ckmod, real taue, real xland,
       if (qke[k] <= zero) b2l = zero;
       else b2l = b2 * (b1l / b1) / std::sqrt(qke[k]);
       tsq[k] = c_min(three, c_max(zero, b2l * (pdt[k + 1] + pdt[k])));
-      qsq[k] = c_min(real(5e-6), c_max(zero, b2l * (pdq[k + 1] + pdq[k])));
+      qsq[k] = c_min(c_max(zero, b2l * (pdq[k + 1] + pdq[k])), real(5e-6));
       cov[k] = b2l * (pdc[k + 1] + pdc[k]);
     }
   }
@@ -647,7 +647,7 @@ CPPWRF_HD inline void turbulence_level(int k, real closure, real ckmod, A_dz dz,
   if (ri >= one) Prlim = c_min(seven * ri, Prlimit_fre);
   else if (ri >= real(0.01) && ri <= one) Prlim = c_min(real(6.873) * ri + one / (real(6.873) * ri), Prlimit_fre);
   else Prlim = Prlimit_fre;
-  const real wt = c_min(one, zw[k] / c_max(pblh, real(200.)));
+  const real wt = c_min(one, zw[k] / c_max(real(200.), pblh));
   Prlim = wt * Prlim + (one - wt) * c_min(Prlimit_sfc, Prlim);
   const double gmel = gm[k] * elsq;
   const double ghel = gh[k] * elsq;
@@ -678,7 +678,7 @@ CPPWRF_HD inline void turbulence_level(int k, real closure, real ckmod, A_dz dz,
   constexpr real sh25max = four, sh25min = zero;
   if (sh[k] > sh25max) sh[k] = sh25max;
   if (sh[k] < sh25min) sh[k] = sh25min;
-  const real shb = c_max(sh[k], real(0.004));
+  const real shb = c_max(real(0.004), sh[k]);
   sm[k] = c_min(Prlim * shb, sm[k]);
   real gamt, gamq, gamv;
   if (closure >= real(3.0)) {  // level 3: the countergradient terms (Nakanishi and Niino 2009)
@@ -903,7 +903,7 @@ CPPWRF_HD inline void mym_predict(int kte, real closure, real delt, A_dz dz, rea
       real b2l;
       if (qkw[k] <= zero) b2l = zero;
       else b2l = b2 * real(0.25) * (el[k + 1] + el[k]) / qkw[k];
-      qsq[k] = c_min(real(6e-6), c_max(real(1e-17), b2l * (pdq[k + 1] + pdq[k])));
+      qsq[k] = c_min(c_max(b2l * (pdq[k + 1] + pdq[k]), real(1e-17)), real(6e-6));
     }
     qsq[kte] = qsq[kte - 1];
   }
@@ -1043,7 +1043,7 @@ CPPWRF_HD inline void condensation_level(int k, int k_tropo, A_dz dz, A_zw zw, r
     const real t = th[k] * exner[k];
     const real xl = xl_blend(t);
     const real qsat_tk = qsat_blend(t, p[k]);
-    rh = c_max(c_min(rhmax, qw[k] / c_max(real(1E-10), qsat_tk)), real(0.001));
+    rh = c_max(c_min(rhmax, qw[k] / c_max(qsat_tk, real(1E-10))), real(0.001));
     const real dqsl = qsat_tk * ep_2 * xlv / (r_d * (t * t));
     alp = one / (one + dqsl * xlvcp);
     bet = dqsl * exner[k];
@@ -1060,7 +1060,7 @@ CPPWRF_HD inline void condensation_level(int k, int k_tropo, A_dz dz, A_zw zw, r
     if (closure < real(2.7)) r3sq = r3sq;
     else if (closure < real(3.0)) r3sq = r3sq + (bet * bet) * t3sq;
     else r3sq = r3sq + (bet * bet) * t3sq - two * bet * c3sq;
-    sgm[k] = c_max(real(1e-13), std::sqrt(static_cast<real>(r3sq)));  // WRF: sqrt(real(r3sq, kind_phys))
+    sgm[k] = c_max(std::sqrt(static_cast<real>(r3sq)), real(1e-13));  // WRF: sqrt(real(r3sq, kind_phys))
     sgm[k] = c_min(sgm[k], qw[k] * p5);
     real wt = c_min(one, c_max(zero, dz[k] - real(100.)) / real(500.));
     sgm[k] = sgm[k] + sgm[k] * p2 * wt;
@@ -1068,11 +1068,11 @@ CPPWRF_HD inline void condensation_level(int k, int k_tropo, A_dz dz, A_zw zw, r
     real sgmc = sgm[k];
     wt = c_min(one, c_max(zero, (zagl - (pblh2 + real(10.)))) / real(250.));
     real clim = clim_pbl * (one - wt) + clim_trp * wt;
-    real zsl = c_min(real(150.), c_max(real(50.), p1 * pblh2));
+    real zsl = c_min(c_max(real(50.), p1 * pblh2), real(150.));
     wt = c_min(one, c_max(zero, zagl - zsl) / real(150.));
     clim = clim_sfc * (one - wt) + clim * wt;
     sgmc = c_max(sgmc, qw[k] * clim);
-    sgmc = c_max(real(1e-13), sgmc);
+    sgmc = c_max(sgmc, real(1e-13));
     if (qmq >= zero) sgmc = c_max(sgmc, real(0.02) * qw[k]);
     q1 = qmq / sgmc;
     real wt2 = c_min(one, c_max(zero, zagl - pblh2) / real(300.));
@@ -1097,7 +1097,7 @@ CPPWRF_HD inline void condensation_level(int k, int k_tropo, A_dz dz, A_zw zw, r
     cldfra_bl1[k] = c_max(cldfra_qsq, cldfra_rh);
     wt = c_min(one, c_max(zero, (zagl - (pblh2 + ten))) / real(300.));
     real qlim = qlim_pbl * (one - wt) + qlim_trp * wt;
-    zsl = c_min(real(150.), c_max(real(50.), p1 * pblh2));
+    zsl = c_min(c_max(real(50.), p1 * pblh2), real(150.));
     wt = c_min(one, c_max(zero, zagl - zsl) / real(200.));
     qlim = qlim_sfc * (one - wt) + qlim * wt;
     sgmq = c_max(sgmq, qw[k] * qlim);
@@ -1123,8 +1123,8 @@ CPPWRF_HD inline void condensation_level(int k, int k_tropo, A_dz dz, A_zw zw, r
     else if (q1k >= real(-1.7) && q1k < one) Fng = rexp(real(-0.4) * (q1k - one));
     else if (q1k >= real(-2.5) && q1k < real(-1.7)) Fng = three + rexp(real(-3.8) * (q1k + real(1.7)));
     else Fng = c_min(real(23.9) + rexp(real(-1.6) * (q1k + real(2.5))), real(60.));
-    real cfmax = c_min(cldfra_bl1[k], real(0.6));
-    zsl = c_min(c_max(real(25.), p1 * pblh2), hundred);
+    real cfmax = c_min(real(0.6), cldfra_bl1[k]);
+    zsl = c_min(c_max(p1 * pblh2, real(25.)), hundred);
     wt = c_min(zagl / zsl, one);
     cfmax = cfmax * wt;
     const real bb = b * t / th[k];
