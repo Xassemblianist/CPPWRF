@@ -1481,9 +1481,9 @@ static inline void fatal_reset_dev() {
 #endif
 static inline void fatal_check() {
 #if defined(CPPWRF_USE_GPU) && defined(CPPWRF_GPUCC)
-  // inside a time step (StepScope): the flag is copied to a pinned slot on the stream and read at the step's end (an
-  // MPI rank too: the first raised check over the ranks, then its smallest code, is taken there in one collective;
-  // tiles read theirs at once below)
+  // inside a time step (StepScope): the flag is copied to a pinned slot on the stream and read at the next host sync
+  // (CPPWRF_FATAL_DEFER=1: an MPI rank too, the first raised check over the ranks, then its smallest code, taken at
+  // the step's end in one collective; by default an MPI rank, and tiles, read theirs at once below)
   if (int* slot = detail::fatal_poll_slot(&detail::fatal_reset_dev)) {
     detail::fatal_ck(gpuMemcpyFromSymbolAsync(slot, detail::fatal_code_dev, sizeof(int), detail::fatal_offset(),
                                               gpuMemcpyDeviceToHost, gpu_launch_stream()),

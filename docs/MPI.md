@@ -161,7 +161,7 @@ mapped once), which a GPU-aware MPI does itself over NVLink / PCIe where it can.
 | sums (diagnostics) | the summands go to the root in global order; the root adds them in the serial order |
 | "any point in the row" / scans in WRF's loop order (Tiedtke rows, Noah's carried RC) | a collective per-row reduction / west-to-east hand-over |
 | a value at one point (ideal `u_base` = column (0, 0)) | the owner sends it to all |
-| fatal stops | each worker's code; the smallest non-zero code wins everywhere (WRF's first stop). Inside a time step an MPI rank (GPU builds) reads its checks without a collective each and takes, at the step's end, the first raised check over the ranks and its smallest code: the same code, at the step's end (`CPPWRF_FATAL_DEFER=0`: a collective per check) |
+| fatal stops | each worker's code; the smallest non-zero code wins everywhere (WRF's first stop). Every check of an MPI rank is a collective by default (every rank stops at the check). `CPPWRF_FATAL_DEFER=1` (GPU builds, opt-in): a rank reads its checks inside a time step without a collective each and takes, at the step's end, the first raised check over the ranks and its smallest code: the same code, at the step's end, after the rank ran the rest of the step on the columns it rejected |
 
 The maxima, the fatal codes, the per-row reductions and the owner's value reach every worker in one `MPI_Allgather`
 (each value behind the header that names the collective, checked on arrival); every worker then combines them in

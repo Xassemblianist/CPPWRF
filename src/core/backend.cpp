@@ -122,11 +122,14 @@ struct Poll {
 // it is read: the first raised check of the step (its number, its code) is kept, and the step's end takes the first
 // over the workers in one collective (check number, then the smallest code there): every worker stops with the code
 // a collective per check would have given, at the step's end (no output is written inside a step).
-// CPPWRF_FATAL_DEFER=0: a collective per check (for an A/B in one binary).
+// Off unless CPPWRF_FATAL_DEFER=1: a rank that raised a stop runs the rest of its step on the columns it rejected
+// (dynamics, microphysics), whose loops WRF never runs on such state; the default is a collective per check, which
+// stops every rank at the check. Never with CPPWRF_NOAH_DUMP (its dump reads the columns the check guards).
 bool deferred_ranks() {
   static const bool on = [] {
     const char* e = std::getenv("CPPWRF_FATAL_DEFER");
-    return !(e && *e == '0');
+    const char* nd = std::getenv("CPPWRF_NOAH_DUMP");
+    return e && *e == '1' && !(nd && *nd);
   }();
   return on && tile::hooks.first_code && !tile::hooks.multi;
 }
@@ -221,6 +224,7 @@ struct Graphs {
         if (const cudaError_t le = cudaGraphLaunch(e, stream()); le != cudaSuccess) {
           (void)cudaGetLastError();
           flush();  // the previous segment's raised flag is the stop reported, as when it was read before
+          stop_kept();  // (an MPI rank that deferred it: the stop it kept, this rank's own)
           ck(le, "cudaGraphLaunch");
         }
         launched = true;
@@ -267,6 +271,7 @@ struct Graphs {
     ev_pending = false;
     if (se != gpuSuccess && !(pend_done >= 0 && done[pend_done] == 1)) {  // the checked work did not end
       pend.clear();
+      stop_kept();  // a stop an MPI rank kept from an earlier segment comes first
       ck(se, "gpuEventSynchronize");
     }
     int code = 0, idx = -1;
@@ -276,15 +281,26 @@ struct Graphs {
           code = *p.slot;
           idx = p.idx;
         }
-        p.reset();
+        if (se == gpuSuccess) p.reset();  // (after a device error the run stops: a reset would fail before it)
       }
     pend.clear();
     if (code != 0) {
       // an MPI rank inside its step: kept for the step's end (StepScope::end), the others run the step on with it
-      if (in_step && deferred_ranks() && se == gpuSuccess) keep_first(idx, code);
+      if (in_step && deferred_ranks()) keep_first(idx, code);
       else fatal_stop(code);
     }
+    if (se != gpuSuccess) stop_kept();
     ck(se, "gpuEventSynchronize");  // an error of later work: after the checked segment's own stop
+  }
+  // An MPI rank with deferred checks that cannot reach the step's end (a device error): the first stop it kept is
+  // reported (its own: the other ranks are not at a collective), before the device error, as one process does
+  void stop_kept() {
+    if (first_code != 0) {
+      const int c = first_code;
+      first_idx = -1;
+      first_code = 0;
+      fatal_stop(c);
+    }
   }
   void abort() {  // an exception inside the step
 #if defined(CPPWRF_USE_CUDA)
@@ -347,12 +363,14 @@ StepScope::~StepScope() {
 }
 void StepScope::end() {
   Graphs& gs = graphs();
-  open_ = false;
   if (gs.n_chk > 0 && deferred_ranks()) {
-    // the step's checks all read (the last segment waited for), then the first raised one over the workers: the
-    // smallest check number, then the smallest code raised there (two collectives only when one was raised)
+    // the step's checks all read, then the first raised one over the workers: the smallest check number, then the
+    // smallest code raised there (two collectives only when one was raised). segment_point reads the checks of the
+    // segments before the last; the last one is waited for only when it has checks of its own (else the device runs
+    // it while the host goes on, as without checks). An exception here: the destructor's abort (open_ still set).
     gs.segment_point();
-    gs.flush();
+    if (!gs.pend.empty()) gs.flush();
+    open_ = false;
     gs.in_step = false;
     const int idx = gs.first_idx, mine = gs.first_code;
     gs.n_chk = 0;
@@ -365,6 +383,7 @@ void StepScope::end() {
     }
     return;
   }
+  open_ = false;
   gs.in_step = false;
   gs.segment_point();
 }
