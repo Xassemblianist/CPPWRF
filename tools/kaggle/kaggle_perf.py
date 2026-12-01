@@ -113,7 +113,7 @@ MEASURES = {
           "a diagnostic run per build and layout family; CPPWRF_HALO_STATS of 1x2. Open MPI 4.1.6 without CUDA "
           "support: the halo goes through pinned host buffers.",
     "M10": "Fewer halo rounds and fatal-check collectives per step (MGPU4): the same binary with the old rounds "
-           "(CPPWRF_HALO_MERGE=0 CPPWRF_FATAL_DEFER=0) against the new ones, in plain, 1x2 and 2x1, FP64 and FP32 "
+           "(CPPWRF_HALO_MERGE=0 CPPWRF_FATAL_DEFER=0) against the new ones (=1, =0; 1x2 also with =1, =1), in plain, 1x2 and 2x1, FP64 and FP32 "
            "identity, on P4, M, L and D0, history off; CPPWRF_HALO_STATS of 1x2 old and new (exchanges and "
            "collectives per step).",
     "M8": "Node and binary probe (no model run): nvidia-smi topo (PHB expected), P2P access, pinned H2D / D2H and "
@@ -212,16 +212,22 @@ def plan_runs(blocks, builds, reps, single_cases=("P1", "P4", "P8", "MORR", "D0"
                      ("M9", "plain", "1x2", "wall"), ("M9", "plain", "2x1", "wall")]
                 p.group("big", ["M9"], case, f"big/{case}/{build}", v, d, reps_c, comparisons=c)
     if "ab" in blocks:
+        # every switch set explicitly (an exported value never turns a variant into another); "defer": the new rounds
+        # with the deferred fatal checks of MPI ranks (opt-in), 1x2 only
         old = {"CPPWRF_HALO_MERGE": "0", "CPPWRF_FATAL_DEFER": "0"}
+        new = {"CPPWRF_HALO_MERGE": "1", "CPPWRF_FATAL_DEFER": "0"}
+        dfr = {"CPPWRF_HALO_MERGE": "1", "CPPWRF_FATAL_DEFER": "1"}
         for case in ("P4", "M", "L", "D0"):
             for build in builds:
                 if build not in ("dp", "id"):
                     continue
                 v = [(f"{lay} {tag}", build, lay, env, ()) for lay in ("plain", "1x2", "2x1")
-                     for tag, env in (("old", old), ("new", {}))]
+                     for tag, env in (("old", old), ("new", new))]
+                v.append(("1x2 defer", build, "1x2", dfr, ()))
                 d = [("1x2 old halo-stats", build, "1x2", dict(HALO, **old), ()),
-                     ("1x2 new halo-stats", build, "1x2", HALO, ())]
+                     ("1x2 new halo-stats", build, "1x2", dict(HALO, **new), ())]
                 c = [("M10", f"{lay} old", f"{lay} new", "step_s") for lay in ("plain", "1x2", "2x1")]
+                c.append(("M10", "1x2 new", "1x2 defer", "step_s"))
                 c += [("M10", f"plain {t}", f"{lay} {t}", "step_s") for t in ("old", "new") for lay in ("1x2", "2x1")]
                 p.group("ab", ["M10"], case, f"ab/{case}/{build}", v, d, min(reps, 2), comparisons=c)
     if "single" in blocks:

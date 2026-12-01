@@ -124,7 +124,7 @@ class PlanTest(unittest.TestCase):
         self.assertEqual({r["group"] for r in runs},
                          {f"ab/{c}/{b}" for c in ("P4", "M", "L", "D0") for b in ("dp", "id")})
         timed = [r for r in runs if r["group"] == "ab/P4/id" and r["kind"] == "timed"]
-        self.assertEqual(len(timed), 12)
+        self.assertEqual(len(timed), 14)
         old = [r for r in timed if r["variant"].endswith(" old")]
         self.assertEqual(len(old), 6)
         for r in old:
@@ -132,7 +132,11 @@ class PlanTest(unittest.TestCase):
             self.assertEqual(r["env"]["CPPWRF_FATAL_DEFER"], "0")
         for r in timed:
             if r["variant"].endswith(" new"):
-                self.assertNotIn("CPPWRF_HALO_MERGE", r["env"])
+                self.assertEqual(r["env"]["CPPWRF_HALO_MERGE"], "1")
+                self.assertEqual(r["env"]["CPPWRF_FATAL_DEFER"], "0")
+            if r["variant"] == "1x2 defer":
+                self.assertEqual(r["env"]["CPPWRF_FATAL_DEFER"], "1")
+        self.assertEqual(len([r for r in timed if r["variant"] == "1x2 defer"]), 2)
         diag = [r for r in runs if r["group"] == "ab/M/dp" and r["kind"] == "diag"]
         self.assertEqual({r["variant"] for r in diag}, {"1x2 old halo-stats", "1x2 new halo-stats"})
         self.assertIn(("M10", "ab/L/dp", "1x2 old", "1x2 new"),
