@@ -115,7 +115,21 @@ int graphs_mode() {  // 0 off, 1 on, 2 on with the counts at exit
 struct Poll {
   int* slot;
   void (*reset)();
+  int idx;  // the check's number in the step (a decomposed run: the same on every worker)
 };
+// An MPI rank (a decomposed run with one worker per process, tile::hooks.first_code without hooks.multi): the checks
+// of a step are read like a one-process run's, without a collective each. A raised flag does not stop the rank where
+// it is read: the first raised check of the step (its number, its code) is kept, and the step's end takes the first
+// over the workers in one collective (check number, then the smallest code there): every worker stops with the code
+// a collective per check would have given, at the step's end (no output is written inside a step).
+// CPPWRF_FATAL_DEFER=0: a collective per check (for an A/B in one binary).
+bool deferred_ranks() {
+  static const bool on = [] {
+    const char* e = std::getenv("CPPWRF_FATAL_DEFER");
+    return !(e && *e == '0');
+  }();
+  return on && tile::hooks.first_code && !tile::hooks.multi;
+}
 constexpr int kSlots = 256;  // fatal checks per segment
 struct Graphs {
   bool in_step = false, capturing = false;
@@ -134,6 +148,16 @@ struct Graphs {
   const int* done_one = nullptr;  // device, 1
   int pend_done = -1;             // the marker of the checks in pend (-1: none)
   std::vector<Poll> cur, pend;  // checks of the open segment; of the launched, unchecked ones
+  int n_chk = 0;                          // checks of this step (deferred_ranks)
+  int first_idx = -1, first_code = 0;     // the first raised check of this step and its code (deferred_ranks)
+  void keep_first(int idx, int code) {
+    if (first_idx < 0 || idx < first_idx) {
+      first_idx = idx;
+      first_code = code;
+    } else if (idx == first_idx && code < first_code) {
+      first_code = code;
+    }
+  }
   gpuEvent_t ev = nullptr;
   bool ev_pending = false;
   gpuEvent_t mark = nullptr;  // host_mark's marker
@@ -215,7 +239,7 @@ struct Graphs {
       cur.swap(next);  // the read checks' vector (empty) keeps its storage
       pend_done = -1;
       if (!pend.empty()) {  // the bank of these checks (its previous marker was read: that segment was waited for)
-        if (!done_one) {  // a segment with checks: not in a decomposed run (its checks are read at once)
+        if (!done_one) {  // a segment with checks (tiles read theirs at once)
           int* d = nullptr;
           const int one = 1;
           ck(gpuMalloc(reinterpret_cast<void**>(&d), sizeof(int)), "gpuMalloc");
@@ -245,14 +269,21 @@ struct Graphs {
       pend.clear();
       ck(se, "gpuEventSynchronize");
     }
-    int code = 0;
+    int code = 0, idx = -1;
     for (const Poll& p : pend)
       if (*p.slot != 0) {
-        if (code == 0) code = *p.slot;
+        if (code == 0) {
+          code = *p.slot;
+          idx = p.idx;
+        }
         p.reset();
       }
     pend.clear();
-    if (code != 0) fatal_stop(code);
+    if (code != 0) {
+      // an MPI rank inside its step: kept for the step's end (StepScope::end), the others run the step on with it
+      if (in_step && deferred_ranks() && se == gpuSuccess) keep_first(idx, code);
+      else fatal_stop(code);
+    }
     ck(se, "gpuEventSynchronize");  // an error of later work: after the checked segment's own stop
   }
   void abort() {  // an exception inside the step
@@ -267,6 +298,9 @@ struct Graphs {
 #endif
     cur.clear();
     in_step = false;
+    n_chk = 0;
+    first_idx = -1;
+    first_code = 0;
   }
 };
 // one per host thread, never destroyed at exit (device memory may be freed by static objects then); an ensemble
@@ -302,6 +336,9 @@ StepScope::StepScope(const void* key) {
   gs.in_step = true;
   gs.key = key;
   gs.seg = 0;
+  gs.n_chk = 0;
+  gs.first_idx = -1;
+  gs.first_code = 0;
   open_ = true;
   if (graphs_mode() != 0) gs.begin_capture();
 }
@@ -311,6 +348,23 @@ StepScope::~StepScope() {
 void StepScope::end() {
   Graphs& gs = graphs();
   open_ = false;
+  if (gs.n_chk > 0 && deferred_ranks()) {
+    // the step's checks all read (the last segment waited for), then the first raised one over the workers: the
+    // smallest check number, then the smallest code raised there (two collectives only when one was raised)
+    gs.segment_point();
+    gs.flush();
+    gs.in_step = false;
+    const int idx = gs.first_idx, mine = gs.first_code;
+    gs.n_chk = 0;
+    gs.first_idx = -1;
+    gs.first_code = 0;
+    const int first = tile::hooks.first_code(idx < 0 ? 0 : idx + 1);
+    if (first != 0) {
+      const int code = tile::hooks.first_code(idx + 1 == first ? mine : 0);
+      if (code != 0) fatal_stop(code);
+    }
+    return;
+  }
   gs.in_step = false;
   gs.segment_point();
 }
@@ -318,11 +372,17 @@ void StepScope::end() {
 namespace detail {
 int* fatal_poll_slot(void (*reset)()) {
   Graphs& gs = graphs();
-  // a decomposed run reads its flags at once: the smallest code over the workers (tile::hooks.first_code) is a
-  // collective of every check
-  if (!gs.in_step || tile::hooks.first_code) return nullptr;
-  // a stop raised by host code (a kernel run on the host): the checks before this one come first, as before
-  if (int hc = __atomic_exchange_n(&fatal_code_host[fatal_slot], 0, __ATOMIC_RELAXED)) {
+  // tiles (several workers in one process) read their flags at once: the smallest code over the workers
+  // (tile::hooks.first_code) is a collective of every check. An MPI rank defers them to the step's end
+  // (deferred_ranks)
+  if (!gs.in_step || (tile::hooks.first_code && !deferred_ranks())) return nullptr;
+  const int idx = gs.n_chk;
+  if (deferred_ranks()) {
+    ++gs.n_chk;
+    // a stop raised by host code: read by this check (as fatal_check reads it), kept with this check's number
+    if (int hc = __atomic_exchange_n(&fatal_code_host[fatal_slot], 0, __ATOMIC_RELAXED)) gs.keep_first(idx, hc);
+  } else if (int hc = __atomic_exchange_n(&fatal_code_host[fatal_slot], 0, __ATOMIC_RELAXED)) {
+    // a stop raised by host code (a kernel run on the host): the checks before this one come first, as before
     sync_begin();
     gs.flush();
     fatal_stop(hc);
@@ -330,7 +390,7 @@ int* fatal_poll_slot(void (*reset)()) {
   if (gs.cur.size() >= std::size_t(kSlots)) throw std::runtime_error("fatal_check: too many checks in one step");
   int* slot = gs.slots + gs.bank * kSlots + int(gs.cur.size());
   *slot = 0;  // a copy that fails (fatal_check throws) leaves no earlier value to be read
-  gs.cur.push_back({slot, reset});
+  gs.cur.push_back({slot, reset, idx});
   return slot;
 }
 void fatal_flush() { graphs().flush(); }
@@ -355,6 +415,9 @@ void discard_pending_checks() noexcept {
   gs.cur.clear();
   gs.pend_done = -1;
   gs.in_step = false;
+  gs.n_chk = 0;
+  gs.first_idx = -1;
+  gs.first_code = 0;
 }
 
 void release_thread_device() noexcept {
