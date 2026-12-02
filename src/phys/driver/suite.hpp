@@ -577,6 +577,8 @@ class PhysicsSuite : public dyn::ColumnPhysics {
   cu_kf::KFTables<real>* d_kf_tables_ = nullptr;                 // device copy, uploaded once
   cu_bmj::BmjTables<real>* d_bmj_tables_ = nullptr;              // BMJINIT's tables, device copy
   mynnsfc::PsiTables* d_mynn_psi_ = nullptr;                     // MYNN psi_init tables, device copy
+  double* d_noah_rc_tab_ = nullptr;  // decomposed Noah RC carry: the (patch column, row) table on the device
+  std::size_t noah_rc_tab_n_ = 0;
   // Noah driver scratch (inputs/outputs of SFLX per point)
   Field2 n_lwdn, n_soldn, n_solnet, n_sfcprs, n_prcp, n_sfctmp, n_th2, n_q2, n_q2sat, n_dqsdt2, n_ffrozp,
       n_shdfac, n_shmin, n_shmax, n_albbrd, n_snoalb1, n_tbot, n_z0brd, n_emissi, n_embrd, n_cmc, n_t1,

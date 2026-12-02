@@ -1332,6 +1332,7 @@ PhysicsSuite::~PhysicsSuite() {
   if (d_kf_tables_) dev_free(d_kf_tables_);
   if (d_bmj_tables_) dev_free(d_bmj_tables_);
   if (d_mynn_psi_) dev_free(d_mynn_psi_);
+  if (d_noah_rc_tab_) dev_free(d_noah_rc_tab_);
 }
 
 PhysicsSuite::TopoFields::TopoFields(const Grid& g)

@@ -150,6 +150,68 @@ struct KNoahRs {
   }
 };
 
+// A decomposed run (MPI ranks or thread tiles), CPPWRF_NOAH_RC_DEV (default on): the host walk below on the device.
+// KNoahRowTab (one thread per own row): the worker's entry (tx, j) of the table, last SFLX column of its columns
+// (-1: none) and its RC as a double (0 when none), as the host loop computes it; only these 2 values per row travel
+// to the host for tile::max_each. KNoahRsTab: rs per own point from rc and the merged table, the host loop's
+// operations in its order (the point's row to the west in its columns, the patches to the west, then the rows below
+// with each row's easternmost patch first); only copies, no arithmetic.
+struct KNoahRowTab {
+  CI2 active;
+  C2 rc;
+  double* tab;
+  int i0, i1, tx, ny;
+  CPPWRF_HD void operator()(int, int j) const {
+    int last = -1;
+    for (int i = i0; i < i1; ++i)
+      if (active(i, j) == 1) last = i;
+    const std::size_t e = 2 * (std::size_t(tx) * std::size_t(ny) + std::size_t(j));
+    tab[e] = double(last);
+    tab[e + 1] = last >= 0 ? double(rc(last, j)) : 0.0;
+  }
+};
+struct KNoahRsTab {
+  C2 rc;
+  CI2 active, ice;
+  V2 rs;
+  const double* tab;
+  int i0, j0, tx, px, ny;
+  CPPWRF_HD double last_of(int t, int j) const { return tab[2 * (std::size_t(t) * std::size_t(ny) + std::size_t(j))]; }
+  CPPWRF_HD double rc_of(int t, int j) const { return tab[2 * (std::size_t(t) * std::size_t(ny) + std::size_t(j)) + 1]; }
+  CPPWRF_HD void operator()(int i, int j) const {
+    if (active(i, j) == 1) {
+      rs(i, j) = rc(i, j);
+    } else if (ice(i, j) == -1) {
+      real last = real(0.);
+      bool found = false;
+      for (int ii = i - 1; ii >= i0 && !found; --ii)
+        if (active(ii, j) == 1) {
+          last = rc(ii, j);
+          found = true;
+        }
+      for (int t = tx - 1; t >= 0 && !found; --t)
+        if (last_of(t, j) >= 0) {
+          last = real(rc_of(t, j));
+          found = true;
+        }
+      for (int jj = j - 1; jj >= j0 && !found; --jj)
+        for (int t = px - 1; t >= 0 && !found; --t)
+          if (last_of(t, jj) >= 0) {
+            last = real(rc_of(t, jj));
+            found = true;
+          }
+      rs(i, j) = last;
+    }
+  }
+};
+static bool noah_rc_dev_on() {
+  static const bool on = [] {
+    const char* e = std::getenv("CPPWRF_NOAH_RC_DEV");
+    return !(e && *e == '0');
+  }();
+  return on;
+}
+
 struct KCopy2 {
   V2 dst;
   C2 src;
@@ -1841,6 +1903,32 @@ void PhysicsSuite::surface_driver(const dyn::State& s, const dyn::BaseState& b) 
         column_for_whole(Range2D{0, 1, cols.j0, cols.j1}, KNoahRcLast{n_active.cview(), n_rclast.view(), cols.i0, cols.i1});
         column_for(cols, KNoahRs{n_rc.cview(), n_active.cview(), n_ice.cview(), n_rclast.cview(), rs.view(), cols.i0,
                                  cols.j0});
+      } else if (noah_rc_dev_on() && !tile::checking()) {
+        // A decomposed run on the device (KNoahRowTab, KNoahRsTab): the table of the host path below, built from
+        // this worker's rows on the device; only its entries (2 doubles per own row) go to the host, the merged
+        // table (2 px ny doubles) comes back. A CPPWRF_TILE_CHECK run keeps the host path (its launch count).
+        const tile::PatchBox ob = tile::own_box(g_);
+        const int px = tile::patches_x(), tx = tile::id() % px, ny = g_.ny;
+        const int ilo = CPPWRF_STD_MAX(ob.i0, cols.i0), ihi = CPPWRF_STD_MIN(ob.i1, cols.i1);
+        const int jlo = CPPWRF_STD_MAX(ob.j0, cols.j0), jhi = CPPWRF_STD_MIN(ob.j1, cols.j1);
+        const std::size_t n = 2 * std::size_t(px) * std::size_t(ny);
+        if (noah_rc_tab_n_ != n) {
+          if (d_noah_rc_tab_) dev_free(d_noah_rc_tab_);
+          d_noah_rc_tab_ = static_cast<double*>(dev_alloc(n * sizeof(double)));
+          noah_rc_tab_n_ = n;
+        }
+        const double none = -std::numeric_limits<double>::infinity();
+        std::vector<double> tab(n, none);
+        if (jlo < jhi) {
+          column_for_whole(Range2D{0, 1, jlo, jhi},
+                           KNoahRowTab{n_active.cview(), n_rc.cview(), d_noah_rc_tab_, ilo, ihi, tx, ny});
+          const std::size_t e0 = 2 * (std::size_t(tx) * std::size_t(ny) + std::size_t(jlo));
+          copy_to_host(tab.data() + e0, d_noah_rc_tab_ + e0, 2 * std::size_t(jhi - jlo) * sizeof(double));
+        }
+        tile::max_each(tab.data(), tab.size());
+        copy_to_dev(d_noah_rc_tab_, tab.data(), n * sizeof(double));
+        column_for(cols, KNoahRsTab{n_rc.cview(), n_active.cview(), n_ice.cview(), rs.view(), d_noah_rc_tab_, ilo,
+                                    cols.j0, tx, px, ny});
       } else {
         // A decomposed run: the same copies on the host. Per row and column of patches, the last SFLX point of the
         // worker's columns and its RC go to every worker; a land-ice point takes the last SFLX point before it in
