@@ -228,3 +228,6 @@ v17fp32lu_data.tar
 # reference, and the inputs of the large domain L (359 x 269 x 44, timed only; feat/MGPU3)
 mgpu3_bench_data.tar
 # not here: the slow cases' data (gcp_run.sh --slow --data ...,long_data.tar,long72_data.tar,long72n3_data.tar)
+# Moving nests with WRF's CONUS and tropical suites and their input files (MNC, MNT; one-rank WRF dmpar r8d8 built
+# with preset moves; tests/verify/refs/movephys_refs.txt)
+movephys_data.tar

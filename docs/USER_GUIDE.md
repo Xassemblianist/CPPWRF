@@ -521,13 +521,16 @@ Registry "d" field, WRF's `med_interp_domain`), `start_domain` runs on the moved
 the new points) and the time levels are copied, as `med_nest_move`; the output's `I_PARENT_START` / `J_PARENT_START`
 follow the move. Supported: a nest of domain 1 without nests of its own and without siblings, `parent_grid_ratio` up
 to 3, at least 5 parent cells (plus 5 beyond the nest) from domain 1's edges, the moving nest with the column physics
-(a surface layer, land surface, PBL or cumulus scheme) of mp_physics 0 / 6, cu_physics 0 / 1, bl_pbl_physics 0 / 1,
-sf_sfclay_physics 0 / 1, sf_surface_physics 0 / 2, ra_lw / ra_sw_physics 0 / 4, without urban physics,
-fractional_seaice, sst_update, tmn_update, usemonalb, gwd_opt, the terrain options and grid_fdda (the translator and
-the model check these before the first step), in a run without tiles or MPI ranks, without the adaptive time step
-and not resumed from a restart file, on the CPU and the GPU. The suite cases MV1 (four moves, 3 parent steps and 1 h)
-and MV2 (moves cancelled by the corral) are identical to WRF's dmpar runs (one MPI rank, preset moves) on both domains
-at tolerance 0 on the CPU and in CUDA FP64, MV1 also in CPU FP32 against WRF real\*4 ([STATUS.md](STATUS.md)).
+(a surface layer, land surface, PBL or cumulus scheme) of mp_physics 0 / 6 / 8, cu_physics 0 / 1 / 6 / 16,
+bl_pbl_physics 0 / 1 / 2, sf_sfclay_physics 0 / 1 / 2, sf_surface_physics 0 / 2, ra_lw / ra_sw_physics 0 / 4, without
+urban physics, fractional_seaice, sst_update, tmn_update, usemonalb, gwd_opt on the moving nest (domain 1's gwd_opt
+is fine), the terrain options and grid_fdda (the translator and the model check these before the first step), in a
+run without tiles or MPI ranks, without the adaptive time step and not resumed from a restart file, on the CPU and the
+GPU; Thompson, Tiedtke, New Tiedtke and MYJ / Eta on a moving nest in FP64 only (the FP32 build refuses them). The
+suite cases MV1 (four moves, 3 parent steps and 1 h) and MV2 (moves cancelled by the corral) are identical to WRF's
+dmpar runs (one MPI rank, preset moves) on both domains at tolerance 0 on the CPU and in CUDA FP64, MV1 also in CPU
+FP32 against WRF real\*4; MNC (WRF's CONUS suite with gwd_opt 1 on domain 1) and MNT (the tropical suite) with MV1's
+moves against WRF -r8 -fdefault-double-8 on the CPU and in CUDA FP64 ([STATUS.md](STATUS.md)).
 `time_to_move` with prescribed moves is rejected.
 
 **Vortex-following nests.** A wrf.exe built with vortex following (configure's nesting option 3,
