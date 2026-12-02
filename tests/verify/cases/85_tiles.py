@@ -61,6 +61,8 @@ _TILED = [
     ("ideal_quarter_ss_k2_fp64_cpu", "2x2"),
     ("ideal_squall2d_x_fp64_cpu", "3x1"),
     ("ideal_squall2d_y_fp64_cpu", "1x3"),
+    # symmetric boundaries (Parity::OddFace of muu, u at the faces) with a patch inside along x
+    ("ideal_quarter_ss_sym_fp64_cpu", "3x1"),
     ("real_p4_r8_fp64_cuda_1h", "2x2"),
     ("real_mynnx1_r8_fp64_cuda_1h", "2x1"),
     ("ideal_quarter_ss_k2_fp64_cuda", "2x2"),
@@ -104,8 +106,11 @@ CASES += [(f"{n}_wrst", c[1], c[2], list(c[3]) + sets, c[4], c[5], dict(c[6])) f
 # patch and as LAYOUT tiles with restart files every INTERVAL s, and CPPWRF's own restart_<step>.nc files
 # (HALO_<name>: the halo points beyond the domain's edges, gathered from the edge patches) and the wrfrst files of the
 # two runs must be identical, every variable, dimension and attribute. NAME_rst_tLAYOUT (NAME without _chain).
-# quarter_ss: the halo points of periodic directions (the wrap across the patches).
-_LAYOUT_RST = [("real_p4_r8_fp64_cpu_chain", "2x2", 180), ("ideal_quarter_ss_k2_fp64_cpu", "2x2", 120)]
+# quarter_ss: the halo points of periodic directions (the wrap across the patches). D0V, P8: RS at the land-ice
+# points (wrfrst only), Noah's RC carried from the last SFLX point across patches of the same row and of the rows
+# below (layouts with px, py >= 2).
+_LAYOUT_RST = [("real_p4_r8_fp64_cpu_chain", "2x2", 180), ("ideal_quarter_ss_k2_fp64_cpu", "2x2", 120),
+               ("real_d0v_r8_fp64_cpu", "3x2", 600), ("real_p8_r8_fp64_cpu_10min", "2x2", 300)]
 _RST_NAME = {n: f"{n.removesuffix('_chain')}_rst_t{lay}" for n, lay, _ in _LAYOUT_RST}
 CASES += [(_RST_NAME[n], c[1], c[2], [x for x in c[3] if not x.startswith("suite.chain=")]
            + [f"suite.layout_restart={lay},{iv:g}"], c[4], c[5], dict(c[6]))
