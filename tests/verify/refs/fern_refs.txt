@@ -1,0 +1,13 @@
+# WRF v4.8.0 reference runs of the Ferrier-Aligo microphysics on two-way nests and in real*4 (tests/verify/cases/59_fer.py),
+# for the cppwrf-data wrfref workflow (lines NAME BASE_RUN FLAVOR section.key=value ...; tools/gcp/wrf_ref_run.py),
+# with the prep script tests/verify/refs/fern_prep.sh. Data: suite_data.tar, n3_data.tar (run_N3h_r8), fp32id_data.tar
+# (run_P4_cpu_sp), fp32id4_data.tar (run_N3_cpu_sp); restart_refs none.
+# FEN3: N3 (d01 60 s, d02 20 s, feedback 1) with mp_physics 5 on both domains, 1 h, wrfrst at 30 min; FEN3R: the same
+# run resumed from its wrfrst at 30 min (run.segment: WRF's restart of a nested run initialises the nest last, so
+# fer_hires_init's CBFR is the nest's after the restart and the parent's in the uninterrupted run). FER1_r4: P4 with
+# mp_physics 5 in real*4 (run_P4_cpu_sp's real*4 inputs).
+FEN3_r8 base_FEN3 r8 physics.mp_physics=5,5 time_control.run_seconds=3600 time_control.history_interval_s=600,600 time_control.restart_interval=30
+FEN3R_r8 base_FEN3 r8 physics.mp_physics=5,5 time_control.run_seconds=3600 time_control.history_interval_s=600,600 time_control.restart_interval=30 run.segment=1800 run.steps=0
+FER1_r4 base_FER1R4 r4 physics.mp_physics=5 time_control.run_seconds=3600 time_control.history_interval_s=600 time_control.restart_interval=30
+FEN3_r4 base_FEN3R4 r4 physics.mp_physics=5,5 time_control.run_seconds=3600 time_control.history_interval_s=600,600 time_control.restart_interval=30
+FEN3R_r4 base_FEN3R4 r4 physics.mp_physics=5,5 time_control.run_seconds=3600 time_control.history_interval_s=600,600 time_control.restart_interval=30 run.segment=1800 run.steps=0

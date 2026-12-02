@@ -78,6 +78,12 @@ references. See [STATUS.md](STATUS.md) for FP64 and [FP32_ACCURACY.md](FP32_ACCU
 | `real_lkn3_fp32_cpu` | LKN3: N3 with the lake model on both domains | WRF real\*4 run_LKN3_r4/steps (3 parent steps, history every parent step) | 8 frames x 438 variables | identical |
 | `real_lkn3_fp32_cpu_1h` | LKN3 | WRF real\*4 run_LKN3_r4 (1 h) | 14 frames x 438 variables | identical |
 | `real_lkn3r_fp32_cpu_1h` | LKN3R: LKN3 restarted at 30 min from its own wrfrst files | WRF real\*4 run_LKN3_r4 (1 h, wrfrst at 30 min) | 14 frames x 438 variables, and the wrfrst files at 30 min | identical |
+| `real_fer1_fp32_cpu` | FER1: P4 with Ferrier-Aligo (mp_physics 5) | WRF real\*4 run_FER1_r4/steps | 4 frames | identical |
+| `real_fer1_fp32_cpu_1h` | FER1 | WRF real\*4 run_FER1_r4 (1 h) | 7 frames | identical |
+| `real_fer1_fp32_cpu_1h_rst` | FER1 restarted at 30 min from its own wrfrst file | WRF real\*4 run_FER1_r4 (1 h, wrfrst at 30 min) | 7 frames, and the wrfrst file | identical |
+| `real_fen3_fp32_cpu` | FEN3: N3 with Ferrier-Aligo on both domains | WRF real\*4 run_FEN3_r4/steps (3 parent steps, history every parent step) | 8 frames (both domains) | identical |
+| `real_fen3_fp32_cpu_1h` | FEN3 | WRF real\*4 run_FEN3_r4 (1 h) | 14 frames | identical |
+| `real_fen3r_fp32_cpu_1h` | FEN3R: FEN3 restarted at 30 min | WRF real\*4 run_FEN3R_r4 (WRF's run resumed from its wrfrst files at 30 min: the nest's restart sets CBFR from the nest's dt) | 14 frames, and the wrfrst files at 30 min | identical |
 | `real_lkn3m_fp32_cpu` | LKN3M: LKN3 with lake points of one domain only under the nest | WRF real\*4 run_LKN3M_r4/steps | 8 frames x 438 variables | identical |
 | `real_lkn3m_fp32_cpu_1h` | LKN3M | WRF real\*4 run_LKN3M_r4 (1 h) | 14 frames x 438 variables | identical |
 | `real_ucn3_fp32_cpu` | UCN3: N3 with the UCM on both domains | WRF real\*4 run_UCN3_r4/steps | 8 frames x 394 variables | identical |
@@ -284,8 +290,8 @@ C3 1.61 / 1.71, C4 3.32 / 3.80. The identity build is the default from 1.3.0.
   (mp_physics 28) with aerosol input fields or wif_input_opt 2, the MYNN options other than the defaults
   (MYNNX1 / MYNNX2, SPP), WDM6 with hail_opt 1, the other microphysics, cumulus, PBL, surface and radiation schemes,
   nests other than N1 / N3 / MON3 / MV1 / VX1 and the N3 physics variants above (more than two domains, vertical
-  refinement), restarts other than those of LINN3R / D6N3R / TAN3R / NMPN3R / RUCN3R / NSN3R / P3N3R / LKN3R / RUC4 / N18 /
-  P3MP / LK1 (the UCM has no restart); P3 with mp_physics 51 and NSSL with mp_physics 17 (column tests only). Each needs
+  refinement), restarts other than those of LINN3R / D6N3R / TAN3R / NMPN3R / RUCN3R / NSN3R / P3N3R / LKN3R / FEN3R / RUC4 / N18 /
+  P3MP / LK1 / FER1 (the UCM has no restart); P3 with mp_physics 51 and NSSL with mp_physics 17 (column tests only). Each needs
   the same work: its WRF real\*4 reference, the dumps, its vectorised loops, its REAL constants.
 - The lake model and the UCM in FP32: the cases above run at night (00-01 UTC, no shortwave on any lake or urban
   point) over unfrozen lakes without snow, with the Noah LSM and the UCM's URBPARM.TBL. The UCM's daytime shortwave

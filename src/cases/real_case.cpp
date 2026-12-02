@@ -235,13 +235,8 @@ void init_real_case(const io::Config& cfg, Model& m) {
       }
       if (cfg.get_int("real.num_land_cat") != n) mismatch("num_land_cat", cfg.get_int("real.num_land_cat"), n);
     }
-    // the Ferrier-Aligo microphysics is proven against WRF -r8 only (FER1, FERN): refused before the input checks
-    // (PhysicsCoupling refuses it too)
     if (cfg.get_int("phys.mp_physics", 0) == 7 && std::is_same_v<real, float>)
       throw std::runtime_error("the Goddard 4-ice microphysics (mp_physics=7) is supported in FP64 only (no real*4 "
-                               "reference)");
-    if (cfg.get_int("phys.mp_physics", 0) == 5 && std::is_same_v<real, float>)
-      throw std::runtime_error("the Ferrier-Aligo microphysics (mp_physics=5) is supported in FP64 only (no real*4 "
                                "reference)");
     const long lsm = cfg.get_int("phys.sf_surface_physics", 0), lsm_file = att("SF_SURFACE_PHYSICS", lsm);
     // the Pleim-Xiu LSM is proven against WRF -r8 only (PX1, PX1M): refused before the input checks (PhysicsSuite

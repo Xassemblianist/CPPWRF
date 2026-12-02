@@ -59,6 +59,11 @@ class PhysicsCoupling {
   bool p3() const { return p_.mp_physics == 50 || p_.mp_physics == 51; }
   bool nssl() const { return p_.mp_physics == 18; }
   bool fer() const { return p_.mp_physics == 5; }  // Ferrier-Aligo
+  // Ferrier-Aligo: fer_hires_init's CBFR is a module variable set from the DTPH of the domain it last ran for, which
+  // every domain then uses (FER_HIRES does not recompute it): the run driver passes that domain's dt
+  void set_fer_init_dt(double dt) {
+    if (fer()) fer_.c.cbfr = phys::fer::fer_cbfr(fer_.pi_e, real(dt));
+  }
   bool god() const { return p_.mp_physics == 7; }  // Goddard 4-ice
   bool hail() const { return nssl() || god(); }  // the schemes with HAILNC / HAILNCV
   // the schemes with snow and graupel accumulations (SNOWNC, GRAUPELNC) and SR: Lin, WSM3, WSM5, WSM6, Thompson,

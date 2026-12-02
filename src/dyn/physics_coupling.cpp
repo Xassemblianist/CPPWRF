@@ -361,21 +361,17 @@ PhysicsCoupling::PhysicsCoupling(const Grid& g, const PhysicsParams& p)
     phys::gsfcgce::gsfcgce_reserve<real>(mp_box(g), g.nz);
   }
   if (fer()) {  // Ferrier-Aligo: phy_init's fer_hires_init (also at a restart, which keeps the F_* of the restart file)
-    if constexpr (std::is_same_v<real, float>)
-      throw std::runtime_error("phys.mp_physics = 5 (Ferrier-Aligo) is supported in FP64 only (no real*4 reference)");
     check_limit("Ferrier-Aligo", "nz", g.nz, phys::fer::kMaxLevels);
     if (p_.do_radar_ref != 0)
       throw std::runtime_error("phys.do_radar_ref = 1 with mp_physics = 5 is not ported (WRF's microphysics_driver "
                                "computes no REFL_10CM for FER_MP_HIRES)");
-    if (p_.grid_id != 1)
-      throw std::runtime_error("phys.mp_physics = 5 (Ferrier-Aligo) on a nest is not supported (not proven against "
-                               "WRF)");
     f_ice_phy = Field3(g, Stagger::M, "f_ice_phy");
     f_rain_phy = Field3(g, Stagger::M, "f_rain_phy");
     f_rimef_phy = Field3(g, Stagger::M, "f_rimef_phy");
     f_rimef_phy.fill_host([](int, int, int) { return real(1.); });  // F_ICE_PHY, F_RAIN_PHY: 0
     // ETAMPNEW_DATA.expanded_rain of the run directory (REAL*4 or the _DBL file's REAL*8 records: the same values);
-    // DTPH = grid%dt (start_em's MPDT = 0)
+    // DTPH = grid%dt (start_em's MPDT = 0); on nests the run driver sets CBFR to the last initialised domain's
+    // (set_fer_init_dt)
     const std::string dir = p_.table_dir.empty() ? std::string(".") : p_.table_dir;
     fer_ = phys::fer::fer_init(dir + "/ETAMPNEW_DATA.expanded_rain", g.dt);
     fer_tab_ = Buffer(fer_.tab.size());

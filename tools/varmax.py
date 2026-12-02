@@ -1889,7 +1889,7 @@ def const_match(fn, var, val, pool, affinity=None, ctx=None, line_tag=None):
 
 
 # FP64-only code (the FP32 build refuses it: no real*4 reference): the real*4 oracle does not apply
-FP64_ONLY = ('phys/mp_gsfcgce/', 'phys/mp_fer/', 'phys/lsm_px/', 'cases/plz_diags.')
+FP64_ONLY = ('phys/mp_gsfcgce/', 'phys/lsm_px/', 'cases/plz_diags.')
 
 
 def const_compare(root, recs, dirs=None, threshold=0.5, flavor=None, affinity=None):

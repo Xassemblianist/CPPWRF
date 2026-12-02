@@ -931,9 +931,9 @@ class TestValidationAndWarnings(unittest.TestCase):
         self.assertIn("mp_physics = 50 (P3) is supported for real-data runs only", " ".join(t.errors))
 
     def test_ferrier_aligo(self):
-        # mp_physics = 5 (module_mp_fer_hires.F): moist qv, qc, qr, qi and the scalar qt (CWM), one domain, FP64 only
-        # (warning); 15 / 95, nests, the adaptive time step, do_radar_ref / nwp_diagnostics, RRTMG with icloud = 0 and
-        # the ideal cases are errors
+        # mp_physics = 5 (module_mp_fer_hires.F): moist qv, qc, qr, qi and the scalar qt (CWM), FP64 and FP32, one
+        # nest; 15 / 95, max_dom > 2, the adaptive time step, do_radar_ref / nwp_diagnostics, RRTMG with icloud = 0
+        # and the ideal cases are errors
         def tr(extra="", mp=5, case=real_case, tc="", dom="time_step = 60"):
             t = WrfTranslator(parse_namelist(case(f"""
             &time_control {tc} /
@@ -948,7 +948,7 @@ class TestValidationAndWarnings(unittest.TestCase):
         self.assertEqual(t.errors, [])
         self.assertEqual(g["moist"]["species"], "qv,qc,qr,qi,qt")
         self.assertEqual(g["phys"]["mp_physics"], 5)
-        self.assertTrue(any("mp_physics = 5" in x and "FP64 only" in x for x in t.warnings), t.warnings)
+        self.assertFalse(any("mp_physics = 5" in x for x in t.warnings), t.warnings)
         t, g = tr(", icloud = 0, ra_lw_physics = 1, ra_sw_physics = 1")  # icloud = 0 without RRTMG: no FER branch
         self.assertEqual(t.errors, [])
         for kw, msg in (({"mp": 15}, "mp_physics = 15"), ({"mp": 95}, "mp_physics = 95"),
@@ -966,7 +966,14 @@ class TestValidationAndWarnings(unittest.TestCase):
         t = WrfTranslator(parse_namelist(real_case(f"&time_control input_from_file = .true., .true. /\n{doms}"
                                                    "&physics mp_physics = 5, 5 /\n")))
         t.translate()
-        self.assertIn("mp_physics = 5 (Ferrier-Aligo) with nests", " ".join(t.errors))
+        self.assertNotIn("Ferrier-Aligo", " ".join(t.errors))
+        doms3 = ("&domains time_step = 60, max_dom = 3, e_we = 100, 61, 61, e_sn = 100, 61, 61, e_vert = 45, 45, 45,"
+                 " parent_id = 0, 1, 2, i_parent_start = 1, 30, 20, j_parent_start = 1, 30, 20,"
+                 " parent_grid_ratio = 1, 3, 3, parent_time_step_ratio = 1, 3, 3 /\n")
+        t = WrfTranslator(parse_namelist(real_case(f"&time_control input_from_file = .true., .true., .true. /\n"
+                                                   f"{doms3}&physics mp_physics = 5, 5, 5 /\n")))
+        t.translate()
+        self.assertIn("mp_physics = 5 (Ferrier-Aligo) with more than one nest", " ".join(t.errors))
         t = WrfTranslator(parse_namelist(complete("&time_control /\n&domains time_step = 6 /\n"
                                                    "&physics mp_physics = 5 /\n")), override_case="quarter_ss")
         t.translate()
