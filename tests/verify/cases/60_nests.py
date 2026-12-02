@@ -23,6 +23,7 @@ _RUCV = ("U", "W", "THM", "QV", "TSK", "HFX", "LH", "TSLB", "SMOIS", "SH2O")
 _UCN3 = ["real.dir=" + f"{WR}/run_UCN3_r8", "phys.table_dir=" + f"{WR}/run_UCN3_r8", "phys.sf_urban_physics=1"]
 _UCN3S = ["real.dir=" + f"{WR}/run_UCN3_r8/steps", "phys.table_dir=" + f"{WR}/run_UCN3_r8/steps",
           "phys.sf_urban_physics=1"]
+_UCN3R = ["real.dir=" + f"{WR}/run_UCN3R_r8", "phys.table_dir=" + f"{WR}/run_UCN3R_r8", "phys.sf_urban_physics=1"]
 _UCV = ("U", "W", "THM", "QV", "TSK", "HFX", "LH", "T2", "U10")
 _LK = ["phys.sf_lake_physics=1", "phys.use_lakedepth=0"]
 _LKN3 = ["real.dir=" + f"{WR}/run_LKN3_r8", "phys.table_dir=" + f"{WR}/run_LKN3_r8"] + _LK
@@ -206,13 +207,19 @@ CASES = [
      {d: f"{WR}/run_RUCN3_r8/wrfout_{d}_2026-10-12_00:00:00" for d in ("d01", "d02")}, 3600,
      {f"{d}.{x}": 0.0 for d in ("d01", "d02") for x in _RUCV}),
     # UCN3 = N3 with the single-layer UCM (sf_urban_physics 1, URBPARM.TBL) on both domains: the UCM state fed back
-    # (Registry), urban_var_init on the parent after the feedback; 3 parent steps / 1 h (restarts with the UCM are not
-    # ported). Reference WRF-4.8.0-r8 (wrfref, v17ucmn_data.tar run_UCN3_r8: the N3 inputs with SF_URBAN_PHYSICS = 1)
+    # (Registry), urban_var_init on the parent after the feedback; 3 parent steps / 1 h. Reference WRF-4.8.0-r8
+    # (wrfref, v17ucmn_data.tar run_UCN3_r8: the N3 inputs with SF_URBAN_PHYSICS = 1)
     ("real_ucn3_r8_fp64_cpu", "cpu_dp", "configs/real_n3_steps.ini", _UCN3S,
      {d: f"{WR}/run_UCN3_r8/steps/wrfout_{d}_2026-10-12_00:00:00" for d in ("d01", "d02")}, 180,
      {f"{d}.{x}": 0.0 for d in ("d01", "d02") for x in _UCV}),
     ("real_ucn3_r8_fp64_cpu_1h", "cpu_dp", "configs/real_n3.ini", _UCN3,
      {d: f"{WR}/run_UCN3_r8/wrfout_{d}_2026-10-12_00:00:00" for d in ("d01", "d02")}, 3600,
+     {f"{d}.{x}": 0.0 for d in ("d01", "d02") for x in _UCV}),
+    # UCN3R = UCN3 restarted at 30 min from its wrfrst files (both domains' against WRF's), against WRF's run of UCN3
+    # restarted there (wrfref tag ucmrst-20261202T1459Z, run.segment=1800 on run_UCN3_r8; ucmrst_data.tar): WRF's
+    # restart resets QC_URB2D and SH / LH / G / RN_URB2D on both domains (urban_var_init, restart = .true.)
+    ("real_ucn3r_r8_fp64_cpu_1h", "cpu_dp", "configs/real_n3.ini", _UCN3R + ["suite.restart_at=1800"],
+     {d: f"{WR}/run_UCN3R_r8/wrfout_{d}_2026-10-12_00:00:00" for d in ("d01", "d02")}, 3600,
      {f"{d}.{x}": 0.0 for d in ("d01", "d02") for x in _UCV}),
     # LKN3 / LKN3R = N3 with the CLM lake model (sf_lake_physics 1, use_lakedepth 0) on both domains (1715 / 68 lake
     # points, 8 parent ones under the nest): the lake state fed back (Registry), lakeini on the parent after the
@@ -333,7 +340,7 @@ STATUS = [
     ('TAN3 / TAN3R', 'N3 with the aerosol-aware Thompson (mp_physics 28) on both domains (nest aerosols from the parent, fed back); TAN3R restarted at 30 min', '3 parent steps, 1 h'),
     ('P3N3 / P3N3R / P3NCN3', 'N3 with P3 (mp_physics 50; P3NCN3: 51) on both domains (TH_OLD / QV_OLD fed back and smoothed); P3N3R restarted at 30 min', '3 parent steps, 1 h'),
     ('RUCN3 / RUCN3R', 'N3 with the RUC LSM (9 soil levels) on both domains, inputs from real.exe with RUC (RUCLSMINIT on the parent after the feedback); RUCN3R restarted at 30 min', '3 parent steps, 1 h'),
-    ('UCN3', 'N3 with the single-layer UCM (sf_urban_physics 1) on both domains (urban_var_init on the parent after the feedback)', '3 parent steps, 1 h'),
+    ('UCN3 / UCN3R', 'N3 with the single-layer UCM (sf_urban_physics 1) on both domains (urban_var_init on the parent after the feedback); UCN3R restarted at 30 min (WRF restarted there)', '3 parent steps, 1 h'),
     ('LKN3 / LKN3R', 'N3 with the CLM lake model (sf_lake_physics 1) on both domains (lakeini on the parent after the feedback); LKN3R restarted at 30 min', '3 parent steps, 1 h'),
     ('LKN3M', 'LKN3 with lake points of one domain only under the nest (the nest LAKEMASK changed at three points)', '3 parent steps, 1 h'),
     ('NSN3 / NSN3R', 'N3 with the NSSL 2-moment microphysics (mp_physics 18) on both domains; NSN3R restarted at 30 min', '3 parent steps, 1 h'),
@@ -380,6 +387,7 @@ DATA = {
     'real_rucn3r_r8_fp64_cpu_1h': 'v17rucn_data.tar',
     'real_ucn3_r8_fp64_cpu': 'v17ucmn_data.tar',
     'real_ucn3_r8_fp64_cpu_1h': 'v17ucmn_data.tar',
+    'real_ucn3r_r8_fp64_cpu_1h': 'ucmrst_data.tar',
     'real_lkn3_r8_fp64_cpu': 'v17lakn_data.tar',
     'real_lkn3_r8_fp64_cpu_1h': 'v17lakn_data.tar',
     'real_lkn3r_r8_fp64_cpu_1h': 'v17lakn_data.tar',
@@ -410,7 +418,7 @@ DATA = {
 
 # CUDA FP64 twins (tolerance 0) of the cases of v1.6.1 / v1.6.2 that had only cpu_dp ones: the same configuration,
 # reference and variables (cases.gpu_twin_gaps: wrf_suite.py --cuda-dp skipped them)
-_GPU_TWINS = ("nmpn3", "nmpn3r", "tan3", "tan3r", "p3n3", "p3n3r", "p3ncn3", "rucn3", "rucn3r", "ucn3", "lkn3", "lkn3r",
+_GPU_TWINS = ("nmpn3", "nmpn3r", "tan3", "tan3r", "p3n3", "p3n3r", "p3ncn3", "rucn3", "rucn3r", "ucn3", "ucn3r", "lkn3", "lkn3r",
               "lkn3m", "nsn3", "nsn3r", "d6n3", "d6n3r", "d5n3", "d6hn3", "d6cn3", "twn3", "twn3r", "tw2n3", "srn3",
               "srn3r", "tsn3", "tsn3r", "pl1", "pl2", "zl1", "zl2")
 _names = {c[0] for c in CASES}
@@ -432,6 +440,9 @@ _FP32S = ("rucn3", "rucn3r", "nsn3", "nsn3r", "p3n3", "p3n3r")
 # base_LKN3M's) and the UCM (UCN3: base_UCN3R4, run_N3_cpu_sp's inputs with SF_URBAN_PHYSICS = 1 and WRF 4.8.0's
 # URBPARM.TBL) on nests: tag v17fp32lu, data v17fp32lu_data.tar
 _FP32LU = ("lkn3", "lkn3r", "lkn3m", "ucn3")
+# the UCM restarted on nests (UCN3R: WRF real*4 restarted at 30 min, run.segment=1800 on run_UCN3_r4): tag ucmrst,
+# data ucmrst_data.tar
+_FP32UR = ("ucn3r",)
 
 
 def _r4(x):
@@ -446,7 +457,9 @@ def _r4(x):
 
 
 _fp32n = [(c[0].replace("_r8_fp64_cpu", "_fp32_cpu"), "cpu_sp", c[2], _r4(c[3]), _r4(c[4])) + tuple(c[5:])
-          for c in CASES if c[1] == "cpu_dp" and c[0].split("_")[1] in _FP32N + _FP32S + _FP32LU and "_r8_fp64_cpu" in c[0]]
+          for c in CASES if c[1] == "cpu_dp" and c[0].split("_")[1] in _FP32N + _FP32S + _FP32LU + _FP32UR
+          and "_r8_fp64_cpu" in c[0]]
 CASES += _fp32n
 DATA.update({c[0]: 'v17fp32s_data.tar' if c[0].split("_")[1] in _FP32S else
-             'v17fp32lu_data.tar' if c[0].split("_")[1] in _FP32LU else 'v17fp32n_data.tar' for c in _fp32n})
+             'v17fp32lu_data.tar' if c[0].split("_")[1] in _FP32LU else
+             'ucmrst_data.tar' if c[0].split("_")[1] in _FP32UR else 'v17fp32n_data.tar' for c in _fp32n})

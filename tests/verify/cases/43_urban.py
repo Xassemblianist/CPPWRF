@@ -3,8 +3,10 @@
 (sf_urban_physics = 1 with Noah, phys/module_sf_urban.F): U4 = P4 (WSM6, Kain-Fritsch, RRTMG, YSU, Noah) with the
 UCM on URBPARM.TBL, U4L = U4 with use_wudapt_lcz = 1 (URBPARM_LCZ.TBL), each against its WRF v4.8.0 real*8 run
 (wrfref workflow of Xassemblianist/cppwrf-data, tag b14-urban: run_P4_r8's inputs with the wrfinput attribute
-SF_URBAN_PHYSICS = 1 and WRF 4.8.0's URBPARM tables, directory base_U4; U4 also writes wrfrst at 30 min, which no
-case reads yet: restarts with the UCM are not ported).
+SF_URBAN_PHYSICS = 1 and WRF 4.8.0's URBPARM tables, directory base_U4; U4 also writes wrfrst at 30 min). U4R = U4
+restarted at 30 min from its wrfrst files, against WRF's run of U4 restarted there (wrfref tag ucmrst, run.segment=1800:
+WRF's restart sets QC_URB2D to 0.01 and SH / LH / G / RN_URB2D to 0, so the uninterrupted run is not its reference),
+in FP64 and FP32; U4 resumed from CPPWRF's own restart file at 30 min continues the uninterrupted run.
 
 CASES: see tests/verify/cases/__init__.py."""
 from cases.common import WR  # noqa: F401
@@ -43,7 +45,7 @@ DATA = {c[0]: 'suite_data.tar,port_b14_data.tar' for c in CASES}
 
 # U4 in FP32 against WRF real*4 (wrfref flavor r4, tag v17fp32lu; data v17fp32lu_data.tar: run_U4_r4 from
 # run_P4_cpu_sp's real*4 inputs with the wrfinput attribute SF_URBAN_PHYSICS = 1 and WRF 4.8.0's URBPARM.TBL,
-# base_U4R4): 3 steps (history every step) and 1 h (restarts with the UCM are not ported); each also a cuda_sp_id case
+# base_U4R4): 3 steps (history every step) and 1 h; each also a cuda_sp_id case
 _R4 = f"{WR}/run_U4_r4"
 _FP32 = [
     ("real_p4u_fp32_cpu", "cpu_sp", "configs/real_p4u_r8.ini", ["real.dir=" + f"{_R4}/steps"],
@@ -53,3 +55,34 @@ _FP32 = [
 ]
 CASES += _FP32
 DATA.update({c[0]: 'v17fp32lu_data.tar' for c in _FP32})
+
+# U4R: U4 restarted at 30 min from its own wrfrst files (wrfrst at 30 min against WRF's), against WRF 4.8.0 run in two
+# parts, the second resumed from the first's wrfrst files at 30 min (wrfref tag ucmrst-20261202T1459Z, flavors r8 /
+# r4, tools/gcp/wrf_ref_run.py run.segment=1800 on run_U4_r8 / run_U4_r4; data ucmrst_data.tar): phy_init's
+# urban_var_init with restart = .true. resets QC_URB2D (0.01) and SH / LH / G / RN_URB2D (0), so WRF's resumed run
+# differs from its uninterrupted one. FP32: also a cuda_sp_id case
+_RST = [
+    ("real_p4ur_r8_fp64_cpu_1h", "cpu_dp", "configs/real_p4u_r8.ini",
+     [f"real.dir={WR}/run_U4R_r8"] + _1H + ["suite.restart_at=1800"], f"{WR}/run_U4R_r8/wrfout_d01_{_D}", 3600, _T),
+    ("real_p4ur_fp32_cpu_1h", "cpu_sp", "configs/real_p4u_r8.ini",
+     [f"real.dir={WR}/run_U4R_r4"] + _1H + ["suite.restart_at=1800"], f"{WR}/run_U4R_r4/wrfout_d01_{_D}", 3600, _T),
+]
+# U4 resumed at 30 min from CPPWRF's own restart file (the UCM state carried, no reset): the uninterrupted WRF run
+_NRST = [
+    ("real_p4u_r8_fp64_cpu_1h_nrst", "cpu_dp", "configs/real_p4u_r8.ini",
+     [f"real.dir={WR}/run_U4_r8"] + _1H + ["suite.restart_at=1800", "suite.native_restart"],
+     f"{WR}/run_U4_r8/wrfout_d01_{_D}", 3600, _T),
+    ("real_p4u_fp32_cpu_1h_nrst", "cpu_sp", "configs/real_p4u_r8.ini",
+     [f"real.dir={_R4}"] + _1H + ["suite.restart_at=1800", "suite.native_restart"], f"{_R4}/wrfout_d01_{_D}", 3600, _T),
+]
+# CUDA FP64 twins (tolerance 0)
+_RST_GPU = [(c[0].replace("_fp64_cpu", "_fp64_cuda"), "cuda_dp") + tuple(c[2:]) for c in _RST + _NRST
+            if c[1] == "cpu_dp"]
+CASES += _RST + _NRST + _RST_GPU
+DATA.update({c[0]: 'ucmrst_data.tar' for c in _RST + _RST_GPU if "_nrst" not in c[0]})
+DATA.update({c[0]: 'suite_data.tar,port_b14_data.tar' for c in _NRST + _RST_GPU if "_nrst" in c[0] and "_r8_" in c[0]})
+DATA.update({c[0]: 'v17fp32lu_data.tar' for c in _NRST if c[1] == "cpu_sp"})
+STATUS += [
+    ('U4R', 'U4 restarted at 30 min from its wrfrst files (WRF restarted there); U4 also resumed from CPPWRF\'s own '
+     'restart file', '1 h'),
+]

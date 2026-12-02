@@ -130,7 +130,18 @@ std::vector<std::string> wrf_names(const std::string& n) {
       {"sfc_ht_shad", "HGT_SHAD"}, {"sfc_topo_slope", "SLOPE"}, {"sfc_topo_slp_azi", "SLP_AZI"},
       {"sfc_var2d", "VAR"},  // VAR2D (Registry i012rhd)
       // grid%ch is in no stream (WRF restarts it at 0); a Noah-MP file's CH is CHXY
-      {"sfc_ch", "ch"}};
+      {"sfc_ch", "ch"},
+      // the UCM's state (Registry names TR_URB2D, ...: the restart stream's TR_URB, ...)
+      {"sfc_tr_urb2d", "TR_URB"}, {"sfc_tb_urb2d", "TB_URB"}, {"sfc_tg_urb2d", "TG_URB"}, {"sfc_tc_urb2d", "TC_URB"},
+      {"sfc_qc_urb2d", "QC_URB"}, {"sfc_uc_urb2d", "UC_URB"}, {"sfc_xxxr_urb2d", "XXXR_URB"},
+      {"sfc_xxxb_urb2d", "XXXB_URB"}, {"sfc_xxxg_urb2d", "XXXG_URB"}, {"sfc_xxxc_urb2d", "XXXC_URB"},
+      {"sfc_sh_urb2d", "SH_URB"}, {"sfc_lh_urb2d", "LH_URB"}, {"sfc_g_urb2d", "G_URB"}, {"sfc_rn_urb2d", "RN_URB"},
+      {"sfc_ts_urb2d", "TS_URB"}, {"sfc_flxhumr_urb2d", "FLXHUMR_URB"}, {"sfc_flxhumb_urb2d", "FLXHUMB_URB"},
+      {"sfc_flxhumg_urb2d", "FLXHUMG_URB"}, {"sfc_tgr_urb2d", "TGR_URB"}, {"sfc_tvg_urb2d", "TVG_URB"},
+      {"sfc_tt_urb2d", "TT_URB"}, {"sfc_trl_urb3d", "TRL_URB"}, {"sfc_tbl_urb3d", "TBL_URB"},
+      {"sfc_tgl_urb3d", "TGL_URB"}, {"sfc_tgrl_urb3d", "TGRL_URB"}, {"sfc_tvgl_urb3d", "TVGL_URB"},
+      {"sfc_smr_urb3d", "SMR_URB"}, {"sfc_smg_urb3d", "SMG_URB"}, {"sfc_utype_urb2d", "UTYPE_URB"},
+      {"sfc_hgt_urb2d", "BUILD_HEIGHT"}};
   auto r = renamed.find(n);
   if (r != renamed.end()) return {r->second};
   if (n.rfind("sfc_", 0) == 0) {
@@ -555,10 +566,11 @@ void DomainRunner::save_restart_file(const std::string& path, long step, double 
 }
 
 void DomainRunner::load_restart_file(const std::string& path) {
-  // the UCM's restart path (urban_var_init on a restart, grid%declin / hrang of the restart stream) is not ported
-  if (m_.suite && m_.suite->options().sf_urban_physics != 0)
-    throw std::runtime_error("restart with sf_urban_physics = " + std::to_string(m_.suite->options().sf_urban_physics) +
-                             " is not supported: " + path);
+  // the UCM (sf_urban_physics = 1) resumes from either file: its state is carried (PhysicsSuite::carried2 / 3 /
+  // int), a wrfrst file's then goes through urban_var_init's restart path (PhysicsSuite::restarted). Verified with
+  // URBPARM.TBL (suite cases U4R, UCN3R); with URBPARM_LCZ.TBL (use_wudapt_lcz = 1) it is not
+  if (m_.suite && m_.suite->options().sf_urban_physics != 0 && m_.suite->options().use_wudapt_lcz != 0)
+    throw std::runtime_error("restart with sf_urban_physics = 1 and use_wudapt_lcz = 1 is not supported: " + path);
   const Grid& g = m_.g;
   dyn::State& st = *m_.st;
   dyn::RK3* rk = m_.rk.get();
@@ -680,6 +692,9 @@ void DomainRunner::load_restart_file(const std::string& path) {
 
   struct TargetI { phys::driver::IntField2* f; size_t buf_idx; };
   std::vector<TargetI> targets_i;
+  // HGT_URB2D (Registry ir, BUILD_HEIGHT) of a wrfrst file into the UCM's scratch field: urban_var_init's restart
+  // path refuses NUDAPT morphology there as the initialisation does (PhysicsSuite::restarted)
+  if (wrf_file && m_.suite && m_.suite->urb_) reg_field2("sfc_hgt_urb2d", m_.suite->urb_->u10_urb);
   if (m_.suite) {
     for (auto& [name, f] : m_.suite->carried2()) reg_field2(name, *f);
     for (auto& [name, f] : m_.suite->carried3()) reg_field3(name, *f);
