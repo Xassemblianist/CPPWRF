@@ -1433,6 +1433,13 @@ void DomainRunner::keep_plz_start_state() {
   keep("THM", s.t_2, nx, ny, nz);
   keep("QVAPOR", s.q_2[std::size_t(s.P_QV)], nx, ny, nz);
   keep("PH", s.ph_2, nx, ny, nz + 1);
+#ifdef CPPWRF_HAVE_NETCDF
+  // a nest's history writer may exist already (the initial feedback builds it before start()): hand them over now
+  if (wrfout_) {
+    wrfout_->plz_start_state(std::move(plz_start_state_));
+    plz_start_state_.clear();
+  }
+#endif
 }
 
 void DomainRunner::after_solve(long n) {
