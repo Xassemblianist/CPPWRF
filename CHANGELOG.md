@@ -8,12 +8,12 @@ resumes across versions from WRF's wrfrst files.
 ## Unreleased
 
 ### Added
-- FP32 identity on nests of nests whose time step WRF real*4 iterates: WRF divides a nest's REAL grid%dt from its
+- FP32 identity on nests of nests whose time step WRF real\*4 iterates: WRF divides a nest's REAL grid%dt from its
   parent's REAL grid%dt (set_timekeeping.F) while its clock steps by the exact fraction, so with d01 dt 20 s and
   ratios 3, 3 d03's grid%dt is real(real(20 / 3) / 3), one ulp from real(20 / 9). The FP32 build now runs such a
   nest's model with WRF's grid%dt and keeps the exact step for the clock, alarms and step counts; it refused these
   nests before (unless `allow_unverified`). Suite case N3T20 (N3T with d01 dt 20 s: 3 d01 steps, 30 min, and N3T20R
-  restarted at 15 min, its wrfrst identical to WRF's) in CPU FP32 against WRF real*4 and in CPU FP64 against WRF -r8
+  restarted at 15 min, its wrfrst identical to WRF's) in CPU FP32 against WRF real\*4 and in CPU FP64 against WRF -r8
   (wrfref flavors r4 / r8; data fp32nb_data.tar), each also a CUDA FP32 identity or CUDA FP64 case. FP64 results and
   every other configuration are unchanged (the FP64 build already ran WRF -r8's iterated double dt).
 - Restarts with the single-layer UCM (sf_urban_physics = 1, URBPARM.TBL) on one domain and on two-way nests: the UCM
@@ -42,7 +42,7 @@ resumes across versions from WRF's wrfrst files.
   One domain, one process, the
   physics phy_init runs again for (mp_physics 0 / 6, cu_physics 0 / 1, bl_pbl_physics 0 / 1, sf_sfclay_physics 0 / 1,
   sf_surface_physics 0 / 2, RRTMG), FP64 only (the FP32 build refuses dfi.opt: its filtered state is not identical
-  to WRF real*4's; ctest fp32_guard). wrfrst carries WRF's DFI restart fields (the forward stage's accumulations,
+  to WRF real\*4's; ctest fp32_guard). wrfrst carries WRF's DFI restart fields (the forward stage's accumulations,
   the saved surface fields, DFI_RH; the DFI_Q* fields read back on a restart and written again). Suite cases DFI3,
   DFI2 (1 h, CPU and CUDA FP64 against WRF -r8) and DFI3R (restarted at 30 min); data dfi_data.tar.
 - bl_pbl_physics per domain: a nest's value is domain 1's or 0 (check_a_mundo), so a PBL parent runs LES nests
@@ -67,8 +67,8 @@ resumes across versions from WRF's wrfrst files.
   step) and in resumed single-domain runs at a multiple of the interval (wrfrst / restart files carry P_HYD /
   P_HYD_W). Suite cases PLZ, PLZR (restarted at 30 min), DGN3 / DGN3Z (N3 with nwp_diagnostics and p_lev_diags /
   also z_lev_diags on both domains).
-- FP32: p_lev_diags / z_lev_diags against WRF real*4 (PLZ FP32). nwp_diagnostics stays FP64 only (REFL_10CM /
-  REFD_MAX differ from WRF real*4 in the last bits).
+- FP32: p_lev_diags / z_lev_diags against WRF real\*4 (PLZ FP32). nwp_diagnostics stays FP64 only (REFL_10CM /
+  REFD_MAX differ from WRF real\*4 in the last bits).
 - Stochastic physics (&stoch, WRF 4.8.0's dyn_em/module_stoch.F) on a single real-data domain: SKEBS (skebs = 1,
   skebs_vertstruc 0 / 1), SPPT (sppt = 1), the random perturbation field (rand_perturb = 1) and the SPP patterns
   (spp = 1, spp_conv / spp_pbl / spp_lsm), with nens and the seeds, as WRF's real\*4 build computes them: the spectral
@@ -86,7 +86,7 @@ resumes across versions from WRF's wrfrst files.
 ### Fixed
 - A nest started from its own wrfinput file now blends and adjusts from the base state WRF's start_domain recomputes
   from the nest's terrain (mub, phb, pb, alb; mub_save of adjust_tempqv), not from the file's MUB, PHB, PB and ALB.
-  Both agree when real.exe ran in the model's precision; with other inputs (N3T20's real*8 inputs rounded to float for
+  Both agree when real.exe ran in the model's precision; with other inputs (N3T20's real\*8 inputs rounded to float for
   the FP32 build) the file's values put THM, QVAPOR and P of the parent off WRF's from t = 0 inside the nest's
   footprint.
 - The translator accepts the inactive `&dfi_control` keys of dfi_opt = 0 (and on a restart) and the inactive
