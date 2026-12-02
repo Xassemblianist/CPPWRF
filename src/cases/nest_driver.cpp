@@ -656,6 +656,16 @@ std::vector<NestDomainSpec> parse_nest_specs(const io::Config& root_cfg) {
       // clock keeps time.dt, Grid::clock_dt)
       wrf_dt[id - 1] = (sp.parent_id == 1 ? real(parent_dt) : wrf_dt[sp.parent_id - 1]) / real(sp.parent_time_step_ratio);
       if (wrf_dt[id - 1] != real(child_dt) && !root_cfg.get_bool("time.adaptive", false)) {
+        // not yet proven: the only such reference (N3T20) also has three FP32 domains, whose start differs from WRF
+        // real*4 with or without this dt (docs/FP32_IDENTITY.md)
+        if (!root_cfg.get_bool("cppwrf.allow_unverified", false))
+          throw std::runtime_error(sp.tag + ": WRF real*4's time step of this nest is its parent's REAL dt / "
+                                   "parent_time_step_ratio, not " + std::to_string(child_dt) + " s rounded to real; "
+                                   "unverified in FP32, set cppwrf.allow_unverified = true to run it anyway (or choose "
+                                   "time steps the parent's dt divides into a real*4 value, e.g. d01 dt a multiple of 9 "
+                                   "s for ratios 3, 3)");
+        std::fprintf(stderr, "cppwrf: warning: %s: FP32 nest with WRF real*4's iterated REAL time step (unverified), "
+                             "run because cppwrf.allow_unverified is set\n", sp.tag.c_str());
         std::ostringstream oss;
         oss.precision(17);
         oss << "time.dt_wrf=" << double(wrf_dt[id - 1]);

@@ -8,14 +8,14 @@ resumes across versions from WRF's wrfrst files.
 ## Unreleased
 
 ### Added
-- FP32 identity on nests of nests whose time step WRF real*4 iterates: WRF divides a nest's REAL grid%dt from its
-  parent's REAL grid%dt (set_timekeeping.F) while its clock steps by the exact fraction, so with d01 dt 20 s and
-  ratios 3, 3 d03's grid%dt is real(real(20 / 3) / 3), one ulp from real(20 / 9). The FP32 build now runs such a
-  nest's model with WRF's grid%dt and keeps the exact step for the clock, alarms and step counts; it refused these
-  nests before (unless `allow_unverified`). Suite case N3T20 (N3T with d01 dt 20 s: 3 d01 steps, 30 min, and N3T20R
-  restarted at 15 min, its wrfrst identical to WRF's) in CPU FP32 against WRF real*4 and in CPU FP64 against WRF -r8
-  (wrfref flavors r4 / r8; data fp32nb_data.tar), each also a CUDA FP32 identity or CUDA FP64 case. FP64 results and
-  every other configuration are unchanged (the FP64 build already ran WRF -r8's iterated double dt).
+- Nests of nests whose time step WRF real*4 iterates (WRF divides a nest's REAL grid%dt from its parent's REAL
+  grid%dt, set_timekeeping.F, while its clock steps by the exact fraction: with d01 dt 20 s and ratios 3, 3, d03's
+  grid%dt is real(real(20 / 3) / 3), one ulp from real(20 / 9)): the FP32 build runs such a nest's model with WRF's
+  grid%dt and keeps the exact step for the clock, alarms and step counts. Still refused without
+  `cppwrf.allow_unverified` (not yet identical: three FP32 domains differ from WRF real*4 at the start). Suite case
+  N3T20 (N3T with d01 dt 20 s: 3 d01 steps, 30 min, N3T20R restarted at 15 min) in CPU FP64 against WRF -r8 and CUDA
+  FP64 twins (data fp32nb_data.tar, with the WRF real*4 run for the FP32 work). FP64 results and every other
+  configuration are unchanged.
 
 ## 1.7.1 (2026-12-02)
 
