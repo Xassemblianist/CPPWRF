@@ -2386,6 +2386,34 @@ class TestWrfNamelistSemantics(unittest.TestCase):
             " gfdda_end_h = 6, 6 /\n"))
         self.assertTrue(any("with nests is not supported" in e for e in t.errors), t.errors)
 
+    def test_stoch(self):
+        # &stoch (module_stoch.F): the schemes of domain 1 and their parameters away from WRF's defaults to [stoch];
+        # spp sets the three SPP patterns in the model (check_a_mundo); nests and the adaptive time step are errors;
+        # the SKEBS-only bounds kminforc etc. and the noise variances are not used by WRF 4.8
+        single = self.NEST.replace("max_dom = 2", "max_dom = 1")
+        phys = self.FDDA_PHYS.replace("2*", "")
+        text = single + phys + ("&stoch skebs = 1, sppt = 1, rand_perturb = 1, spp = 1, nens = 3, skebs_vertstruc = 1,"
+                                " iseed_skebs = 5, tot_backscat_psi = 2.0e-5, gridpt_stddev_sppt = 0.5,"
+                                " kmaxforc = 10, zsigma2_eps = 0.1 /\n")
+        t, sec = self.translate(text)
+        self.assertEqual(t.errors, [])
+        st = sec["stoch"]
+        self.assertEqual((st["skebs"], st["sppt"], st["rand_perturb"], st["spp"]), (1, 1, 1, 1))
+        self.assertEqual((st["nens"], st["skebs_vertstruc"], st["iseed_skebs"], st["tot_backscat_psi"]),
+                         (3, 1, 5, 2.0e-5))
+        self.assertNotIn("gridpt_stddev_sppt", st)  # the default
+        self.assertTrue(any("FP32 build only" in n for n in t.notices), t.notices)
+        t, sec = self.translate(single + phys + "&stoch nens = 3, iseed_sppt = 7 /\n")  # no scheme: no effect
+        self.assertEqual(t.errors, [])
+        self.assertNotIn("stoch", sec)
+        t, _ = self.translate(self.NEST + self.FDDA_PHYS + "&stoch skebs = 1, 0 /\n")
+        self.assertTrue(any("with nests is not supported" in e for e in t.errors), t.errors)
+        t, _ = self.translate(single + "&stoch sppt = 1 /\n")
+        self.assertTrue(any("needs a real-data case with the physics suite" in e for e in t.errors), t.errors)
+        for k in ("multi_perturb = 1", "perturb_bdy = 1"):
+            t, _ = self.translate(single + phys + f"&stoch {k} /\n")
+            self.assertTrue(t.errors, k)
+
     def test_grid_fdda_errors(self):
         base = ("&fdda grid_fdda = 1, 1, gfdda_inname = 'wrffdda_d<domain>', gfdda_interval_m = 360, 360,"
                 " gfdda_end_h = 6, 6, guv = 0.0003, 0.0003 X /\n")

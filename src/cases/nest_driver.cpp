@@ -1224,6 +1224,9 @@ void med_nest_feedback(Model& parent, const Model& child, const NestDomainSpec& 
 }
 
 int run_nested(const io::Config& root_cfg, const std::string& out_dir) {
+  // &stoch: the patterns of domain 1 interpolated to the nests (Registry p2c) are not ported
+  if (wants_stoch(root_cfg))
+    throw std::runtime_error("stochastic physics (&stoch) with nests is not supported");
   // A decomposed run: a domain's launches are clipped to the worker's patch of that domain (tile::Use); tiles run
   // the host code one at a time (tile::Serial), released for the time steps.
   tile::Serial serial;

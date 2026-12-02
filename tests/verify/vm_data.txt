@@ -246,4 +246,7 @@ pblles_data.tar
 diagn_data.tar
 # DGN3 (N3 with nwp_diagnostics and p_lev_diags on both domains: WRF r8d8 run_DGN3P_r8d8; wrfref tag diagn2; feat/DIAGN)
 diagn2_data.tar
+# stochastic physics (&stoch): STK, STKV, STP, STR, SPP, STA, STAR (WRF real*4 on run_P4_cpu_sp's inputs: run_<CASE>_r4,
+# wrfref flavor r4, tags stoch1 / stoch2-20261202T2148Z); feat/STOCH
+stoch_data.tar
 # not here: the slow cases' data (gcp_run.sh --slow --data ...,long_data.tar,long72_data.tar,long72n3_data.tar)

@@ -234,6 +234,7 @@ list(APPEND CPPWRF_SOURCES
   ${CMAKE_SOURCE_DIR}/src/phys/mp_nssl/nssl.cpp
   ${CMAKE_SOURCE_DIR}/src/phys/mp_gsfcgce/gsfcgce.cpp
   ${CMAKE_SOURCE_DIR}/src/phys/mp_gsfcgce/gsfcgce_host.cpp
+  ${CMAKE_SOURCE_DIR}/src/phys/stoch/stoch.cpp
   ${CMAKE_SOURCE_DIR}/src/phys/mp_nssl/nssl_scheme.cpp)
 set_source_files_properties(
   ${CMAKE_SOURCE_DIR}/src/phys/mp_thompson/thompson.cpp
@@ -380,6 +381,7 @@ if(CPPWRF_ENABLE_CUDA)
     ${CMAKE_SOURCE_DIR}/src/phys/ra_rrtmg_common/cam_gases.cpp ${CMAKE_SOURCE_DIR}/src/phys/ra_rrtmg_common/cam_ozone.cpp
     ${CMAKE_SOURCE_DIR}/src/phys/ra_rrtm_lw/rrtm_lw.cpp ${CMAKE_SOURCE_DIR}/src/phys/ra_rrtm_lw/rrtm_lw_tables.cpp
     ${CMAKE_SOURCE_DIR}/src/phys/mp_gsfcgce/gsfcgce_host.cpp
+    ${CMAKE_SOURCE_DIR}/src/phys/stoch/stoch.cpp
     PROPERTIES LANGUAGE CXX)
   # RRTMG on the device: no FMA contraction (WRF's x86 arithmetic; table indices int(tblint*x + 0.5)
   # are discontinuous, so contracted products move them)
@@ -404,6 +406,7 @@ elseif(CPPWRF_ENABLE_HIP)
     ${CMAKE_SOURCE_DIR}/src/phys/ra_rrtm_lw/rrtm_lw.cpp ${CMAKE_SOURCE_DIR}/src/phys/ra_rrtm_lw/rrtm_lw_tables.cpp
     ${CMAKE_SOURCE_DIR}/src/core/glibc_mathf_host.cpp
     ${CMAKE_SOURCE_DIR}/src/phys/mp_gsfcgce/gsfcgce_host.cpp
+    ${CMAKE_SOURCE_DIR}/src/phys/stoch/stoch.cpp
     PROPERTIES LANGUAGE CXX)
   target_compile_definitions(cppwrf_core PUBLIC CPPWRF_USE_HIP)
   # With native enable_language(HIP), CMake handles device compilation/linking via CMAKE_HIP_ARCHITECTURES;

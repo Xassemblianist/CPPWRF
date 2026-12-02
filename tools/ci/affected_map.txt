@@ -102,6 +102,7 @@ src/phys/driver/surface_driver.*     core each:sf_sfclay_physics each:sf_surface
 src/phys/driver/landuse_tables.*     core each:sf_surface_physics
 src/phys/driver/noah_ice.hpp         core each:sf_surface_physics
 src/phys/fdda/**                     cases:^real_sn[45]
+src/phys/stoch/**                    cases:^(real|dropin)_st[a-z]*_|^real_spp_
 src/phys/driver/fdda_driver.*        core short:fdda.grid_fdda>=1
 src/phys/driver/**                   core
 src/phys/*                           core
@@ -112,6 +113,7 @@ src/cases/nest_driver.*              core short:domains.max_dom>=2
 src/cases/wrf_ideal.*                core cases:^ideal_
 src/cases/adapt_timestep.*           core time.adaptive=true
 src/cases/dfi*                       core dfi.opt>=1
+src/cases/stoch_setup.*              core cases:^(real|dropin)_st[a-z]*_|^real_spp_
 src/dyn/**                           core
 src/core/**                          core
 src/io/**                            core

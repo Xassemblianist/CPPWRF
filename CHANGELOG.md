@@ -69,6 +69,19 @@ resumes across versions from WRF's wrfrst files.
   also z_lev_diags on both domains).
 - FP32: p_lev_diags / z_lev_diags against WRF real*4 (PLZ FP32). nwp_diagnostics stays FP64 only (REFL_10CM /
   REFD_MAX differ from WRF real*4 in the last bits).
+- Stochastic physics (&stoch, WRF 4.8.0's dyn_em/module_stoch.F) on a single real-data domain: SKEBS (skebs = 1,
+  skebs_vertstruc 0 / 1), SPPT (sppt = 1), the random perturbation field (rand_perturb = 1) and the SPP patterns
+  (spp = 1, spp_conv / spp_pbl / spp_lsm), with nens and the seeds, as WRF's real\*4 build computes them: the spectral
+  AR(1) patterns with gfortran's random numbers (libgfortran's xoshiro256\*\*), FFTPACK5's complex backward transforms
+  (cfft1i / cfft1b, generated from WRF's FFTPACK5 by tools/fftpack5_to_cpp.py) and the tendency perturbations of
+  UPDATE_STOCH_TEN and perturb_physics_tend. The patterns, spectral coefficients and seeds are in wrfout and wrfrst as
+  WRF writes them, and a run resumes from WRF's wrfrst files. Unit test test_stoch against WRF's own module_stoch and
+  FFTPACK5 objects (tests/phys/stoch/oracle.F90); suite cases STK, STKV, STP, STR, SPP, STA, STAR (restart) and a
+  drop-in case in CPU FP32 against WRF real\*4 (each also a CUDA FP32 identity case; data stoch_data.tar). FP32 builds
+  only: WRF's -r8 build passes 8-byte REAL / 16-byte COMPLEX arrays to FFTPACK5's real(kind=4) routines, so it has
+  no valid patterns; the FP64 build refuses &stoch. Not ported: nests, tiles / MPI ranks, the adaptive time step,
+  multi_perturb, perturb_bdy, perturb_chem_bdy, and the SPP consumers (spp_pbl with MYNN or gwd_opt = 3, spp_lsm
+  with RUC are refused). The translator passes &stoch on.
 
 ### Fixed
 - A nest started from its own wrfinput file now blends and adjusts from the base state WRF's start_domain recomputes

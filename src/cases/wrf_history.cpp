@@ -10,6 +10,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <initializer_list>
 #include <filesystem>
 #include <set>
 #include <stdexcept>
@@ -262,6 +263,32 @@ WrfHistory::WrfHistory(const io::Config& cfg, const Model& m, std::string out_di
     for (const char* p : {"sf_sfclay_physics", "sf_surface_physics", "bl_pbl_physics", "cu_physics", "ra_lw_physics",
                           "ra_sw_physics"})
       c.set(p, "0");
+  }
+  if (m_.suite && m_.suite->stoch()) {  // &stoch (derive_config: skebs_on, ..., num_stoch_levels)
+    const phys::stoch::StochOptions& so = m_.suite->stoch()->options();
+    c.set("skebs", std::to_string(so.skebs)); c.set("sppt", std::to_string(so.sppt));
+    c.set("rand_perturb", std::to_string(so.rand_perturb)); c.set("spp_conv", std::to_string(so.spp_conv));
+    c.set("spp_pbl", std::to_string(so.spp_pbl)); c.set("spp_lsm", std::to_string(so.spp_lsm));
+    c.set("nens", std::to_string(so.nens));
+    // the global attributes of output_wrf.F (the namelist's values where namelist.input gives them)
+    for (const auto& [k, v] : std::initializer_list<std::pair<const char*, int>>{
+             {"skebs_vertstruc", so.skebs_vertstruc}, {"sppt_vertstruc", so.sppt_vertstruc},
+             {"rand_pert_vertstruc", so.rand_pert_vertstruc}, {"kminforct", so.kminforct}, {"lminforct", so.lminforct},
+             {"kmaxforct", so.kmaxforct}, {"lmaxforct", so.lmaxforct}, {"iseed_skebs", so.iseed_skebs},
+             {"iseed_sppt", so.iseed_sppt}, {"iseed_rand_pert", so.iseed_rand_pert}})
+      c.set(k, std::to_string(v));
+    for (const auto& [k, v] : std::initializer_list<std::pair<const char*, float>>{
+             {"tot_backscat_psi", so.tot_backscat_psi}, {"tot_backscat_t", so.tot_backscat_t},
+             {"rexponent_psi", so.rexponent_psi}, {"rexponent_t", so.rexponent_t}, {"ztau_psi", so.ztau_psi},
+             {"ztau_t", so.ztau_t}, {"gridpt_stddev_sppt", so.gridpt_stddev_sppt},
+             {"stddev_cutoff_sppt", so.stddev_cutoff_sppt}, {"lengthscale_sppt", so.lengthscale_sppt},
+             {"timescale_sppt", so.timescale_sppt}, {"gridpt_stddev_rand_pert", so.gridpt_stddev_rand_pert},
+             {"stddev_cutoff_rand_pert", so.stddev_cutoff_rand_pert},
+             {"lengthscale_rand_pert", so.lengthscale_rand_pert}, {"timescale_rand_pert", so.timescale_rand_pert}}) {
+      char b[32];
+      std::snprintf(b, sizeof b, "%.9g", double(v));  // round-trips the float
+      c.set(k, b);
+    }
   }
   wrf_io::derive_config(*wc_, std::max(1, wc_->integer("max_dom")), false);
   // iofields_filename (input_wrf / output_wrf: modify_io_masks) for the variables in use in this run; the model
@@ -530,6 +557,46 @@ bool WrfHistory::out_value(const wrf_io::OutVar& v, std::vector<double>& out) {
   return true;
 }
 
+namespace {
+// &stoch (src/phys/stoch): the pattern generator's fields of the history and restart streams. Its arrays are WRF's
+// (ims:ime, ..., jms:jme) over the staggered domain (i + ide * (k + nsl * j)); a variable's NetCDF extents take their
+// first points (west_east: ide - 1, bottom_top: kde - 1). ISEEDARR_*: the seeds (0 for a scheme that is off);
+// DID_STOCH: INITIALIZE_STOCH ran on domain 1.
+bool stoch_value(const phys::stoch::StochPhysics& sp, const std::string& name, const std::vector<std::size_t>& dims,
+                 std::vector<double>& out) {
+  const std::size_t ide = std::size_t(sp.ide()), nsl = std::size_t(sp.nsl());
+  if (name == "DID_STOCH") {
+    out.assign(1, 1.0);
+    return true;
+  }
+  if (name.rfind("ISEEDARR", 0) == 0) {
+    phys::stoch::Pattern* p = const_cast<phys::stoch::StochPhysics&>(sp).pattern_of_seed(name);
+    if (!p || dims.size() != 1 || dims[0] != p->seed.size()) return false;
+    out.resize(dims[0]);
+    for (std::size_t k = 0; k < dims[0]; ++k) out[k] = double(p->seed[k]);
+    return true;
+  }
+  const std::vector<float>* f = sp.field(name);
+  if (!f) return false;
+  if (name == "VERTAMPT" || name == "VERTAMPUV") {
+    if (dims.size() != 1 || dims[0] > f->size()) return false;
+    out.resize(dims[0]);
+    for (std::size_t k = 0; k < dims[0]; ++k) out[k] = double((*f)[k]);
+    return true;
+  }
+  const bool three = f->size() == ide * nsl * std::size_t(sp.jde());
+  if (three ? dims.size() != 3 : dims.size() != 2) return false;
+  const std::size_t nk = three ? dims[0] : 1, nj = dims[dims.size() - 2], ni = dims[dims.size() - 1];
+  if (ni > ide || nj > std::size_t(sp.jde()) || nk > (three ? nsl : 1)) return false;
+  out.resize(nk * nj * ni);
+  for (std::size_t k = 0; k < nk; ++k)
+    for (std::size_t j = 0; j < nj; ++j)
+      for (std::size_t i = 0; i < ni; ++i)
+        out[(k * nj + j) * ni + i] = double((*f)[i + ide * (three ? k + nsl * j : j)]);
+  return true;
+}
+}  // namespace
+
 bool WrfHistory::value(const std::string& name, const std::string& varname, const std::vector<std::size_t>& dims,
                        std::vector<double>& out) {
   run_queued_feedback();
@@ -538,6 +605,7 @@ bool WrfHistory::value(const std::string& name, const std::string& varname, cons
   std::size_t n = 1;
   for (std::size_t l : dims) n *= l;
   if (plz_value(name, n, out)) return true;
+  if (m_.suite && m_.suite->stoch() && stoch_value(*m_.suite->stoch(), name, dims, out)) return true;
   auto mass3 = [&](auto f) {  // (k, j, i) over dims
     out.resize(n);
     const std::size_t nk = dims[0], nj = dims[1], ni = dims[2];

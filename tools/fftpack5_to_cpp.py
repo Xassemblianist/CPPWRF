@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Translate the FFTPACK5 subset WRF's spectral nudging calls (external/fftpack/fftpack5: rfftmi / rfftmf / rfftmb and
-what they call) into C++, statement by statement, for src/phys/fdda/fftpack5_gen.hpp.
+"""Translate the FFTPACK5 subsets WRF's spectral nudging (external/fftpack/fftpack5: rfftmi / rfftmf / rfftmb and what
+they call) and stochastic physics (cfft1i / cfft1b and what they call) use into C++, statement by statement, for
+src/phys/fdda/fftpack5_gen.hpp.
 
     tools/fftpack5_to_cpp.py WRF/external/fftpack/fftpack5 > src/phys/fdda/fftpack5_gen.hpp
 
 The translation keeps every expression as written: the parentheses, the left-to-right order of the operators, the types
 of the operands (real(kind=4) float, real(kind=8) double, integer(kind=4) int) and Fortran's mixed-mode promotion
-(C++'s rules give the same). Literals without a kind (2.0E+00) are of the template type L: float in WRF's default build,
+(C++'s rules give the same). complex(kind=4) arrays are the address of their float pairs (passed on, never
+indexed); real(kind=4) parameters are their literal converted to float; scalar arguments a routine assigns (r4_factor's
+nf, r4_mcfti1's fnf) are references, except FFTPACK's error flag ier. Literals without a kind (2.0E+00) are of the template type L: float in WRF's default build,
 double in its -r8 build (gfortran -fdefault-real-8 makes them real(8) but leaves the explicit real(kind=4) arrays and
 variables alone); D literals are double. Intrinsics go to glibc's ports by the argument type (cos/sin/log: cosf/sinf/
 logf for float, cos/sin for double); atan(1.0) and sqrt(2.0) of a literal are folded as gfortran folds them (correctly
@@ -19,7 +22,10 @@ import re
 import sys
 
 FILES = ["xercon", "mrfti1", "rfftmi", "mradf2", "mradf3", "mradf4", "mradf5", "mradfg", "mrftf1", "rfftmf",
-         "mradb2", "mradb3", "mradb4", "mradb5", "mradbg", "mrftb1", "rfftmb"]
+         "mradb2", "mradb3", "mradb4", "mradb5", "mradbg", "mrftb1", "rfftmb",
+         # the complex backward transform of the stochastic physics (dyn_em/module_stoch.F: CFFT1I, CFFT1B)
+         "r4_factor", "r4_tables", "r4_mcfti1", "cfft1i", "c1f2kb", "c1f3kb", "c1f4kb", "c1f5kb", "c1fgkb", "c1fm1b",
+         "cfft1b"]
 
 
 def logical_lines(text):
@@ -41,24 +47,39 @@ def logical_lines(text):
     return out
 
 
-DECL = re.compile(r"^(integer|real|logical)\s*(\(\s*kind\s*=\s*(\d)\s*\))?\s+(.*)$")
+DECL = re.compile(r"^(integer|real|logical|complex)\s*(\(\s*kind\s*=\s*(\d)\s*\))?\s+(.*)$")
+# real ( kind = 4 ), parameter :: name = literal
+PARAM = re.compile(r"^real\s*\(\s*kind\s*=\s*([48])\s*\)\s*,\s*parameter\s*::\s*([a-z_][a-z0-9_]*)\s*=\s*(.*)$")
 
 
 class Unit:
     def __init__(self, name, kind, args, lines):
         self.name, self.kind, self.args, self.lines = name, kind, args, lines
         self.types, self.dims = {}, {}
+        self.params = {}  # name -> literal (named constants)
+        self.complex = set()  # complex(kind=4) arrays: float pairs, passed on only (never indexed)
         body = []
         for ln in lines:
+            m = PARAM.match(ln)
+            if m:
+                self.types[m.group(2)] = "double" if m.group(1) == "8" else "float"
+                self.params[m.group(2)] = m.group(3).strip()
+                continue
             m = DECL.match(ln)
             if m:
                 t, k = m.group(1), m.group(3)
-                if t == "real" and k not in ("4", "8"):
-                    sys.exit(f"real without an explicit kind in {name}: {ln}")
+                if t in ("real", "complex") and k not in ("4", "8"):
+                    sys.exit(f"{t} without an explicit kind in {name}: {ln}")
+                if t == "complex" and k != "4":
+                    sys.exit(f"complex(kind=8) not handled in {name}: {ln}")
                 ctype = {"integer": "int", "logical": "bool"}.get(t) or ("double" if k == "8" else "float")
                 for item in split_top(m.group(4)):
                     mm = re.match(r"^([a-z_][a-z0-9_]*)\s*(\((.*)\))?$", item.strip())
                     nm = mm.group(1)
+                    if t == "complex":
+                        if not mm.group(2):
+                            sys.exit(f"complex scalar not handled in {name}: {ln}")
+                        self.complex.add(nm)
                     self.types[nm] = ctype
                     if mm.group(2):
                         self.dims[nm] = [d.strip() for d in split_top(mm.group(3))]
@@ -67,6 +88,10 @@ class Unit:
                 continue
             body.append(ln)
         self.body = body
+        # scalar dummies the unit assigns: passed by reference (Fortran passes every argument by reference), except
+        # the error flag ier, which the callers check before (the lengths) and pass as a value
+        self.out = {a for a in args if a not in self.dims and a != "ier" and any(
+            re.match(rf"^{a}\s*=", ln) for ln in body)}
 
 
 def split_top(s):
@@ -136,6 +161,7 @@ class Translator:
         if re.search(r"\breal\s*\(", s):
             sys.exit(f"real() not handled: {s}")
         s = re.sub(r"\bmod\s*\(", "fmod_i(", s)
+        s = re.sub(r"\bmin\s*\(", "fmin_i(", s)
         s = re.sub(r"\bint\s*\(", "ftrunc_i(", s)
         s = re.sub(r"\bcos\s*\(", "fcos(", s)
         s = re.sub(r"\bsin\s*\(", "fsin(", s)
@@ -155,6 +181,8 @@ class Translator:
         if not m or m.group(1) not in u.dims:
             sys.exit(f"array argument not understood: {a} in {u.name}")
         if m.group(2):
+            if m.group(1) in u.complex:
+                sys.exit(f"element of a complex array passed in {u.name}: {a}")
             return f"&{m.group(1)}({self.expr(m.group(3), u)})"
         return f"{m.group(1)}_p"
 
@@ -227,8 +255,10 @@ class Translator:
             if a in u.dims:
                 params.append(f"{t}* {a}_p")
             else:
-                params.append(f"{t} {a}")
+                params.append(f"{t}{'&' if a in u.out else ''} {a}")
         for a, dims in u.dims.items():
+            if a in u.complex:  # passed on as the address of its float pairs, never indexed here
+                continue
             n = len(dims)
             idx = ", ".join(f"int i{k}" for k in range(n))
             # column-major, 1-based: offset = (i0-1) + d0*((i1-1) + d1*(...)); the last extent is free ('*')
@@ -242,7 +272,10 @@ class Translator:
             views.append(f"  auto {a} = [&]({idx}) -> {u.types[a]}& {{ return {ptr}[{off}]; }};")
         funcs = {n for n, o in self.units.items() if o.kind == "function"}
         locs = [f"  {t} {v}{' = 0' if t == 'int' else ''};" for v, t in u.types.items()
-                if v not in u.args and v not in u.dims and v != u.name and v not in funcs]
+                if v not in u.args and v not in u.dims and v != u.name and v not in funcs and v not in u.params]
+        # named constants: the literal in its kind (L: the build's default real), converted to the declared kind
+        locs = [f"  const {u.types[v]} {v} = static_cast<{u.types[v]}>({self.expr(lit, u)});"
+                for v, lit in u.params.items()] + locs
         ret = "bool" if u.kind == "function" else "void"
         head = [f"// {u.name}.F", "template <class L>", f"FFTPACK5_HD {ret} {u.name}({', '.join(params)}) {{"]
         pre = locs + views + (["  bool r_ = false;"] if u.kind == "function" else [])
@@ -264,7 +297,8 @@ def main():
     # declarations first (mutual calls)
     for name in FILES:
         u = units[name]
-        params = ", ".join((f"{u.types[a]}* {a}_p" if a in u.dims else f"{u.types[a]} {a}") for a in u.args)
+        params = ", ".join((f"{u.types[a]}* {a}_p" if a in u.dims else f"{u.types[a]}{'&' if a in u.out else ''} {a}")
+                           for a in u.args)
         print(f"template <class L> FFTPACK5_HD {'bool' if u.kind == 'function' else 'void'} {u.name}({params});")
     print("")
     for name in FILES:

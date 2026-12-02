@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
-// FFTPACK5 (WRF v4.8.0 external/fftpack/fftpack5), the subset of WRF's spectral nudging: rfftmi / rfftmf / rfftmb
+// FFTPACK5 (WRF v4.8.0 external/fftpack/fftpack5), the subsets of WRF's spectral nudging: rfftmi / rfftmf / rfftmb
 // (multiple real forward / backward transforms) with mrfti1, mrftf1 / mrftb1, mradf2..5 / mradb2..5, mradfg / mradbg,
-// xercon. The routines are fftpack5_gen.hpp, generated statement by statement by tools/fftpack5_to_cpp.py; this header
+// xercon; and of the stochastic physics (dyn_em/module_stoch.F): cfft1i / cfft1b (one complex backward transform)
+// with r4_mcfti1, r4_factor, r4_tables, c1fm1b, c1f2kb..c1f5kb, c1fgkb (complex arrays as their float pairs). The
+// routines are fftpack5_gen.hpp, generated statement by statement by tools/fftpack5_to_cpp.py; this header
 // gives them the intrinsics as gfortran compiles them in WRF (FFTPACK is built at -O0, so every operation is one IEEE
 // operation in the operands' type):
 //   - real(kind=4) arrays and variables are float in both WRF builds; literals without a kind (2.0E+00) are the
@@ -37,6 +39,7 @@ template <> FFTPACK5_HD float fold_sqrt2<float>() { return 0x1.6a09e6p+0f; }    
 template <> FFTPACK5_HD double fold_sqrt2<double>() { return 0x1.6a09e667f3bcdp+0; }   // sqrt(2.0E+00), double
 
 FFTPACK5_HD int fmod_i(int a, int b) { return a % b; }                            // Fortran MOD of integers
+FFTPACK5_HD int fmin_i(int a, int b) { return a < b ? a : b; }                    // Fortran MIN of integers
 FFTPACK5_HD int ftrunc_i(float x) { return static_cast<int>(x); }                 // INT: toward zero
 FFTPACK5_HD int ftrunc_i(double x) { return static_cast<int>(x); }
 // the iteration count of DO v = a, b, s, fixed when the loop starts

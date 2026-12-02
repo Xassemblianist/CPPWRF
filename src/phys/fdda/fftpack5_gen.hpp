@@ -22,6 +22,17 @@ template <class L> FFTPACK5_HD void mradb5(int m, int ido, int l1, float* cc_p, 
 template <class L> FFTPACK5_HD void mradbg(int m, int ido, int ip, int l1, int idl1, float* cc_p, float* c1_p, float* c2_p, int im1, int in1, float* ch_p, float* ch2_p, int im2, int in2, float* wa_p);
 template <class L> FFTPACK5_HD void mrftb1(int m, int im, int n, int in, float* c_p, float* ch_p, float* wa_p, float* fac_p);
 template <class L> FFTPACK5_HD void rfftmb(int lot, int jump, int n, int inc, float* r_p, int lenr, float* wsave_p, int lensav, float* work_p, int lenwrk, int ier);
+template <class L> FFTPACK5_HD void r4_factor(int n, int& nf, float* fac_p);
+template <class L> FFTPACK5_HD void r4_tables(int ido, int ip, float* wa_p);
+template <class L> FFTPACK5_HD void r4_mcfti1(int n, float* wa_p, float& fnf, float* fac_p);
+template <class L> FFTPACK5_HD void cfft1i(int n, float* wsave_p, int lensav, int ier);
+template <class L> FFTPACK5_HD void c1f2kb(int ido, int l1, int na, float* cc_p, int in1, float* ch_p, int in2, float* wa_p);
+template <class L> FFTPACK5_HD void c1f3kb(int ido, int l1, int na, float* cc_p, int in1, float* ch_p, int in2, float* wa_p);
+template <class L> FFTPACK5_HD void c1f4kb(int ido, int l1, int na, float* cc_p, int in1, float* ch_p, int in2, float* wa_p);
+template <class L> FFTPACK5_HD void c1f5kb(int ido, int l1, int na, float* cc_p, int in1, float* ch_p, int in2, float* wa_p);
+template <class L> FFTPACK5_HD void c1fgkb(int ido, int ip, int l1, int lid, int na, float* cc_p, float* cc1_p, int in1, float* ch_p, float* ch1_p, int in2, float* wa_p);
+template <class L> FFTPACK5_HD void c1fm1b(int n, int inc, float* c_p, float* ch_p, float* wa_p, float fnf, float* fac_p);
+template <class L> FFTPACK5_HD void cfft1b(int n, int inc, float* c_p, int lenc, float* wsave_p, int lensav, float* work_p, int lenwrk, int ier);
 
 // xercon.F
 template <class L>
@@ -1691,6 +1702,715 @@ FFTPACK5_HD void rfftmb(int lot, int jump, int n, int inc, float* r_p, int lenr,
     return;
   }
   mrftb1<L>(lot, jump, n, inc, r_p, work_p, wsave_p, &wsave(n+1));
+  return;
+}
+
+// r4_factor.F
+template <class L>
+FFTPACK5_HD void r4_factor(int n, int& nf, float* fac_p) {
+  int j = 0;
+  int nl = 0;
+  int nq = 0;
+  int nr = 0;
+  int ntry = 0;
+  auto fac = [&](int i0) -> float& { return fac_p[(i0 - 1)]; };
+  nl = static_cast<int>(n);
+  nf = static_cast<int>(0);
+  j = static_cast<int>(0);
+  while (1 < nl) {
+    j = static_cast<int>(j + 1);
+    if (j == 1) {
+      ntry = static_cast<int>(4);
+    } else if (j == 2) {
+      ntry = static_cast<int>(2);
+    } else if (j == 3) {
+      ntry = static_cast<int>(3);
+    } else if (j == 4) {
+      ntry = static_cast<int>(5);
+    } else {
+      ntry = static_cast<int>(ntry + 2);
+    }
+    for (;;) {
+      nq = static_cast<int>(nl / ntry);
+      nr = static_cast<int>(nl - ntry * nq);
+      if (nr != 0) {
+        break;
+      }
+      nf = static_cast<int>(nf + 1);
+      fac(nf) = static_cast<float>(float( ntry));
+      nl = static_cast<int>(nq);
+    }
+  }
+  return;
+}
+
+// r4_tables.F
+template <class L>
+FFTPACK5_HD void r4_tables(int ido, int ip, float* wa_p) {
+  float arg1;
+  float arg2;
+  float arg3;
+  float arg4;
+  float argz;
+  int i = 0;
+  int j = 0;
+  float tpi;
+  auto wa = [&](int i0, int i1, int i2) -> float& { return wa_p[(i0 - 1) + (ido) * ((i1 - 1) + (ip-1) * ((i2 - 1)))]; };
+  tpi = static_cast<float>(L(8.0e+00) *  fold_atan1<L>() );
+  argz = static_cast<float>(tpi / float( ip));
+  arg1 = static_cast<float>(tpi / float( ido * ip));
+  j = 2;
+  for (int t171_ = fortran_trips(2, ip, 1), j_s = (1); t171_ > 0; --t171_, j += j_s) {
+    arg2 = static_cast<float>(float( j - 1) * arg1);
+    i = 1;
+    for (int t172_ = fortran_trips(1, ido, 1), i_s = (1); t172_ > 0; --t172_, i += i_s) {
+      arg3 = static_cast<float>(float( i - 1) * arg2);
+      wa(i,j-1,1) = static_cast<float>(fcos( arg3 ));
+      wa(i,j-1,2) = static_cast<float>(fsin( arg3 ));
+    }
+    if (5 < ip) {
+      arg4 = static_cast<float>(float( j - 1) * argz);
+      wa(1,j-1,1) = static_cast<float>(fcos( arg4 ));
+      wa(1,j-1,2) = static_cast<float>(fsin( arg4 ));
+    }
+  }
+  return;
+}
+
+// r4_mcfti1.F
+template <class L>
+FFTPACK5_HD void r4_mcfti1(int n, float* wa_p, float& fnf, float* fac_p) {
+  int ido = 0;
+  int ip = 0;
+  int iw = 0;
+  int k1 = 0;
+  int l1 = 0;
+  int l2 = 0;
+  int nf = 0;
+  auto fac = [&](int i0) -> float& { return fac_p[(i0 - 1)]; };
+  auto wa = [&](int i0) -> float& { return wa_p[(i0 - 1)]; };
+  r4_factor<L>(n, nf, fac_p);
+  fnf = static_cast<float>(float( nf));
+  iw = static_cast<int>(1);
+  l1 = static_cast<int>(1);
+  k1 = 1;
+  for (int t173_ = fortran_trips(1, nf, 1), k1_s = (1); t173_ > 0; --t173_, k1 += k1_s) {
+    ip = static_cast<int>(ftrunc_i( fac(k1) ));
+    l2 = static_cast<int>(l1 * ip);
+    ido = static_cast<int>(n / l2);
+    r4_tables<L>(ido, ip, &wa(iw));
+    iw = static_cast<int>(iw + ( ip - 1 ) * ( ido + ido ));
+    l1 = static_cast<int>(l2);
+  }
+  return;
+}
+
+// cfft1i.F
+template <class L>
+FFTPACK5_HD void cfft1i(int n, float* wsave_p, int lensav, int ier) {
+  int iw1 = 0;
+  auto wsave = [&](int i0) -> float& { return wsave_p[(i0 - 1)]; };
+  ier = static_cast<int>(0);
+  if (lensav < 2 * n + ftrunc_i( flog( float( n) ) ) + 4) {
+    ier = static_cast<int>(2);
+    xerfft(3);  // 'cfft1i'
+    return;
+  }
+  if (n == 1) {
+    return;
+  }
+  iw1 = static_cast<int>(n + n + 1);
+  r4_mcfti1<L>(n, wsave_p, wsave(iw1), &wsave(iw1+1));
+  return;
+}
+
+// c1f2kb.F
+template <class L>
+FFTPACK5_HD void c1f2kb(int ido, int l1, int na, float* cc_p, int in1, float* ch_p, int in2, float* wa_p) {
+  float chold1;
+  float chold2;
+  int i = 0;
+  int k = 0;
+  float ti2;
+  float tr2;
+  auto cc = [&](int i0, int i1, int i2, int i3) -> float& { return cc_p[(i0 - 1) + (in1) * ((i1 - 1) + (l1) * ((i2 - 1) + (ido) * ((i3 - 1))))]; };
+  auto ch = [&](int i0, int i1, int i2, int i3) -> float& { return ch_p[(i0 - 1) + (in2) * ((i1 - 1) + (l1) * ((i2 - 1) + (2) * ((i3 - 1))))]; };
+  auto wa = [&](int i0, int i1, int i2) -> float& { return wa_p[(i0 - 1) + (ido) * ((i1 - 1) + (1) * ((i2 - 1)))]; };
+  if (1 < ido  ||  na == 1) {
+    k = 1;
+    for (int t174_ = fortran_trips(1, l1, 1), k_s = (1); t174_ > 0; --t174_, k += k_s) {
+      ch(1,k,1,1) = static_cast<float>(cc(1,k,1,1) + cc(1,k,1,2));
+      ch(1,k,2,1) = static_cast<float>(cc(1,k,1,1) - cc(1,k,1,2));
+      ch(2,k,1,1) = static_cast<float>(cc(2,k,1,1) + cc(2,k,1,2));
+      ch(2,k,2,1) = static_cast<float>(cc(2,k,1,1) - cc(2,k,1,2));
+    }
+    i = 2;
+    for (int t175_ = fortran_trips(2, ido, 1), i_s = (1); t175_ > 0; --t175_, i += i_s) {
+      k = 1;
+      for (int t176_ = fortran_trips(1, l1, 1), k_s = (1); t176_ > 0; --t176_, k += k_s) {
+        ch(1,k,1,i) = static_cast<float>(cc(1,k,i,1) + cc(1,k,i,2));
+        tr2 = static_cast<float>(cc(1,k,i,1) - cc(1,k,i,2));
+        ch(2,k,1,i) = static_cast<float>(cc(2,k,i,1) + cc(2,k,i,2));
+        ti2 = static_cast<float>(cc(2,k,i,1) - cc(2,k,i,2));
+        ch(2,k,2,i) = static_cast<float>(wa(i,1,1) * ti2 + wa(i,1,2) * tr2);
+        ch(1,k,2,i) = static_cast<float>(wa(i,1,1) * tr2 - wa(i,1,2) * ti2);
+      }
+    }
+  } else {
+    k = 1;
+    for (int t177_ = fortran_trips(1, l1, 1), k_s = (1); t177_ > 0; --t177_, k += k_s) {
+      chold1 = static_cast<float>(cc(1,k,1,1) + cc(1,k,1,2));
+      cc(1,k,1,2) = static_cast<float>(cc(1,k,1,1) - cc(1,k,1,2));
+      cc(1,k,1,1) = static_cast<float>(chold1);
+      chold2 = static_cast<float>(cc(2,k,1,1) + cc(2,k,1,2));
+      cc(2,k,1,2) = static_cast<float>(cc(2,k,1,1) - cc(2,k,1,2));
+      cc(2,k,1,1) = static_cast<float>(chold2);
+    }
+  }
+  return;
+}
+
+// c1f3kb.F
+template <class L>
+FFTPACK5_HD void c1f3kb(int ido, int l1, int na, float* cc_p, int in1, float* ch_p, int in2, float* wa_p) {
+  const float taui = static_cast<float>(L(0.866025403784439e+00));
+  const float taur = static_cast<float>(-L(0.5e+00));
+  float ci2;
+  float ci3;
+  float cr2;
+  float cr3;
+  float di2;
+  float di3;
+  float dr2;
+  float dr3;
+  int i = 0;
+  int k = 0;
+  float ti2;
+  float tr2;
+  auto cc = [&](int i0, int i1, int i2, int i3) -> float& { return cc_p[(i0 - 1) + (in1) * ((i1 - 1) + (l1) * ((i2 - 1) + (ido) * ((i3 - 1))))]; };
+  auto ch = [&](int i0, int i1, int i2, int i3) -> float& { return ch_p[(i0 - 1) + (in2) * ((i1 - 1) + (l1) * ((i2 - 1) + (3) * ((i3 - 1))))]; };
+  auto wa = [&](int i0, int i1, int i2) -> float& { return wa_p[(i0 - 1) + (ido) * ((i1 - 1) + (2) * ((i2 - 1)))]; };
+  if (1 < ido  ||  na == 1) {
+    k = 1;
+    for (int t178_ = fortran_trips(1, l1, 1), k_s = (1); t178_ > 0; --t178_, k += k_s) {
+      tr2 = static_cast<float>(cc(1,k,1,2)+cc(1,k,1,3));
+      cr2 = static_cast<float>(cc(1,k,1,1)+taur*tr2);
+      ch(1,k,1,1) = static_cast<float>(cc(1,k,1,1)+tr2);
+      ti2 = static_cast<float>(cc(2,k,1,2)+cc(2,k,1,3));
+      ci2 = static_cast<float>(cc(2,k,1,1)+taur*ti2);
+      ch(2,k,1,1) = static_cast<float>(cc(2,k,1,1)+ti2);
+      cr3 = static_cast<float>(taui*(cc(1,k,1,2)-cc(1,k,1,3)));
+      ci3 = static_cast<float>(taui*(cc(2,k,1,2)-cc(2,k,1,3)));
+      ch(1,k,2,1) = static_cast<float>(cr2 - ci3);
+      ch(1,k,3,1) = static_cast<float>(cr2 + ci3);
+      ch(2,k,2,1) = static_cast<float>(ci2 + cr3);
+      ch(2,k,3,1) = static_cast<float>(ci2 - cr3);
+    }
+    i = 2;
+    for (int t179_ = fortran_trips(2, ido, 1), i_s = (1); t179_ > 0; --t179_, i += i_s) {
+      k = 1;
+      for (int t180_ = fortran_trips(1, l1, 1), k_s = (1); t180_ > 0; --t180_, k += k_s) {
+        tr2 = static_cast<float>(cc(1,k,i,2)+cc(1,k,i,3));
+        cr2 = static_cast<float>(cc(1,k,i,1)+taur*tr2);
+        ch(1,k,1,i) = static_cast<float>(cc(1,k,i,1)+tr2);
+        ti2 = static_cast<float>(cc(2,k,i,2)+cc(2,k,i,3));
+        ci2 = static_cast<float>(cc(2,k,i,1)+taur*ti2);
+        ch(2,k,1,i) = static_cast<float>(cc(2,k,i,1)+ti2);
+        cr3 = static_cast<float>(taui*(cc(1,k,i,2)-cc(1,k,i,3)));
+        ci3 = static_cast<float>(taui*(cc(2,k,i,2)-cc(2,k,i,3)));
+        dr2 = static_cast<float>(cr2 - ci3);
+        dr3 = static_cast<float>(cr2 + ci3);
+        di2 = static_cast<float>(ci2 + cr3);
+        di3 = static_cast<float>(ci2 - cr3);
+        ch(2,k,2,i) = static_cast<float>(wa(i,1,1) * di2 + wa(i,1,2) * dr2);
+        ch(1,k,2,i) = static_cast<float>(wa(i,1,1) * dr2 - wa(i,1,2) * di2);
+        ch(2,k,3,i) = static_cast<float>(wa(i,2,1) * di3 + wa(i,2,2) * dr3);
+        ch(1,k,3,i) = static_cast<float>(wa(i,2,1) * dr3 - wa(i,2,2) * di3);
+      }
+    }
+  } else {
+    k = 1;
+    for (int t181_ = fortran_trips(1, l1, 1), k_s = (1); t181_ > 0; --t181_, k += k_s) {
+      tr2 = static_cast<float>(cc(1,k,1,2)+cc(1,k,1,3));
+      cr2 = static_cast<float>(cc(1,k,1,1)+taur*tr2);
+      cc(1,k,1,1) = static_cast<float>(cc(1,k,1,1)+tr2);
+      ti2 = static_cast<float>(cc(2,k,1,2)+cc(2,k,1,3));
+      ci2 = static_cast<float>(cc(2,k,1,1)+taur*ti2);
+      cc(2,k,1,1) = static_cast<float>(cc(2,k,1,1)+ti2);
+      cr3 = static_cast<float>(taui*(cc(1,k,1,2)-cc(1,k,1,3)));
+      ci3 = static_cast<float>(taui*(cc(2,k,1,2)-cc(2,k,1,3)));
+      cc(1,k,1,2) = static_cast<float>(cr2 - ci3);
+      cc(1,k,1,3) = static_cast<float>(cr2 + ci3);
+      cc(2,k,1,2) = static_cast<float>(ci2 + cr3);
+      cc(2,k,1,3) = static_cast<float>(ci2 - cr3);
+    }
+  }
+  return;
+}
+
+// c1f4kb.F
+template <class L>
+FFTPACK5_HD void c1f4kb(int ido, int l1, int na, float* cc_p, int in1, float* ch_p, int in2, float* wa_p) {
+  float ci2;
+  float ci3;
+  float ci4;
+  float cr2;
+  float cr3;
+  float cr4;
+  int i = 0;
+  int k = 0;
+  float ti1;
+  float ti2;
+  float ti3;
+  float ti4;
+  float tr1;
+  float tr2;
+  float tr3;
+  float tr4;
+  auto cc = [&](int i0, int i1, int i2, int i3) -> float& { return cc_p[(i0 - 1) + (in1) * ((i1 - 1) + (l1) * ((i2 - 1) + (ido) * ((i3 - 1))))]; };
+  auto ch = [&](int i0, int i1, int i2, int i3) -> float& { return ch_p[(i0 - 1) + (in2) * ((i1 - 1) + (l1) * ((i2 - 1) + (4) * ((i3 - 1))))]; };
+  auto wa = [&](int i0, int i1, int i2) -> float& { return wa_p[(i0 - 1) + (ido) * ((i1 - 1) + (3) * ((i2 - 1)))]; };
+  if (1 < ido  ||  na == 1) {
+    k = 1;
+    for (int t182_ = fortran_trips(1, l1, 1), k_s = (1); t182_ > 0; --t182_, k += k_s) {
+      ti1 = static_cast<float>(cc(2,k,1,1)-cc(2,k,1,3));
+      ti2 = static_cast<float>(cc(2,k,1,1)+cc(2,k,1,3));
+      tr4 = static_cast<float>(cc(2,k,1,4)-cc(2,k,1,2));
+      ti3 = static_cast<float>(cc(2,k,1,2)+cc(2,k,1,4));
+      tr1 = static_cast<float>(cc(1,k,1,1)-cc(1,k,1,3));
+      tr2 = static_cast<float>(cc(1,k,1,1)+cc(1,k,1,3));
+      ti4 = static_cast<float>(cc(1,k,1,2)-cc(1,k,1,4));
+      tr3 = static_cast<float>(cc(1,k,1,2)+cc(1,k,1,4));
+      ch(1,k,1,1) = static_cast<float>(tr2+tr3);
+      ch(1,k,3,1) = static_cast<float>(tr2-tr3);
+      ch(2,k,1,1) = static_cast<float>(ti2+ti3);
+      ch(2,k,3,1) = static_cast<float>(ti2-ti3);
+      ch(1,k,2,1) = static_cast<float>(tr1+tr4);
+      ch(1,k,4,1) = static_cast<float>(tr1-tr4);
+      ch(2,k,2,1) = static_cast<float>(ti1+ti4);
+      ch(2,k,4,1) = static_cast<float>(ti1-ti4);
+    }
+    i = 2;
+    for (int t183_ = fortran_trips(2, ido, 1), i_s = (1); t183_ > 0; --t183_, i += i_s) {
+      k = 1;
+      for (int t184_ = fortran_trips(1, l1, 1), k_s = (1); t184_ > 0; --t184_, k += k_s) {
+        ti1 = static_cast<float>(cc(2,k,i,1)-cc(2,k,i,3));
+        ti2 = static_cast<float>(cc(2,k,i,1)+cc(2,k,i,3));
+        ti3 = static_cast<float>(cc(2,k,i,2)+cc(2,k,i,4));
+        tr4 = static_cast<float>(cc(2,k,i,4)-cc(2,k,i,2));
+        tr1 = static_cast<float>(cc(1,k,i,1)-cc(1,k,i,3));
+        tr2 = static_cast<float>(cc(1,k,i,1)+cc(1,k,i,3));
+        ti4 = static_cast<float>(cc(1,k,i,2)-cc(1,k,i,4));
+        tr3 = static_cast<float>(cc(1,k,i,2)+cc(1,k,i,4));
+        ch(1,k,1,i) = static_cast<float>(tr2+tr3);
+        cr3 = static_cast<float>(tr2-tr3);
+        ch(2,k,1,i) = static_cast<float>(ti2+ti3);
+        ci3 = static_cast<float>(ti2-ti3);
+        cr2 = static_cast<float>(tr1+tr4);
+        cr4 = static_cast<float>(tr1-tr4);
+        ci2 = static_cast<float>(ti1+ti4);
+        ci4 = static_cast<float>(ti1-ti4);
+        ch(1,k,2,i) = static_cast<float>(wa(i,1,1)*cr2-wa(i,1,2)*ci2);
+        ch(2,k,2,i) = static_cast<float>(wa(i,1,1)*ci2+wa(i,1,2)*cr2);
+        ch(1,k,3,i) = static_cast<float>(wa(i,2,1)*cr3-wa(i,2,2)*ci3);
+        ch(2,k,3,i) = static_cast<float>(wa(i,2,1)*ci3+wa(i,2,2)*cr3);
+        ch(1,k,4,i) = static_cast<float>(wa(i,3,1)*cr4-wa(i,3,2)*ci4);
+        ch(2,k,4,i) = static_cast<float>(wa(i,3,1)*ci4+wa(i,3,2)*cr4);
+      }
+    }
+  } else {
+    k = 1;
+    for (int t185_ = fortran_trips(1, l1, 1), k_s = (1); t185_ > 0; --t185_, k += k_s) {
+      ti1 = static_cast<float>(cc(2,k,1,1)-cc(2,k,1,3));
+      ti2 = static_cast<float>(cc(2,k,1,1)+cc(2,k,1,3));
+      tr4 = static_cast<float>(cc(2,k,1,4)-cc(2,k,1,2));
+      ti3 = static_cast<float>(cc(2,k,1,2)+cc(2,k,1,4));
+      tr1 = static_cast<float>(cc(1,k,1,1)-cc(1,k,1,3));
+      tr2 = static_cast<float>(cc(1,k,1,1)+cc(1,k,1,3));
+      ti4 = static_cast<float>(cc(1,k,1,2)-cc(1,k,1,4));
+      tr3 = static_cast<float>(cc(1,k,1,2)+cc(1,k,1,4));
+      cc(1,k,1,1) = static_cast<float>(tr2+tr3);
+      cc(1,k,1,3) = static_cast<float>(tr2-tr3);
+      cc(2,k,1,1) = static_cast<float>(ti2+ti3);
+      cc(2,k,1,3) = static_cast<float>(ti2-ti3);
+      cc(1,k,1,2) = static_cast<float>(tr1+tr4);
+      cc(1,k,1,4) = static_cast<float>(tr1-tr4);
+      cc(2,k,1,2) = static_cast<float>(ti1+ti4);
+      cc(2,k,1,4) = static_cast<float>(ti1-ti4);
+    }
+  }
+  return;
+}
+
+// c1f5kb.F
+template <class L>
+FFTPACK5_HD void c1f5kb(int ido, int l1, int na, float* cc_p, int in1, float* ch_p, int in2, float* wa_p) {
+  const float ti11 = static_cast<float>(L(0.9510565162951536e+00));
+  const float ti12 = static_cast<float>(L(0.5877852522924731e+00));
+  const float tr11 = static_cast<float>(L(0.3090169943749474e+00));
+  const float tr12 = static_cast<float>(-L(0.8090169943749474e+00));
+  float chold1;
+  float chold2;
+  float ci2;
+  float ci3;
+  float ci4;
+  float ci5;
+  float cr2;
+  float cr3;
+  float cr4;
+  float cr5;
+  float di2;
+  float di3;
+  float di4;
+  float di5;
+  float dr2;
+  float dr3;
+  float dr4;
+  float dr5;
+  int i = 0;
+  int k = 0;
+  float ti2;
+  float ti3;
+  float ti4;
+  float ti5;
+  float tr2;
+  float tr3;
+  float tr4;
+  float tr5;
+  auto cc = [&](int i0, int i1, int i2, int i3) -> float& { return cc_p[(i0 - 1) + (in1) * ((i1 - 1) + (l1) * ((i2 - 1) + (ido) * ((i3 - 1))))]; };
+  auto ch = [&](int i0, int i1, int i2, int i3) -> float& { return ch_p[(i0 - 1) + (in2) * ((i1 - 1) + (l1) * ((i2 - 1) + (5) * ((i3 - 1))))]; };
+  auto wa = [&](int i0, int i1, int i2) -> float& { return wa_p[(i0 - 1) + (ido) * ((i1 - 1) + (4) * ((i2 - 1)))]; };
+  if (1 < ido  ||  na == 1) {
+    k = 1;
+    for (int t186_ = fortran_trips(1, l1, 1), k_s = (1); t186_ > 0; --t186_, k += k_s) {
+      ti5 = static_cast<float>(cc(2,k,1,2)-cc(2,k,1,5));
+      ti2 = static_cast<float>(cc(2,k,1,2)+cc(2,k,1,5));
+      ti4 = static_cast<float>(cc(2,k,1,3)-cc(2,k,1,4));
+      ti3 = static_cast<float>(cc(2,k,1,3)+cc(2,k,1,4));
+      tr5 = static_cast<float>(cc(1,k,1,2)-cc(1,k,1,5));
+      tr2 = static_cast<float>(cc(1,k,1,2)+cc(1,k,1,5));
+      tr4 = static_cast<float>(cc(1,k,1,3)-cc(1,k,1,4));
+      tr3 = static_cast<float>(cc(1,k,1,3)+cc(1,k,1,4));
+      ch(1,k,1,1) = static_cast<float>(cc(1,k,1,1)+tr2+tr3);
+      ch(2,k,1,1) = static_cast<float>(cc(2,k,1,1)+ti2+ti3);
+      cr2 = static_cast<float>(cc(1,k,1,1)+tr11*tr2+tr12*tr3);
+      ci2 = static_cast<float>(cc(2,k,1,1)+tr11*ti2+tr12*ti3);
+      cr3 = static_cast<float>(cc(1,k,1,1)+tr12*tr2+tr11*tr3);
+      ci3 = static_cast<float>(cc(2,k,1,1)+tr12*ti2+tr11*ti3);
+      cr5 = static_cast<float>(ti11*tr5+ti12*tr4);
+      ci5 = static_cast<float>(ti11*ti5+ti12*ti4);
+      cr4 = static_cast<float>(ti12*tr5-ti11*tr4);
+      ci4 = static_cast<float>(ti12*ti5-ti11*ti4);
+      ch(1,k,2,1) = static_cast<float>(cr2-ci5);
+      ch(1,k,5,1) = static_cast<float>(cr2+ci5);
+      ch(2,k,2,1) = static_cast<float>(ci2+cr5);
+      ch(2,k,3,1) = static_cast<float>(ci3+cr4);
+      ch(1,k,3,1) = static_cast<float>(cr3-ci4);
+      ch(1,k,4,1) = static_cast<float>(cr3+ci4);
+      ch(2,k,4,1) = static_cast<float>(ci3-cr4);
+      ch(2,k,5,1) = static_cast<float>(ci2-cr5);
+    }
+    i = 2;
+    for (int t187_ = fortran_trips(2, ido, 1), i_s = (1); t187_ > 0; --t187_, i += i_s) {
+      k = 1;
+      for (int t188_ = fortran_trips(1, l1, 1), k_s = (1); t188_ > 0; --t188_, k += k_s) {
+        ti5 = static_cast<float>(cc(2,k,i,2)-cc(2,k,i,5));
+        ti2 = static_cast<float>(cc(2,k,i,2)+cc(2,k,i,5));
+        ti4 = static_cast<float>(cc(2,k,i,3)-cc(2,k,i,4));
+        ti3 = static_cast<float>(cc(2,k,i,3)+cc(2,k,i,4));
+        tr5 = static_cast<float>(cc(1,k,i,2)-cc(1,k,i,5));
+        tr2 = static_cast<float>(cc(1,k,i,2)+cc(1,k,i,5));
+        tr4 = static_cast<float>(cc(1,k,i,3)-cc(1,k,i,4));
+        tr3 = static_cast<float>(cc(1,k,i,3)+cc(1,k,i,4));
+        ch(1,k,1,i) = static_cast<float>(cc(1,k,i,1)+tr2+tr3);
+        ch(2,k,1,i) = static_cast<float>(cc(2,k,i,1)+ti2+ti3);
+        cr2 = static_cast<float>(cc(1,k,i,1)+tr11*tr2+tr12*tr3);
+        ci2 = static_cast<float>(cc(2,k,i,1)+tr11*ti2+tr12*ti3);
+        cr3 = static_cast<float>(cc(1,k,i,1)+tr12*tr2+tr11*tr3);
+        ci3 = static_cast<float>(cc(2,k,i,1)+tr12*ti2+tr11*ti3);
+        cr5 = static_cast<float>(ti11*tr5+ti12*tr4);
+        ci5 = static_cast<float>(ti11*ti5+ti12*ti4);
+        cr4 = static_cast<float>(ti12*tr5-ti11*tr4);
+        ci4 = static_cast<float>(ti12*ti5-ti11*ti4);
+        dr3 = static_cast<float>(cr3-ci4);
+        dr4 = static_cast<float>(cr3+ci4);
+        di3 = static_cast<float>(ci3+cr4);
+        di4 = static_cast<float>(ci3-cr4);
+        dr5 = static_cast<float>(cr2+ci5);
+        dr2 = static_cast<float>(cr2-ci5);
+        di5 = static_cast<float>(ci2-cr5);
+        di2 = static_cast<float>(ci2+cr5);
+        ch(1,k,2,i) = static_cast<float>(wa(i,1,1)*dr2-wa(i,1,2)*di2);
+        ch(2,k,2,i) = static_cast<float>(wa(i,1,1)*di2+wa(i,1,2)*dr2);
+        ch(1,k,3,i) = static_cast<float>(wa(i,2,1)*dr3-wa(i,2,2)*di3);
+        ch(2,k,3,i) = static_cast<float>(wa(i,2,1)*di3+wa(i,2,2)*dr3);
+        ch(1,k,4,i) = static_cast<float>(wa(i,3,1)*dr4-wa(i,3,2)*di4);
+        ch(2,k,4,i) = static_cast<float>(wa(i,3,1)*di4+wa(i,3,2)*dr4);
+        ch(1,k,5,i) = static_cast<float>(wa(i,4,1)*dr5-wa(i,4,2)*di5);
+        ch(2,k,5,i) = static_cast<float>(wa(i,4,1)*di5+wa(i,4,2)*dr5);
+      }
+    }
+  } else {
+    k = 1;
+    for (int t189_ = fortran_trips(1, l1, 1), k_s = (1); t189_ > 0; --t189_, k += k_s) {
+      ti5 = static_cast<float>(cc(2,k,1,2)-cc(2,k,1,5));
+      ti2 = static_cast<float>(cc(2,k,1,2)+cc(2,k,1,5));
+      ti4 = static_cast<float>(cc(2,k,1,3)-cc(2,k,1,4));
+      ti3 = static_cast<float>(cc(2,k,1,3)+cc(2,k,1,4));
+      tr5 = static_cast<float>(cc(1,k,1,2)-cc(1,k,1,5));
+      tr2 = static_cast<float>(cc(1,k,1,2)+cc(1,k,1,5));
+      tr4 = static_cast<float>(cc(1,k,1,3)-cc(1,k,1,4));
+      tr3 = static_cast<float>(cc(1,k,1,3)+cc(1,k,1,4));
+      chold1 = static_cast<float>(cc(1,k,1,1)+tr2+tr3);
+      chold2 = static_cast<float>(cc(2,k,1,1)+ti2+ti3);
+      cr2 = static_cast<float>(cc(1,k,1,1)+tr11*tr2+tr12*tr3);
+      ci2 = static_cast<float>(cc(2,k,1,1)+tr11*ti2+tr12*ti3);
+      cr3 = static_cast<float>(cc(1,k,1,1)+tr12*tr2+tr11*tr3);
+      ci3 = static_cast<float>(cc(2,k,1,1)+tr12*ti2+tr11*ti3);
+      cc(1,k,1,1) = static_cast<float>(chold1);
+      cc(2,k,1,1) = static_cast<float>(chold2);
+      cr5 = static_cast<float>(ti11*tr5+ti12*tr4);
+      ci5 = static_cast<float>(ti11*ti5+ti12*ti4);
+      cr4 = static_cast<float>(ti12*tr5-ti11*tr4);
+      ci4 = static_cast<float>(ti12*ti5-ti11*ti4);
+      cc(1,k,1,2) = static_cast<float>(cr2-ci5);
+      cc(1,k,1,5) = static_cast<float>(cr2+ci5);
+      cc(2,k,1,2) = static_cast<float>(ci2+cr5);
+      cc(2,k,1,3) = static_cast<float>(ci3+cr4);
+      cc(1,k,1,3) = static_cast<float>(cr3-ci4);
+      cc(1,k,1,4) = static_cast<float>(cr3+ci4);
+      cc(2,k,1,4) = static_cast<float>(ci3-cr4);
+      cc(2,k,1,5) = static_cast<float>(ci2-cr5);
+    }
+  }
+  return;
+}
+
+// c1fgkb.F
+template <class L>
+FFTPACK5_HD void c1fgkb(int ido, int ip, int l1, int lid, int na, float* cc_p, float* cc1_p, int in1, float* ch_p, float* ch1_p, int in2, float* wa_p) {
+  float chold1;
+  float chold2;
+  int i = 0;
+  int idlj = 0;
+  int ipp2 = 0;
+  int ipph = 0;
+  int j = 0;
+  int jc = 0;
+  int k = 0;
+  int ki = 0;
+  int l = 0;
+  int lc = 0;
+  float wai;
+  float war;
+  auto cc = [&](int i0, int i1, int i2, int i3) -> float& { return cc_p[(i0 - 1) + (in1) * ((i1 - 1) + (l1) * ((i2 - 1) + (ip) * ((i3 - 1))))]; };
+  auto cc1 = [&](int i0, int i1, int i2) -> float& { return cc1_p[(i0 - 1) + (in1) * ((i1 - 1) + (lid) * ((i2 - 1)))]; };
+  auto ch = [&](int i0, int i1, int i2, int i3) -> float& { return ch_p[(i0 - 1) + (in2) * ((i1 - 1) + (l1) * ((i2 - 1) + (ido) * ((i3 - 1))))]; };
+  auto ch1 = [&](int i0, int i1, int i2) -> float& { return ch1_p[(i0 - 1) + (in2) * ((i1 - 1) + (lid) * ((i2 - 1)))]; };
+  auto wa = [&](int i0, int i1, int i2) -> float& { return wa_p[(i0 - 1) + (ido) * ((i1 - 1) + (ip-1) * ((i2 - 1)))]; };
+  ipp2 = static_cast<int>(ip + 2);
+  ipph = static_cast<int>(( ip + 1 ) / 2);
+  ki = 1;
+  for (int t190_ = fortran_trips(1, lid, 1), ki_s = (1); t190_ > 0; --t190_, ki += ki_s) {
+    ch1(1,ki,1) = static_cast<float>(cc1(1,ki,1));
+    ch1(2,ki,1) = static_cast<float>(cc1(2,ki,1));
+  }
+  j = 2;
+  for (int t191_ = fortran_trips(2, ipph, 1), j_s = (1); t191_ > 0; --t191_, j += j_s) {
+    jc = static_cast<int>(ipp2 - j);
+    ki = 1;
+    for (int t192_ = fortran_trips(1, lid, 1), ki_s = (1); t192_ > 0; --t192_, ki += ki_s) {
+      ch1(1,ki,j) = static_cast<float>(cc1(1,ki,j) + cc1(1,ki,jc));
+      ch1(1,ki,jc) = static_cast<float>(cc1(1,ki,j) - cc1(1,ki,jc));
+      ch1(2,ki,j) = static_cast<float>(cc1(2,ki,j) + cc1(2,ki,jc));
+      ch1(2,ki,jc) = static_cast<float>(cc1(2,ki,j) - cc1(2,ki,jc));
+    }
+  }
+  j = 2;
+  for (int t193_ = fortran_trips(2, ipph, 1), j_s = (1); t193_ > 0; --t193_, j += j_s) {
+    ki = 1;
+    for (int t194_ = fortran_trips(1, lid, 1), ki_s = (1); t194_ > 0; --t194_, ki += ki_s) {
+      cc1(1,ki,1) = static_cast<float>(cc1(1,ki,1)+ch1(1,ki,j));
+      cc1(2,ki,1) = static_cast<float>(cc1(2,ki,1)+ch1(2,ki,j));
+    }
+  }
+  l = 2;
+  for (int t195_ = fortran_trips(2, ipph, 1), l_s = (1); t195_ > 0; --t195_, l += l_s) {
+    lc = static_cast<int>(ipp2 - l);
+    ki = 1;
+    for (int t196_ = fortran_trips(1, lid, 1), ki_s = (1); t196_ > 0; --t196_, ki += ki_s) {
+      cc1(1,ki,l) = static_cast<float>(ch1(1,ki,1)+wa(1,l-1,1)*ch1(1,ki,2));
+      cc1(1,ki,lc) = static_cast<float>(wa(1,l-1,2)*ch1(1,ki,ip));
+      cc1(2,ki,l) = static_cast<float>(ch1(2,ki,1)+wa(1,l-1,1)*ch1(2,ki,2));
+      cc1(2,ki,lc) = static_cast<float>(wa(1,l-1,2)*ch1(2,ki,ip));
+    }
+    j = 3;
+    for (int t197_ = fortran_trips(3, ipph, 1), j_s = (1); t197_ > 0; --t197_, j += j_s) {
+      jc = static_cast<int>(ipp2 - j);
+      idlj = static_cast<int>(fmod_i( ( l - 1 ) * ( j - 1 ), ip ));
+      war = static_cast<float>(wa(1,idlj,1));
+      wai = static_cast<float>(wa(1,idlj,2));
+      ki = 1;
+      for (int t198_ = fortran_trips(1, lid, 1), ki_s = (1); t198_ > 0; --t198_, ki += ki_s) {
+        cc1(1,ki,l) = static_cast<float>(cc1(1,ki,l)+war*ch1(1,ki,j));
+        cc1(1,ki,lc) = static_cast<float>(cc1(1,ki,lc)+wai*ch1(1,ki,jc));
+        cc1(2,ki,l) = static_cast<float>(cc1(2,ki,l)+war*ch1(2,ki,j));
+        cc1(2,ki,lc) = static_cast<float>(cc1(2,ki,lc)+wai*ch1(2,ki,jc));
+      }
+    }
+  }
+  if (1 < ido  ||  na == 1) {
+    ki = 1;
+    for (int t199_ = fortran_trips(1, lid, 1), ki_s = (1); t199_ > 0; --t199_, ki += ki_s) {
+      ch1(1,ki,1) = static_cast<float>(cc1(1,ki,1));
+      ch1(2,ki,1) = static_cast<float>(cc1(2,ki,1));
+    }
+    j = 2;
+    for (int t200_ = fortran_trips(2, ipph, 1), j_s = (1); t200_ > 0; --t200_, j += j_s) {
+      jc = static_cast<int>(ipp2 - j);
+      ki = 1;
+      for (int t201_ = fortran_trips(1, lid, 1), ki_s = (1); t201_ > 0; --t201_, ki += ki_s) {
+        ch1(1,ki,j) = static_cast<float>(cc1(1,ki,j)-cc1(2,ki,jc));
+        ch1(1,ki,jc) = static_cast<float>(cc1(1,ki,j)+cc1(2,ki,jc));
+        ch1(2,ki,jc) = static_cast<float>(cc1(2,ki,j)-cc1(1,ki,jc));
+        ch1(2,ki,j) = static_cast<float>(cc1(2,ki,j)+cc1(1,ki,jc));
+      }
+    }
+    if (ido == 1) {
+      return;
+    }
+    i = 1;
+    for (int t202_ = fortran_trips(1, ido, 1), i_s = (1); t202_ > 0; --t202_, i += i_s) {
+      k = 1;
+      for (int t203_ = fortran_trips(1, l1, 1), k_s = (1); t203_ > 0; --t203_, k += k_s) {
+        cc(1,k,1,i) = static_cast<float>(ch(1,k,i,1));
+        cc(2,k,1,i) = static_cast<float>(ch(2,k,i,1));
+      }
+    }
+    j = 2;
+    for (int t204_ = fortran_trips(2, ip, 1), j_s = (1); t204_ > 0; --t204_, j += j_s) {
+      k = 1;
+      for (int t205_ = fortran_trips(1, l1, 1), k_s = (1); t205_ > 0; --t205_, k += k_s) {
+        cc(1,k,j,1) = static_cast<float>(ch(1,k,1,j));
+        cc(2,k,j,1) = static_cast<float>(ch(2,k,1,j));
+      }
+    }
+    j = 2;
+    for (int t206_ = fortran_trips(2, ip, 1), j_s = (1); t206_ > 0; --t206_, j += j_s) {
+      i = 2;
+      for (int t207_ = fortran_trips(2, ido, 1), i_s = (1); t207_ > 0; --t207_, i += i_s) {
+        k = 1;
+        for (int t208_ = fortran_trips(1, l1, 1), k_s = (1); t208_ > 0; --t208_, k += k_s) {
+          cc(1,k,j,i) = static_cast<float>(wa(i,j-1,1)*ch(1,k,i,j)  -wa(i,j-1,2)*ch(2,k,i,j));
+          cc(2,k,j,i) = static_cast<float>(wa(i,j-1,1)*ch(2,k,i,j)  +wa(i,j-1,2)*ch(1,k,i,j));
+        }
+      }
+    }
+  } else {
+    j = 2;
+    for (int t209_ = fortran_trips(2, ipph, 1), j_s = (1); t209_ > 0; --t209_, j += j_s) {
+      jc = static_cast<int>(ipp2 - j);
+      ki = 1;
+      for (int t210_ = fortran_trips(1, lid, 1), ki_s = (1); t210_ > 0; --t210_, ki += ki_s) {
+        chold1 = static_cast<float>(cc1(1,ki,j)-cc1(2,ki,jc));
+        chold2 = static_cast<float>(cc1(1,ki,j)+cc1(2,ki,jc));
+        cc1(1,ki,j) = static_cast<float>(chold1);
+        cc1(2,ki,jc) = static_cast<float>(cc1(2,ki,j)-cc1(1,ki,jc));
+        cc1(2,ki,j) = static_cast<float>(cc1(2,ki,j)+cc1(1,ki,jc));
+        cc1(1,ki,jc) = static_cast<float>(chold2);
+      }
+    }
+  }
+  return;
+}
+
+// c1fm1b.F
+template <class L>
+FFTPACK5_HD void c1fm1b(int n, int inc, float* c_p, float* ch_p, float* wa_p, float fnf, float* fac_p) {
+  int ido = 0;
+  int inc2 = 0;
+  int ip = 0;
+  int iw = 0;
+  int k = 0;
+  int k1 = 0;
+  int l1 = 0;
+  int l2 = 0;
+  int lid = 0;
+  int na = 0;
+  int nbr = 0;
+  int nf = 0;
+  auto ch = [&](int i0) -> float& { return ch_p[(i0 - 1)]; };
+  auto fac = [&](int i0) -> float& { return fac_p[(i0 - 1)]; };
+  auto wa = [&](int i0) -> float& { return wa_p[(i0 - 1)]; };
+  inc2 = static_cast<int>(inc + inc);
+  nf = static_cast<int>(ftrunc_i( fnf ));
+  na = static_cast<int>(0);
+  l1 = static_cast<int>(1);
+  iw = static_cast<int>(1);
+  k1 = 1;
+  for (int t211_ = fortran_trips(1, nf, 1), k1_s = (1); t211_ > 0; --t211_, k1 += k1_s) {
+    ip = static_cast<int>(ftrunc_i( fac(k1) ));
+    l2 = static_cast<int>(ip * l1);
+    ido = static_cast<int>(n / l2);
+    lid = static_cast<int>(l1 * ido);
+    nbr = static_cast<int>(1 + na + 2 * fmin_i( ip - 2, 4 ));
+    if (nbr == 1) {
+      c1f2kb<L>(ido, l1, na, c_p, inc2, ch_p, 2, &wa(iw));
+    } else if (nbr == 2) {
+      c1f2kb<L>(ido, l1, na, ch_p, 2, c_p, inc2, &wa(iw));
+    } else if (nbr == 3) {
+      c1f3kb<L>(ido, l1, na, c_p, inc2, ch_p, 2, &wa(iw));
+    } else if (nbr == 4) {
+      c1f3kb<L>(ido, l1, na, ch_p, 2, c_p, inc2, &wa(iw));
+    } else if (nbr == 5) {
+      c1f4kb<L>(ido, l1, na, c_p, inc2, ch_p, 2, &wa(iw));
+    } else if (nbr == 6) {
+      c1f4kb<L>(ido, l1, na, ch_p, 2, c_p, inc2, &wa(iw));
+    } else if (nbr == 7) {
+      c1f5kb<L>(ido, l1, na, c_p, inc2, ch_p, 2, &wa(iw));
+    } else if (nbr == 8) {
+      c1f5kb<L>(ido, l1, na, ch_p, 2, c_p, inc2, &wa(iw));
+    } else if (nbr == 9) {
+      c1fgkb<L>(ido, ip, l1, lid, na, c_p, c_p, inc2, ch_p, ch_p, 2, &wa(iw));
+    } else if (nbr == 10) {
+      c1fgkb<L>(ido, ip, l1, lid, na, ch_p, ch_p, 2, c_p, c_p, inc2, &wa(iw));
+    }
+    l1 = static_cast<int>(l2);
+    iw = static_cast<int>(iw + ( ip - 1 ) * ( ido + ido ));
+    if (ip <= 5) {
+      na = static_cast<int>(1 - na);
+    }
+  }
+  return;
+}
+
+// cfft1b.F
+template <class L>
+FFTPACK5_HD void cfft1b(int n, int inc, float* c_p, int lenc, float* wsave_p, int lensav, float* work_p, int lenwrk, int ier) {
+  int iw1 = 0;
+  auto work = [&](int i0) -> float& { return work_p[(i0 - 1)]; };
+  auto wsave = [&](int i0) -> float& { return wsave_p[(i0 - 1)]; };
+  ier = static_cast<int>(0);
+  if (lenc < inc * ( n - 1 ) + 1) {
+    ier = static_cast<int>(1);
+    xerfft(6);  // 'cfft1b'
+    return;
+  }
+  if (lensav < 2 * n + ftrunc_i( flog( float( n) ) ) + 4) {
+    ier = static_cast<int>(2);
+    xerfft(8);  // 'cfft1b'
+    return;
+  }
+  if (lenwrk < 2 * n) {
+    ier = static_cast<int>(3);
+    xerfft(10);  // 'cfft1b'
+    return;
+  }
+  if (n == 1) {
+    return;
+  }
+  iw1 = static_cast<int>(n + n + 1);
+  c1fm1b<L>(n, inc, c_p, work_p, wsave_p, wsave(iw1), &wsave(iw1+1));
   return;
 }
 

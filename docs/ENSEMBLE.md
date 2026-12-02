@@ -45,6 +45,10 @@ mode = threads                               ; threads (default) | sequential
   started stop at their next step and are joined; members never started are reported as such.
 - Not yet: nested members (`domains.max_dom > 1`), tiles (`run.tiles`) or MPI ranks in an ensemble (refused at
   start-up).
+- A stochastic-physics ensemble (FP32 builds, docs/USER_GUIDE.md `&stoch`): the members share the configuration's
+  `[stoch]` schemes and differ in `stoch.nens` (WRF's random number stream per member), e.g. `member2 = stoch.nens=2`.
+  Each member's pattern generator is its own object (WRF keeps it in module variables), so a member's patterns, and
+  its output, are those of the member run alone.
 
 ## 2. What makes the members identical to their single runs
 

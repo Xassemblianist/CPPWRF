@@ -329,6 +329,26 @@ void derive_config(WrfConfig& c, int max_dom, bool real_exe) {
   }
   // wrf.exe: seed_dim from random_seed(size=...) of gfortran's runtime
   if (!real_exe) c.set("seed_dim", "8");
+  // check_a_mundo (module_check_a_mundo.F:1148-1252): the stochastic schemes on any domain give the derived
+  // skebs_on (also stoch_force_opt = 1, perturb_bdy = 1), sppt_on, rand_perturb_on, spp_on (spp, spp_conv, spp_pbl,
+  // spp_lsm); the random fields have e_vert(1) levels (num_stoch_levels)
+  {
+    int skebs = 0, sppt = 0, rnd = 0, spp = 0;
+    for (int id = 1; id <= max_dom; ++id) {
+      if (c.integer("skebs", id) != 0 || c.integer("stoch_force_opt", id) == 1) skebs = 1;
+      if (c.integer("sppt", id) != 0) sppt = 1;
+      if (c.integer("rand_perturb", id) != 0) rnd = 1;
+      if (c.integer("spp", id) != 0 || c.integer("spp_conv", id) != 0 || c.integer("spp_pbl", id) != 0 ||
+          c.integer("spp_lsm", id) != 0)
+        spp = 1;
+    }
+    if (c.integer("perturb_bdy") == 1) skebs = 1;
+    c.set("skebs_on", std::to_string(skebs));
+    c.set("sppt_on", std::to_string(sppt));
+    c.set("rand_perturb_on", std::to_string(rnd));
+    c.set("spp_on", std::to_string(spp));
+    if (!c.get("e_vert", 1).empty()) c.set("num_stoch_levels", c.get("e_vert", 1));
+  }
   // check_a_mundo (module_check_a_mundo.F:2156-2174): with the adaptive time step BMJ, the SAS schemes and Tiedtke
   // (d01's cu_physics) run every step, cudt = 0 on every domain
   if (!real_exe && c.logical("use_adaptive_time_step")) {
