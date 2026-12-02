@@ -149,14 +149,14 @@ CPPWRF_HD inline real get_timewt(real xtime, real dtmin, real twindo, real scale
 }
 
 CPPWRF_HD inline real fmaxr(real a, real b) {
-#if defined(__CUDA_ARCH__)
+#if defined(CPPWRF_SEL_DEVICE)
   return ::cppwrf::sel_gt(a, b);
 #else
   return a > b ? a : b;
 #endif
 }  // gfortran MAX(a, b), a first
 CPPWRF_HD inline real fminr(real a, real b) {
-#if defined(__CUDA_ARCH__)
+#if defined(CPPWRF_SEL_DEVICE)
   return ::cppwrf::sel_lt(a, b);
 #else
   return a < b ? a : b;

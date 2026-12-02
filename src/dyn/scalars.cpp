@@ -391,14 +391,14 @@ struct KFaceMonoZ {
 };
 
 CPPWRF_HD inline real max0(real a) {
-#if defined(__CUDA_ARCH__)
+#if defined(CPPWRF_SEL_DEVICE)
   return ::cppwrf::sel_gt(a, real(0));
 #else
   return a > real(0) ? a : real(0);
 #endif
 }  // max(0., a)
 CPPWRF_HD inline real min0(real a) {
-#if defined(__CUDA_ARCH__)
+#if defined(CPPWRF_SEL_DEVICE)
   return ::cppwrf::sel_lt(a, real(0));
 #else
   return a < real(0) ? a : real(0);

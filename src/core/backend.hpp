@@ -135,7 +135,62 @@ CPPWRF_HD inline long lround_x86(float x) {
 // false, and selp.b32 / selp.b64 picks the operand's bits. Other types and the host: the conditional itself (the
 // host's code unchanged). tests/unit/test_device_minmax.cpp checks them bit for bit (NaN sign and payload included)
 // on +-0, subnormals, infinities, NaNs and ordinary operands, with variables and with constants in the call.
+// The HIP device (CPPWRF_SEL_DEVICE below) takes the same integer-domain comparison and selection, written in C++
+// (no inline assembly): LLVM keeps integer compares and selects on the bits as such (v_cmp_*_i32 / i64 and
+// v_cndmask), whereas a floating-point compare and select could be matched to v_min / v_max (combineMinNumMaxNum,
+// AMDGPU's legacy min / max) whose zero order and NaN result are not the selection's.
+// CPPWRF_SEL_DEVICE: a device pass, CUDA or HIP (the code of both differs from the host's here and at the min / max
+// sites of the physics that test it); the CUDA preprocessed sources are the same as with __CUDA_ARCH__ alone
+#if defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__)
+#define CPPWRF_SEL_DEVICE 1
+#endif
 namespace cppwrf {
+#if defined(__HIP_DEVICE_COMPILE__) && !defined(__CUDA_ARCH__)
+namespace detail {
+// a cmp b on the operands' signed keys (magnitude with the sign applied: +0 = -0), false when either is a NaN; the
+// result is a's bits when it holds, else b's (op: 0 a > b, 1 a < b, 2 a >= b, 3 a <= b), as CPPWRF_SEL_BITS32 / 64
+template <int op, class U, class S>
+__device__ inline U sel_bits_int(U a, U b, U absmask, U infbits, int signshift) {
+  const U ma = a & absmask, mb = b & absmask;
+  const bool nan = ma > infbits || mb > infbits;
+  const S sa = static_cast<S>(a) >> signshift, sb = static_cast<S>(b) >> signshift;  // 0 or -1
+  const S ka = (static_cast<S>(ma) ^ sa) - sa, kb = (static_cast<S>(mb) ^ sb) - sb;
+  bool p;
+  if constexpr (op == 0)
+    p = ka > kb;
+  else if constexpr (op == 1)
+    p = ka < kb;
+  else if constexpr (op == 2)
+    p = ka >= kb;
+  else
+    p = ka <= kb;
+  return (p && !nan) ? a : b;
+}
+template <int op, class T>
+__device__ inline T sel_fp(T a, T b) {
+  if constexpr (std::is_same_v<T, double>)
+    return __builtin_bit_cast(double, sel_bits_int<op, unsigned long long, long long>(
+        __builtin_bit_cast(unsigned long long, a), __builtin_bit_cast(unsigned long long, b),
+        0x7fffffffffffffffull, 0x7ff0000000000000ull, 63));
+  else
+    return __builtin_bit_cast(float, sel_bits_int<op, unsigned, int>(__builtin_bit_cast(unsigned, a),
+                                                                     __builtin_bit_cast(unsigned, b), 0x7fffffffu,
+                                                                     0x7f800000u, 31));
+}
+// c ? a : b on the bits (an integer select: no floating-point select that could be matched to v_min / v_max)
+template <class T>
+__device__ inline T sel_if_bits(bool c, T a, T b) {
+  if constexpr (std::is_same_v<T, double>) {
+    const unsigned long long m = 0ull - static_cast<unsigned long long>(c);
+    return __builtin_bit_cast(double, (__builtin_bit_cast(unsigned long long, a) & m) |
+                                          (__builtin_bit_cast(unsigned long long, b) & ~m));
+  } else {
+    const unsigned m = 0u - static_cast<unsigned>(c);
+    return __builtin_bit_cast(float, (__builtin_bit_cast(unsigned, a) & m) | (__builtin_bit_cast(unsigned, b) & ~m));
+  }
+}
+}  // namespace detail
+#endif
 #if defined(__CUDA_ARCH__)
 namespace detail {
 // CPPWRF_SEL_BITS32 / 64(cmp): a cmp b (lt or gt; false when either is a NaN) ? a : b on the operands' bits
@@ -194,7 +249,7 @@ __device__ inline T sel_fp(T a, T b) {
 #endif
 template <class T>
 CPPWRF_HD inline T sel_lt(T a, T b) {
-#if defined(__CUDA_ARCH__)
+#if defined(CPPWRF_SEL_DEVICE)
   if constexpr (std::is_same_v<T, double> || std::is_same_v<T, float>) {
     return detail::sel_fp<1>(a, b);
   } else {
@@ -206,7 +261,7 @@ CPPWRF_HD inline T sel_lt(T a, T b) {
 }
 template <class T>
 CPPWRF_HD inline T sel_gt(T a, T b) {
-#if defined(__CUDA_ARCH__)
+#if defined(CPPWRF_SEL_DEVICE)
   if constexpr (std::is_same_v<T, double> || std::is_same_v<T, float>) {
     return detail::sel_fp<0>(a, b);
   } else {
@@ -220,7 +275,7 @@ CPPWRF_HD inline T sel_gt(T a, T b) {
 // `if (x <= 0) x = 0;` is x = sel_ge(0, x) (a NaN x passes through, -0 becomes +0)
 template <class T>
 CPPWRF_HD inline T sel_ge(T a, T b) {
-#if defined(__CUDA_ARCH__)
+#if defined(CPPWRF_SEL_DEVICE)
   if constexpr (std::is_same_v<T, double> || std::is_same_v<T, float>) {
     return detail::sel_fp<2>(a, b);
   } else {
@@ -232,7 +287,7 @@ CPPWRF_HD inline T sel_ge(T a, T b) {
 }
 template <class T>
 CPPWRF_HD inline T sel_le(T a, T b) {
-#if defined(__CUDA_ARCH__)
+#if defined(CPPWRF_SEL_DEVICE)
   if constexpr (std::is_same_v<T, double> || std::is_same_v<T, float>) {
     return detail::sel_fp<3>(a, b);
   } else {
@@ -246,7 +301,13 @@ CPPWRF_HD inline T sel_le(T a, T b) {
 // would fold into min / max)
 template <class T>
 CPPWRF_HD inline T sel_if(bool c, T a, T b) {
-#if defined(__CUDA_ARCH__)
+#if defined(__HIP_DEVICE_COMPILE__) && !defined(__CUDA_ARCH__)
+  if constexpr (std::is_same_v<T, double> || std::is_same_v<T, float>) {
+    return detail::sel_if_bits(c, a, b);
+  } else {
+    return c ? a : b;
+  }
+#elif defined(__CUDA_ARCH__)
   if constexpr (std::is_same_v<T, double>) {
     double r;
     asm("{\n\t.reg .pred p;\n\tsetp.ne.s32 p, %1, 0;\n\tselp.f64 %0, %2, %3, p;\n\t}" : "=d"(r) : "r"(int(c)), "d"(a), "d"(b));
@@ -293,7 +354,7 @@ CPPWRF_HD inline T max(T a, T b) { return ::cppwrf::std_max(a, b); }
 // std::min / std::max in code that runs on the device: CPPWRF_STD_MIN(a, b) is std::min(a, b) token for token on the
 // host (the CPU build's code unchanged) and ::cppwrf::std_min on the CUDA device; `using CPPWRF_MINMAX_NS::max;` is
 // `using std::max;` on the host
-#if defined(__CUDA_ARCH__)
+#if defined(CPPWRF_SEL_DEVICE)
 #define CPPWRF_STD_MIN ::cppwrf::std_min
 #define CPPWRF_STD_MAX ::cppwrf::std_max
 #define CPPWRF_MINMAX_NS ::cppwrf::minmax_std
@@ -302,8 +363,8 @@ CPPWRF_HD inline T max(T a, T b) { return ::cppwrf::std_max(a, b); }
 #define CPPWRF_STD_MAX std::max
 #define CPPWRF_MINMAX_NS std
 #endif
-// the C++ conditional on the host (the CPU build's code unchanged), sel_lt / sel_gt on the CUDA device
-#if defined(__CUDA_ARCH__)
+// the C++ conditional on the host (the CPU build's code unchanged), sel_lt / sel_gt on the device (CUDA and HIP)
+#if defined(CPPWRF_SEL_DEVICE)
 #define CPPWRF_SEL_LT(a, b) ::cppwrf::sel_lt(a, b)
 #define CPPWRF_SEL_GT(a, b) ::cppwrf::sel_gt(a, b)
 #else
@@ -412,7 +473,7 @@ CPPWRF_HD inline double rexp(double a) {
 // given site, so a NaN reaching a clamp may differ from a particular WRF binary
 template <class T>
 CPPWRF_HD inline T c_min(T a, T b) {
-#if defined(__CUDA_ARCH__)
+#if defined(CPPWRF_SEL_DEVICE)
   return ::cppwrf::sel_lt(a, b);
 #else
   return (a < b) ? a : b;
@@ -420,7 +481,7 @@ CPPWRF_HD inline T c_min(T a, T b) {
 }
 template <class T>
 CPPWRF_HD inline T c_max(T a, T b) {
-#if defined(__CUDA_ARCH__)
+#if defined(CPPWRF_SEL_DEVICE)
   return ::cppwrf::sel_gt(a, b);
 #else
   return (a > b) ? a : b;

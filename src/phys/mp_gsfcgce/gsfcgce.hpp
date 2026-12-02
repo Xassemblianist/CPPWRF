@@ -47,7 +47,7 @@ constexpr int kChunk = 16;  // WRF's CHUNK
 // conditional into PTX max / min)
 template <typename T>
 CPPWRF_HD inline T fmax_(T a, T b) {
-#if defined(__CUDA_ARCH__)
+#if defined(CPPWRF_SEL_DEVICE)
   return ::cppwrf::sel_gt(b, a);
 #else
   return (b > a) ? b : a;
@@ -55,7 +55,7 @@ CPPWRF_HD inline T fmax_(T a, T b) {
 }
 template <typename T>
 CPPWRF_HD inline T fmin_(T a, T b) {
-#if defined(__CUDA_ARCH__)
+#if defined(CPPWRF_SEL_DEVICE)
   return ::cppwrf::sel_lt(b, a);
 #else
   return (b < a) ? b : a;

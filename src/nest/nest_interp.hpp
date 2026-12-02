@@ -35,7 +35,7 @@ CPPWRF_HD inline T sint_donor(T y1, T y2, T a) {
 // equal (+0 and -0)
 template <class T>
 CPPWRF_HD inline T sint_gmax(T a, T b) {
-#if defined(__CUDA_ARCH__)
+#if defined(CPPWRF_SEL_DEVICE)
   return ::cppwrf::sel_gt(a, b);
 #else
   return a > b ? a : b;
@@ -43,7 +43,7 @@ CPPWRF_HD inline T sint_gmax(T a, T b) {
 }
 template <class T>
 CPPWRF_HD inline T sint_gmin(T a, T b) {
-#if defined(__CUDA_ARCH__)
+#if defined(CPPWRF_SEL_DEVICE)
   return ::cppwrf::sel_lt(a, b);
 #else
   return a < b ? a : b;
@@ -66,7 +66,7 @@ CPPWRF_HD inline T tr4(T ym1, T y0, T yp1, T yp2, T a) {
 
 template <class T>
 CPPWRF_HD inline T pp(T x) {
-#if defined(__CUDA_ARCH__)
+#if defined(CPPWRF_SEL_DEVICE)
   return ::cppwrf::sel_gt(x, T(0.0));
 #else
   return x > T(0.0) ? x : T(0.0);
@@ -74,7 +74,7 @@ CPPWRF_HD inline T pp(T x) {
 }
 template <class T>
 CPPWRF_HD inline T pn(T x) {
-#if defined(__CUDA_ARCH__)
+#if defined(CPPWRF_SEL_DEVICE)
   return ::cppwrf::sel_lt(x, T(0.0));
 #else
   return x < T(0.0) ? x : T(0.0);

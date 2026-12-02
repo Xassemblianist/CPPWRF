@@ -1049,7 +1049,7 @@ struct NoahKernel {
         real t14 = t1 * t1;  // T14 = T1*T1; T14 = T14*T14
         t14 = t14 * t14;
         flx3 = fdown - flx1 - flx2 - emissi * sigma * t14 - ssoil - seh - etanrg;
-#if defined(__CUDA_ARCH__)
+#if defined(CPPWRF_SEL_DEVICE)
         flx3 = ::cppwrf::sel_ge(real(0.0), flx3);  // the branch below (ptxas: FMNMX.NAN, a canonical NaN)
 #else
         if (flx3 <= real(0.0)) flx3 = real(0.0);

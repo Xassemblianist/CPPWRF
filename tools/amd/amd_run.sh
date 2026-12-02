@@ -9,7 +9,7 @@
 #
 #   tools/amd/amd_run.sh [--work DIR] [--arch GFX] [--gpus N] [--flavours dp,id,sp] [--cases NAME,...] [--no-slow]
 #                        [--no-cpu] [--no-proofs] [--no-ctest] [--no-data] [--compile-only] [--install-rocm VER]
-#                        [--cuda-hashes FILE|URL] [--no-cross] [--run-hours H] [--redo STEP[,STEP]]
+#                        [--cuda-hashes FILE|URL] [--no-cross] [--run-hours H] [--redo STEP[,STEP]] [--data-all]
 #
 # --work: everything goes there (default ~/cppwrf_amd; needs about 250 GB for the data of the full GPU suite):
 #   b-hip-dp, b-hip-id, b-hip-sp, b-cpu-dp (builds), data/ (wrf_runs, wrf_ref), suite_<flavour>/ (outputs of failed
@@ -24,6 +24,9 @@
 #   HIP FP32: cuda, --hip). --cases: only these checks (exact names; tools/amd/amd_cases.py list KEY names them all):
 #   every name must be a check of a selected flavour (else nothing runs), and a flavour without one is left out.
 # --no-slow: without the slow cases (the CUDA proofs run them: 423 FP64 checks).
+# --data-all: fetch the data of every check of the selected flavours (slow ones and the ctest tars included) whatever
+#   --cases / --no-slow select, so that runs with different selections share one data step (tools/amd/
+#   run_hip_proof.sh's phases) instead of fetching again for each selection's list.
 # --compile-only: dependencies, builds and the proofs' compile only (no GPU needed; --arch required).
 # --install-rocm VER: install ROCm VER (e.g. 6.4.1) from repo.radeon.com when $ROCM_PATH (/opt/rocm) has no HIP
 #   compiler (the GPU driver must be there already); default: refuse.
@@ -42,9 +45,9 @@
 set -uo pipefail
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 WORK=$HOME/cppwrf_amd ARCH= GPUS= FLAV=dp,id,sp CASES= SLOW=1 CPU=1 PROOFS=1 CTEST=1 DATA=1 COMPILE_ONLY=0
-ROCM=${ROCM_PATH:-/opt/rocm} INSTALL_ROCM= REDO= CUDA_HASHES= CROSS=1 RUN_HOURS=3
+ROCM=${ROCM_PATH:-/opt/rocm} INSTALL_ROCM= REDO= CUDA_HASHES= CROSS=1 RUN_HOURS=3 DATA_ALL=0
 DATA_REPO=${DATA_REPO:-Xassemblianist/cppwrf-data}
-usage() { sed -n '3,41p' "$0"; exit 2; }
+usage() { sed -n '3,44p' "$0"; exit 2; }
 need() { [ $# -ge 2 ] && [ -n "$2" ] || { echo "amd_run.sh: $1 needs a value" >&2; usage; }; }
 while [ $# -gt 0 ]; do
   case $1 in
@@ -57,6 +60,7 @@ while [ $# -gt 0 ]; do
       shift 2 ;;
     --no-slow) SLOW=0; shift ;; --no-cpu) CPU=0; shift ;; --no-proofs) PROOFS=0; shift ;; --no-ctest) CTEST=0; shift ;;
     --no-data) DATA=0; shift ;; --compile-only) COMPILE_ONLY=1; shift ;; --no-cross) CROSS=0; shift ;;
+    --data-all) DATA_ALL=1; shift ;;
     *) usage ;;
   esac
 done
@@ -216,10 +220,14 @@ select_cases() {
 CTEST_TARS=port_gem10_data.tar,port_gem13_data.tar,port_v111_data.tar,real_exe_data.tar
 data_list() {  # NAMES (the checks), TARS (the data-v1 tars, in order), V05 (v05_files_data.tar's files needed)
   local tars f
-  NAMES=$(for f in ${FLAV//,/ }; do checks_of "$f"; done | sort -u)
+  if [ "$DATA_ALL" = 1 ]; then  # every check of the flavours (the slow ones too), whatever --cases selects
+    NAMES=$(for f in ${FLAV_ALL//,/ }; do SLOW=1 CASES= checks_of "$f"; done | sort -u)
+  else
+    NAMES=$(for f in ${FLAV//,/ }; do checks_of "$f"; done | sort -u)
+  fi
   [ -n "$NAMES" ] || { log "no checks selected"; return 1; }
   tars=$(python3 "$REPO/tests/verify/wrf_suite.py" --data-for "$(paste -sd, <<< "$NAMES")") || { log "wrf_suite.py --data-for failed"; return 1; }
-  [ "$CTEST" = 1 ] && [ -z "$CASES" ] && tars="$tars,$CTEST_TARS"
+  [ "$CTEST" = 1 ] && { [ -z "$CASES" ] || [ "$DATA_ALL" = 1 ]; } && tars="$tars,$CTEST_TARS"
   V05=0
   grep -qw v05_files_data.tar <<< "${tars//,/ }" && V05=1
   TARS=$(tr , '\n' <<< "$tars" | grep . | grep -vx v05_files_data.tar | awk '!s[$0]++' | paste -sd,)
@@ -347,7 +355,7 @@ ctest_of() {
   grep -E 'Test +#.*(Failed|Not Run|Timeout|Exception)' "$log" | cut -c1-180 >> "$out"
   # skipped tests (exit 77: their WRF data were not fetched; --cases leaves the ctest tars out)
   sk=$(grep -E 'Test +#.*\*\*\*Skipped' "$log" | sed -E 's/.*Test +#[0-9]+: ([^ ]+).*/\1/' | paste -sd' ')
-  [ -z "$sk" ] || echo "ctest $b: SKIPPED (not checked$([ -n "$CASES" ] && echo ': --cases leaves the ctest tars out')): $sk" >> "$out"
+  [ -z "$sk" ] || echo "ctest $b: SKIPPED (not checked$([ -n "$CASES" ] && [ "$DATA_ALL" = 0 ] && echo ': --cases leaves the ctest tars out')): $sk" >> "$out"
   return $rc
 }
 
@@ -485,6 +493,7 @@ STEPS="deps env"
 fail=0
 GPUS_ASKED=$GPUS
 step deps deps deps || { summary 1; exit 1; }
+FLAV_ALL=$FLAV  # the flavours asked for (--data-all: their data, also of those --cases leaves out)
 select_cases || { summary 1; exit 2; }
 [ -n "$FLAV" ] || { log "no flavour left"; summary 1; exit 2; }
 if [ -z "$ARCH" ]; then
@@ -544,7 +553,7 @@ if [ "$COMPILE_ONLY" = 0 ]; then
   if [ "$CTEST" = 1 ]; then
     for f in ${FLAV//,/ }; do
       STEPS="$STEPS ctest_b-hip-$f"
-      if built "b-hip-$f"; then step "ctest_b-hip-$f" "$(bin_key "b-hip-$f" all)${CASES:+ cases}" ctest_of "b-hip-$f" || fail=1
+      if built "b-hip-$f"; then step "ctest_b-hip-$f" "$(bin_key "b-hip-$f" all)$([ -n "$CASES" ] && [ "$DATA_ALL" = 0 ] && echo ' cases')" ctest_of "b-hip-$f" || fail=1
       else fail=1; fi
     done
   fi

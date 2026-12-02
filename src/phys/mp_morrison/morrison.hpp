@@ -1004,7 +1004,7 @@ struct MorrisonKernel {
           PRDS = FUDGEF * PRDS * DUM / SUM_DEP;
           PRDG = FUDGEF * PRDG * DUM / SUM_DEP;
         }
-#if defined(__CUDA_ARCH__)
+#if defined(CPPWRF_SEL_DEVICE)
         // the branch below as written (nvcc folds it into min / max, whose -0.0 is below +0.0)
         EPRD = ::cppwrf::sel_if(PRD < Real(0.), PRD, EPRD);
         PRD = ::cppwrf::sel_if(PRD < Real(0.), Real(0.), PRD);
@@ -1014,7 +1014,7 @@ struct MorrisonKernel {
           PRD = 0;
         }
 #endif
-#if defined(__CUDA_ARCH__)
+#if defined(CPPWRF_SEL_DEVICE)
         // the branch below as written (nvcc folds it into min / max, whose -0.0 is below +0.0)
         EPRDS = ::cppwrf::sel_if(PRDS < Real(0.), PRDS, EPRDS);
         PRDS = ::cppwrf::sel_if(PRDS < Real(0.), Real(0.), PRDS);
@@ -1024,7 +1024,7 @@ struct MorrisonKernel {
           PRDS = 0;
         }
 #endif
-#if defined(__CUDA_ARCH__)
+#if defined(CPPWRF_SEL_DEVICE)
         // the branch below as written (nvcc folds it into min / max, whose -0.0 is below +0.0)
         EPRDG = ::cppwrf::sel_if(PRDG < Real(0.), PRDG, EPRDG);
         PRDG = ::cppwrf::sel_if(PRDG < Real(0.), Real(0.), PRDG);
