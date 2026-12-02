@@ -5,7 +5,8 @@ CPPWRF's kernels are written once over `parallel_for`, `column_for`, `LaunchBatc
 AMD HIP / ROCm build path (`CPPWRF_ENABLE_HIP=ON`, `OFF` by default) over a thin runtime portability header
 (`src/core/gpu_runtime.hpp`) without changing the behaviour of existing CUDA or CPU builds.
 
-The HIP FP64, FP32 identity and fast FP32 builds compile with ROCm 6.4.1 (gfx90a, gfx942) but have not yet run on an
+The HIP FP64, FP32 identity and fast FP32 builds compile with ROCm 6.4.1 (gfx90a, gfx942), and the HIP FP64 and FP32
+identity builds with ROCm 7.2.4 and 10.2.0 (gfx942, the `rocm/dev-ubuntu-24.04` images), but have not yet run on an
 AMD GPU. Every place where HIP's semantics could change a bit against CUDA is listed under
 [Bit-identity review](#bit-identity-review) with what the code does about it; what only an AMD GPU can show is checked
 by the [first run on AMD hardware](#first-run-on-amd-hardware) (`tools/amd/amd_run.sh`, one command).
