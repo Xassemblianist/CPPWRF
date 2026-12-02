@@ -390,8 +390,8 @@ non-default value is an error unless it only concerns WPS / real.exe or I/O quil
 | `io_form_history`, `io_form_restart`, `io_form_input`, `io_form_boundary` | 2 (NetCDF) |
 | `use_netcdf_classic` | `.false.`, `.true.` |
 | `iofields_filename` | the output streams as in WRF; lines that change an input stream (wrfinput, wrflowinp) are errors |
-| `p_lev_diags`, `num_press_levels`, `press_levels`, `use_tot_or_hyd_p`, `extrap_below_grnd`, `p_lev_missing`; `auxhist23_interval`, `io_form_auxhist23`, `frames_per_auxhist23`, `auxhist23_outname` | 0, 1 (pressure-level fields on auxhist23; with column physics, interval a multiple of each domain's time step (nests: one time step refused), not on moving nests, resumed only on one domain at a multiple of the interval, not with the adaptive time step) |
-| `z_lev_diags`, `num_z_levels`, `z_levels`, `z_lev_missing`; `auxhist22_interval`, `io_form_auxhist22`, `frames_per_auxhist22`, `auxhist22_outname` | 0, 1 (height-level fields on auxhist22; negative heights above the ground; as p_lev_diags) |
+| `p_lev_diags`, `num_press_levels`, `press_levels`, `use_tot_or_hyd_p`, `extrap_below_grnd`, `p_lev_missing`; `auxhist23_interval`, `io_form_auxhist23`, `frames_per_auxhist23`, `auxhist23_outname` | 0, 1 (pressure-level fields on auxhist23; with column physics, interval a multiple of each domain's time step (nests: one time step refused), not on moving nests, resumed only on one domain at a multiple of the interval, not with the adaptive time step or a decomposed run) |
+| `z_lev_diags`, `num_z_levels`, `z_levels`, `z_lev_missing`; `auxhist22_interval`, `io_form_auxhist22`, `frames_per_auxhist22`, `auxhist22_outname` | 0, 1 (height-level fields on auxhist22; negative heights above the ground; as p_lev_diags, one domain only) |
 | `output_diagnostics`, `auxhist3_interval`, `io_form_auxhist3`, `frames_per_auxhist3`, `auxhist3_outname` | 0, 1 (with column physics, not with the adaptive time step) |
 | `auxinput4_interval`, `io_form_auxinput4`, `auxinput4_inname` | with `sst_update = 1` (wrflowinp); each domain's interval a multiple of its time step (else WRF stops at the first read: "Could not find matching time in input file"; the translation and the model refuse it) |
 | **&fdda** | |
@@ -484,8 +484,8 @@ an error, never silently:
 | the Dudhia shortwave with Grell-Freitas and `cu_rad_feedback` | wrf.exe writes NaN cloud fractions there |
 | `ra_lw_physics` / `ra_sw_physics` other than 0, 1, 4; a longwave scheme without a shortwave scheme or the reverse; `aer_opt` != 0 | not ported; wrf.exe stops |
 | `nwp_diagnostics = 1` without specified boundaries | not ported (cal_helicity's other boundary branches) |
-| `nwp_diagnostics = 1` with Thompson (mp_physics 8 / 28) or a `tslist` file in the FP32 build | not proven (no WRF real*4 reference: identical to WRF -r8 in FP64 only; the FP32 build stops) |
-| `p_lev_diags` / `z_lev_diags` with moving nests, in a resumed nested run or at a restart time that is not a multiple of `auxhistN_interval` | not ported |
+| `nwp_diagnostics = 1` or a `tslist` file in the FP32 build | not proven (no WRF real*4 reference: identical to WRF -r8 in FP64 only; the FP32 build stops) |
+| `p_lev_diags` / `z_lev_diags` with moving nests, run.tiles / run.ranks, in a resumed nested run or at a restart time that is not a multiple of `auxhistN_interval`; `z_lev_diags` on nests | not ported |
 | `do_avgflx_em`, `do_avgflx_cugd` and the other diagnostic packages | not ported (the averaged fluxes) |
 | `iau`, `dyn_lightning_option`, `swint_opt`, `seaice_thickness_opt`, `seaice_snowdepth_opt`, `ra_call_offset`, `shalwater_z0`, `scm_force_flux`, spectral nudging (`grid_fdda = 2`) in FP64 builds and on nests, surface analysis nudging (`grid_sfdda`: OBSGRID's `wrfsfdda_d0N`), observation nudging (`obs_nudge_opt`) on grids other than Lambert conformal, with tiles or MPI ranks or with the adaptive time step, stochastic physics, chemistry | not ported |
 | `cu_physics`, `ra_lw_physics` / `ra_sw_physics` or `bl_pbl_physics` without both a surface layer (`sf_sfclay_physics`) and a land surface model (`sf_surface_physics`); one of these two without the other | not ported (wrf.exe runs them: module_physics_init.F's sfclay_select and sfc_select do nothing for 0; CPPWRF's column physics runs its schemes over a surface layer and a land surface model) |

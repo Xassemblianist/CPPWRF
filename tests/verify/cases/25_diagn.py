@@ -9,11 +9,13 @@ Xassemblianist/cppwrf-data, tag diagn; data diagn_data.tar):
 - PLZ = P4 with p_lev_diags = 1 (7 levels, hydrostatic pressure) and z_lev_diags = 1 (4 heights above the ground,
   2 above sea level, z_lev_missing -777), both every 10 min, one frame per file; WRF r8 run_PLZ_r8 from run_P4_r8's
   inputs, wrfrst at 30 min (PLZR: restarted there; the auxhist22 / auxhist23 files of the resumed run after it).
-- DGN3 = N3 (two-way nest) with nwp_diagnostics = 1 and PLZ's level diagnostics on both domains (the parent's
-  pld / zld at the end of its solve, before the nest's feedback); WRF r8d8 run_DGN3_r8d8 from run_N3h_r8's inputs.
-- FP32 against WRF real*4: NWP1 (P4, WSM6) and PLZ from run_P4_cpu_sp's real*4 inputs with the real*4 build's RRTMG
-  tables (base_DGNSP): run_NWP1_r4, run_PLZ_r4. Each also runs as a cuda_sp_id case.
-Tiled variants: tests/verify/cases/85_tiles.py.
+- DGN3 = N3 (two-way nest) with nwp_diagnostics = 1 and PLZ's p_lev_diags on both domains (the parent's pld at the
+  end of its solve, before the nest's feedback); WRF r8d8 run_DGN3P_r8d8 from run_N3h_r8's inputs (wrfref tag diagn2;
+  data diagn2_data.tar). z_lev_diags is refused on nests: in run_DGN3_r8d8 (diagn_data.tar, not used by a case) the
+  nest's start frame of the heights above the ground differed from CPPWRF's in the last bits.
+- FP32 against WRF real*4: PLZ from run_P4_cpu_sp's real*4 inputs with the real*4 build's RRTMG
+  tables (base_DGNSP): run_PLZ_r4 (run_NWP1_r4: REFL_10CM / REFD_MAX differ, FP32 refuses nwp_diagnostics). Each also runs as a cuda_sp_id case.
+Tiled NWP1 / NWPT: tests/verify/cases/85_tiles.py (the level diagnostics refuse decomposed runs).
 
 CASES: see tests/verify/cases/__init__.py."""
 from cases.common import WR  # noqa: F401
@@ -24,15 +26,15 @@ _TT = {v: 0.0 for v in ("U", "W", "THM", "QV", "QGRAUP", "QNRAIN", "REFL_10CM") 
 _TW = {v: 0.0 for v in ("U", "W", "THM", "QV", "QGRAUP", "REFL_10CM") + _NWP}
 _TP = {"U": 0.0, "W": 0.0, "THM": 0.0, "QV": 0.0}
 _TN = {f"{d}.{x}": 0.0 for d in ("d01", "d02") for x in ("U", "W", "THM", "QV", "QGRAUP", "REFL_10CM") + _NWP}
-_NT, _PZ, _DN = f"{WR}/run_NWPT_r8d8", f"{WR}/run_PLZ_r8", f"{WR}/run_DGN3_r8d8"
-_N4, _P4 = f"{WR}/run_NWP1_r4", f"{WR}/run_PLZ_r4"
+_NT, _PZ, _DN = f"{WR}/run_NWPT_r8d8", f"{WR}/run_PLZ_r8", f"{WR}/run_DGN3P_r8d8"
+_P4 = f"{WR}/run_PLZ_r4"
 _PLZ = ["diags.p_lev_diags=1", "diags.press_levels=100000,92500,85000,70000,50000,30000,20000", "diags.z_lev_diags=1",
         "diags.z_levels=-2,-10,-100,-500,1500,3000", "diags.z_lev_missing=-777", "output.auxhist23=true",
         "output.auxhist23_interval=10", "output.auxhist22=true", "output.auxhist22_interval=10"]
 _1H = ["run.run_time=3600", "output.out_interval=10", "output.diag_interval=10"]
 _N3 = ["real.dir=" + _DN, "phys.table_dir=" + _DN, "phys.nwp_diagnostics=1", "phys.nwp_history_interval=10",
        "phys.do_radar_ref=1", "output.format=both", "output.out_interval=20", "output.diag_interval=10",
-       "d02.out_interval=60", "d02.diag_interval=30"] + _PLZ
+       "d02.out_interval=60", "d02.diag_interval=30"] + _PLZ[:2] + _PLZ[5:7]
 
 CASES = [
     ("real_nwpt_r8_fp64_cpu_1h", "cpu_dp", "configs/real_nwpt_r8.ini", [], f"{_NT}/wrfout_d01_{_D}", 3600, _TT),
@@ -49,10 +51,6 @@ CASES = [
 CASES += [(c[0].replace("_fp64_cpu", "_fp64_cuda"), "cuda_dp") + tuple(c[2:]) for c in list(CASES)]
 # CPU FP32 against WRF real*4, bit for bit (each also a cuda_sp_id case on the GPU)
 CASES += [
-    ("real_nwp1_fp32_cpu_1h", "cpu_sp", "configs/real_nwp1_r8.ini", ["real.dir=" + _N4, "output.out_interval=20",
-                                                                 "output.diag_interval=20"],
-     f"{_N4}/wrfout_d01_{_D}", 3600,
-     _TW),
     ("real_plz_fp32_cpu_1h", "cpu_sp", "configs/real_p4_r8.ini", _1H + ["real.dir=" + _P4] + _PLZ,
      f"{_P4}/wrfout_d01_{_D}", 3600, _TP),
 ]
@@ -64,8 +62,8 @@ STATUS = [
      "the hail diameter from Thompson's graupel intercept); restarted at 30 min (NWPTR)", '1 h'),
     ('PLZ', 'P4 with p_lev_diags = 1 and z_lev_diags = 1 every 10 min (the auxhist23 / auxhist22 files); restarted at '
      '30 min (PLZR)', '1 h'),
-    ('DGN3', 'N3 with nwp_diagnostics = 1, p_lev_diags = 1 and z_lev_diags = 1 on both domains', '1 h'),
+    ('DGN3', 'N3 with nwp_diagnostics = 1 and p_lev_diags = 1 on both domains', '1 h'),
 ]
 
 # the data tars (tests/verify/vm_data.txt) each case reads
-DATA = {c[0]: 'diagn_data.tar' for c in CASES}
+DATA = {c[0]: 'diagn2_data.tar' if c[0].startswith('real_dgn3') else 'diagn_data.tar' for c in CASES}

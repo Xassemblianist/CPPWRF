@@ -3,8 +3,7 @@
 """Options the FP32 build refuses because they have no WRF real*4 reference (proven against WRF -r8 only).
 
 On P4 (configs/real_p4_r8.ini, one step): the time series (output.tslist; suite cases TS1 / TS2), nwp_diagnostics = 1
-with Thompson (mp_physics = 8; NWPT: its graupel number for the hail diameter has no real*4 reference), the
-Pleim-Xiu LSM (sf_surface_physics = 7; PX1, PX1M: the FP32 build stops before it reads P4's Noah input) and the
+(NWP1; against WRF real*4 REFL_10CM / REFD_MAX differ in the last bits), the Pleim-Xiu LSM (sf_surface_physics = 7; PX1, PX1M: the FP32 build stops before it reads P4's Noah input) and the
 Ferrier-Aligo microphysics (mp_physics = 5; FER1, FERN: the FP32 build stops before it reads the input), the Goddard
 4-ice microphysics (mp_physics = 7; GOD1, GODR: likewise). The
 FP32 build must stop with "... supported in FP64 only (no real*4 reference)"; the FP64 build must not print that
@@ -57,8 +56,8 @@ def main():
         fails += not ok
 
     expect("tslist", [f"output.tslist={tslist}"], "output.tslist")
-    expect("nwp_thompson", ["phys.nwp_diagnostics=1", "phys.nwp_history_interval=1", "phys.do_radar_ref=1",
-                            "phys.mp_physics=8", "moist.species=qv,qc,qr,qi,qs,qg,qni,qnr"], "phys.nwp_diagnostics")
+    expect("nwp", ["phys.nwp_diagnostics=1", "phys.nwp_history_interval=1", "phys.do_radar_ref=1"],
+           "phys.nwp_diagnostics")
     expect("px", ["phys.sf_surface_physics=7", "phys.sf_sfclay_physics=7", "phys.bl_pbl_physics=7",
                   "phys.num_soil_layers=2"], "sf_surface_physics=7")
     expect("fer", ["phys.mp_physics=5", "moist.species=qv,qc,qr,qi,qt"], "mp_physics=5")

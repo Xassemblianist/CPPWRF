@@ -1109,6 +1109,10 @@ bool DomainRunner::start() {
     // state): its values reach a frame only when the stream writes the first step (an interval of one time step)
     if (nested && std::lround(st) == 1)
       throw std::runtime_error(k + "_interval of one time step in a nested run is not supported");
+    // a decomposed run: the workers' collective calls diverge in the stream's computation (not ported)
+    if (tile::tiled() || tile::count() > 1) throw std::runtime_error(k + " with run.tiles or run.ranks is not supported");
+    // zld on a nest: the start frame of heights above the ground differs from WRF's in the last bits (not ported)
+    if (nested && s == 22) throw std::runtime_error(k + " (z_lev_diags) in a nested run is not supported");
     if (!m_.suite) throw std::runtime_error(k + " needs the column physics (phy_prep's p_hyd, p_hyd_w)");
     auxh_.push_back({s, std::lround(st), 0});
   }

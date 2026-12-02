@@ -2467,6 +2467,8 @@ class TestWrfNamelistSemantics(unittest.TestCase):
         t, sec = run("auxhist23_interval = 10, 20, io_form_auxhist23 = 2, input_from_file = 2*.true.", p_ok, text=nest)
         self.assertEqual(t.errors, [])
         self.assertEqual(sec["d02"]["output.auxhist23_interval"], 20)
+        t, _ = run("auxhist22_interval = 2*10, io_form_auxhist22 = 2, input_from_file = 2*.true.", z_ok, text=nest)
+        self.assertTrue(any("z_lev_diags = 1 in a nested run" in e for e in t.errors), t.errors)
         t, _ = run("auxhist23_interval = 10, io_form_auxhist23 = 2, input_from_file = 2*.true.", p_ok, text=nest)
         self.assertTrue(any("d02" in e and "auxhist23_interval" in e for e in t.errors), t.errors)
 
@@ -2509,12 +2511,8 @@ class TestWrfNamelistSemantics(unittest.TestCase):
         self.assertEqual(t.errors, [])
         self.assertEqual((sec["phys"]["nwp_diagnostics"], sec["phys"]["nwp_history_interval"], sec["phys"]["do_radar_ref"]),
                          (1, 10, 1))
-        self.assertFalse(any("nwp_diagnostics = 1" in w and "FP64 only" in w for w in t.warnings), t.warnings)
+        self.assertTrue(any("nwp_diagnostics = 1" in w and "FP64 only" in w for w in t.warnings), t.warnings)
         self.assertNotIn("phys_nwp_history_interval", sec["d02"])
-        # with Thompson: FP64 only (the graupel number of the hail diameter has no real*4 reference)
-        t, _ = run("nwp_diagnostics = 1", physics=phys.replace("mp_physics = 2*6", "mp_physics = 2*8"))
-        self.assertTrue(any("nwp_diagnostics = 1 with the Thompson" in w and "FP64 only" in w for w in t.warnings),
-                        t.warnings)
         text = self.NEST.replace("&time_control ", "&time_control history_interval = 10, 20, nwp_diagnostics = 1, ") + phys
         t = WrfTranslator(parse_namelist(complete(text)), output_format="wrfout")
         sec = t.translate()

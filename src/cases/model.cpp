@@ -592,12 +592,10 @@ Model Model::build(const io::Config& cfg) {
     // do_radar_ref = 1, so the microphysics must have REFL_10CM)
     if (const int nwp = int(cfg.get_int("phys.nwp_diagnostics", 0)); nwp != 0) {
       if (nwp != 1) throw std::runtime_error("phys.nwp_diagnostics: 0 or 1, not " + std::to_string(nwp));
-      // FP32 against WRF real*4 with WSM6 (suite case NWP1 FP32); Thompson's graupel number for the hail diameter
-      // (temp_ng: REAL alog10 / 10.** and DOUBLE PRECISION pow in one loop that gfortran may vectorize in both widths)
-      // has no real*4 reference
-      if (const int mpn = int(cfg.get_int("phys.mp_physics", 0)); std::is_same_v<real, float> && (mpn == 8 || mpn == 28))
-        throw std::runtime_error("phys.nwp_diagnostics = 1 with mp_physics = " + std::to_string(mpn) +
-                                 " (Thompson) is supported in FP64 only (no real*4 reference)");
+      // proven against WRF -r8 only: against WRF real*4 (NWP1 from P4's real*4 inputs) the maxima match but
+      // REFL_10CM / REFD_MAX of WSM6's refl10cm_wsm6 differ in the last bits
+      if (std::is_same_v<real, float>)
+        throw std::runtime_error("phys.nwp_diagnostics = 1 is supported in FP64 only (no real*4 reference)");
       if (!m.suite)
         throw std::runtime_error("phys.nwp_diagnostics = 1 without surface-layer, land-surface, PBL or cumulus "
                                  "physics is not supported");
