@@ -559,6 +559,11 @@ bool WrfHistory::value(const std::string& name, const std::string& varname, cons
   if (name == "T") {  // th_phy_m_t0 as moist_physics_finish_em left it at the end of the step
     auto it = t_snap_.find(step_);
     if (it != t_snap_.end() && it->second.size() == n) { out = it->second; return true; }
+    if (step_ == 0) {  // after a digital filter initialisation: the last filtering step's th_phy_m_t0 (start_domain
+      // leaves it)
+      auto td = m_.init_out.find("T_DFI");
+      if (td != m_.init_out.end() && td->second.size() == n) { out = td->second; return true; }
+    }
     if (step_ == 0 && from_wrfinput("T", n, out)) return true;  // initial: the input's th_phy_m_t0
     if (step_ == 0 && wrfinput_id_ < 0) {  // ideal: the dry theta of the initialisation
       auto t0 = m_.init_out.find("T");

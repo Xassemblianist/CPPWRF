@@ -453,6 +453,31 @@ void run_dfi(const io::Config& cfg, const io::Config& cfg_f, Model& mf) {
     copy_physics_state(w, mf);
     array_reset(acc, mf);
   }
+  // moist_physics_finish_em's th_phy_m_t0 of the forward stage's last step, which no start_domain recomputes: the
+  // forecast's first history frame has it as T (as WrfHistory's T of a step's end)
+  {
+    const dyn::State& s = *w.st;
+    std::vector<real> ht, hq;
+    s.t_2.download(ht);
+    s.q_2[s.P_QV].download(hq);
+    const Layout& L = s.t_2.layout();
+    const int nx = w.g.nx, ny = w.g.ny, nz = w.g.nz;
+    std::vector<double> t(std::size_t(nx) * ny * nz);
+    for (int k = 0; k < nz; ++k)
+      for (int j = 0; j < ny; ++j)
+        for (int i = 0; i < nx; ++i) {
+          double v;
+          if constexpr (std::is_same_v<real, float>) {
+            const float t0f = float(w.base->t0), tm = ht[L.index(i, j, k)] + t0f;
+            v = double(tm / (1.f + (461.6f / 287.f) * hq[L.index(i, j, k)]) - t0f);
+          } else {
+            const double tm = double(ht[L.index(i, j, k)]) + w.base->t0;
+            v = tm / (1.0 + cst::rvovrd * double(hq[L.index(i, j, k)])) - w.base->t0;
+          }
+          t[(std::size_t(k) * ny + j) * nx + i] = v;
+        }
+    mf.init_out["T_DFI"] = std::move(t);
+  }
   const real dtbc_fwd = w.bc->dtbc;
   mw.reset();
   restore_surface(mf, save0);
