@@ -49,7 +49,7 @@ WSM6 GPU kernels lighter with identical results.
 
 | Where | Result |
 |---|---|
-| CPU CI at the release commit | CPU CI: <run> |
+| CPU CI at the release commit | the full CPU CI of the release commit (its run is linked in the GitHub release notes) |
 | GCP G4 at `74a6f2e0` (NVIDIA RTX PRO 6000 Blackwell, sm_120, driver 590.48.01, nvcc 13.1.115) | CUDA FP64 passed 533/533 and CUDA FP32 identity passed 107/107 at tolerance 0. Fast CUDA FP32 passed 47/47 at suite tolerances. |
 
 `74a6f2e0` has the device code of the release: the release commit only adds a skip of `test_ysu_lean` in the fast

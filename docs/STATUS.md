@@ -3,7 +3,7 @@
 Version 1.7.1. See [RELEASE_NOTES.md](RELEASE_NOTES.md) for released results and the
 [changelog](../CHANGELOG.md#171-2026-12-02) for the changes in 1.7.1.
 
-For v1.7.1, CPU CI: <run>. CUDA verification on GCP G4 (RTX PRO 6000 Blackwell, sm_120, nvcc 13.1.115) at
+For v1.7.1, the full CPU CI of the release commit (its run is linked in the GitHub release notes). CUDA verification on GCP G4 (RTX PRO 6000 Blackwell, sm_120, nvcc 13.1.115) at
 `74a6f2e0`, whose device code is the release's, passed 533/533 CUDA FP64 checks and 107/107 CUDA FP32 identity
 checks at tolerance 0. Fast CUDA FP32 passed 47/47 checks at suite tolerances.
 

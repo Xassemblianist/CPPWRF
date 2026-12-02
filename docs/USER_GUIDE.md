@@ -45,7 +45,7 @@ match WRF v4.8.0 real*8 (gfortran 14.2, glibc 2.41, one process, `-r8` or `-r8 -
 CPU and default CUDA FP32 identity match WRF v4.8.0 default real*4 (gfortran 14.2, glibc 2.41, one process) in the [FP32 case list](FP32_IDENTITY.md).
 Fast CUDA FP32 uses FMA contraction and CUDA math. See [FP32_ACCURACY.md](FP32_ACCURACY.md) for its error norms.
 
-For v1.7.1, CPU CI: <run>. GCP G4 at `74a6f2e0` (RTX PRO 6000 Blackwell, sm_120, nvcc 13.1.115; the release's
+For v1.7.1, the full CPU CI of the release commit (its run is linked in the GitHub release notes). GCP G4 at `74a6f2e0` (RTX PRO 6000 Blackwell, sm_120, nvcc 13.1.115; the release's
 device code) passed 533/533 CUDA FP64 checks and 107/107 CUDA FP32 identity checks at tolerance 0, and fast CUDA
 FP32 47/47 checks at suite tolerances.
 

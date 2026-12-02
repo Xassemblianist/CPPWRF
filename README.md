@@ -31,7 +31,7 @@ MPI layout.
 
 | Build | Compared with | v1.7.1 results |
 |---|---|---|
-| CPU and CUDA FP64 | WRF real*8 (`-r8`, or `-r8 -fdefault-double-8` where noted) | bit-identical: CPU CI: <run>; 533/533 CUDA FP64 checks on a GCP G4 (RTX PRO 6000 Blackwell, sm_120, nvcc 13.1.115) at `74a6f2e0`, whose device code is the release's |
+| CPU and CUDA FP64 | WRF real*8 (`-r8`, or `-r8 -fdefault-double-8` where noted) | bit-identical: the full CPU CI of the release commit (its run is linked in the GitHub release notes); 533/533 CUDA FP64 checks on a GCP G4 (RTX PRO 6000 Blackwell, sm_120, nvcc 13.1.115) at `74a6f2e0`, whose device code is the release's |
 | CPU and CUDA FP32 identity (default FP32) | WRF real*4 (default build) | bit-identical in the cases of [docs/FP32_IDENTITY.md](docs/FP32_IDENTITY.md): 107/107 CUDA FP32 identity checks on the same G4 |
 | CUDA FP32 fast (opt-in, `-DCPPWRF_CUDA_FP32_IDENTITY=OFF`) | WRF, by relative L2 error | 47/47 checks within their suite tolerances on the same G4 |
 
