@@ -232,7 +232,6 @@ CPPWRF runs these features only at WRF's default value (another value is an erro
 | `&dynamics.use_input_w` | `.false.` | vertical velocity from the input file |
 | `&domains.rebalance` | `0` | rebalancing of the input state |
 | `&time_control.cycling` | `.false.` | cycling of the input state |
-| `&dfi_control.dfi_opt` | `0` | digital filter initialisation |
 | `&domains.grid_allowed` | `.true.` | domains that are not integrated (grid_allowed) |
 | `&dynamics.use_q_diabatic` | `0` | qv / qc diabatic terms in the scalar tendencies (q_diabatic_add) |
 | `&dynamics.rad_nudge` | `0` | theta relaxation to the initial profile (theta_relaxation) |

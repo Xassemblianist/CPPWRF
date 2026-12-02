@@ -581,7 +581,6 @@ DEFAULT_ONLY_OPTIONS = {
     ("dynamics", "use_input_w"): (False, "vertical velocity from the input file"),
     ("domains", "rebalance"): (0, "rebalancing of the input state"),
     ("time_control", "cycling"): (False, "cycling of the input state"),
-    ("dfi_control", "dfi_opt"): (0, "digital filter initialisation"),
     ("domains", "grid_allowed"): (True, "domains that are not integrated (grid_allowed)"),
     ("dynamics", "use_q_diabatic"): (0, "qv / qc diabatic terms in the scalar tendencies (q_diabatic_add)"),
     ("dynamics", "rad_nudge"): (0, "theta relaxation to the initial profile (theta_relaxation)"),
@@ -1493,6 +1492,14 @@ class WrfTranslator:
                 ("z_lev_diags", 22, "num_z_levels", "z_levels", "z_lev_missing", "height-level")):
             on = self.get_opt("diags", opt, 0)
             if on == 0:
+                # wrf.exe reads the other keys of the diagnostics only when they are on (diagnostics_driver: pld /
+                # zld run with p_lev_diags / z_lev_diags = 1): inactive here, whatever their values
+                keys = [num, levels, missing, f"{opt}_dfi"]
+                if opt == "p_lev_diags":
+                    keys += ["use_tot_or_hyd_p", "extrap_below_grnd"]
+                for k in keys:
+                    if self.has_opt("diags", k):
+                        self.notice(f"Option &diags.{k} = {self.get_opt_list('diags', k)}: inactive ({opt} = 0).")
                 continue
             if on != 1:
                 self.error(f"WRF {opt} = {on} is not supported (WRF computes the {what} diagnostics for 1 only).")
@@ -1552,6 +1559,142 @@ class WrfTranslator:
             sections["output"][f"auxhist{stream}_interval"] = iv
             self.warn(f"WRF {opt} = 1: CPPWRF matches WRF in FP64 only (the FP32 build refuses it: no real*4 "
                       "reference).")
+
+    # the options wrf.exe reads for the digital filter initialisation only (share/dfi.F, module_check_a_mundo.F)
+    DFI_RELATED = (("domains", "time_step_dfi"), ("domains", "use_adaptive_time_step_dfi"),
+                   ("dynamics", "moist_adv_dfi_opt"), ("dynamics", "km_opt_dfi"), ("dynamics", "diff_opt_dfi"))
+
+    def translate_dfi(self, sections, dt: float):
+        """&dfi_control (main/module_wrf_top.F wrf_dfi, share/dfi.F): dfi_opt = 1 (DFL), 2 (DDFI), 3 (TDFI) as [dfi].
+        Ported for one domain with the column physics phy_init runs again for (mp_physics 0 / 6, cu_physics 0 / 1,
+        bl_pbl_physics 0 / 1, sf_sfclay_physics 0 / 1, sf_surface_physics 0 / 2, ra_lw / ra_sw_physics 0 / 4), the
+        filters 0-7 and the windows of whole time steps. With dfi_opt = 0, or on a restart (check_a_mundo sets dfi_opt
+        = 0), every &dfi_control key and the *_dfi options are inactive."""
+        keys = [("dfi_control", k) for g, k in sorted(WRF_NAMELIST_OPTIONS) if g == "dfi_control"]
+        keys += list(self.DFI_RELATED)
+        opt = self.get_opt("dfi_control", "dfi_opt", 0)
+        if opt != 0 and self.get_opt("time_control", "restart", False):
+            self.notice(f"Option &dfi_control.dfi_opt = {opt}: inactive in a restart (check_a_mundo sets dfi_opt = 0).")
+            opt = 0
+        if opt == 0:
+            for g, k in keys:
+                if k != "dfi_opt" and self.has_opt(g, k):
+                    self.notice(f"Option &{g}.{k} = {self.get_opt_list(g, k)}: inactive (dfi_opt = 0).")
+            return
+        if opt not in (1, 2, 3):
+            self.error(f"WRF dfi_opt = {opt} is not a WRF value (wrf_dfi: 'Unrecognized DFI_OPT in namelist').")
+            return
+        name = {1: "DFL", 2: "DDFI", 3: "TDFI"}[opt]
+        if max(1, self._max_dom) > 1:
+            self.error(f"WRF dfi_opt = {opt} ({name}) in a nested run is not supported by CPPWRF (one domain only).")
+        if sections["time"].get("adaptive") or self.get_opt("domains", "use_adaptive_time_step_dfi", False):
+            self.error(f"WRF dfi_opt = {opt} with use_adaptive_time_step is not supported by CPPWRF.")
+        for g, k, ok, what in (("dfi_control", "dfi_savehydmeteors", 0, "the radar DFI keeping the hydrometeors"),
+                               ("dfi_control", "dfi_write_dfi_history", False, "history output during the filtering"),
+                               ("time_control", "cycling", False, "cycling (rebalance_driver_dfi)"),
+                               ("diags", "p_lev_diags", 0, "pressure-level diagnostics"),
+                               ("diags", "z_lev_diags", 0, "height-level diagnostics")):
+            v = self.get_opt(g, k, ok)
+            if v != ok:
+                self.error(f"WRF dfi_opt = {opt} with {k} = {v} ({what}) is not supported by CPPWRF.")
+        if self.get_opt("dynamics", "km_opt", 1) == 2:
+            self.error(f"WRF dfi_opt = {opt} with km_opt = 2 (the prognostic TKE) is not supported by CPPWRF.")
+        # the physics whose phy_init CPPWRF runs again at each stage's start (src/cases/real_physics.cpp
+        # check_phy_init_moved: the same set)
+        allowed = {"mp_physics": (0, 6), "cu_physics": (0, 1), "bl_pbl_physics": (0, 1), "sf_sfclay_physics": (0, 1),
+                   "sf_surface_physics": (0, 2), "ra_lw_physics": (0, 4), "ra_sw_physics": (0, 4)}
+        for k, ok in allowed.items():
+            v = self.get_opt("physics", k, 0)
+            if v not in ok:
+                self.error(f"WRF dfi_opt = {opt} with {k} = {v} is not supported by CPPWRF (ported for "
+                           f"{k} = {' / '.join(map(str, ok))}).")
+        for g, k, what in (("physics", "sf_urban_physics", "urban"), ("physics", "sf_lake_physics", "the lake model"),
+                           ("physics", "fractional_seaice", "fractional sea ice"), ("physics", "sst_update", "sst_update"),
+                           ("physics", "tmn_update", "tmn_update"), ("physics", "usemonalb", "usemonalb"),
+                           ("physics", "topo_wind", "topo_wind"), ("physics", "slope_rad", "slope_rad"),
+                           ("physics", "topo_shading", "topo_shading"), ("dynamics", "gwd_opt", "gwd_opt"),
+                           ("fdda", "grid_fdda", "analysis nudging"), ("fdda", "obs_nudge_opt", "observation nudging"),
+                           ("physics", "sst_skin", "sst_skin"), ("physics", "cu_rad_feedback", "cu_rad_feedback")):
+            if any(v not in (0, False, None) for v in self.get_opt_list(g, k)[:1]):
+                self.error(f"WRF dfi_opt = {opt} with {what} is not supported by CPPWRF.")
+        nf = self.get_opt("dfi_control", "dfi_nfilter", 7)
+        if nf not in range(0, 8):
+            self.error(f"WRF dfi_nfilter = {nf} is not supported by CPPWRF (0-7; 8, the RHO filter, is not ported).")
+        cutoff = self.get_opt("dfi_control", "dfi_cutoff_seconds", 3600)
+        if not isinstance(cutoff, int) or cutoff <= 0:
+            self.error(f"WRF dfi_cutoff_seconds = {cutoff} is not supported (a positive number of seconds).")
+        tsd = self.get_opt("domains", "time_step_dfi", -1)
+        if tsd not in (-1, dt):
+            self.error(f"WRF time_step_dfi = {tsd} (another time step than time_step = {dt:g} during the filtering) "
+                       "is not supported by CPPWRF.")
+        if self.get_opt("domains", "time_step_fract_num", 0) != 0:
+            self.error(f"WRF dfi_opt = {opt} with a fractional time step is not supported by CPPWRF.")
+        try:
+            start = self.domain_date("start", 0)
+            stops = {}
+            for w in ("bckstop", "fwdstop"):
+                p = [self.get_opt("dfi_control", f"dfi_{w}_{u}", REGISTRY_DEFAULTS[f"dfi_{w}_{u}"][1])
+                     for u in ("year", "month", "day", "hour", "minute", "second")]
+                stops[w] = datetime.datetime(p[0], p[1], p[2]) + datetime.timedelta(hours=p[3], minutes=p[4],
+                                                                                   seconds=p[5])
+        except (ValueError, TypeError) as e:
+            self.error(f"WRF dfi_bckstop_* / dfi_fwdstop_*: invalid date ({e}).")
+            return
+        bck = (start - stops["bckstop"]).total_seconds()
+        fwd = (stops["fwdstop"] - start).total_seconds()
+        windows = [("dfi_fwdstop_*", fwd)] + ([("dfi_bckstop_*", bck)] if opt != 1 else [])
+        for what, s in windows:
+            if s <= 0 or abs(s / dt - round(s / dt)) > 1e-9:
+                self.error(f"WRF {what} ({s:g} s from the start): CPPWRF needs a window after (fwdstop) / before "
+                           f"(bckstop) the start of whole time steps ({dt:g} s).")
+        # set_timekeeping: TDFI's forward integration starts half the backward window (whole seconds) after bckstop,
+        # DFL's forecast half the forward window after the start
+        half = int(bck) // 2 if opt == 3 else int(fwd) // 2 if opt == 1 else 0
+        if half % dt != 0:
+            self.error(f"WRF dfi_opt = {opt}: half the {'backward' if opt == 3 else 'forward'} window ({half} s) is "
+                       f"not a whole number of time steps ({dt:g} s): not supported by CPPWRF.")
+        # hcoeff holds dfi_time_dim weights (Registry ndfi): a longer window would write past it
+        ndim = self.get_opt("dfi_control", "dfi_time_dim", 1000)
+        for what, s in windows + ([("the forward window", fwd + bck / 2)] if opt == 3 else
+                                   [("the forward window", fwd + bck)] if opt == 2 else []):
+            if s / dt + 1 > ndim:
+                self.error(f"WRF dfi_opt = {opt}: {what} has more time steps than dfi_time_dim = {ndim}.")
+        d = sections.setdefault("dfi", {})
+        d["opt"] = opt
+        d["nfilter"] = nf
+        d["cutoff_seconds"] = cutoff
+        if opt != 1:
+            d["bckstop"] = stops["bckstop"].strftime("%Y-%m-%d_%H:%M:%S")
+        d["fwdstop"] = stops["fwdstop"].strftime("%Y-%m-%d_%H:%M:%S")
+        madv = self.get_opt("dynamics", "moist_adv_dfi_opt", 0)
+        if opt != 1:
+            if madv not in ADV_OPTS:
+                self.error(f"WRF moist_adv_dfi_opt = {madv} is not supported. {ADV_OPTS_TEXT}")
+            elif madv != 0:
+                d["moist_adv_dfi_opt"] = madv
+        if opt == 1:
+            # dfi_fwd_init sets km_opt / diff_opt to km_opt_dfi / diff_opt_dfi, which only dfi_bck_init saves the
+            # namelist values in: with DFL the filtering and the forecast run with the namelist's km_opt_dfi /
+            # diff_opt_dfi (Registry 1 / 0)
+            kd, dd = self.get_opt("dynamics", "km_opt_dfi", 1), self.get_opt("dynamics", "diff_opt_dfi", 0)
+            if (kd, dd) != (self.get_opt("dynamics", "km_opt", 1), self.get_opt("dynamics", "diff_opt", 0)):
+                self.warn(f"WRF dfi_opt = 1 (DFL) runs the filtering and the forecast with km_opt = km_opt_dfi = {kd} "
+                          f"and diff_opt = diff_opt_dfi = {dd} (dfi_fwd_init; only dfi_bck_init saves the namelist's "
+                          "km_opt / diff_opt), as CPPWRF does.")
+            if kd not in (1, 4) or dd not in (0, 1, 2):
+                self.error(f"WRF dfi_opt = 1 with km_opt_dfi = {kd}, diff_opt_dfi = {dd} is not supported by CPPWRF.")
+            d["km_opt_dfi"] = kd
+            d["diff_opt_dfi"] = dd
+        else:
+            for k in ("km_opt_dfi", "diff_opt_dfi"):  # dfi_bck_init overwrites them with km_opt / diff_opt
+                if self.has_opt("dynamics", k):
+                    self.notice(f"Option &dynamics.{k} = {self.get_opt_list('dynamics', k)}: dfi_bck_init "
+                                "overwrites it with the namelist's value of km_opt / diff_opt.")
+        if self.get_opt("dfi_control", "dfi_write_filtered_input", True):
+            self.notice("Option &dfi_control.dfi_write_filtered_input = .true.: wrf.exe writes "
+                        "wrfinput_initialized_d01 (the state after the filtering); CPPWRF does not write it.")
+        self.warn(f"WRF dfi_opt = {opt} ({name}): CPPWRF's digital filter initialisation is proven against WRF -r8 "
+                  "and real*4 for the configurations of its suite (docs/STATUS.md).")
 
     def check_outname(self, key, default):
         """history_outname / rst_outname: the model names its files as WRF's construct_filename2a (<domain>, <date>,
@@ -3565,6 +3708,7 @@ class WrfTranslator:
         dt_val = float(sections["time"]["dt"])
         self.translate_output_diagnostics(sections, dt_val, has_physics_suite)
         self.translate_level_diags(sections, dt_val, has_physics_suite)
+        self.translate_dfi(sections, dt_val)
         if sections["time"].get("adaptive"):  # the history alarm by time (time.history_interval_s)
             out_interval = 10**9
         else:

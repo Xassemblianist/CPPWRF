@@ -217,6 +217,8 @@ class RadiationDriver {
   // a moved nest (share/mediation_nest_move.F): its latitudes and longitudes after the shift and the interpolation
   // (the copies calc_coszen and the RRTMG columns read; the CAM ozone of oznini is domain 1's only)
   void set_latlon(const std::vector<rb>& xlat, const std::vector<rb>& xlong);
+  // the simulation start of a digital-filter stage (domain_setgmtetc of its clock: julyr, julday, gmt)
+  void set_start(int julyr, int julday, rb gmt) { o_.julyr = julyr; o_.julday = julday; o_.gmt = gmt; }
 
  private:
   struct Impl;

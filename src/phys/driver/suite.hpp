@@ -529,6 +529,14 @@ class PhysicsSuite : public dyn::ColumnPhysics {
   bool t1_lag_set_ = false;
 
   const SuiteOptions& options() const { return o_; }
+  // the simulation start of a digital-filter stage (start_em's domain_setgmtetc: grid%julyr, grid%julday, grid%gmt of
+  // the stage's clock), which the radiation and the surface drivers' julian take
+  void set_start_time(int julyr, int julday, real gmt) {
+    o_.rad.julyr = julyr;
+    o_.rad.julday = julday;
+    o_.rad.gmt = gmt;
+    if (rad_) rad_->set_start(julyr, julday, gmt);
+  }
   // obs_nudge_opt = 1 (allocated then): grid%fdob and obs_savwt (src/phys/driver/obs_nudging.hpp)
   std::unique_ptr<ObsNudging> obs_;
   // med_before_solve_io's wrf_fddaobs_in before the step after itimestep steps (grid%xtime of the step start)

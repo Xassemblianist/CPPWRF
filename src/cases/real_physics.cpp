@@ -133,6 +133,7 @@ std::vector<double> phy_init_moved(const io::Config&, Model&, const std::vector<
                                    const std::vector<double>&) {
   throw std::runtime_error("moving nests need NetCDF support");
 }
+void phy_init_dfi(const io::Config&, Model&, int) { throw std::runtime_error("digital filter initialisation needs NetCDF"); }
 void read_wrflowinp(const std::string&, const std::string&, phys::driver::PhysicsSuite&) {
   throw std::runtime_error("sst_update needs NetCDF");
 }
@@ -1258,6 +1259,160 @@ std::vector<double> phy_init_moved(const io::Config& cfg, Model& m, const std::v
   }
   dev_sync();
   return li.thc;  // landuse_init's THC (a history field without a model array: the caller stores the new points)
+}
+
+// phy_init at a digital-filter stage's start (start_em.F:1027-1033: every stage but the backward integration): a
+// domain that has not moved, not a restart, start_of_simulation (the stage's clock starts at the simulation start
+// Setup_Timekeeping gives it). On the current fields, in phy_init's order:
+//   phy_init (module_physics_init.F:999-1005, 1247-1420): DX2D; XLAND, GSW, GLW, UST = 1e-4, MOL, PBLH, HFX, QFX,
+//     RAINBL, RAINNCV, SNOWNCV, GRAUPELNCV, ACSNOW, EXCH_H = 0; RAINCV_A, RAINCV_B = 0; RE_CLOUD / RE_ICE / RE_SNOW =
+//     RE_Q*_BG (has_req*); landuse_init on LU_INDEX, the current SNOWC and XICE (ALBBCK, ALBEDO, Z0, ZNT, EMBCK,
+//     EMISS, MAVAIL, XLAND) for the stage's julday;
+//   ra_init (start_of_simulation): RTHRATEN, RTHRATENLW, RTHRATENSW, CLDFRA, CLDFRA_DP, CLDFRA_SH = 0;
+//   bl_init: ACHFX, ACLHF, ACGRDFLX, SFCEVP = 0; Noah's LSMINIT: SNOALB (rdmaxalb = .false.), SH2O from the current
+//     TSLB / SMOIS, CANWAT = 0;
+//   cu_init (start_of_simulation): RAINC, RAINCV = 0; kf_eta_init: RTHCUTEN, RQVCUTEN, RQCCUTEN, RQRCUTEN, RQICUTEN,
+//     RQSCUTEN = 0, NCA = -100, W0AVG = 0; shcu_init: RAINC, RAINCV = 0 again;
+//   mp_init (start_of_simulation): RAINNC, SNOWNC, GRAUPELNC = 0.
+// Every other field keeps its value (the stage before left it). The physics set is check_phy_init_moved's.
+void phy_init_dfi(const io::Config& cfg, Model& m, int julday) {
+  if (!m.suite) return;  // no column physics: phy_init sets no field the model keeps (the microphysics' below)
+  check_phy_init_moved(cfg, m, "digital filter initialisation");
+  phys::driver::PhysicsSuite& su = *m.suite;
+  const phys::driver::SuiteOptions& o = su.options();
+  const Grid& g = m.g;
+  const int nx = g.nx, ny = g.ny;
+  const std::size_t n2 = std::size_t(nx) * ny;
+  if (tile::tiled() || tile::count() > 1) throw std::runtime_error("digital filter initialisation: one patch only");
+  const NcIn in(cfg.get_string("real.dir") + "/" + cfg.get_string("real.wrfinput", "wrfinput_d01"));
+  auto get2 = [&](const Field2& f) {
+    std::vector<real> h;
+    f.download(h);
+    std::vector<double> a(n2, 0.0);
+    for (int j = 0; j < ny; ++j)
+      for (int i = 0; i < nx; ++i) a[std::size_t(j) * nx + i] = double(h[f.layout().index(i, j, 0)]);
+    return a;
+  };
+  auto put2 = [&](Field2& f, const std::vector<double>& a) {  // the domain's points; the halo as it is
+    std::vector<real> h;
+    f.download(h);
+    for (int j = 0; j < ny; ++j)
+      for (int i = 0; i < nx; ++i) h[f.layout().index(i, j, 0)] = real(a[std::size_t(j) * nx + i]);
+    copy_to_dev(f.data() - f.layout().offset, h.data(), f.bytes());
+  };
+  auto set2 = [&](Field2& f, double v) {
+    if (f.layout().total > 0) put2(f, std::vector<double>(n2, v));
+  };
+  auto set3 = [&](Field3& f, double v, bool all_levels = false) {  // kts..ktf (all levels: EXCH_H's kms..kme)
+    if (f.layout().total == 0) return;
+    std::vector<real> h;
+    f.download(h);
+    const Layout& L = f.layout();
+    const int nk = all_levels ? L.nz : std::min(L.nz, g.nz);
+    for (int k = 0; k < nk; ++k)
+      for (int j = 0; j < ny; ++j)
+        for (int i = 0; i < nx; ++i) h[L.index(i, j, k)] = real(v);
+    copy_to_dev(f.data() - L.offset, h.data(), f.bytes());
+  };
+  dyn::PhysicsCoupling* pc = m.rk ? m.rk->physics() : nullptr;
+
+  // phy_init
+  set2(su.dx2d, g.dx);
+  for (Field2* f : {&su.gsw, &su.glw, &su.mol, &su.pblh, &su.hfx, &su.qfx, &su.rainbl, &su.rainncv, &su.acsnow})
+    set2(*f, 0.0);
+  set2(su.ust, 0.0001);
+  if (pc) {
+    set2(pc->rainncv, 0.0);
+    if (pc->ice_precip()) { set2(pc->snowncv, 0.0); set2(pc->graupelncv, 0.0); }
+  }
+  set3(su.exch_h, 0.0, true);
+  set2(su.raincv_a, 0.0);
+  set2(su.raincv_b, 0.0);
+  if (Field3* f = su.re_cloud_field()) set3(*f, 2.49e-6);  // RE_QC_BG
+  if (Field3* f = su.re_ice_field()) set3(*f, 4.99e-6);    // RE_QI_BG
+  if (Field3* f = su.re_snow_field()) set3(*f, 9.99e-6);   // RE_QS_BG
+  const LanduseInit li = landuse_init(o.table_dir, o.mminlu, julday, in.att_num("CEN_LAT", 0.0), o.iswater, o.isice,
+                                      in.var("LU_INDEX", n2), get2(su.xice), get2(su.snowc), o.fractional_seaice,
+                                      false, std::vector<double>(), std::vector<double>());
+  put2(su.albbck, li.albbck); put2(su.albedo, li.albedo); put2(su.z0, li.z0); put2(su.znt, li.z0);
+  put2(su.embck, li.embck); put2(su.emiss, li.emiss); put2(su.mavail, li.mavail); put2(su.xland, li.xland);
+
+  // ra_init
+  for (Field3* f : {&su.pt.rthraten, &su.rthratenlw, &su.rthratensw, &su.cldfra, &su.cldfra_dp, &su.cldfra_sh})
+    set3(*f, 0.0);
+
+  // bl_init
+  for (Field2* f : {&su.achfx, &su.aclhf, &su.acgrdflx, &su.sfcevp}) set2(*f, 0.0);
+  if (o.sf_surface_physics == 2) {  // LSMINIT
+    phys::noah::NoahTables nt;
+    if (!phys::noah::read_noah_tables(o.table_dir, o.mminlu, o.mminsl, nt))
+      throw std::runtime_error("real physics: cannot read the Noah tables from " + o.table_dir);
+    std::vector<int> isl, ivg;
+    su.isltyp.download(isl);
+    su.ivgtyp.download(ivg);
+    if (!cfg.get_bool("phys.rdmaxalb", true)) {
+      std::vector<double> snoalb(n2, 0.0);
+      for (int j = 0; j < ny; ++j)
+        for (int i = 0; i < nx; ++i) {
+          const real ma = phys::noah::lsminit_maxalb(nt, ivg[su.ivgtyp.layout().index(i, j, 0)]);
+          snoalb[std::size_t(j) * nx + i] = std::is_same_v<real, float> ? double(ma * real(0.01)) : ma * 0.01;
+        }
+      put2(su.snoalb, snoalb);
+    }
+    std::vector<real> tslb, smois, sh2o;
+    su.tslb.download(tslb);
+    su.smois.download(smois);
+    su.sh2o.download(sh2o);
+    const Layout& L = su.sh2o.layout();
+    for (int j = 0; j < ny; ++j)
+      for (int i = 0; i < nx; ++i) {
+        const int st = isl[su.isltyp.layout().index(i, j, 0)];
+        if (st < 1) throw std::runtime_error("module_sf_noahdrv.F: lsminit: out of range value of ISLTYP");
+        real bx = nt.bb[st - 1];
+        const real smcmax = nt.maxsmc[st - 1], psisat = nt.satpsi[st - 1];
+        for (int k = 0; k < L.nz; ++k) {
+          const std::size_t q = L.index(i, j, k);
+          if (bx > 0 && smcmax > 0 && psisat > 0) {
+            if (tslb[q] < real(273.149)) {
+              bx = nt.bb[st - 1];
+              if (bx > real(5.5)) bx = real(5.5);
+              const real t = tslb[q];
+              real fk = libm::pow((real(3.335e5) / (real(9.81) * (-psisat))) * ((t - real(273.15)) / t), real(-1) / bx) * smcmax;
+              if (fk < real(0.02)) fk = real(0.02);
+              real s = std::min(fk, smois[q]);
+              real free_w = 0;
+              phys::noah::NoahKernel::frh2o(free_w, t, smois[q], s, smcmax, bx, psisat);
+              sh2o[q] = free_w;
+            } else {
+              sh2o[q] = smois[q];
+            }
+          } else {
+            sh2o[q] = smois[q];
+          }
+        }
+      }
+    copy_to_dev(su.sh2o.data() - L.offset, sh2o.data(), su.sh2o.bytes());
+    set2(su.canwat, 0.0);
+  }
+
+  // cu_init, shcu_init
+  set2(su.rainc, 0.0);
+  set2(su.raincv, 0.0);
+  if (o.cu_physics == 1) {  // kf_eta_init
+    const dyn::State& s = *m.st;
+    set3(su.pt.rthcuten, 0.0); set3(su.pt.rqvcuten, 0.0); set3(su.pt.rqccuten, 0.0); set3(su.pt.rqrcuten, 0.0);
+    if (s.P_QI >= 0) set3(su.pt.rqicuten, 0.0);
+    if (s.P_QS >= 0) set3(su.pt.rqscuten, 0.0);
+    set2(su.nca, -100.0);
+    set3(su.w0avg, 0.0);
+  }
+
+  // mp_init
+  if (pc) {
+    set2(pc->rainnc, 0.0);
+    if (pc->ice_precip()) { set2(pc->snownc, 0.0); set2(pc->graupelnc, 0.0); }
+  }
+  dev_sync();
 }
 #endif
 
