@@ -22,6 +22,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -236,8 +237,33 @@ void copy_physics_state(Model& from, Model& to) {
   dev_sync();
 }
 
+// debugging: with CPPWRF_DFI_DUMP=DIR the state of every stage step as DIR/<tag>_<n>.bin (U, V, T, PH, MU, QV of the
+// domain's points, doubles, WRF's x-fastest order)
+void dump_state(const Model& m, const std::string& tag, long n) {
+  const char* dir = std::getenv("CPPWRF_DFI_DUMP");
+  if (!dir || !*dir) return;
+  const dyn::State& s = *m.st;
+  std::FILE* f = std::fopen((std::string(dir) + "/" + tag + "_" + std::to_string(n) + ".bin").c_str(), "wb");
+  if (!f) throw std::runtime_error("CPPWRF_DFI_DUMP: cannot write in " + std::string(dir));
+  auto put = [&](const auto& fld, int ni, int nj, int nk) {
+    std::vector<real> h;
+    fld.download(h);
+    const Layout& L = fld.layout();
+    for (int k = 0; k < nk; ++k)
+      for (int j = 0; j < nj; ++j)
+        for (int i = 0; i < ni; ++i) {
+          const double v = double(h[L.index(i, j, k)]);
+          std::fwrite(&v, sizeof v, 1, f);
+        }
+  };
+  const int nx = m.g.nx, ny = m.g.ny, nz = m.g.nz;
+  put(s.u_2, nx + 1, ny, nz); put(s.v_2, nx, ny + 1, nz); put(s.t_2, nx, ny, nz); put(s.ph_2, nx, ny, nz + 1);
+  put(s.mu_2, nx, ny, 1); put(s.q_2[s.P_QV], nx, ny, nz);
+  std::fclose(f);
+}
+
 // one stage: dfi_accumulate before every step (hcoeff(itimestep + 1)) and after the last
-void run_stage(Model& m, long nsteps, Accum& acc, const std::vector<real>& h) {
+void run_stage(Model& m, long nsteps, Accum& acc, const std::vector<real>& h, const std::string& tag = "") {
   if (long(h.size()) < nsteps + 1) throw std::logic_error("dfi: fewer weights than accumulated states");
   for (long n = 1; n <= nsteps; ++n) {
     acc.add(h[std::size_t(n - 1)]);
@@ -249,6 +275,7 @@ void run_stage(Model& m, long nsteps, Accum& acc, const std::vector<real>& h) {
     if (m.before_step) m.before_step(n);
     m.rk->step(*m.st, *m.tend, *m.base);
     dev_sync();
+    dump_state(m, tag, n);
   }
   acc.add(h[std::size_t(nsteps)]);
 }
@@ -393,7 +420,8 @@ void run_dfi(const io::Config& cfg, const io::Config& cfg_f, Model& mf) {
       if (n == 1) bbc->dtbc = 0;
     };
     Accum acc = make_accum(b, *mw);
-    run_stage(b, mb->nsteps, acc, dfi_weights(-bck_s, real(-dt), o.nfilter, o.cutoff));
+    dump_state(b, "bck", 0);
+    run_stage(b, mb->nsteps, acc, dfi_weights(-bck_s, real(-dt), o.nfilter, o.cutoff), "bck");
     dtbc_carry = bbc->dtbc;
     if (o.opt == 3) {  // dfi_array_reset of the backward stage
       array_reset(acc, *mw);
@@ -430,7 +458,8 @@ void run_dfi(const io::Config& cfg, const io::Config& cfg_f, Model& mf) {
   }
   {
     Accum acc = make_accum(w, w);
-    run_stage(w, w.nsteps, acc, dfi_weights(fwd_s - fwd_start, real(dt), o.nfilter, o.cutoff));
+    dump_state(w, "fwd", 0);
+    run_stage(w, w.nsteps, acc, dfi_weights(fwd_s - fwd_start, real(dt), o.nfilter, o.cutoff), "fwd");
     // ---- dfi_array_reset and dfi_fst_init: the forecast from the filtered state
     copy_physics_state(w, mf);
     array_reset(acc, mf);
@@ -462,6 +491,7 @@ void run_dfi(const io::Config& cfg, const io::Config& cfg_f, Model& mf) {
   check_w_surface(mf);
   start_em_state(mf);
   phy_init_dfi(cfg_f, mf, day_of_year(parse_date(fst_date)));
+  dump_state(mf, "fst", 0);
   dev_sync();
 #endif
 }
