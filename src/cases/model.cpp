@@ -200,6 +200,21 @@ static void init_ideal(const io::Config& cfg, Model& m, const std::string& cname
   m.base->upload_levels();
 }
 
+namespace {
+// the parent of the nest being built (AdaptNestScope) and its parent_time_step_ratio
+thread_local const AdaptTimeStep* t_adapt_parent = nullptr;
+thread_local int t_adapt_ratio = 1;
+}  // namespace
+
+AdaptNestScope::AdaptNestScope(const AdaptTimeStep* parent, int parent_time_step_ratio) {
+  t_adapt_parent = parent;
+  t_adapt_ratio = parent_time_step_ratio;
+}
+AdaptNestScope::~AdaptNestScope() {
+  t_adapt_parent = nullptr;
+  t_adapt_ratio = 1;
+}
+
 // use_adaptive_time_step: start_em.F:932-1000 before phy_init (the physics take STEPRA, STEPBL, STEPCU from this dt)
 static void init_adaptive(const io::Config& cfg, Model& m, const std::string& cname) {
   if (cname != "real") throw std::runtime_error("time.adaptive: the adaptive time step is ported for real-data runs");
@@ -225,7 +240,17 @@ static void init_adaptive(const io::Config& cfg, Model& m, const std::string& cn
   // value against the file): without the key, the file's interval
   o.interval_seconds = int(cfg.get_int("time.interval_seconds", m.bdy_interval_s > 0 ? std::lround(m.bdy_interval_s) : 10800));
   if (o.interval_seconds <= 0) throw std::runtime_error("time.interval_seconds must be > 0");
+  // adaptation_domain: a nested run takes 1 only (the nest driver); one domain ignores it (adapt_step_using_child needs
+  // max_dom = 2)
+  (void)cfg.get_int("time.adaptation_domain", 1);
+  const bool nested = cfg.get_bool("real.nested", false);
+  const AdaptTimeStep* parent = t_adapt_parent;
+  if (nested && !parent)
+    throw std::runtime_error("time.adaptive: a nest's adaptive time step needs its parent's (the nest driver builds it)");
+  // a nest: grid%interval_seconds is the namelist's one value (domain 1's)
+  if (nested) o.interval_seconds = parent->options().interval_seconds;
   m.adapt = std::make_unique<AdaptTimeStep>(o);
+  if (nested) m.adapt->set_parent(parent);
   // MAXVAL(grid%msftx), MAXVAL(grid%msfty): the input's map factors (the memory halo of a serial WRF is 0)
   // a decomposed run: over the points the worker holds, then over the workers
   auto maxval = [](const BaseField2& f) {
@@ -243,14 +268,16 @@ static void init_adaptive(const io::Config& cfg, Model& m, const std::string& cn
   g.dt = double(m.adapt->dt());
   m.run_length = wrf_time::make(std::llround(m.run_time));
   m.nsteps = m.run_time > 0 ? std::numeric_limits<long>::max() / 4 : 0;  // set when the last step is known
-  if (m.bc) m.bc->set_dt(g.dt);  // start_em's lbc_fcx_gcx
+  // start_em's lbc_fcx_gcx: domain 1 with its dt (adapt_timestep recomputes them with every new dt); a nest with
+  // set_timekeeping's grid%dt = parent%dt / parent_time_step_ratio (REAL), which it keeps
+  if (m.bc) m.bc->set_dt(nested ? double(parent->dt() / real(t_adapt_ratio)) : g.dt);
 }
 
 void Model::set_dt(double dt) {
   g.dt = dt;
   n_sound = dyn::RK3::adaptive_sound_steps(real(dt), real(g.dx), real(g.dy), std::max(adapt->max_msftx(), adapt->max_msfty()));  // varmax: keep (map factors: no signed zero)
   if (rk) rk->set_dt(dt, n_sound);
-  if (bc) bc->set_dt(dt);
+  if (bc && !adapt->nested()) bc->set_dt(dt);  // lbc_fcx_gcx: domain 1 only (adapt_timestep_em.F:428-432)
   if (diff) diff->set_dt(dt);
   if (suite) suite->set_dt(dt);
 }
@@ -258,12 +285,18 @@ void Model::set_dt(double dt) {
 void Model::adapt_step(long n) {
   const wrf_time::Interval elapsed = sim_offset + now;
   if (before_step_time) before_step_time(elapsed);  // med_before_solve_io: med_latbound_in
-  adapt->adapt(n - 1, now, real(bc ? bc->dtbc : 0.0));  // grid%itimestep before solve_em's increment
-  set_dt(double(adapt->dt()));
-  adapt->reset_cfl();
+  // solve_em.F:352-356: a nest adapts only at its first step of a parent step (dtbc, which med_force_domain zeroes)
+  const real dtbc = real(bc ? bc->dtbc : 0.0);
+  const bool adapt_step_flag = !adapt->nested() || std::abs(dtbc) < real(0.0001);
+  if (adapt_step_flag) {
+    adapt->adapt(n - 1, now, dtbc);  // grid%itimestep before solve_em's increment
+    set_dt(double(adapt->dt()));
+  }
+  adapt->reset_cfl();  // solve_em.F:484-486, every step
   step_end = now + adapt->time_step();
   if (suite) {
-    suite->adapt_step_flag = true;
+    suite->adaptive = true;
+    suite->adapt_step_flag = adapt_step_flag;
     suite->elapsed = elapsed;
     suite->run_now = now;
   }

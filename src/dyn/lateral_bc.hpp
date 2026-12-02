@@ -36,6 +36,7 @@ class LateralBC {
   int spec_zone() const { return spec_zone_; }
   // the relaxation-zone weights fcx, gcx for the large step dt
   void set_dt(double dt);
+  double dt() const { return g_.dt; }  // the dt of the relaxation weights fcx / gcx (lbc_fcx_gcx)
 
   // Host data of one variable and side for the current boundary interval: values and
   // tendencies, (pos, k, b) with pos fastest.

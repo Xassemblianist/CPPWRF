@@ -29,6 +29,17 @@ long nint_dt(double dt) {
   }
 }
 
+// CEILING(parent%dt / dt) of adapt_timestep_em.F:221: the parent's REAL grid%dt over the DOUBLE PRECISION dt (real*8
+// WRF (-r8): binary128, real*4 WRF: double; both quotients of two values of the build's REAL precision are
+// close enough to round to the exact quotient's side of an integer), i.e. the ceiling of the exact quotient: the
+// smallest k with k * b >= a (b > 0), decided from the exact sign of a - k * b (one rounding in std::fma)
+long ceil_quotient(double a, double b) {
+  long k = long(std::ceil(a / b));
+  while (k > 1 && std::fma(-double(k - 1), b, a) <= 0.0) --k;
+  while (std::fma(-double(k), b, a) > 0.0) ++k;
+  return k;
+}
+
 // adapt_timestep_em.F calc_dt
 Interval calc_dt(real max_cfl, real max_increase_factor, const Interval& last_dtInterval, real target_cfl) {
   int num, den;
@@ -125,7 +136,15 @@ void AdaptTimeStep::adapt_timestep(long itimestep, const Interval& now, real dtb
                                               : wrf_time::make(0, o_.min_time_step, o_.min_time_step_den);
   if (dtInterval < tmpTimeInterval) dtInterval = tmpTimeInterval;
 
-  // Assure that we fall on a BC time (only the step of the domain with lateral boundary times)
+  // A nest adapted from its parent: the step rounded down to the nearest value that divides evenly into the parent
+  // step (num_small_steps = CEILING(parent%dt / dt), dtInterval = the parent's clock step / num_small_steps)
+  if (parent_) {
+    const double dtn = double(wrf_time::real_time<real>(dtInterval));
+    const long num_small_steps = ceil_quotient(double(parent_->dt_), dtn);
+    dtInterval = parent_->timestep_ / int(num_small_steps);
+  }
+
+  // Assure that we fall on a BC time
   stepping_to_time = false;
   bool stepping_to_bc;
   const real time_to_bc = real(o_.interval_seconds) - dtbc;
@@ -148,8 +167,8 @@ void AdaptTimeStep::adapt_timestep(long itimestep, const Interval& now, real dtb
     stepping_to_bc = false;
   }
 
-  // step_to_output_time: fall on an output time, looking out two time steps (no very short step)
-  if (o_.step_to_output_time && !stepping_to_bc) {
+  // step_to_output_time: fall on an output time, looking out two time steps (no very short step); not a nest
+  if (o_.step_to_output_time && !stepping_to_bc && !parent_) {
     if (o_.history_interval_m == 0) o_.history_interval_m = o_.history_interval;
     const int history_interval_sec = o_.history_interval_s + o_.history_interval_m * 60 +
                                      o_.history_interval_h * 3600 + o_.history_interval_d * 86400;
@@ -172,7 +191,7 @@ void AdaptTimeStep::adapt_timestep(long itimestep, const Interval& now, real dtb
     }
   }
 
-  // (adapt_step_using_child: adaptation_domain with max_dom = 2 only)
+  // (adapt_step_using_child: adaptation_domain > 1 with max_dom = 2 only, not ported)
   if (use_last2) {
     grid_last_dtInterval = last_dtInterval;
   } else {

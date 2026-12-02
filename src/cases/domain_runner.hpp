@@ -68,6 +68,8 @@ class DomainRunner {
   bool restart_written_ring() const { return rst_written_ring_; }
   // the alarm of domain 1 (set_restart_by_parent): whether restart files are written at the end of step n
   bool restart_files_due(long n) const;
+  // the clock at the end of step n since the simulation start (the adaptive time step: steps this run has begun)
+  wrf_time::Interval step_end_time(long n) const { return elapsed(n); }
 
   // Prints completion statistics
   void finish();

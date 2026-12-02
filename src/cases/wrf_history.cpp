@@ -379,9 +379,11 @@ WrfHistory::WrfHistory(const io::Config& cfg, const Model& m, std::string out_di
     const int w = std::max(1, wc_->integer("spec_bdy_width")), sz = wc_->integer("spec_zone"),
               rz = wc_->integer("relax_zone");
     std::vector<double> fcx(std::size_t(w), 0.0), gcx(std::size_t(w), 0.0);
+    // the weights' dt (an adaptive nest: its parent's grid%dt / parent_time_step_ratio, set_timekeeping.F:368)
+    const real wdt = real(m_.bc ? m_.bc->dt() : g.dt);
     for (int loop = sz + 1; g.bc_x == BC::Specified && loop <= sz + rz - 1 && loop <= w; ++loop) {  // module_bc_em's order
-      fcx[std::size_t(loop - 1)] = double(real(0.1) / real(g.dt) * real(sz + rz - loop) / real(rz - 1));
-      gcx[std::size_t(loop - 1)] = double(real(1.0) / real(g.dt) / real(50.) * real(sz + rz - loop) / real(rz - 1));
+      fcx[std::size_t(loop - 1)] = double(real(0.1) / wdt * real(sz + rz - loop) / real(rz - 1));
+      gcx[std::size_t(loop - 1)] = double(real(1.0) / wdt / real(50.) * real(sz + rz - loop) / real(rz - 1));
     }
     phy_init_["FCX"] = fcx;
     phy_init_["GCX"] = gcx;
@@ -672,14 +674,15 @@ bool WrfHistory::value(const std::string& name, const std::string& varname, cons
         {"CUDTACTTIME", su ? double(su->cudtacttime) : 0.0}, {"DTBC", m_.bc ? double(real(m_.bc->dtbc)) : 0.0}};
     auto it = sc.find(name);
     if (it != sc.end() && n == 1) { out.assign(1, it->second); return true; }
-    if (name == "FCX" || name == "GCX") {  // lbc_fcx_gcx of the current dt (adapt_timestep)
+    if (name == "FCX" || name == "GCX") {  // lbc_fcx_gcx of domain 1's current dt (adapt_timestep), a nest's start
       const int w = std::max(1, wc_->integer("spec_bdy_width")), sz = wc_->integer("spec_zone"),
                 rz = wc_->integer("relax_zone");
       const Grid& g = m_.g;
+      const real wdt = real(m_.bc ? m_.bc->dt() : g.dt);
       std::vector<double> fcx(std::size_t(w), 0.0), gcx(std::size_t(w), 0.0);
       for (int loop = sz + 1; g.bc_x == BC::Specified && loop <= sz + rz - 1 && loop <= w; ++loop) {
-        fcx[std::size_t(loop - 1)] = double(real(0.1) / real(g.dt) * real(sz + rz - loop) / real(rz - 1));
-        gcx[std::size_t(loop - 1)] = double(real(1.0) / real(g.dt) / real(50.) * real(sz + rz - loop) / real(rz - 1));
+        fcx[std::size_t(loop - 1)] = double(real(0.1) / wdt * real(sz + rz - loop) / real(rz - 1));
+        gcx[std::size_t(loop - 1)] = double(real(1.0) / wdt / real(50.) * real(sz + rz - loop) / real(rz - 1));
       }
       if (n == std::size_t(w)) { out = name == "FCX" ? fcx : gcx; return true; }
     }

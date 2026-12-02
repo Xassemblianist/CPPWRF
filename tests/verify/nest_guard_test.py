@@ -7,7 +7,8 @@ On N3s (configs/real_n3_steps.ini, d02 at (40, 30), ratio 3) with d02 moved one 
    movement (mediation_nest_move.F, "Observation nudging can not be specified with moving nests"); CPPWRF moved it;
  - passive tracers (tracers.names): a move does not interpolate them onto the uncovered strip;
  - the same nest without either starts (the check is not a blanket refusal of moving nests).
-In the FP32 build also: a nest of a nest whose time step rounds differently from WRF real*4's (d01 dt 20 s, ratios
+With the adaptive time step: adaptation_domain 2, a one-way nest, d02 without use_adaptive_time_step and a decomposed
+run (run.tiles) are refused, the plain two-way nest runs. In the FP32 build also: a nest of a nest whose time step rounds differently from WRF real*4's (d01 dt 20 s, ratios
 3, 3) is refused; in the FP64 build that configuration passes the check (domain 3 is not opened here: the time step
 check is in the nest specification, before any input is read), also with d02's dt given as 6.666666667.
 
@@ -59,12 +60,24 @@ def main():
     expect("move_tracer", MOVE + ["tracers.names=tr1"], "moving nests with passive tracers (tracers.names)")
     expect("move_plain", MOVE, None)
 
+    # the adaptive time step on nests (use_adaptive_time_step, adaptation_domain 1): proven on two domains with
+    # two-way feedback in one patch; the parent's step from the nest's (adaptation_domain > 1), a one-way nest, other
+    # use_adaptive_time_step values per domain and a decomposed run are refused; the plain two-way nest runs
+    ad = ["time.adaptive=true", "time.history_interval_s=60"]
+    expect("adapt_domain2", ad + ["time.adaptation_domain=2"], "adaptation_domain = 1 only")
+    expect("adapt_oneway", ad + ["domains.feedback=0"], "with a one-way nest (feedback = 0) is not supported")
+    expect("adapt_mixed", ad + ["d02.time.adaptive=false"], "time.adaptive differs from domain 1's")
+    expect("adapt_tiles", ad + ["run.tiles=2x1"], "with nests in a decomposed run")
+    expect("adapt_plain", ad, None)
+
     # the time step check (parse_nest_specs) needs no domain-3 input: it stops before reading any in the FP32 build;
     # in the FP64 build the run goes on and stops at the missing wrfinput_d03 instead
     deep = ["time.dt=20", "d02.dt=6.666666666666667", "domains.max_dom=3", "d03.parent_id=2",
             "d03.i_parent_start=10", "d03.j_parent_start=10", "d03.parent_grid_ratio=3",
             "d03.parent_time_step_ratio=3", "d03.wrfinput=wrfinput_d03"]
     rc, out = run("deep_dt", deep)
+    # the adaptive time step with more than two domains is refused before any domain-3 input is read
+    expect("adapt_deep", deep + ad, "with more than two domains is not supported")
     fp32 = "float32" in subprocess.run([binary, "--version"], capture_output=True, text=True).stdout
     msg = "differs from WRF real*4's (the parent's real dt / parent_time_step_ratio)"
     ok = (msg in out) == fp32 and rc != 0

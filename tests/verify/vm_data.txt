@@ -227,4 +227,8 @@ v17fp32lu_data.tar
 # M (239 x 179 x 44, 4 x P4: WPS 4.6.0 + WRF r8 real.exe on GFS 2026-10-12, P4's physics) with WRF r8's 10 min
 # reference, and the inputs of the large domain L (359 x 269 x 44, timed only; feat/MGPU3)
 mgpu3_bench_data.tar
+# the adaptive time step on the two-way nest N3 (ADN3, ADN3B: WRF r8 on run_N3h_r8's inputs; ADN3S: ADN3 resumed at
+# 30 min (wrf_ref_run.py run.segment); ADN3_r4: WRF real*4 on run_N3_cpu_sp's inputs; rst_ / rsm_: the restart
+# references; wrfref tag adtn; feat/ADTN)
+adtn_data.tar
 # not here: the slow cases' data (gcp_run.sh --slow --data ...,long_data.tar,long72_data.tar,long72n3_data.tar)

@@ -1685,7 +1685,7 @@ void PhysicsSuite::after_all_rk_steps() {
   const bool prec = o_.prec_acc_dt > 0;
   if (!(o_.bucket_mm > 0) && !prec && o_.output_diagnostics != 1) return;
   const real curr_secs2 = wrf_time::real_time<real>(clock_since_run_start());  // solve_em: real_time(tmpTimeInterval2)
-  const bool xtime0 = adapt_step_flag ? elapsed == wrf_time::Interval{} : itimestep == 1;
+  const bool xtime0 = adaptive ? elapsed == wrf_time::Interval{} : itimestep == 1;
   KDiagOutputCalc k{};
   k.bucket = o_.bucket_mm > 0 && std::lround(curr_secs2) % 3600 == 0;
   k.bucket_j_on = o_.bucket_j > 0;
@@ -1780,7 +1780,7 @@ void PhysicsSuite::nwp_diagnostics(const dyn::State& s, const dyn::BaseState& b,
   const Grid& g = g_;
   const real dt = real(g.dt);
   const int idump = nwp::idump(o_.nwp_history_interval, dt);
-  const bool reset = nwp::reset_arrays(adapt_step_flag, itimestep, idump, wrf_time::minutes<real>(clock_since_start()),
+  const bool reset = nwp::reset_arrays(adaptive, itimestep, idump, wrf_time::minutes<real>(clock_since_start()),
                                        o_.nwp_history_interval, real(o_.nwp_max_time_step));
   nwp::KDiagNwp k{};
   k.w = s.w_2.cview(); k.p8w = prep.p8w.cview(); k.ph = s.ph_2.cview(); k.rho = prep.rho.cview();

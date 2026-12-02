@@ -35,7 +35,7 @@ advances by dt_child (so the child boundary moves linearly to the interpolated p
 | W | zero_grad_bdy after advance_w | relax_bdy_dry also for w (mass_weight w, mut), spec_bdytend rw_tend, spec_bdyupdate w (solve_em 1603), spec_bdy_final w (solve_em 4566) |
 | moist species | qv only (have_bcs_moist .false.), others flow_dep_bdy | all species relax_bdy_scalar + spec_bdy_scalar (solve_em 2257, 4622) |
 | scalars | have_bcs_scalar | all (solve_em 2804) |
-| adaptive dt | - | only when dtbc ~ 0 |
+| adaptive dt | its step from the parent's: CEILING(parent dt / dt) steps per parent step, adapted only when dtbc ~ 0 | same (adaptation_domain 1, two domains) |
 | microphysics spec-zone skip | yes | same |
 
 ## Initialisation (share/mediation_integrate.F med_nest_initial, input_from_file)

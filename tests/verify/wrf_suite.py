@@ -744,8 +744,10 @@ def restarted_case(b, cfg, sets, refs, t, mid, out, native=False, rst_waive=()):
     conf = configuration(cfg, sets)
     dt = float(conf["time"]["dt"])
     doms = case_domains(refs)
-    rc, log = run(b, cfg, sets + [f"run.run_time={mid + dt:g}", f"restart.interval={mid:g}", f"restart.end={mid:g}"],
-                  first)
+    # (the adaptive time step refuses restart.end: the first leg, one step past mid, reaches no second restart time)
+    adaptive = str(conf.get("time", {}).get("adaptive", "false")).lower() in ("1", "true", "yes")
+    rc, log = run(b, cfg, sets + [f"run.run_time={mid + dt:g}", f"restart.interval={mid:g}"]
+                  + ([] if adaptive else [f"restart.end={mid:g}"]), first)
     if rc != 0:
         return [f"run to the restart failed: {log[-200:]}"], ""
     stats, noise, bad, seeds = {}, set(), [], {}
@@ -842,7 +844,11 @@ def domain_options(conf, dom):
 
 
 def chain_history(conf, doms, t):
-    """History cadence in seconds on each configured chain domain."""
+    """History cadence in seconds on each configured chain domain (the adaptive time step: the history alarm by
+    time, time.history_interval_s, a nest's own [d0N] time.history_interval_s)."""
+    if str(conf.get("time", {}).get("adaptive", "false")).lower() in ("1", "true", "yes"):
+        hs = float(conf["time"].get("history_interval_s", 3600))
+        return {d: float(domain_options(conf, d).get("time.history_interval_s", hs)) for d in doms}
     dt = {"d01": float(conf["time"]["dt"])}
     cadence = {"d01": dt["d01"] * int(conf.get("output", {}).get("out_interval", round(t / dt["d01"])))}
     for d in doms[1:]:

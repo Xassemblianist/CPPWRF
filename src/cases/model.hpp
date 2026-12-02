@@ -75,6 +75,16 @@ struct Model {
   static Model build(const io::Config& cfg);
 };
 
+// The nest driver builds a nest's model inside this scope: with use_adaptive_time_step the nest's start_em adapts its
+// step from the parent's (adapt_timestep_em.F:213-227) and computes its lbc_fcx_gcx weights from the parent's grid%dt /
+// parent_time_step_ratio (set_timekeeping.F:368, start_em.F:365)
+struct AdaptNestScope {
+  AdaptNestScope(const AdaptTimeStep* parent, int parent_time_step_ratio);
+  ~AdaptNestScope();
+  AdaptNestScope(const AdaptNestScope&) = delete;
+  AdaptNestScope& operator=(const AdaptNestScope&) = delete;
+};
+
 // case = real: grid, base and initial state, boundaries from wrfinput/wrfbdy (src/cases/real_case.cpp)
 void init_real_case(const io::Config& cfg, Model& m);
 // mp_physics = 28: QNWFA2D / QNIFA2D from wrfinput, then thompson_init's aerosol profiles (real_case.cpp)

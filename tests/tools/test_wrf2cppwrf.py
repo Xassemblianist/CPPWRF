@@ -2589,7 +2589,7 @@ class TestWrfNamelistSemantics(unittest.TestCase):
 
     def test_adaptive_time_step(self):
         """use_adaptive_time_step (adapt_timestep_em.F): d01's options and the history / boundary intervals reach
-        [time]; nests and sst_update are errors."""
+        [time]; sst_update is an error (nests: test_adaptive_time_step_nest)."""
         t = WrfTranslator(parse_namelist(real_case(
             "&time_control history_interval_s = 600 /\n&domains time_step = 60, use_adaptive_time_step = .true., "
             "target_cfl = 1.1, max_time_step = 90, step_to_output_time = .false. /\n&physics /\n")))
@@ -2633,6 +2633,41 @@ class TestWrfNamelistSemantics(unittest.TestCase):
             t = WrfTranslator(parse_namelist(real_case(f"&time_control history_interval_s = 600 /\n{nl}\n")))
             t.translate()
             self.assertIn(err, " ".join(t.errors), nl)
+
+    def test_adaptive_time_step_nest(self):
+        """use_adaptive_time_step with a two-way nest (adaptation_domain 1): a nest's own max_domains values (a missing
+        entry: the Registry default) go to [d02] time.<key> where they differ from d01's, its history interval to
+        [d02] time.history_interval_s; more than two domains, adaptation_domain > 1 and a one-way nest are errors."""
+        nest = self.NEST.replace("input_from_file = .true., .true.", "input_from_file = .true., .true., "
+                                 "history_interval_s = 600, 300")
+        adapt = "time_step = 60, use_adaptive_time_step = .true., "
+        t, sec = self.translate(nest.replace("time_step = 60,", adapt + "target_cfl = 1.0, 0.9, "
+                                                         "max_step_increase_pct = 5, 51, starting_time_step = 60, "
+                                                         "max_time_step = 90, 30,"))
+        self.assertEqual(t.errors, [])
+        self.assertTrue(sec["time"]["adaptive"])
+        self.assertEqual((sec["time"]["target_cfl"], sec["time"]["starting_time_step"]), (1.0, 60))
+        d2 = sec["d02"]
+        # starting_time_step has no nest entry: the Registry default -1 (NINT(4 * dx / 1000) of the nest)
+        self.assertEqual((d2["time.target_cfl"], d2["time.max_step_increase_pct"], d2["time.starting_time_step"],
+                          d2["time.max_time_step"], d2["time.history_interval_s"], d2["out_interval"]),
+                         (0.9, 51, -1, 30, 300, 10**9))
+        self.assertNotIn("time.target_hcfl", d2)
+        for extra, err in (("adaptation_domain = 2,", "adaptation_domain > 1"),
+                           ("feedback = 0,", "one-way nest"),
+                           ("max_dom = 3,", "more than two domains")):
+            nl = nest.replace("time_step = 60,", adapt + extra)
+            if extra.startswith("max_dom"):
+                nl = nl.replace("max_dom = 2,", "").replace("input_from_file = .true., .true.,",
+                                                             "input_from_file = .true., .true., .true.,").replace(
+                    "e_we = 120, 121,", "e_we = 120, 121, 121,").replace(
+                    "e_sn = 90, 91,", "e_sn = 90, 91, 91,").replace("parent_id = 0, 1,", "parent_id = 0, 1, 2,").replace(
+                    "i_parent_start = 1, 40,", "i_parent_start = 1, 40, 40,").replace(
+                    "j_parent_start = 1, 30,", "j_parent_start = 1, 30, 30,").replace(
+                    "parent_grid_ratio = 1, 3,", "parent_grid_ratio = 1, 3, 3,").replace(
+                    "parent_time_step_ratio = 1, 3 ", "parent_time_step_ratio = 1, 3, 3 ")
+            t, _ = self.translate(nl)
+            self.assertIn(err, " ".join(t.errors), extra)
 
     def test_scalar_adv_opt_without_physics(self):
         # module_em.F rk_tendency: scalar_adv_opt 3 / 4 advect theta with WENO on the last RK stage, also in dry runs
