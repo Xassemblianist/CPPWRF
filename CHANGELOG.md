@@ -20,6 +20,8 @@ resumes across versions from WRF's wrfrst files.
   does not allocate without the MYJ / BouLac PBL), an LES moving nest.
 
 ### Fixed
+- km_opt 2: bound_tke as WRF's object code (maxps / maxss with the zero second: a -0 TKE becomes +0, then minps /
+  minss with tke_upper_bound); CPPWRF kept a -0 TKE (WRF real\*4's wrfrst TKE_2 of PLK2N3R had +0 at 2 points).
 - FP32 build, km_opt 3 (smag_km): the deformation's square root follows WRF real\*4's object code, sqrtps for the
   groups of four i iterations and powf for the remaining ones (the predicate was the FP64 build's two-lane one).
 

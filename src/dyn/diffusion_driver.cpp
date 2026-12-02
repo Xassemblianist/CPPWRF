@@ -331,10 +331,10 @@ void DiffusionDriver::bound_tke(Field3& tke) const {
   const real ub = p_.tke_upper_bound;
   View3<real> v = tke.view();
   parallel_for(g_.mass_cells(), [=] CPPWRF_HD(int i, int j, int k) {
-    real x = v(i, j, k);
-    if (x < real(0)) x = real(0);
-    if (x > ub) x = ub;
-    v(i, j, k) = x;
+    // bound_tke: tke = min(tke_upper_bound, max(tke, 0.)); gfortran's maxps / maxss with the zero as the second
+    // operand (WRF real*4 and -r8 module_em.o): a -0 (or NaN) tke becomes +0, then minps / minss with the bound
+    real x = CPPWRF_SEL_GT(v(i, j, k), real(0));
+    v(i, j, k) = CPPWRF_SEL_LT(x, ub);
   });
 }
 
