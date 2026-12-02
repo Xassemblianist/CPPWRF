@@ -21,7 +21,8 @@ products() {  # build dir -> the file list shipped back: binaries, shared librar
   local b=$1 x=(); [ "${WITH_LIBS:-0}" = 1 ] || x=(-name '*.a' -prune -o)
   ( cd "$b" && find . -path '*/CMakeFiles' -prune -o "${x[@]}" -type f \( -perm -u+x -o -name '*.so*' -o -name '*.a' \
       -o -name CMakeCache.txt -o -name CTestTestfile.cmake -o -name '*.inc' -o -name '*.json' -o -name '*.cmake' \
-      -o -name '*.txt' -o -name '*.py' \) ! -name '*.o' -print )
+      -o -name '*.txt' -o -name '*.py' \) ! -name '*.o' -print -o -type l -path './cudart/*' -print )
+  # (the cudart symlinks too: libcudart.so.13 -> libcudart.so.13.x.y is the name the binaries load)
 }
 
 case $cmd in
@@ -37,7 +38,7 @@ setup)
   apt-get -qq update
   V=13.1.115-1
   apt-get -qq install -y cuda-nvcc-13-1=$V cuda-crt-13-1=$V cuda-cccl-13-1=$V cuda-nvtx-13-1=$V \
-    cuda-culibos-dev-13-1=$V cuda-profiler-api-13-1=$V cuda-cudart-dev-13-1 cuda-driver-dev-13-1 > /dev/null
+    cuda-culibos-dev-13-1=$V cuda-profiler-api-13-1=$V cuda-cudart-dev-13-1 cuda-driver-dev-13-1 cuda-cuobjdump-13-1 > /dev/null
   apt-mark hold cuda-nvcc-13-1 cuda-crt-13-1 cuda-cccl-13-1 > /dev/null
   ln -sfn /usr/local/cuda-13.1 /usr/local/cuda
   apt-get -qq clean
@@ -99,6 +100,7 @@ build)
   J=$BB/$1
   # shellcheck disable=SC1091
   . "$J/job.env"   # SHA SRC OUT CONFIGS ARCH TARGETS CMAKE_ARGS JOBS REPO_URL HAVE_BUNDLE HAVE_PATCH HAVE_UNTRACKED
+                   # [PROFILE BASE_ARGS CARGS_<config> TGT_<config>] (buildbox.sh --profile)
   export PATH=/usr/local/cuda/bin:$PATH CCACHE_DIR=$HOME/.ccache
   exec > "$J/build.log" 2>&1
   t() { date +%s.%N; }
@@ -108,6 +110,8 @@ build)
   # the source at the caller's own path (CMake / CTest files then name local paths)
   sudo mkdir -p "$SRC" "$OUT"; sudo chown "$(id -u):$(id -g)" "$SRC" "$OUT"
   # a blobless clone of the public repository at the source path (ingress is free; blobs come with the checkout)
+  # (a kept VM may hold another repository's clone at this path: then clone again)
+  if [ -d "$SRC/.git" ] && [ "$(git -C "$SRC" remote get-url origin 2> /dev/null)" != "$REPO_URL" ]; then rm -rf "$SRC"; mkdir -p "$SRC"; fi
   if [ ! -d "$SRC/.git" ]; then git clone -q --filter=blob:none --no-checkout "$REPO_URL" "$SRC" || rc=1
   else git -C "$SRC" fetch -q origin || rc=1; fi
   if [ "$HAVE_BUNDLE" = 1 ]; then git -C "$SRC" fetch -q "$J/src.bundle" 'refs/buildbox/*:refs/buildbox/*' || rc=1; fi
@@ -117,7 +121,29 @@ build)
   if [ "$HAVE_UNTRACKED" = 1 ] && [ $rc = 0 ]; then tar -xf "$J/untracked.tar" -C "$SRC" || rc=1; fi
   echo "[vm] TIME source $(el $T0) s ($SHA$([ "$HAVE_PATCH$HAVE_UNTRACKED" = 00 ] || echo ' + worktree changes'))"
   if [ $rc != 0 ]; then echo "[vm] SOURCE FAILED"; echo 1 > "$J/rc"; exit 1; fi
+  # CPPMPAS's CUDA configure needs cuobjdump (tests/CMakeLists.txt find_program REQUIRED)
+  # (image cppwrf-buildbox-20261202-0848 lacks it; setup now installs it at the next bake): install it from the image's NVIDIA repository (a few seconds)
+  if [ -n "${PROFILE:-}" ] && [ ! -x /usr/local/cuda/bin/cuobjdump ] && grep -q '^CARGS_.*CUDA_ARCHITECTURES' "$J/job.env"; then
+    { sudo DEBIAN_FRONTEND=noninteractive apt-get -qq install -y cuda-cuobjdump-13-1 > /dev/null 2>&1 \
+      || { sudo apt-get -qq update && sudo DEBIAN_FRONTEND=noninteractive apt-get -qq install -y cuda-cuobjdump-13-1 > /dev/null; }; } \
+      && echo "[vm] installed $(/usr/local/cuda/bin/cuobjdump --version | tail -1)" || echo "[vm] cuobjdump install failed"
+  fi
   for c in $CONFIGS; do
+    if [ -n "${PROFILE:-}" ]; then  # another project (buildbox.sh --profile): its options and targets per config
+      v=${c//[^A-Za-z0-9]/_}; a=${BASE_ARGS:-}; eval "a=\"\$a \$CARGS_$v\" tg=\$TGT_$v"
+      ( s=$(t); b=$OUT/$c
+        # shellcheck disable=SC2086
+        cmake -S "$SRC" -B "$b" -G Ninja -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_CUDA_COMPILER_LAUNCHER=ccache \
+          $a $CMAKE_ARGS > "$J/cmake_$c.log" 2>&1 \
+          && echo "[vm] TIME configure $c $(el $s) s" \
+          && cmake --build "$b" -- -j"$JOBS" -l"$JOBS" $tg >> "$J/cmake_$c.log" 2>&1
+        r=$?; echo $r > "$J/rc_$c"
+        if grep -q '^CMAKE_CUDA_COMPILER:[A-Z]*=.*nvcc' "$b/CMakeCache.txt" 2> /dev/null; then
+          mkdir -p "$b/cudart"; cp -a /usr/local/cuda/lib64/libcudart.so.13* "$b/cudart/"; fi
+        echo "[vm] TIME build $c $(el $s) s rc=$r"
+        [ $r = 0 ] || tail -40 "$J/cmake_$c.log" | sed "s/^/[$c] /" ) &
+      continue
+    fi
     case $c in
       cpu-fp64)  a="-DCPPWRF_ENABLE_CUDA=OFF -DCPPWRF_DOUBLE=ON" ;;
       cpu-fp32)  a="-DCPPWRF_ENABLE_CUDA=OFF -DCPPWRF_DOUBLE=OFF" ;;

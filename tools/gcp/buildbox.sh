@@ -36,6 +36,14 @@
 # Concurrency: at most 2 VMs (slots 0 and 1, buildbox-0 / buildbox-1), one build per VM at a time: a caller takes a
 # free slot (a flock in ~/cppwrf_scratch/buildbox/state), preferring a slot whose VM is still up (kept with --keep,
 # not yet idle-deleted: reused, no boot); a third caller waits until a slot is free.
+#
+# Other projects (--profile FILE, or BUILDBOX_PROFILE): FILE is a bash file sourced by build that defines
+#   PROFILE_NAME, PROFILE_CONFIGS (the config names), PROFILE_REPO (default --repo), PROFILE_REPO_URL (public clone
+#   URL), PROFILE_BASE_ARGS (CMake options of every config) and the functions
+#   profile_config_args CONFIG ARCH      -> the config's own CMake options (stdout)
+#   profile_config_targets CONFIG TARGETS -> the ninja targets of the config (TARGETS: the --target list; empty: all)
+#   profile_needs_arch CONFIG            -> status 0 when the config needs --arch
+# The job then carries every config's options and targets to the VM; without --profile nothing changes (CPPWRF).
 set -uo pipefail
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 export CLOUDSDK_CORE_ACCOUNT=${BUILDBOX_ACCOUNT:-omerkaan20102003@gmail.com}
@@ -131,19 +139,36 @@ take_slot() {  # sets SLOT, holds fd 9; prefers a slot whose VM is up
 }
 
 cmd_build() {
-  local src="" out="" configs=() arch="" targets="" cargs="" keep=0 vcpus=88 machine="" jobs="" repo=$HOME/CPPWRF withlibs=0
+  local src="" out="" configs=() arch="" targets="" cargs="" keep=0 vcpus=88 machine="" jobs="" repo="" withlibs=0
+  local profile=${BUILDBOX_PROFILE:-} a
+  # --profile first (it defines the config names the loop below accepts)
+  for a in "$@"; do [ "${prev:-}" = --profile ] && profile=$a; local prev=$a; done
+  local known="cpu-fp64 cpu-fp32 cuda-dp cuda-id cuda-fast"
+  if [ -n "$profile" ]; then
+    [ -f "$profile" ] || { say "no profile $profile"; return 2; }
+    # shellcheck disable=SC1090
+    . "$profile" || { say "profile $profile failed"; return 2; }
+    known=$PROFILE_CONFIGS; REPO_URL=$PROFILE_REPO_URL
+  fi
   while [ $# -gt 0 ]; do
     case $1 in
       --out) out=$2; shift ;; --arch) arch=$2; shift ;; --target) targets="$targets $2"; shift ;;
       --cmake-args) cargs=$2; shift ;; --keep) keep=1 ;; --vcpus) vcpus=$2; shift ;; --machine) machine=$2; shift ;;
-      --jobs) jobs=$2; shift ;; --repo) repo=$2; shift ;; --with-libs) withlibs=1 ;;
-      cpu-fp64|cpu-fp32|cuda-dp|cuda-id|cuda-fast) configs+=("$1") ;;
+      --jobs) jobs=$2; shift ;; --repo) repo=$2; shift ;; --with-libs) withlibs=1 ;; --profile) shift ;;
       -*) say "unknown option $1"; return 2 ;;
-      *) [ -z "$src" ] || { say "unknown argument $1"; return 2; }; src=$1 ;;
+      *) if [[ " $known " == *" $1 "* ]]; then configs+=("$1")
+         else [ -z "$src" ] || { say "unknown argument $1 (configs: $known)"; return 2; }; src=$1; fi ;;
     esac; shift
   done
-  [ -n "$src" ] && [ -n "$out" ] && [ ${#configs[@]} -gt 0 ] || { say "usage: buildbox.sh build SRC --out DIR CONFIG..."; return 2; }
-  case " ${configs[*]}" in *" cuda-"*) [ -n "$arch" ] || { say "cuda configs need --arch (e.g. \"75;120\")"; return 2; } ;; esac
+  [ -n "$repo" ] || repo=${PROFILE_REPO:-$HOME/CPPWRF}
+  [ -n "$src" ] && [ -n "$out" ] && [ ${#configs[@]} -gt 0 ] || { say "usage: buildbox.sh build SRC --out DIR CONFIG... (configs: $known)"; return 2; }
+  if [ -n "$profile" ]; then
+    for c in "${configs[@]}"; do
+      ! profile_needs_arch "$c" || [ -n "$arch" ] || { say "$c needs --arch (e.g. \"80\" or \"75;80;89;90;120\")"; return 2; }
+    done
+  else
+    case " ${configs[*]}" in *" cuda-"*) [ -n "$arch" ] || { say "cuda configs need --arch (e.g. \"75;120\")"; return 2; } ;; esac
+  fi
   out=$(realpath -m "$out")
   case $out/ in /data/cppwrf/?*) ;; *) say "--out must be under /data/cppwrf"; return 2 ;; esac
   for c in "${configs[@]}"; do
@@ -187,10 +212,17 @@ HAVE_PATCH=$patch
 HAVE_UNTRACKED=$untracked
 WITH_LIBS=$withlibs
 EOF
+  if [ -n "$profile" ]; then  # a profile's options and targets per config (the VM's CPPWRF table otherwise)
+    { printf 'PROFILE=%q\nBASE_ARGS=%q\n' "$PROFILE_NAME" "$PROFILE_BASE_ARGS"
+      for c in "${configs[@]}"; do
+        printf 'CARGS_%s=%q\nTGT_%s=%q\n' "${c//[^A-Za-z0-9]/_}" "$(profile_config_args "$c" "$arch")" \
+          "${c//[^A-Za-z0-9]/_}" "$(profile_config_targets "$c" "$targets")"
+      done; } >> "$tmp/up/job.env"
+  fi
   cp "$HERE/buildbox_vm.sh" "$tmp/up/"
   tar -C "$tmp/up" -cf - . | zstd -q -T0 -10 > "$tmp/up.tar.zst"
   local upb; upb=$(stat -c %s "$tmp/up.tar.zst")
-  say "job $job: ${sha:0:10} ($mode$([ $patch$untracked = 00 ] || echo ', worktree changes')$([ $bundle = 1 ] && echo ', bundle')) -> $out: ${configs[*]}${arch:+ arch $arch}; upload $((upb / 1024)) KiB"
+  say "job $job: ${profile:+${PROFILE_NAME} }${sha:0:10} ($mode$([ $patch$untracked = 00 ] || echo ', worktree changes')$([ $bundle = 1 ] && echo ', bundle')) -> $out: ${configs[*]}${arch:+ arch $arch}; upload $((upb / 1024)) KiB"
   if [ $mode = commit ]; then rm -rf "$out/src"; mkdir -p "$out/src"; git -C "$repo" archive "$sha" | tar -xf - -C "$out/src"; fi
   # ---- a VM
   local Tslot Tvm Tup Tbuild Tdown attempt name zone mach created reused rc=1 vmsec=0 dl=0
@@ -223,7 +255,7 @@ EOF
     gssh "$name" "$zone" "setsid nohup ~/bb/$job/buildbox_vm.sh build $job > /dev/null 2>&1 < /dev/null &" || { preempted "$name" "$zone" "$mach" && continue; break; }
     local w=0
     while :; do
-      gssh "$name" "$zone" "~/bb/$job/buildbox_vm.sh wait $job" < /dev/null | sed -u -n 's/^\[vm\] /[buildbox] vm: /p; /^\[cpu-\|^\[cuda-/p' >&2
+      gssh "$name" "$zone" "~/bb/$job/buildbox_vm.sh wait $job" < /dev/null | sed -u -n -e 's/^\[vm\] /[buildbox] vm: /p; t' -e '/^\[[A-Za-z0-9_-]*\] /p' >&2
       w=${PIPESTATUS[0]}
       [ "$w" = 255 ] || break
       [ "$(vm_status "$name" "$zone")" = RUNNING ] || break
@@ -256,7 +288,7 @@ EOF
     printf "[buildbox] wall: slot wait %d s, VM %d s, upload %d s, build %d s, download %d s, total %d s (%.1f min)\n", ws, vm, up, b, dn, tot, tot / 60
     printf "[buildbox] cost: %s %s $%.4f/h full spot price (vCPU+RAM+disk) x %d s VM time = $%.3f; egress %.3f GB = $%.3f; upload %.1f MB (ingress, free); total $%.3f\n", m, z, pr, vs, pr * vs / 3600, dl_b / 1e9, dl_b / 1e9 * eg, up_b / 1e6, pr * vs / 3600 + dl_b / 1e9 * eg
     printf "[buildbox] result: %s\n", rc == 0 ? "BUILD OK" : "BUILD FAILED (logs in OUT/logs)" }' >&2
-  echo "| $(date '+%F %T %z') | build | $name | $mach | $zone | job $job ${sha:0:10} ${configs[*]} ${arch:+arch $arch} rc $rc, total $((Tend - T0)) s, VM $vmsec s, egress $((dl / 1000000)) MB |" >> "$LOG"
+  echo "| $(date '+%F %T %z') | build | $name | $mach | $zone | job $job ${profile:+${PROFILE_NAME} }${sha:0:10} ${configs[*]} ${arch:+arch $arch} rc $rc, total $((Tend - T0)) s, VM $vmsec s, egress $((dl / 1000000)) MB |" >> "$LOG"
   return "$rc"
 }
 
