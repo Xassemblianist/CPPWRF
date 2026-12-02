@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """nwp_diagnostics and the pressure- / height-level diagnostics beyond one patch of one domain (wrfref workflow of
 Xassemblianist/cppwrf-data, tag diagn; data diagn_data.tar):
+- History every 20 min in the nwp_diagnostics references (WRF adds history_interval = 10 and
+  history_interval_s = 600; the maxima reset every 10 min).
 - NWPT = P6 (Thompson) with nwp_diagnostics = 1: calc_refl10cm of the lowest level between the history steps
   (ke_diag = kms) for REFD_MAX, the hail diameter from Thompson's graupel intercept; WRF r8d8 run_NWPT_r8d8 from
   run_P6_r8's inputs, wrfrst at 30 min (NWPTR: restarted there).
@@ -29,7 +31,8 @@ _PLZ = ["diags.p_lev_diags=1", "diags.press_levels=100000,92500,85000,70000,5000
         "output.auxhist23_interval=10", "output.auxhist22=true", "output.auxhist22_interval=10"]
 _1H = ["run.run_time=3600", "output.out_interval=10", "output.diag_interval=10"]
 _N3 = ["real.dir=" + _DN, "phys.table_dir=" + _DN, "phys.nwp_diagnostics=1", "phys.nwp_history_interval=10",
-       "phys.do_radar_ref=1", "output.format=both"] + _PLZ
+       "phys.do_radar_ref=1", "output.format=both", "output.out_interval=20", "output.diag_interval=10",
+       "d02.out_interval=60", "d02.diag_interval=30"] + _PLZ
 
 CASES = [
     ("real_nwpt_r8_fp64_cpu_1h", "cpu_dp", "configs/real_nwpt_r8.ini", [], f"{_NT}/wrfout_d01_{_D}", 3600, _TT),
@@ -46,7 +49,9 @@ CASES = [
 CASES += [(c[0].replace("_fp64_cpu", "_fp64_cuda"), "cuda_dp") + tuple(c[2:]) for c in list(CASES)]
 # CPU FP32 against WRF real*4, bit for bit (each also a cuda_sp_id case on the GPU)
 CASES += [
-    ("real_nwp1_fp32_cpu_1h", "cpu_sp", "configs/real_nwp1_r8.ini", ["real.dir=" + _N4], f"{_N4}/wrfout_d01_{_D}", 3600,
+    ("real_nwp1_fp32_cpu_1h", "cpu_sp", "configs/real_nwp1_r8.ini", ["real.dir=" + _N4, "output.out_interval=20",
+                                                                 "output.diag_interval=20"],
+     f"{_N4}/wrfout_d01_{_D}", 3600,
      _TW),
     ("real_plz_fp32_cpu_1h", "cpu_sp", "configs/real_p4_r8.ini", _1H + ["real.dir=" + _P4] + _PLZ,
      f"{_P4}/wrfout_d01_{_D}", 3600, _TP),
