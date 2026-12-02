@@ -218,9 +218,9 @@ CASES = [
     # UCN3R = UCN3 restarted at 30 min from its wrfrst files (both domains' against WRF's), against WRF's run of UCN3
     # restarted there (wrfref tag ucmrst-20261202T1459Z, run.segment=1800 on run_UCN3_r8; ucmrst_data.tar): WRF's
     # restart resets QC_URB2D and SH / LH / G / RN_URB2D on both domains (urban_var_init, restart = .true.); wrfrst
-    # FLXHUMVG_URB not compared: an uninitialised local in WRF (tests/verify/cases/43_urban.py, U4R)
+    # FLXHUMVG_URB / FLXHUMT_URB not compared: uninitialised locals in WRF (tests/verify/cases/43_urban.py, U4R)
     ("real_ucn3r_r8_fp64_cpu_1h", "cpu_dp", "configs/real_n3.ini",
-     _UCN3R + ["suite.restart_at=1800", "suite.rst_waive=FLXHUMVG_URB"],
+     _UCN3R + ["suite.restart_at=1800", "suite.rst_waive=FLXHUMVG_URB,FLXHUMT_URB"],
      {d: f"{WR}/run_UCN3R_r8/wrfout_{d}_2026-10-12_00:00:00" for d in ("d01", "d02")}, 3600,
      {f"{d}.{x}": 0.0 for d in ("d01", "d02") for x in _UCV}),
     # LKN3 / LKN3R = N3 with the CLM lake model (sf_lake_physics 1, use_lakedepth 0) on both domains (1715 / 68 lake

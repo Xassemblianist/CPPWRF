@@ -75,6 +75,8 @@ references. See [STATUS.md](STATUS.md) for FP64 and [FP32_ACCURACY.md](FP32_ACCU
 | `real_lk1_fp32_cpu_1h_rst` | LK1 restarted at 30 min from its own wrfrst file | WRF real*4 run_LK1_r4 (1 h, wrfrst at 30 min) | 7 frames x 241 variables, and the wrfrst file (667 variables) | identical |
 | `real_p4u_fp32_cpu` | U4: P4 with the single-layer UCM (sf_urban_physics 1, URBPARM.TBL) | WRF real*4 run_U4_r4/steps | 4 frames x 219 variables | identical |
 | `real_p4u_fp32_cpu_1h` | U4 | WRF real*4 run_U4_r4 (1 h) | 7 frames x 219 variables | identical |
+| `real_p4u_fp32_cpu_1h_nrst` | U4 restarted at 30 min from its own native restart file | WRF real*4 run_U4_r4 (1 h) | 7 frames x 219 variables | identical |
+| `real_p4ur_fp32_cpu_1h` | U4R: U4 restarted at 30 min from its own wrfrst file | WRF real*4 run_U4R_r4 (1 h, resumed from its wrfrst at 30 min) | 7 frames x 219 variables, and the wrfrst file at 30 min (but FLXHUMVG_URB / FLXHUMT_URB) | identical |
 | `real_lkn3_fp32_cpu` | LKN3: N3 with the lake model on both domains | WRF real*4 run_LKN3_r4/steps (3 parent steps, history every parent step) | 8 frames x 438 variables | identical |
 | `real_lkn3_fp32_cpu_1h` | LKN3 | WRF real*4 run_LKN3_r4 (1 h) | 14 frames x 438 variables | identical |
 | `real_lkn3r_fp32_cpu_1h` | LKN3R: LKN3 restarted at 30 min from its own wrfrst files | WRF real*4 run_LKN3_r4 (1 h, wrfrst at 30 min) | 14 frames x 438 variables, and the wrfrst files at 30 min | identical |
@@ -82,6 +84,7 @@ references. See [STATUS.md](STATUS.md) for FP64 and [FP32_ACCURACY.md](FP32_ACCU
 | `real_lkn3m_fp32_cpu_1h` | LKN3M | WRF real*4 run_LKN3M_r4 (1 h) | 14 frames x 438 variables | identical |
 | `real_ucn3_fp32_cpu` | UCN3: N3 with the UCM on both domains | WRF real*4 run_UCN3_r4/steps | 8 frames x 394 variables | identical |
 | `real_ucn3_fp32_cpu_1h` | UCN3 | WRF real*4 run_UCN3_r4 (1 h) | 14 frames x 394 variables | identical |
+| `real_ucn3r_fp32_cpu_1h` | UCN3R: UCN3 restarted at 30 min from its own wrfrst files | WRF real*4 run_UCN3R_r4 (1 h, resumed from its wrfrst files at 30 min) | 14 frames x 394 variables, and the wrfrst files at 30 min (but FLXHUMVG_URB / FLXHUMT_URB) | identical |
 | `real_kesskf_fp32_cpu` | KESSKF: P4 with Kessler (mp_physics 1) | WRF real*4 run_KESSKF_cpu_sp/steps | 4 frames x 194 variables | identical |
 | `real_kesskf_fp32_cpu_1h` | KESSKF | WRF real*4 run_KESSKF_cpu_sp (1 h) | 7 frames x 216 variables | identical |
 | `real_acm7_fp32_cpu` | ACM7: P4 with the ACM2 PBL over the Pleim-Xiu surface layer | WRF real*4 run_ACM7_cpu_sp/steps | 4 frames x 197 variables | identical |

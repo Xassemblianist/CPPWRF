@@ -61,15 +61,16 @@ DATA.update({c[0]: 'v17fp32lu_data.tar' for c in _FP32})
 # r4, tools/gcp/wrf_ref_run.py run.segment=1800 on run_U4_r8 / run_U4_r4; data ucmrst_data.tar): phy_init's
 # urban_var_init with restart = .true. resets QC_URB2D (0.01) and SH / LH / G / RN_URB2D (0), so WRF's resumed run
 # differs from its uninterrupted one (from the first frame after 30 min). FP32: also a cuda_sp_id case.
-# wrfrst FLXHUMVG_URB is not compared (suite.rst_waive): WRF writes FLXHUMVG = ELEVG/RHO/EL/100 with ELEVG set only in
-# the urban-tree branch (TREEOPTION 1, module_sf_urban.F:2028 / 2302), an uninitialised local otherwise (WRF real*4's
-# uninterrupted U4 and its segmented rerun differ in it at the urban points and in no other wrfrst variable); it is
-# read nowhere in the default branch
+# wrfrst FLXHUMVG_URB and FLXHUMT_URB are not compared (suite.rst_waive): WRF writes FLXHUMVG = ELEVG/RHO/EL/100 and
+# FLXHUMT = ELET*(1/697.7/60.)/RHO/EL/100 with ELEVG and ELET set only in the urban-tree branch (TREEOPTION 1,
+# module_sf_urban.F:1968 / 2028, 2302 / 2304), uninitialised locals otherwise (WRF real*4's uninterrupted U4 and its
+# segmented rerun differ in FLXHUMVG_URB at the urban points and in no other wrfrst variable; WRF r8's FLXHUMT_URB is
+# denormal garbage there, ~1.8e-316, where CPPWRF writes 0); neither is read in the default branch
 _RST = [
     ("real_p4ur_r8_fp64_cpu_1h", "cpu_dp", "configs/real_p4u_r8.ini",
-     [f"real.dir={WR}/run_U4R_r8"] + _1H + ["suite.restart_at=1800", "suite.rst_waive=FLXHUMVG_URB"], f"{WR}/run_U4R_r8/wrfout_d01_{_D}", 3600, _T),
+     [f"real.dir={WR}/run_U4R_r8"] + _1H + ["suite.restart_at=1800", "suite.rst_waive=FLXHUMVG_URB,FLXHUMT_URB"], f"{WR}/run_U4R_r8/wrfout_d01_{_D}", 3600, _T),
     ("real_p4ur_fp32_cpu_1h", "cpu_sp", "configs/real_p4u_r8.ini",
-     [f"real.dir={WR}/run_U4R_r4"] + _1H + ["suite.restart_at=1800", "suite.rst_waive=FLXHUMVG_URB"], f"{WR}/run_U4R_r4/wrfout_d01_{_D}", 3600, _T),
+     [f"real.dir={WR}/run_U4R_r4"] + _1H + ["suite.restart_at=1800", "suite.rst_waive=FLXHUMVG_URB,FLXHUMT_URB"], f"{WR}/run_U4R_r4/wrfout_d01_{_D}", 3600, _T),
 ]
 # U4 resumed at 30 min from CPPWRF's own restart file (the UCM state carried, no reset): the uninterrupted WRF run
 _NRST = [

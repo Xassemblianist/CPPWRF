@@ -12,7 +12,7 @@ resumes across versions from WRF's wrfrst files.
   state is in CPPWRF's restart files and read from WRF's wrfrst files, and a run resumed from a wrfrst file goes
   through phy_init's urban_var_init with restart = .true. as wrf.exe (QC_URB2D = 0.01, SH / LH / G / RN_URB2D = 0,
   UTYPE_URB2D and FRC_URB2D again), so it matches WRF's resumed run, not the uninterrupted one. Suite cases U4R and
-  UCN3R (restarted at 30 min, the wrfrst files identical to WRF's but FLXHUMVG_URB, an uninitialised local in WRF)
+  UCN3R (restarted at 30 min, the wrfrst files identical to WRF's but FLXHUMVG_URB and FLXHUMT_URB, uninitialised locals in WRF)
   in CPU FP64 and FP32 against WRF 4.8.0 r8 / r4 run in two parts (wrfref run.segment; data ucmrst_data.tar), and U4
   resumed from CPPWRF's own restart file against the uninterrupted run; CUDA twins defined, not yet run. Restarts
   with use_wudapt_lcz = 1 stay refused (model and translator).

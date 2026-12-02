@@ -616,7 +616,8 @@ domain only under the nest) and the UCM (UCN3), and on one domain RUC4 (RUC LSM)
 (the lake model) and U4 (the UCM), these restarted at 30 min from their own wrfrst files (LINN3R, D6N3R, TAN3R,
 NMPN3R, P3N3R, NSN3R, RUCN3R, LKN3R, RUC4, N18, P3MP, LK1; the wrfrst files identical to WRF real*4's, but RUC4's TSNAV: WRF's
 uninitialised ILNB, src/phys/lsm_ruc/ruc.hpp), and the UCM restarted at 30 min against WRF real*4 restarted there (U4R,
-UCN3R; wrfrst FLXHUMVG_URB not compared: an uninitialised local in WRF) and U4 resumed from CPPWRF's own restart file.
+UCN3R; wrfrst FLXHUMVG_URB / FLXHUMT_URB not compared:
+uninitialised locals in WRF) and U4 resumed from CPPWRF's own restart file.
 The 110 `cpu_sp` cases run each of them for 1 h (64 cases) and most of them also for
 3 minutes or 3 parent steps (46 cases) with history every step (every minute on the nests of N3 and MON3), every variable of the WRF
 real*4 history at tolerance 0. The default CUDA FP32 build (`-DCPPWRF_ENABLE_CUDA=ON -DCPPWRF_DOUBLE=OFF`,
