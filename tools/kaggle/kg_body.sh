@@ -19,6 +19,9 @@
 #           @on device buffers handed to MPI (only with an MPI that takes device memory: env.txt names Open MPI's
 #           mpi_built_with_cuda_support), @off pinned host buffers; plain PxQ is auto. tPxQ@on: the tiles take the
 #           device-buffer path (CPPWRF_TILE_DEVICE_BUFFERS=1)
+#   L%old, L%new, L%defer   layout L with the MGPU4 switches set (docs/MPI.md 3.4 / 3.5): old CPPWRF_HALO_MERGE=0
+#           CPPWRF_FATAL_DEFER=0 (the rounds and checks before the merge), new =1 =0 (the default), defer =1 =1; with
+#           plain%old first, same.txt compares every other variant's files with the old rounds' byte for byte
 # DATA: tars of the public release Xassemblianist/cppwrf-data data-v1 (whole or .part* pieces, each checked against
 # its SHA256SUMS), unpacked into /root/kg/data (wrf_runs/, wrf_ref/).
 # OUT (in /kaggle/working, kept as the kernel's output): env.txt (GPUs, driver, nvcc, Open MPI, gcc, commit), build.log,
@@ -145,12 +148,22 @@ for L in ${LAYOUTS//,/ }; do
   R=$W/run_$L ENVS= N=1
   # L@on / L@off / L@auto: the halo transport of the layout forced; L~N: a repetition of layout L (its own name)
   LB=${L%%~*}
+  # L%old / L%new / L%defer: the MGPU4 switches of the variant
+  VT=; VENV=
+  case $LB in *%*) VT=${LB#*%}; LB=${LB%%\%*} ;; esac
+  case $VT in
+    "") ;;
+    old) VENV="CPPWRF_HALO_MERGE=0 CPPWRF_FATAL_DEFER=0" ;;
+    new) VENV="CPPWRF_HALO_MERGE=1 CPPWRF_FATAL_DEFER=0" ;;
+    defer) VENV="CPPWRF_HALO_MERGE=1 CPPWRF_FATAL_DEFER=1" ;;
+    *) echo "layout $L: %old, %new or %defer" >> "$OUT/summary.txt"; continue ;;
+  esac
   G=${LB#*@}; [ "$G" != "$LB" ] || G=
   LL=${LB%@*}
-  GENV=
+  GENV=$VENV
   case $G in
     "") ;;
-    on | off | auto) GENV="CPPWRF_GPU_AWARE_MPI=$G" ;;
+    on | off | auto) GENV="$VENV CPPWRF_GPU_AWARE_MPI=$G" ;;
     *) echo "layout $L: @on, @off or @auto" >> "$OUT/summary.txt"; continue ;;
   esac
   # the suite's binary for the layout, one wrapper per build; its output also goes to run_<layout>.log (the device lines)
@@ -158,9 +171,9 @@ for L in ${LAYOUTS//,/ }; do
   for K in ${BUILDS//,/ }; do
     BK=$W/b_$K/cppwrf
     case $LL in
-      plain) P="$BK" ;;
+      plain) P="env $GENV $BK" ;;
       1) P="env $GENV $MPIRUN $MCA -np 1 $BK" ;;
-      t*) TENV=$GENV; [ "$G" = on ] && TENV="CPPWRF_TILE_DEVICE_BUFFERS=1"
+      t*) TENV=$GENV; [ "$G" = on ] && TENV="$VENV CPPWRF_TILE_DEVICE_BUFFERS=1"
           P="env $TENV CPPWRF_TILES=${LL#t} CPPWRF_TILE_DEVICES=$DEVS $BK" ;;
       *) N=$(( ${LL%x*} * ${LL#*x} )); P="env $GENV CPPWRF_RANKS=$LL $MPIRUN $MCA -np $N $BK" ;;
     esac
