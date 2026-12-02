@@ -84,6 +84,11 @@ void init_real_aerosols(const io::Config& cfg, Model& m);
 // initial surface state as WRF start_domain/phy_init and attaches it to m.rk (real_physics.cpp).
 bool wants_column_physics(const io::Config& cfg);
 void init_real_physics(const io::Config& cfg, Model& m);
+// &stoch (src/cases/stoch_setup.cpp): any scheme set in [stoch]; init_stoch checks the configuration, builds domain 1's
+// pattern generator on m.suite and runs INITIALIZE_STOCH; load_stoch_wrfrst: its state from WRF's restart file
+bool wants_stoch(const io::Config& cfg);
+void init_stoch(const io::Config& cfg, Model& m);
+void load_stoch_wrfrst(const std::string& path, phys::stoch::StochPhysics& sp);
 // med_nest_initial's start_domain(parent) after the feedback at the parent's first step: phy_init again on the
 // fed-back fields (landuse_init, TSK_SAVE, XICEM, Noah's SNOALB without rdmaxalb), on this worker's patch
 void phy_init_after_feedback(const io::Config& cfg, Model& m);

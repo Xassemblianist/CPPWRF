@@ -86,6 +86,26 @@ void write_global_atts(NcOut& nc, const WrfConfig& c, const DomainAtts& d, Strea
   if (history && d.auxhist == 23 && c.integer("p_lev_diags") != 0) cr("P_LEV_MISSING", "p_lev_missing");
   if (history) {
     ci("SKEBS_ON", "skebs_on");
+    // output_wrf.F:567-603: the stochastic schemes' options (the namelist's values; KMAXFORCT etc. as given)
+    if (c.integer("skebs_on") != 0) {
+      cr("TOT_BACKSCAT_PSI", "tot_backscat_psi"); cr("TOT_BACKSCAT_T", "tot_backscat_t");
+      cr("REXPONENT_PSI", "rexponent_psi"); cr("REXPONENT_T", "rexponent_t");
+      cr("ZTAU_PSI", "ztau_psi"); cr("ZTAU_T", "ztau_t");
+      ci("LMINFORC", "lminforc"); ci("LMAXFORC", "lmaxforc"); ci("KMINFORC", "kminforc"); ci("KMAXFORC", "kmaxforc");
+      ci("LMINFORCT", "lminforct"); ci("LMAXFORCT", "lmaxforct"); ci("KMINFORCT", "kminforct");
+      ci("KMAXFORCT", "kmaxforct");
+      ci("SKEBS_VERTSTRUC", "skebs_vertstruc"); ci("NENS", "nens"); ci("ISEED_SKEBS", "iseed_skebs");
+    }
+    if (c.integer("rand_perturb_on") != 0) {
+      cr("GRIDPT_STDDEV_RAND_PERT", "gridpt_stddev_rand_pert"); cr("STDDEV_CUTOFF_RAND_PERT", "stddev_cutoff_rand_pert");
+      cr("LENGTHSCALE_RAND_PERT", "lengthscale_rand_pert"); cr("TIMESCALE_RAND_PERT", "timescale_rand_pert");
+      ci("RAND_PERT_VERTSTRUC", "rand_pert_vertstruc"); ci("NENS", "nens"); ci("ISEED_RAND_PERT", "iseed_rand_pert");
+    }
+    if (c.integer("sppt_on") != 0) {
+      cr("GRIDPT_STDDEV_SPPT", "gridpt_stddev_sppt"); cr("STDDEV_CUTOFF_SPPT", "stddev_cutoff_sppt");
+      cr("LENGTHSCALE_SPPT", "lengthscale_sppt"); cr("TIMESCALE_SPPT", "timescale_sppt");
+      ci("SPPT_VERTSTRUC", "sppt_vertstruc"); ci("NENS", "nens"); ci("ISEED_SPPT", "iseed_sppt");
+    }
     if (c.integer("perturb_bdy") != 0) ci("PERTURB_BDY", "perturb_bdy");
     ci("USE_Q_DIABATIC", "use_q_diabatic");
   }

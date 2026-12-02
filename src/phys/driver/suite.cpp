@@ -1649,11 +1649,95 @@ void PhysicsSuite::part1(dyn::State& s, const dyn::BaseState& b, dyn::Tendencies
   fddagd_driver(s, b);
 }
 
+namespace {
+// UPDATE_STOCH_TEN (module_stoch.F:955-1009): ten += stoch * ((c1h(k)*mu(i,j)) + (c1h(k)*mub(i,j) + c2h(k))), with
+// grid%mu_2 at the mass point (i, j) also for the U / V points (WRF's loops)
+struct KStochTen {
+  View3<real> ten;
+  View3<const real> st;
+  View2<const real> mu;
+  BView2<const real> mub;
+  View1<const real> c1h, c2h;
+  CPPWRF_HD void operator()(int i, int j, int k) const {
+    ten(i, j, k) = ten(i, j, k) + st(i, j, k) * ((c1h(k) * mu(i, j)) + (c1h(k) * mub(i, j) + c2h(k)));
+  }
+};
+// perturb_physics_tend (module_stoch.F:1013-1089): ten = ten * (1.0 + rstoch)
+struct KSppt {
+  View3<real> ten;
+  View3<const real> r;
+  CPPWRF_HD void operator()(int i, int j, int k) const { ten(i, j, k) = ten(i, j, k) * (real(1.0) + r(i, j, k)); }
+};
+}  // namespace
+
+void PhysicsSuite::enable_stoch(std::unique_ptr<stoch::StochPhysics> sp) {
+  stoch_ = std::move(sp);
+  if (stoch_->options().skebs) {
+    stoch_ru_ = Field3(g_, Stagger::U, "stoch_ru");
+    stoch_rv_ = Field3(g_, Stagger::V, "stoch_rv");
+    stoch_rt_ = Field3(g_, Stagger::M, "stoch_rt");
+  }
+  if (stoch_->options().sppt) {
+    rstoch_u_ = Field3(g_, Stagger::U, "rstoch_u");
+    rstoch_v_ = Field3(g_, Stagger::V, "rstoch_v");
+    rstoch_m_ = Field3(g_, Stagger::M, "rstoch_m");
+  }
+}
+
+// module_first_rk_step_part2.F: RAND_PERT_UPDATE of domain 1 (:155-381, the pattern does not depend on the state:
+// here after update_phy_ten), then UPDATE_STOCH_TEN (:833-855) and perturb_physics_tend (:857-868) on the held
+// tendencies: ru_tendf at i = its..ite (U), j up to jde-1; rv_tendf at i up to ide-1, j = jts..jte (V); t_tendf and
+// moist_tend(P_QV) at the mass points; k = 1..e_vert-1, the stochastic level kh = k
+void PhysicsSuite::stoch_tendencies(const dyn::State& s, const dyn::BaseState& b, dyn::Tendencies& t) {
+  stoch::StochPhysics& sp = *stoch_;
+  sp.step();
+  const int ide = sp.ide(), nsl = sp.nsl();
+  auto up = [&](Field3& f, const std::vector<float>& h) {
+    f.fill_host([&](int i, int j, int k) {
+      return real(h[std::size_t(i) + std::size_t(ide) * (std::size_t(k) + std::size_t(nsl) * std::size_t(j))]);
+    });
+  };
+  const int nx = g_.nx, ny = g_.ny, nz = g_.nz;
+  if (sp.options().skebs) {
+    up(stoch_ru_, sp.ru_tendf_stoch);
+    up(stoch_rv_, sp.rv_tendf_stoch);
+    up(stoch_rt_, sp.rt_tendf_stoch);
+    const auto mu = s.mu_2.cview();
+    const auto mub = b.mub.view();
+    parallel_for(Range3D{0, nx + 1, 0, ny, 0, nz},
+                 KStochTen{t.ru_tendf.view(), stoch_ru_.cview(), mu, mub, b.c1h.view(), b.c2h.view()});
+    parallel_for(Range3D{0, nx, 0, ny + 1, 0, nz},
+                 KStochTen{t.rv_tendf.view(), stoch_rv_.cview(), mu, mub, b.c1h.view(), b.c2h.view()});
+    parallel_for(Range3D{0, nx, 0, ny, 0, nz},
+                 KStochTen{t.t_tendf.view(), stoch_rt_.cview(), mu, mub, b.c1h.view(), b.c2h.view()});
+  }
+  if (sp.options().sppt) {
+    // perturb_physics_tend first caps rstoch at +-thresh (k = 1..e_vert-1, in place: the history's RSTOCH); the
+    // pattern is already capped there by RAND_PERT_UPDATE with the same threshold
+    const float thresh = sp.options().stddev_cutoff_sppt * sp.options().gridpt_stddev_sppt;
+    for (int j = 0; j < sp.jde(); ++j)
+      for (int k = 0; k < nsl - 1; ++k)
+        for (int i = 0; i < ide; ++i) {
+          float& r = sp.rstoch[std::size_t(i) + std::size_t(ide) * (std::size_t(k) + std::size_t(nsl) * std::size_t(j))];
+          if (r < -thresh) r = -thresh;
+          if (r > thresh) r = thresh;
+        }
+    up(rstoch_u_, sp.rstoch);
+    up(rstoch_v_, sp.rstoch);
+    up(rstoch_m_, sp.rstoch);
+    parallel_for(Range3D{0, nx + 1, 0, ny, 0, nz}, KSppt{t.ru_tendf.view(), rstoch_u_.cview()});
+    parallel_for(Range3D{0, nx, 0, ny + 1, 0, nz}, KSppt{t.rv_tendf.view(), rstoch_v_.cview()});
+    parallel_for(Range3D{0, nx, 0, ny, 0, nz}, KSppt{t.q_tendf[std::size_t(s.P_QV)].view(), rstoch_m_.cview()});
+    parallel_for(Range3D{0, nx, 0, ny, 0, nz}, KSppt{t.t_tendf.view(), rstoch_m_.cview()});
+  }
+}
+
 void PhysicsSuite::part2(const dyn::State& s, const dyn::BaseState& b, dyn::Tendencies& t) {
   const CouplingFlags f{radiation_on(), o_.bl_pbl_physics > 0, o_.cu_physics, o_.use_theta_m == 1, o_.fdda.grid_fdda,
                         o_.bl_pbl_physics != 8 && o_.bl_pbl_physics != 4};
   calculate_phy_tend(pt, s, b, g_, f);
   update_phy_ten(t, pt, s, g_, f);
+  if (stoch_) stoch_tendencies(s, b, t);  // after update_phy_ten, before damptop / fddaobs_driver
   // obs_nudge_opt = 1: fddaobs_driver after damptop / tke_rhs (which change neither tendency here), before
   // conv_t_tendf_to_moist (module_first_rk_step_part2.F:941-1003)
   if (obs_) fddaobs_driver(s, b, t);

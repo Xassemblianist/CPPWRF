@@ -704,7 +704,11 @@ void DomainRunner::load_restart_file(const std::string& path) {
     if (m_.suite) check_no_frame(path);
     read_wrfrst(path, meta, vars);
     meta.dx = g.dx; meta.dy = g.dy;
+    // &stoch: the spectral coefficients and seeds of WRF's restart stream, then INITIALIZE_STOCH's restart path
+    if (m_.suite && m_.suite->stoch()) load_stoch_wrfrst(path, *m_.suite->stoch());
   } else {
+    if (m_.suite && m_.suite->stoch())  // the pattern generator's state is not in CPPWRF's own file
+      throw std::runtime_error("stochastic physics (&stoch): resume from the run's wrfrst file, not " + path);
     check_native_restart(path, io_netcdf::read_restart_meta(path), cfg_);
     io_netcdf::read_restart(path, meta, vars);
     if (m_.suite) {  // the scalars save_restart_file stores (WRF's wrfrst: NSTEPS, DECLIN, SOLCON below)

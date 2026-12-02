@@ -38,6 +38,7 @@
 #include "phys/driver/tendency_coupling.hpp"
 #include "phys/lsm_noah/noah_tables.hpp"
 #include "phys/lsm_noahmp/noahmp.hpp"
+#include "phys/stoch/stoch.hpp"
 #include "phys/lsm_noahmp/noahmp_tables.hpp"
 #include "phys/sf_myjsfc/myjsfc.hpp"
 #include "phys/sf_qnsesfc/qnsesfc.hpp"
@@ -561,7 +562,19 @@ class PhysicsSuite : public dyn::ColumnPhysics {
   void set_convtrans_stepave_count(int n) { *stepave_count_ = n; }
   void share_convtrans_counter(const PhysicsSuite& run) { stepave_count_ = run.stepave_count_; }
 
+  // stochastic physics (&stoch skebs / sppt / rand_perturb / spp; src/phys/stoch/stoch.hpp): domain 1's pattern
+  // generator, set up and initialised (INITIALIZE_STOCH) by the caller. part2 advances it every step
+  // (RAND_PERT_UPDATE) and applies UPDATE_STOCH_TEN and perturb_physics_tend after update_phy_ten.
+  void enable_stoch(std::unique_ptr<stoch::StochPhysics> s);
+  stoch::StochPhysics* stoch() const { return stoch_.get(); }
+
  private:
+  std::unique_ptr<stoch::StochPhysics> stoch_;
+  // device copies of this step's RU_TENDF_STOCH (U points), RV_TENDF_STOCH (V points), RT_TENDF_STOCH and RSTOCH (at
+  // U, V and mass points: WRF's loops read the (ims:ime, :, jms:jme) array at the staggered points too); WRF's levels
+  // 1..e_vert-1 (the k the tendency loops reach)
+  Field3 stoch_ru_, stoch_rv_, stoch_rt_, rstoch_u_, rstoch_v_, rstoch_m_;
+  void stoch_tendencies(const dyn::State& s, const dyn::BaseState& b, dyn::Tendencies& t);
   std::shared_ptr<int> stepave_count_ = std::make_shared<int>(0);
   Grid g_, gs_;
   SuiteOptions o_;

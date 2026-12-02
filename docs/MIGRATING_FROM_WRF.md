@@ -90,7 +90,8 @@ running.
     other than Noah, with land surface models other than Noah or Noah-MP, or with WRF's lake depth in use; the lake
     model and the UCM on moving nests;
   - spectral nudging in FP64, on nests or with domain decomposition; observation nudging on grids other than Lambert conformal, with tiles or MPI ranks;
-  - stochastic physics and chemistry;
+  - stochastic physics (&stoch) in FP64, on nests, with domain decomposition, multi_perturb, perturb_bdy and the SPP
+    consumers (MYNN, GSL drag, RUC); chemistry;
   - I/O forms other than NetCDF;
   - the other schemes not listed below.
 
@@ -255,13 +256,6 @@ CPPWRF runs these features only at WRF's default value (another value is an erro
 | `&fdda.grid_sfdda` | `0` | surface grid nudging (needs wrfsfdda_d0N from OBSGRID) |
 | `&fire.ifire` | `0` | wildland fire model |
 | `&stoch.multi_perturb` | `0` | stochastic multi-physics perturbations |
-| `&stoch.sppt` | `0` | stochastically perturbed physics tendencies |
-| `&stoch.skebs` | `0` | stochastic kinetic-energy backscatter |
-| `&stoch.rand_perturb` | `0` | random perturbations |
-| `&stoch.spp` | `0` | stochastically perturbed parameters |
-| `&stoch.spp_pbl` | `0` | stochastically perturbed PBL parameters |
-| `&stoch.spp_conv` | `0` | stochastically perturbed convection parameters |
-| `&stoch.spp_lsm` | `0` | stochastically perturbed land-surface parameters |
 | `&stoch.perturb_bdy` | `0` | perturbed lateral boundary tendencies (spec_bdy_dry_perturb) |
 | `&stoch.perturb_chem_bdy` | `0` | perturbed chemistry boundaries |
 | `&bdy_control.constant_bc` | `.false.` | constant lateral boundaries (zero_bdytend) |
@@ -362,11 +356,17 @@ WRF reads them but they do not change the run here (WPS / real.exe options, infr
 | `gq` | grid_fdda = 1 / 2 only |
 | `gq_sfc` | surface analysis nudging (grid_sfdda) only |
 | `grid_id` | Domain grid hierarchy identifier |
+| `gridpt_stddev_rand_pert` | stochastic physics (skebs / sppt / rand_perturb / spp) only |
+| `gridpt_stddev_spp_conv` | stochastic physics (skebs / sppt / rand_perturb / spp) only |
+| `gridpt_stddev_spp_lsm` | stochastic physics (skebs / sppt / rand_perturb / spp) only |
+| `gridpt_stddev_spp_pbl` | stochastic physics (skebs / sppt / rand_perturb / spp) only |
+| `gridpt_stddev_sppt` | stochastic physics (skebs / sppt / rand_perturb / spp) only |
 | `gt` | grid_fdda = 1 / 2 only |
 | `gt_sfc` | surface analysis nudging (grid_sfdda) only |
 | `guv` | grid_fdda = 1 / 2 only |
 | `guv_sfc` | surface analysis nudging (grid_sfdda) only |
 | `h_sca_adv_order` | Scalar horizontal advection order (equal to h_mom_adv_order on every domain in CPPWRF) |
+| `hrrr_cycling` | restart runs only |
 | `hybrid_opt` | Real case hybrid coordinate flag read directly from wrfinput_d01 global attribute |
 | `i_parent_start` | Domain nesting starting index |
 | `if_no_pbl_nudging_ph` | spectral nudging (grid_fdda = 2) only |
@@ -389,14 +389,33 @@ WRF reads them but they do not change the run here (WPS / real.exe options, infr
 | `io_form_restart` | No restart files (restart_interval = 0) |
 | `io_form_sgfdda` | surface analysis nudging (grid_sfdda) only |
 | `iofields_filename` | Custom NetCDF field selection (handled by WrfHistory via output.wrf_namelist) |
+| `iseed_rand_pert` | stochastic physics (skebs / sppt / rand_perturb / spp) only |
+| `iseed_skebs` | stochastic physics (skebs / sppt / rand_perturb / spp) only |
+| `iseed_spp_conv` | stochastic physics (skebs / sppt / rand_perturb / spp) only |
+| `iseed_spp_lsm` | stochastic physics (skebs / sppt / rand_perturb / spp) only |
+| `iseed_spp_pbl` | stochastic physics (skebs / sppt / rand_perturb / spp) only |
+| `iseed_sppt` | stochastic physics (skebs / sppt / rand_perturb / spp) only |
 | `j_parent_start` | Domain nesting starting index |
 | `k_zfac_ph` | spectral nudging (grid_fdda = 2) only |
 | `k_zfac_q` | grid_fdda = 1 / 2 only |
 | `k_zfac_t` | grid_fdda = 1 / 2 only |
 | `k_zfac_uv` | grid_fdda = 1 / 2 only |
+| `kmaxforc` | not used by WRF 4.8's module_stoch.F |
+| `kmaxforct` | stochastic physics (skebs / sppt / rand_perturb / spp) only |
+| `kminforc` | not used by WRF 4.8's module_stoch.F |
+| `kminforct` | stochastic physics (skebs / sppt / rand_perturb / spp) only |
 | `ktrop` | spectral nudging (grid_fdda = 2) only |
 | `lagrange_order` | real.exe only |
+| `lengthscale_rand_pert` | stochastic physics (skebs / sppt / rand_perturb / spp) only |
+| `lengthscale_spp_conv` | stochastic physics (skebs / sppt / rand_perturb / spp) only |
+| `lengthscale_spp_lsm` | stochastic physics (skebs / sppt / rand_perturb / spp) only |
+| `lengthscale_spp_pbl` | stochastic physics (skebs / sppt / rand_perturb / spp) only |
+| `lengthscale_sppt` | stochastic physics (skebs / sppt / rand_perturb / spp) only |
 | `linear_interp` | real.exe only |
+| `lmaxforc` | not used by WRF 4.8's module_stoch.F |
+| `lmaxforct` | stochastic physics (skebs / sppt / rand_perturb / spp) only |
+| `lminforc` | not used by WRF 4.8's module_stoch.F |
+| `lminforct` | stochastic physics (skebs / sppt / rand_perturb / spp) only |
 | `lowest_lev_from_sfc` | real.exe only |
 | `max_dz` | real.exe only |
 | `max_obs` | obs_nudge_opt = 1 only |
@@ -409,6 +428,7 @@ WRF reads them but they do not change the run here (WPS / real.exe options, infr
 | `maxw_horiz_pres_diff` | real.exe only |
 | `min_time_step` | adaptive time step only |
 | `min_time_step_den` | adaptive time step only |
+| `nens` | stochastic physics (skebs / sppt / rand_perturb / spp) only |
 | `nested` | Child domain nested lateral boundary flag (handled automatically for [d02]..[d0N]) |
 | `nio_groups` | WRF quilt I/O server |
 | `nio_tasks_per_group` | WRF quilt I/O server |
@@ -484,6 +504,9 @@ WRF reads them but they do not change the run here (WPS / real.exe options, infr
 | `qv_min_flag` | real.exe only |
 | `qv_min_p_safe` | real.exe only |
 | `qv_min_value` | real.exe only |
+| `rand_pert_vertstruc` | stochastic physics (skebs / sppt / rand_perturb / spp) only |
+| `rexponent_psi` | stochastic physics (skebs / sppt / rand_perturb / spp) only |
+| `rexponent_t` | stochastic physics (skebs / sppt / rand_perturb / spp) only |
 | `rh2qv_method` | real.exe only |
 | `rh2qv_wrt_liquid` | real.exe only |
 | `rinblw` | surface analysis nudging (grid_sfdda) only |
@@ -509,6 +532,7 @@ WRF reads them but they do not change the run here (WPS / real.exe options, infr
 | `sgfdda_interval_s` | surface analysis nudging (grid_sfdda) only |
 | `sgfdda_interval_y` | surface analysis nudging (grid_sfdda) only |
 | `shallowcu_forced_ra` | KF-CuP (cu_physics = 10) only |
+| `skebs_vertstruc` | stochastic physics (skebs / sppt / rand_perturb / spp) only |
 | `smdiv` | Acoustic divergence damping parameter (default 0.1) |
 | `smooth_cg_topo` | real.exe only |
 | `smooth_option` | Nesting boundary smoothing |
@@ -524,6 +548,7 @@ WRF reads them but they do not change the run here (WPS / real.exe options, infr
 | `snicar_use_aerosol` | SNICAR (opt_alb = 3) only |
 | `snicar_use_oc` | SNICAR (opt_alb = 3) only |
 | `spec_bdy_width` | Real case lateral boundary width (must be 5; read from wrfbdy_d01) |
+| `sppt_vertstruc` | stochastic physics (skebs / sppt / rand_perturb / spp) only |
 | `start_day` | Start date component (every domain the same; a missing entry is the Registry default) |
 | `start_hour` | Start date component (every domain the same; a missing entry is the Registry default) |
 | `start_minute` | Start date component (every domain the same; a missing entry is the Registry default) |
@@ -532,7 +557,13 @@ WRF reads them but they do not change the run here (WPS / real.exe options, infr
 | `start_year` | Start date component (every domain the same; a missing entry is the Registry default) |
 | `starting_time_step` | adaptive time step only |
 | `starting_time_step_den` | adaptive time step only |
+| `stddev_cutoff_rand_pert` | stochastic physics (skebs / sppt / rand_perturb / spp) only |
+| `stddev_cutoff_spp_conv` | stochastic physics (skebs / sppt / rand_perturb / spp) only |
+| `stddev_cutoff_spp_lsm` | stochastic physics (skebs / sppt / rand_perturb / spp) only |
+| `stddev_cutoff_spp_pbl` | stochastic physics (skebs / sppt / rand_perturb / spp) only |
+| `stddev_cutoff_sppt` | stochastic physics (skebs / sppt / rand_perturb / spp) only |
 | `step_to_output_time` | adaptive time step only |
+| `stoch_vertstruc_opt` | stochastic physics (skebs / sppt / rand_perturb / spp) only |
 | `swrad_scat` | read by the Dudhia shortwave scheme only |
 | `t_extrap_type` | real.exe only |
 | `target_cfl` | adaptive time step only |
@@ -540,7 +571,14 @@ WRF reads them but they do not change the run here (WPS / real.exe options, infr
 | `tc` | tc.exe (bogus vortex) only |
 | `time_step_fract_den` | Combined into time.dt if non-zero |
 | `time_step_fract_num` | Combined into time.dt if non-zero |
+| `timescale_rand_pert` | stochastic physics (skebs / sppt / rand_perturb / spp) only |
+| `timescale_spp_conv` | stochastic physics (skebs / sppt / rand_perturb / spp) only |
+| `timescale_spp_lsm` | stochastic physics (skebs / sppt / rand_perturb / spp) only |
+| `timescale_spp_pbl` | stochastic physics (skebs / sppt / rand_perturb / spp) only |
+| `timescale_sppt` | stochastic physics (skebs / sppt / rand_perturb / spp) only |
 | `top_radiation` | not used by wrf.exe |
+| `tot_backscat_psi` | stochastic physics (skebs / sppt / rand_perturb / spp) only |
+| `tot_backscat_t` | stochastic physics (skebs / sppt / rand_perturb / spp) only |
 | `tracer_pblmix` | tracer_opt = 0 |
 | `trop_horiz_pres_diff` | real.exe only |
 | `ts_buf_size` | time series (tslist) only |
@@ -553,11 +591,18 @@ WRF reads them but they do not change the run here (WPS / real.exe options, infr
 | `use_tavg_for_tsk` | real.exe only |
 | `use_trop_level` | real.exe only |
 | `v_sca_adv_order` | Scalar vertical advection order (equal to v_mom_adv_order on every domain in CPPWRF) |
+| `vertstruc_spp_conv` | stochastic physics (skebs / sppt / rand_perturb / spp) only |
+| `vertstruc_spp_lsm` | stochastic physics (skebs / sppt / rand_perturb / spp) only |
+| `vertstruc_spp_pbl` | stochastic physics (skebs / sppt / rand_perturb / spp) only |
 | `write_hist_at_0h_rst` | restart runs only |
 | `xwavenum` | spectral nudging (grid_fdda = 2) only |
 | `ywavenum` | spectral nudging (grid_fdda = 2) only |
 | `zap_close_levels` | real.exe only |
 | `zdamp` | damp_opt = 0 |
+| `zsigma2_eps` | not used by WRF 4.8's module_stoch.F |
+| `zsigma2_eta` | not used by WRF 4.8's module_stoch.F |
+| `ztau_psi` | stochastic physics (skebs / sppt / rand_perturb / spp) only |
+| `ztau_t` | stochastic physics (skebs / sppt / rand_perturb / spp) only |
 
 Every other option of WRF 4.8.0's namelist (2231 options in all) is an error when it is away from its Registry default and CPPWRF has no port of it; an option that is not in WRF 4.8.0 is an error as in wrf.exe.
 

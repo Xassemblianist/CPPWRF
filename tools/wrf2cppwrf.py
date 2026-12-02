@@ -606,13 +606,6 @@ DEFAULT_ONLY_OPTIONS = {
     ("fdda", "grid_sfdda"): (0, "surface grid nudging (needs wrfsfdda_d0N from OBSGRID)"),
     ("fire", "ifire"): (0, "wildland fire model"),
     ("stoch", "multi_perturb"): (0, "stochastic multi-physics perturbations"),
-    ("stoch", "sppt"): (0, "stochastically perturbed physics tendencies"),
-    ("stoch", "skebs"): (0, "stochastic kinetic-energy backscatter"),
-    ("stoch", "rand_perturb"): (0, "random perturbations"),
-    ("stoch", "spp"): (0, "stochastically perturbed parameters"),
-    ("stoch", "spp_pbl"): (0, "stochastically perturbed PBL parameters"),
-    ("stoch", "spp_conv"): (0, "stochastically perturbed convection parameters"),
-    ("stoch", "spp_lsm"): (0, "stochastically perturbed land-surface parameters"),
     ("stoch", "perturb_bdy"): (0, "perturbed lateral boundary tendencies (spec_bdy_dry_perturb)"),
     ("stoch", "perturb_chem_bdy"): (0, "perturbed chemistry boundaries"),
     ("bdy_control", "constant_bc"): (False, "constant lateral boundaries (zero_bdytend)"),
@@ -706,6 +699,24 @@ IGNORED_WRF_OPTIONS = {
 }
 
 
+# stochastic physics (skebs, sppt, rand_perturb, spp; dyn_em/module_stoch.F): the &stoch options CPPWRF reads, with
+# WRF's Registry defaults (domain 1's entry of the max_domains ones); the schemes, then their parameters
+STOCH_SCHEMES = ("skebs", "stoch_force_opt", "sppt", "rand_perturb", "spp", "spp_conv", "spp_pbl", "spp_lsm")
+STOCH_OPTIONS = (
+    ("nens", 1), ("skebs_vertstruc", 0), ("stoch_vertstruc_opt", 0), ("sppt_vertstruc", 0), ("rand_pert_vertstruc", 0),
+    ("vertstruc_spp_conv", 0), ("vertstruc_spp_pbl", 0), ("vertstruc_spp_lsm", 0), ("tot_backscat_psi", 1.0e-05),
+    ("tot_backscat_t", 1.0e-06), ("ztau_psi", 10800.0), ("ztau_t", 10800.0), ("rexponent_psi", -1.83),
+    ("rexponent_t", -1.83), ("kminforct", 1), ("lminforct", 1), ("kmaxforct", 1000000), ("lmaxforct", 1000000),
+    ("iseed_skebs", 811), ("iseed_sppt", 53), ("iseed_rand_pert", 17), ("iseed_spp_conv", 171), ("iseed_spp_pbl", 217),
+    ("iseed_spp_lsm", 317), ("gridpt_stddev_sppt", 0.5), ("stddev_cutoff_sppt", 2.0), ("lengthscale_sppt", 150000.0),
+    ("timescale_sppt", 21600.0), ("gridpt_stddev_rand_pert", 0.03), ("stddev_cutoff_rand_pert", 3.0),
+    ("lengthscale_rand_pert", 500000.0), ("timescale_rand_pert", 21600.0), ("gridpt_stddev_spp_conv", 0.3),
+    ("stddev_cutoff_spp_conv", 3.0), ("lengthscale_spp_conv", 150000.0), ("timescale_spp_conv", 21600.0),
+    ("gridpt_stddev_spp_pbl", 0.15), ("stddev_cutoff_spp_pbl", 2.0), ("lengthscale_spp_pbl", 700000.0),
+    ("timescale_spp_pbl", 21600.0), ("gridpt_stddev_spp_lsm", 0.3), ("stddev_cutoff_spp_lsm", 3.0),
+    ("lengthscale_spp_lsm", 50000.0), ("timescale_spp_lsm", 86400.0),
+)
+
 # observation nudging (obs_nudge_opt = 1, phys/module_fddaobs_rtfdda.F): the &fdda options CPPWRF reads with WRF's
 # Registry defaults, the max_domains ones (each domain's) and the single ones (domain 1's)
 OBS_DOM_OPTIONS = (
@@ -784,6 +795,13 @@ NO_EFFECT_OPTIONS = {
     **{k: "observation nudging printouts only" for k in (
         "obs_ipf_errob", "obs_ipf_nudob", "obs_ipf_in4dob", "obs_ipf_init", "obs_npfi", "obs_prt_max")},
     "obs_rinsig": "not used by WRF 4.8's observation nudging", "fdda_start": "not used by WRF 4.8's observation nudging",
+    # &stoch: INITIALIZE_STOCH passes the theta wave-number bounds (kminforct, ...) to the streamfunction pattern as
+    # well, and module_stoch.F derives the noise variances; hrrr_cycling acts on restarts only
+    **{k: "not used by WRF 4.8's module_stoch.F" for k in (
+        "kminforc", "lminforc", "kmaxforc", "lmaxforc", "zsigma2_eps", "zsigma2_eta")},
+    "hrrr_cycling": "restart runs only",
+    # the stochastic parameters without their scheme
+    **{k: "stochastic physics (skebs / sppt / rand_perturb / spp) only" for k in [o for o, _ in STOCH_OPTIONS]},
     **{k: "grid_fdda = 1 / 2 only" for k in (
         "gfdda_inname", "io_form_gfdda", "gfdda_interval", "gfdda_interval_d", "gfdda_interval_h", "gfdda_interval_m",
         "gfdda_interval_s", "gfdda_interval_y", "gfdda_begin_y", "gfdda_begin_d", "gfdda_begin_h", "gfdda_begin_m",
@@ -1253,6 +1271,33 @@ class WrfTranslator:
                     sections.setdefault("real", {})["wrffdda"] = name
                 else:
                     sections.setdefault(f"d{d + 1:02d}", {})["wrffdda"] = name
+
+    def translate_stoch(self, sections: Dict[str, Dict[str, Any]], max_dom: int, has_physics_suite: bool,
+                        case_name: str):
+        """Stochastic physics (&stoch skebs / stoch_force_opt, sppt, rand_perturb, spp / spp_conv / spp_pbl / spp_lsm;
+        dyn_em/module_stoch.F) of domain 1 to [stoch]: a real-data single domain with the physics suite, CPPWRF's FP32
+        build (WRF's -r8 build has no valid stochastic patterns: it passes real(8) arrays to FFTPACK5's real(kind=4)
+        cfft1i / cfft1b)."""
+        n = max(1, max_dom)
+        on = {k: [self.get_dom_opt("stoch", k, d, 0, fallback_d0=False) for d in range(n)] for k in STOCH_SCHEMES}
+        if all(v == 0 for vals in on.values() for v in vals):
+            return
+        if n > 1:
+            self.error("WRF &stoch (skebs / sppt / rand_perturb / spp) with nests is not supported by CPPWRF.")
+        if case_name != "real" or not has_physics_suite:
+            self.error("WRF &stoch (skebs / sppt / rand_perturb / spp) needs a real-data case with the physics suite "
+                       "in CPPWRF.")
+        if self.get_opt("domains", "use_adaptive_time_step", False):
+            self.error("WRF &stoch with use_adaptive_time_step is not supported by CPPWRF.")
+        st: Dict[str, Any] = {k: vals[0] for k, vals in on.items() if vals[0] != 0}
+        for k, df in STOCH_OPTIONS:
+            v = self.get_dom_opt("stoch", k, 0, df, fallback_d0=False)
+            if v != df:
+                st[k] = v
+        sections["stoch"] = st
+        self.notice("&stoch (stochastic physics): CPPWRF's FP32 build only (the FP64 build stops: WRF's -r8 build "
+                    "passes real(8) arrays to FFTPACK5's real(kind=4) cfft1i / cfft1b, so only WRF's default real*4 "
+                    "build gives the patterns).")
 
     def translate_obs(self, sections: Dict[str, Dict[str, Any]], max_dom: int, has_physics_suite: bool,
                       case_name: str):
@@ -3964,6 +4009,7 @@ class WrfTranslator:
                         sections[tag]["time_step_sound"] = tss_d
 
         self.translate_fdda(sections, max_dom, has_physics_suite, case_name)
+        self.translate_stoch(sections, max_dom, has_physics_suite, case_name)
         self.translate_obs(sections, max_dom, has_physics_suite, case_name)
         self.check_input_intervals(sections, max_dom)
 

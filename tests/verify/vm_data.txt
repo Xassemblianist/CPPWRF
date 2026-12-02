@@ -227,4 +227,7 @@ v17fp32lu_data.tar
 # M (239 x 179 x 44, 4 x P4: WPS 4.6.0 + WRF r8 real.exe on GFS 2026-10-12, P4's physics) with WRF r8's 10 min
 # reference, and the inputs of the large domain L (359 x 269 x 44, timed only; feat/MGPU3)
 mgpu3_bench_data.tar
+# stochastic physics (&stoch): STK, STKV, STP, STR, SPP, STA, STAR (WRF real*4 on run_P4_cpu_sp's inputs: run_<CASE>_r4,
+# wrfref flavor r4, tags stoch1 / stoch2-20261202T2148Z); feat/STOCH
+stoch_data.tar
 # not here: the slow cases' data (gcp_run.sh --slow --data ...,long_data.tar,long72_data.tar,long72n3_data.tar)
