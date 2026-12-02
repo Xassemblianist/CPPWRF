@@ -828,17 +828,31 @@ inline unsigned fatal_launch_smem() {
 }
 #if defined(CPPWRF_ENSEMBLE_BATCHED)
 // A batched ensemble launch (k3d_batch, k2d_batch: the blocks of several members, each member its own slot) asks for
-// kEbatchSmem bytes of dynamic shared memory, more than any slot: every thread of a block stores its member's slot in
-// the first word (ebatch_slot_smem) before it runs the member's functor, and raise_fatal reads it back from there.
-// Every thread of the block stores the same value and then reads its own store or another thread's equal one (no
-// barrier needed). The launches of a single run are unchanged.
+// kEbatchSmem bytes of dynamic shared memory, more than any slot: the block's first thread stores its member's slot in
+// the first word (ebatch_slot_smem), the block waits for it (__syncthreads) before any thread runs the member's
+// functor, and raise_fatal reads it back from there. The launches of a single run are unchanged.
 inline constexpr unsigned kEbatchSmem = 1028;
 static_assert(kEbatchSmem >= unsigned(kFatalSlots) && kEbatchSmem >= sizeof(int));
 #if defined(CPPWRF_GPUCC)
 extern __shared__ int ebatch_slot_smem[];
 #endif
-// a part of the batched launches' staging ring (core/backend.cpp): pinned host bytes and their device copy
+// a part of the batched launches' staging ring (core/backend.cpp): pinned host bytes and their device copy (on the
+// calling thread's device; the ring is the process's, under its own lock)
 void* ebatch_stage(std::size_t bytes, void** dev);
+// frees the staging ring (the ensemble's end; gpu_stream_destroy)
+void ebatch_release() noexcept;
+// while it exists, the calling thread's waits for the device (sync_begin / sync_end: dev_alloc, dev_free,
+// reserve_local_memory) neither end a graph segment nor read the thread's pending fatal checks (ebatch_fire)
+class EbatchFireScope {
+ public:
+  EbatchFireScope();
+  ~EbatchFireScope();
+  EbatchFireScope(const EbatchFireScope&) = delete;
+  EbatchFireScope& operator=(const EbatchFireScope&) = delete;
+
+ private:
+  bool prev_;
+};
 #endif
 // HIP: a launch carries its slot as a last kernel argument, which every thread of the kernel stores into a word of
 // the block's shared memory (fatal_slot_lds) before it runs the kernel's body; raise_fatal reads it back. (A HIP
@@ -943,6 +957,9 @@ std::size_t device_work_budget();
 // The processes that share this process's device (mpi_run: the ranks of the node on the same device): the budget
 // above is divided by it. Default 1. CPU build: no effect.
 void set_device_work_share(int processes);
+// ensemble.mode = batched: the budget above fixed for the process (bytes; 0: computed again at each call), so that
+// members built one after another size their buffers alike (their chunks, hence their launches, the same)
+void set_device_work_budget_fixed(std::size_t bytes);
 // That count (1 by default and in the CPU build): fixed work-space sizes of one process (the RRTMG batch's minimum
 // columns, NSSL's rows) are divided by it as well
 int device_work_share();
@@ -1039,28 +1056,33 @@ template <class K> __global__ void k2d(K k, Range2D r CPPWRF_KSLOT_PARAM) {
 // mapping of its single launch (k3d / k2d): the same cells, the same values.
 template <class K> __global__ void k3d_batch(const K* ks, const int* slots, Range3D r, int nk) {
   const int m = int(blockIdx.z) / nk;
-  *static_cast<volatile int*>(ebatch_slot_smem) = slots[m];
+  if (threadIdx.x == 0 && threadIdx.y == 0) ebatch_slot_smem[0] = slots[m];
+  __syncthreads();  // (every thread of the block is here: before the range test)
   int i = r.i0 + blockIdx.x * blockDim.x + threadIdx.x;
   int j = r.j0 + blockIdx.y * blockDim.y + threadIdx.y;
   int kk = r.k0 + int(blockIdx.z) - m * nk;
   if (i < r.i1 && j < r.j1) {
-    K& kl = const_cast<K&>(ks[m]);
+    const K& kl = ks[m];
     kl(i, j, kk);
   }
 }
 template <class K> __global__ void k2d_batch(const K* ks, const int* slots, Range2D r) {
   const int m = int(blockIdx.z);
-  *static_cast<volatile int*>(ebatch_slot_smem) = slots[m];
+  if (threadIdx.x == 0 && threadIdx.y == 0) ebatch_slot_smem[0] = slots[m];
+  __syncthreads();  // (every thread of the block is here: before the range test)
   int i = r.i0 + blockIdx.x * blockDim.x + threadIdx.x;
   int j = r.j0 + blockIdx.y * blockDim.y + threadIdx.y;
   if (i < r.i1 && j < r.j1) {
-    K& kl = const_cast<K&>(ks[m]);
+    const K& kl = ks[m];
     kl(i, j);
   }
 }
 // the leader's launch of n members' entries (same functor type, kind and range; core/ensemble_batch.hpp): their
 // functors and slots copied to the device on the launch stream, then one kernel (several when n * nk > 65535)
 template <class K, bool D3> void ebatch_fire(const ebatch::Entry* const* es, int n) {
+  // the leader launches for every member: its own step's pending fatal checks are not read here (a code it raised is
+  // its own error, read at its own check), nor any graph segment touched (the batched members step without graphs)
+  const EbatchFireScope no_sync_points;
   const int* q = es[0]->r;
   dim3 b, g;
   int nk = 1;
@@ -1568,7 +1590,7 @@ CPPWRF_HD inline void raise_fatal(int code) {
   unsigned slot;
   asm("mov.u32 %0, %%dynamic_smem_size;" : "=r"(slot));
 #if defined(CPPWRF_ENSEMBLE_BATCHED)
-  if (slot == detail::kEbatchSmem) slot = unsigned(*static_cast<volatile int*>(detail::ebatch_slot_smem));
+  if (slot == detail::kEbatchSmem) slot = unsigned(detail::ebatch_slot_smem[0]);
 #endif
   if (slot >= unsigned(kFatalSlots)) slot = 0;
 #elif defined(CPPWRF_HIP_KSLOT)

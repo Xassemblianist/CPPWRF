@@ -3,6 +3,7 @@
 #include "core/column_work.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -82,6 +83,7 @@ namespace {
 thread_local gpuStream_t t_stream = nullptr;
 thread_local bool t_stream_shared = false;  // set_thread_stream: not this thread's to destroy
 thread_local bool t_graphs_off = false;     // set_thread_graphs(false)
+thread_local bool t_no_sync_points = false; // detail::EbatchFireScope
 }
 void* gpu_stream_raw() {
   if (!t_stream) ck(gpuStreamCreate(&t_stream), "gpuStreamCreate");  // blocking: orders with any work on the legacy stream 0
@@ -288,8 +290,12 @@ struct GraphStats {
   }
 } graph_stats;
 // an operation that waits for the device: the open segment is launched first, the capture resumes after it
-void sync_begin() { graphs().segment_point(); }
+void sync_begin() {
+  if (t_no_sync_points) return;  // a batched launch for every member (EbatchFireScope)
+  graphs().segment_point();
+}
 void sync_end() {
+  if (t_no_sync_points) return;
   Graphs& gs = graphs();
   gs.flush();
   if (gs.in_step && graphs_mode() != 0 && !gs.capturing) gs.begin_capture();
@@ -527,6 +533,7 @@ void* gpu_stream_create() {
 void gpu_stream_destroy(void* s) noexcept {
   if (!s) return;
   (void)gpuStreamSynchronize(static_cast<gpuStream_t>(s));
+  detail::ebatch_release();  // (the batched launches' staging: the ensemble has ended)
   (void)gpuStreamDestroy(static_cast<gpuStream_t>(s));
 }
 void set_thread_stream(void* s) {
@@ -539,30 +546,50 @@ namespace detail {
 namespace {
 // the functors and slots of the batched launches (pinned) and their device copy: a ring, each launch's part copied on
 // the launch stream before the launch; a part is reused only after the stream has run every copy (the wait at the
-// wrap). Used by the leader of a round only (under the rendezvous's lock): one at a time.
+// wrap). The leader of a round uses it (under the rendezvous's lock); its own lock as well. Raw allocations: no
+// sync point of the leader's thread (EbatchFireScope), and a failed growth leaves an empty ring, never a stale size.
 struct EbatchRing {
+  std::mutex m;
   char* h = nullptr;
   char* d = nullptr;
+  int dev = -1;
   std::size_t cap = 0, used = 0;
+  void release() noexcept {
+    if (h) (void)gpuFreeHost(h);
+    if (d) (void)gpuFree(d);
+    h = nullptr;
+    d = nullptr;
+    cap = used = 0;
+    dev = -1;
+  }
 };
 EbatchRing ebatch_ring;
 }  // namespace
+EbatchFireScope::EbatchFireScope() : prev_(t_no_sync_points) { t_no_sync_points = true; }
+EbatchFireScope::~EbatchFireScope() { t_no_sync_points = prev_; }
 void* ebatch_stage(std::size_t bytes, void** dev) {
   EbatchRing& g = ebatch_ring;
+  std::lock_guard<std::mutex> lk(g.m);
+  int cur = 0;
+  ck(gpuGetDevice(&cur), "cudaGetDevice");
   bytes = (bytes + 255) / 256 * 256;
-  if (g.used + bytes > g.cap) {
-    if (g.cap) ck(gpuStreamSynchronize(stream()), "ensemble batch staging");
-    if (bytes > g.cap) {
-      if (g.h) (void)gpuFreeHost(g.h);
-      if (g.d) dev_free(g.d);
-      g.h = nullptr;
-      g.d = nullptr;
+  if (g.used + bytes > g.cap || g.dev != cur) {
+    if (g.cap && g.dev == cur) ck(gpuStreamSynchronize(stream()), "ensemble batch staging");
+    if (bytes > g.cap || g.dev != cur) {
+      if (g.dev >= 0 && g.dev != cur) ck(gpuDeviceSynchronize(), "ensemble batch staging");
+      g.release();
       const std::size_t cap = std::max<std::size_t>(std::size_t(16) << 20, 2 * bytes);
       void* h = nullptr;
+      void* d = nullptr;
       ck(gpuHostAlloc(&h, cap, gpuHostAllocDefault), "ensemble batch staging");
+      if (const gpuError_t e = gpuMalloc(&d, cap); e != gpuSuccess) {
+        (void)gpuFreeHost(h);
+        ck(e, "ensemble batch staging (device memory)");
+      }
       g.h = static_cast<char*>(h);
-      g.d = static_cast<char*>(dev_alloc(cap));
+      g.d = static_cast<char*>(d);
       g.cap = cap;
+      g.dev = cur;
     }
     g.used = 0;
   }
@@ -570,6 +597,11 @@ void* ebatch_stage(std::size_t bytes, void** dev) {
   *dev = g.d + g.used;
   g.used += bytes;
   return hp;
+}
+void ebatch_release() noexcept {
+  std::lock_guard<std::mutex> lk(ebatch_ring.m);
+  if (ebatch_ring.dev >= 0) (void)gpuDeviceSynchronize();
+  ebatch_ring.release();
 }
 }  // namespace detail
 #endif
@@ -614,12 +646,17 @@ int work_share = 1;  // set_device_work_share
 }  // namespace
 void set_device_work_share(int processes) { work_share = processes > 1 ? processes : 1; }
 int device_work_share() { return work_share; }
+namespace {
+std::atomic<std::size_t> fixed_work_budget{0};
+}  // namespace
+void set_device_work_budget_fixed(std::size_t bytes) { fixed_work_budget = bytes; }
 std::size_t device_work_budget() {
   static const std::size_t cap = [] {
     const char* e = std::getenv("CPPWRF_DEVICE_MEMORY_MIB");
     const long long v = e && *e ? std::atoll(e) : 0;
     return v > 0 ? std::size_t(v) << 20 : std::size_t(0);
   }();
+  if (fixed_work_budget) return fixed_work_budget;  // set_device_work_budget_fixed
   std::size_t free_b = 0, total_b = 0;
   if (gpuMemGetInfo(&free_b, &total_b) != gpuSuccess) return 0;
   if (cap && cap < total_b) total_b = cap;
@@ -681,6 +718,7 @@ int current_device() { return 0; }
 const char* backend_name() { return "cpu"; }
 void device_memory_report(const char*) {}
 std::size_t device_work_budget() { return 0; }
+void set_device_work_budget_fixed(std::size_t) {}
 void set_device_work_share(int) {}
 int device_work_share() { return 1; }
 StepScope::StepScope(const void*) {}

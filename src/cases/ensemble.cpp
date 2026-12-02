@@ -229,10 +229,11 @@ int run_member(const io::Config& cfg, const std::string& dir, Shared& sh, int i,
   lk.lock();
   Model m = Model::build(cfg);
   // mode = batched: the members step in lockstep, one kernel per launch for all of them: one grid and one time step
-  if (rv && !rv->same_shape({m.g.nx, m.g.ny, m.g.nz, std::llround(m.g.dt * 1e6), m.nsteps, m.n_sound}))
+  if (rv && !rv->same_shape({m.g.nx, m.g.ny, m.g.nz, std::llround(m.g.dt * 1e6), m.nsteps, m.n_sound, m.diff_opt,
+                              m.km_opt}))
     throw io::ConfigError("ensemble member " + std::to_string(i + 1) + ": ensemble.mode = batched: grid " +
                           std::to_string(m.g.nx) + " x " + std::to_string(m.g.ny) + " x " + std::to_string(m.g.nz) +
-                          ", dt, steps or acoustic steps differ from another member's (the members of a batched "
+                          ", dt, steps, acoustic steps or diffusion options differ from another member's (the members of a batched "
                           "ensemble share one grid and one time step; use mode = threads)");
   DomainRunner r(cfg, m, dir, "d01");
   try {
@@ -252,8 +253,11 @@ int run_member(const io::Config& cfg, const std::string& dir, Shared& sh, int i,
         lk.unlock();
         {
           const ebatch::StepGuard together(rv, i);  // mode = batched: the step's launches with the other members'
-          m.rk->step(*m.st, *m.tend, *m.base);
+          // (a member that failed while this one waited at the step's start: no step more)
+          if (rv && sh.stop.load()) rc = 4;
+          else m.rk->step(*m.st, *m.tend, *m.base);
         }
+        if (rc == 4) break;
         // the step's own wait before the lock: a member that reads its fields does not hold the others' host work
         if (!overlap || n == m.nsteps || r.reads_state(n)) dev_sync();
         lk.lock();
@@ -279,6 +283,8 @@ int run_member(const io::Config& cfg, const std::string& dir, Shared& sh, int i,
 // so the members' configurations may differ only in their inputs and output (and in coefficients of the dynamics
 // that change values, not kernels or shapes); the adaptive time step (a step per member) is refused
 bool batched_may_differ(const std::string& k) {
+  // (output.restart_interval adds the BN2 diagnostic's kernels; output.write_queue_mb is one per process)
+  if (k == "output.restart_interval" || k == "output.write_queue_mb") return false;
   for (const char* p : {"output.", "case."})
     if (k.rfind(p, 0) == 0) return true;
   for (const char* x : {"real.dir", "real.wrfinput", "real.wrfbdy", "real.wrflowinp", "real.wrffdda", "dyn.khdif",
@@ -316,7 +322,7 @@ void check_batched(const std::vector<io::Config>& cfgs) {
                                 " / " + (b.has(k) ? b.get_string(k) : "unset") +
                                 "): the members of a batched ensemble differ only in their inputs (real.dir, "
                                 "real.wrfinput, real.wrfbdy, real.wrflowinp, real.wrffdda, case.*), their output "
-                                "(output.*) and the coefficients dyn.khdif, kvdif, dampcoef, zdamp, epssm, smdiv, "
+                                "(output.* but restart_interval and write_queue_mb) and the coefficients dyn.khdif, kvdif, dampcoef, zdamp, epssm, smdiv, "
                                 "emdiv, c_s, c_k, diff_6th_factor (other options: use mode = threads)");
       }
     }
@@ -440,8 +446,9 @@ int run_ensemble(const std::string& path, const std::vector<std::string>& ov, co
   auto body = [&](int i) {
     const auto t = std::chrono::steady_clock::now();
     started[std::size_t(i)] = 1;
+    // leaves the rendezvous when the member ends, on every way out: after sh.fail below (the others then stop)
+    const ebatch::MemberGuard part(rv.get(), i);
     try {
-      const ebatch::MemberGuard part(rv.get(), i);  // leaves the rendezvous when the member ends, on every way out
       rc[std::size_t(i)] = run_member(cfgs[std::size_t(i)], dirs[std::size_t(i)], sh, i, rv.get());
     } catch (...) {
       err[std::size_t(i)] = std::current_exception();
@@ -453,6 +460,17 @@ int run_ensemble(const std::string& path, const std::vector<std::string>& ov, co
     for (int i = 0; i < n && !sh.stop.load(); ++i) body(i);
   } else {
     const WorkShare share(n);  // the members share the device's work budget, as ranks on one device do
+    // mode = batched: that share fixed before the members' models take memory, so that each member sizes its column
+    // work and RRTMG batches alike (the same chunks, hence the same launches to batch)
+    struct FixedBudget {
+      explicit FixedBudget(bool on) : on_(on) {
+        if (on_) set_device_work_budget_fixed(device_work_budget());
+      }
+      ~FixedBudget() {
+        if (on_) set_device_work_budget_fixed(0);
+      }
+      bool on_;
+    } fixed_budget(batched);
     Workers w;
     for (int i = 0; i < n && !sh.stop.load(); ++i) {
       try {

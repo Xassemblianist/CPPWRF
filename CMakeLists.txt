@@ -387,6 +387,12 @@ if(CPPWRF_ENABLE_CUDA)
     ${CMAKE_SOURCE_DIR}/src/phys/ra_rrtmg_lw/rrtmg_lw_batch.cpp ${CMAKE_SOURCE_DIR}/src/phys/ra_rrtmg_sw/rrtmg_sw_batch.cpp
     PROPERTIES COMPILE_OPTIONS "--fmad=false")
   target_compile_definitions(cppwrf_core PUBLIC CPPWRF_USE_CUDA)
+  # ensemble.mode = batched (docs/ENSEMBLE.md section 7; CUDA FP64 and FP32 identity builds): a batched twin of every
+  # parallel_for / column_for kernel (k3d_batch, k2d_batch). OFF: no twins (a shorter build), the mode refused
+  option(CPPWRF_ENSEMBLE_BATCHED "CUDA FP64 / FP32 identity: ensemble.mode = batched (batched kernel twins)" ON)
+  if(NOT CPPWRF_ENSEMBLE_BATCHED)
+    target_compile_definitions(cppwrf_core PUBLIC CPPWRF_NO_ENSEMBLE_BATCHED)
+  endif()
   target_compile_options(cppwrf_core PUBLIC $<$<COMPILE_LANGUAGE:CUDA>:--expt-relaxed-constexpr --extended-lambda>)
   target_link_libraries(cppwrf_core PUBLIC CUDA::cudart)
   # host OpenMP for the radiation columns (C++ sources only)

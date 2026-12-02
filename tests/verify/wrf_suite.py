@@ -1142,6 +1142,10 @@ def ensemble_case(b, cfg, sets, refs, t, mode, nmem, out, exact):
         return ["suite.ensemble needs real.dir in the case's --set list"], ""
     shutil.rmtree(out, ignore_errors=True)
     os.makedirs(out)
+    # the physics tables of every member from the case's directory (one device copy of Thompson's / P3's tables for
+    # all, physics_coupling.cpp keys them by directory); the single runs read the same files
+    if not any(x.startswith("phys.table_dir=") for x in sets):
+        sets = sets + [f"phys.table_dir={rd}"]
     members = [[]]
     for k in range(2, nmem + 1):
         d = os.path.join(out, "inputs", f"member{k}")

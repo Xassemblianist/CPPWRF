@@ -49,7 +49,7 @@ void Rendezvous::step_begin(int m) {
 
 void Rendezvous::step_end(int m) {
   std::unique_lock<std::mutex> lk(mu_);
-  if (!in_step_[std::size_t(m)]) return;
+  if (m < 0 || m >= n_ || !in_step_[std::size_t(m)]) return;
   in_step_[std::size_t(m)] = 0;
   --in_step_count_;
   maybe_fire(lk);
@@ -119,6 +119,8 @@ void Rendezvous::fire_round(std::unique_lock<std::mutex>&) {
 
 void Rendezvous::submit(int m, Entry e) {
   std::unique_lock<std::mutex> lk(mu_);
+  if (m < 0 || m >= n_ || !live_[std::size_t(m)])
+    throw std::logic_error("ebatch::Rendezvous::submit: member " + std::to_string(m) + " is not running");
   e.member = m;
   if (!in_step_[std::size_t(m)]) {  // outside a step: launched at once, alone
     const Entry* p = &e;
