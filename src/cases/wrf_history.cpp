@@ -11,6 +11,7 @@
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <set>
 #include <stdexcept>
 #include <type_traits>
@@ -1908,8 +1909,31 @@ char WrfHistory::schema_type(const std::string& varname) const {
 }
 
 
+namespace {
+// med_interp_domain's function of each Registry field (data/wrf_schema/nest_interpdown-4.8.0.tsv, the list WRF's
+// inc/nest_interpdown_interp.inc calls; the schema's nest_down column lacks the multi-time-level fields' _2 entries)
+const std::map<std::string, std::string>& interpdown_functions() {
+  static const std::map<std::string, std::string> t = [] {
+    const std::string path = data_dir() + "/wrf_schema/nest_interpdown-4.8.0.tsv";
+    std::ifstream in(path);
+    if (!in) throw std::runtime_error("fine_input_stream = 2: cannot read " + path);
+    std::map<std::string, std::string> r;
+    std::string line;
+    while (std::getline(in, line)) {
+      if (line.empty() || line[0] == '#') continue;
+      const std::size_t a = line.find('\t'), b = a == std::string::npos ? a : line.find('\t', a + 1);
+      if (b == std::string::npos) throw std::runtime_error(path + ": a line without fields: " + line);
+      r[line.substr(a + 1, b - a - 1)] = line.substr(0, a);
+    }
+    return r;
+  }();
+  return t;
+}
+}  // namespace
+
 void WrfHistory::fine_input_stream2(WrfHistory& parent, int ipos, int jpos, int ratio) {
   namespace mv = nest::move;
+  const std::map<std::string, std::string>& interp = interpdown_functions();
   run_queued_feedback();
   parent.run_queued_feedback();
   // start_domain (start_em.F:569-737, 809-856, 1514-1570) and init_domain_constants set these on the nest
@@ -1941,8 +1965,9 @@ void WrfHistory::fine_input_stream2(WrfHistory& parent, int ipos, int jpos, int 
                                  "parent's (WRF takes the parent's, init_domain_constants)");
       continue;
     }
-    if (!sv.nest_down.empty()) {
-      const std::string fn = sv.nest_down.substr(0, sv.nest_down.find(':'));
+    const auto ifn = interp.find(sv.varname);
+    if (ifn != interp.end()) {
+      const std::string& fn = ifn->second;
       if (fn != "interp_fcn")
         throw std::runtime_error("fine_input_stream = 2: " + v.name + " (" + fn + ") is not supported");
       Layout L;
