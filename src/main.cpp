@@ -122,6 +122,10 @@ static int run(int argc, char** argv, bool mpi) {
   if (dfi != 0 && (mpi || tiles.on() || cases::has_nests(cfg)))
     throw std::runtime_error("dfi.opt (digital filter initialisation) is supported for one domain in one process "
                              "without run.tiles / run.ranks");
+  // the FP32 build's filtered state differs from WRF real*4's (suite cases DFI2 / DFI3 against WRF -r8 only)
+  if (dfi != 0 && sizeof(real) == sizeof(float))
+    throw std::runtime_error("dfi.opt (digital filter initialisation) is supported in FP64 only (not identical to "
+                             "WRF real*4)");
   // an MPI run's halo transport: device buffers to a GPU-aware MPI, or pinned host buffers (docs/MPI.md)
   const std::string gpu_aware = cfg.get_string("run.gpu_aware_mpi", "auto");
 #ifdef CPPWRF_HAVE_NETCDF

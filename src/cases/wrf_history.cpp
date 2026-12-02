@@ -297,6 +297,23 @@ WrfHistory::WrfHistory(const io::Config& cfg, const Model& m, std::string out_di
     if (!std::filesystem::exists(wrfinput_)) wrfinput_.clear();
   }
   if (!wrfinput_.empty() && nc_open(wrfinput_.c_str(), NC_NOWRITE, &wrfinput_id_) != NC_NOERR) wrfinput_id_ = -1;
+  {  // digital filter initialisation (dfi.cpp): set_derived_rconfigs' mp_physics_dfi / bl_pbl_physics_dfi of dfi_opt,
+     // then check_a_mundo's dfi_opt = 0 on a restart (the restart fields of package dfi_opt not written, the DFI_Q*
+     // ones of mp_physics_dfi read from the file and written again); the DFI run's fields (dfi.cpp restart_fields)
+    const long dopt = cfg.get_int("dfi.opt", 0);
+    const bool restart = !cfg.get_string("run.restart_file", "").empty();
+    wc_->set("dfi_opt", std::to_string(restart ? 0 : dopt));
+    wc_->set("mp_physics_dfi", dopt != 0 ? wc_->get("mp_physics") : "-1");
+    wc_->set("bl_pbl_physics_dfi", dopt != 0 ? wc_->get("bl_pbl_physics") : "-1");
+    if (dopt != 0) {
+      for (const auto& [k, v] : m_.init_out)
+        if (k != "T_DFI" && (k.rfind("DFI_", 0) == 0 || (k.size() > 4 && k.compare(k.size() - 4, 4, "_DFI") == 0)))
+          phy_init_[k] = v;
+      const std::size_t n3 = std::size_t(g.nx) * g.ny * g.nz;
+      for (const char* q : {"QVAPOR", "QCLOUD", "QRAIN", "QICE", "QSNOW", "QGRAUP"})
+        phy_init_.try_emplace(std::string("DFI_") + q, n3, 0.0);  // a restart: wrfrst's (phy_init_from_restart)
+    }
+  }
   if (wrfinput_id_ >= 0) {  // MAPFAC_M/U/V are the x components of the projection (the model keeps those)
     auto same = [&](const char* a, const char* bname, std::size_t n) {
       std::vector<double> x, y;

@@ -1574,7 +1574,11 @@ class WrfTranslator:
         keys += list(self.DFI_RELATED)
         opt = self.get_opt("dfi_control", "dfi_opt", 0)
         if opt != 0 and self.get_opt("time_control", "restart", False):
-            self.notice(f"Option &dfi_control.dfi_opt = {opt}: inactive in a restart (check_a_mundo sets dfi_opt = 0).")
+            self.notice(f"Option &dfi_control.dfi_opt = {opt}: inactive in a restart (check_a_mundo sets dfi_opt = 0); "
+                        "kept as [dfi] opt for the restart files' DFI_Q* fields (set_derived_rconfigs' mp_physics_dfi), "
+                        "read from the restart file and written again.")
+            if opt in (1, 2, 3):
+                sections.setdefault("dfi", {})["opt"] = opt
             opt = 0
         if opt == 0:
             for g, k in keys:
@@ -1702,7 +1706,8 @@ class WrfTranslator:
             self.notice("Option &dfi_control.dfi_write_filtered_input = .true.: wrf.exe writes "
                         "wrfinput_initialized_d01 (the state after the filtering); CPPWRF does not write it.")
         self.warn(f"WRF dfi_opt = {opt} ({name}): CPPWRF's digital filter initialisation is proven against WRF -r8 "
-                  "and real*4 for the configurations of its suite (docs/STATUS.md).")
+                  "for the configurations of its suite (docs/STATUS.md); FP64 only (the FP32 build refuses it: its "
+                  "filtered state is not identical to WRF real*4's).")
 
     def check_outname(self, key, default):
         """history_outname / rst_outname: the model names its files as WRF's construct_filename2a (<domain>, <date>,

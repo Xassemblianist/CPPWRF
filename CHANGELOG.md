@@ -16,8 +16,10 @@ resumes across versions from WRF's wrfrst files.
   state. DFL (dfi_opt = 1) is refused (its forecast's late start with WRF's clock and output quirks is not ported).
   One domain, one process, the
   physics phy_init runs again for (mp_physics 0 / 6, cu_physics 0 / 1, bl_pbl_physics 0 / 1, sf_sfclay_physics 0 / 1,
-  sf_surface_physics 0 / 2, RRTMG). Suite cases DFI3, DFI2 (1 h, CPU and CUDA FP64 against WRF -r8, CPU FP32
-  against WRF real*4) and DFI3R (restarted at 30 min); data dfi_data.tar.
+  sf_surface_physics 0 / 2, RRTMG), FP64 only (the FP32 build refuses dfi.opt: its filtered state is not identical
+  to WRF real*4's; ctest fp32_guard). wrfrst carries WRF's DFI restart fields (the forward stage's accumulations,
+  the saved surface fields, DFI_RH; the DFI_Q* fields read back on a restart and written again). Suite cases DFI3,
+  DFI2 (1 h, CPU and CUDA FP64 against WRF -r8) and DFI3R (restarted at 30 min); data dfi_data.tar.
 
 ### Fixed
 - The translator accepts the inactive `&dfi_control` keys of dfi_opt = 0 (and on a restart) and the inactive

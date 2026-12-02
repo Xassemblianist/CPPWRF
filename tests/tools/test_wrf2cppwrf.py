@@ -3011,6 +3011,7 @@ class TestWrfNamelistSemantics(unittest.TestCase):
         self.assertEqual(t.errors, [])
         self.assertEqual(sec["dfi"], {"opt": 3, "nfilter": 7, "cutoff_seconds": 3600,
                                       "bckstop": "2026-10-11_23:40:00", "fwdstop": "2026-10-12_00:20:00"})
+        self.assertTrue(any("dfi_opt = 3" in w and "FP64 only" in w for w in t.warnings), t.warnings)
         t, sec = self.translate(base + dfi(2, ", dfi_nfilter = 2, dfi_cutoff_seconds = 1800"))
         self.assertEqual(t.errors, [])
         self.assertEqual((sec["dfi"]["opt"], sec["dfi"]["nfilter"], sec["dfi"]["cutoff_seconds"]), (2, 2, 1800))
@@ -3021,7 +3022,7 @@ class TestWrfNamelistSemantics(unittest.TestCase):
         self.assertTrue(any("dfi_opt = 1 (DFL)" in e for e in t.errors), t.errors)
         # a restart runs no DFI (check_a_mundo)
         t, sec = self.translate(base.replace("start_hour = 0", "start_hour = 0, restart = .true.") + dfi(3))
-        self.assertNotIn("dfi", sec)
+        self.assertEqual(sec["dfi"], {"opt": 3})  # mp_physics_dfi: the restart files' DFI_Q* fields
         self.assertTrue(any("dfi_opt" in n and "restart" in n for n in t.notices), t.notices)
         for text, err in ((base + dfi(4), "dfi_opt = 4"),
                           (base + dfi(3, ", dfi_nfilter = 8"), "dfi_nfilter = 8"),

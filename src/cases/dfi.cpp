@@ -23,6 +23,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <map>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -97,16 +98,25 @@ struct Accum {
   struct Item {
     const Field2* f2 = nullptr;
     const Field3* f3 = nullptr;
+    const BaseField3* b3 = nullptr;
     std::vector<real> acc;
+    Layout L;
   };
   std::vector<Item> items;
   real htot = 0;
   std::vector<real> tmp;
-  void track(const Field3& f) { items.push_back({nullptr, &f, std::vector<real>(f.layout().total, real(0))}); }
-  void track(const Field2& f) { items.push_back({&f, nullptr, std::vector<real>(f.layout().total, real(0))}); }
+  void track(const Field3& f) {
+    items.push_back({nullptr, &f, nullptr, std::vector<real>(f.layout().total, real(0)), f.layout()});
+  }
+  void track(const Field2& f) {
+    items.push_back({&f, nullptr, nullptr, std::vector<real>(f.layout().total, real(0)), f.layout()});
+  }
+  void track(const BaseField3& f) {
+    items.push_back({nullptr, nullptr, &f, std::vector<real>(f.layout().total, real(0)), f.layout()});
+  }
   void add(real hn) {  // dfi_X = dfi_X + X * hn; hcoeff_tot = hcoeff_tot + hn
     for (Item& it : items) {
-      if (it.f3) it.f3->download(tmp); else it.f2->download(tmp);
+      if (it.f3) it.f3->download(tmp); else if (it.f2) it.f2->download(tmp); else it.b3->download(tmp);
       for (std::size_t n = 0; n < tmp.size(); ++n) it.acc[n] = it.acc[n] + tmp[n] * hn;
     }
     htot = htot + hn;
@@ -141,8 +151,61 @@ Accum make_accum(const Model& dyn, const Model& full) {
   a.track(s.mu_2); a.track(s.u_2); a.track(s.v_2); a.track(s.w_2); a.track(s.ww); a.track(s.t_2); a.track(s.php);
   a.track(s.ph_2);
   for (int n = 0; n < full.st->n_scalars(); ++n) a.track(species(dyn, full, n));
+  // accumulated only (the restart fields P_DFI, AL_DFI, ALT_DFI, PB_DFI, PHB_DFI): items 8 + n_scalars ...
+  a.track(s.p); a.track(s.al); a.track(s.alt); a.track(dyn.base->pb); a.track(dyn.base->phb);
   return a;
 }
+
+// a host array in WRF's output order (k, j, i): i < nx, j < ny, nk levels (zero beyond the field's)
+std::vector<double> wrf_order(const std::vector<real>& h, const Layout& L, int nx, int ny, int nk) {
+  std::vector<double> o(std::size_t(nk) * ny * nx, 0.0);
+  for (int k = 0; k < nk && k < std::max(1, L.nz); ++k)
+    for (int j = 0; j < ny; ++j)
+      for (int i = 0; i < nx; ++i) o[(std::size_t(k) * ny + j) * nx + i] = double(h[L.index(i, j, k)]);
+  return o;
+}
+
+// dfi.F's RSLF (Thompson's liquid saturation mixing ratio; the external function dfi_save_arrays calls)
+double dfi_rslf(double p, double t) {
+  const double c0 = .611583699E03, c1 = .444606896E02, c2 = .143177157E01, c3 = .264224321E-1,
+               c4 = .299291081E-3, c5 = .203154182E-5, c6 = .702620698E-8, c7 = .379534310E-11,
+               c8 = -.321582393E-13;
+  const double tx = t - 273.16, x = -80. > tx ? -80. : tx;
+  const double esl = c0 + x * (c1 + x * (c2 + x * (c3 + x * (c4 + x * (c5 + x * (c6 + x * (c7 + x * c8)))))));
+  return .622 * esl / (p - esl);
+}
+
+// dfi_save_arrays' DFI_RH of the backward stage's start (use_theta_m): min(1, max(0, qv / rslf(p + pb, T))), 1 where
+// qc or qi > 1e-6; WRF's output order
+std::vector<double> dfi_rh(const Model& m) {
+  const dyn::State& s = *m.st;
+  const int nx = m.g.nx, ny = m.g.ny, nz = m.g.nz;
+  std::vector<real> t, p, pb, qv, qc, qi;
+  s.t_2.download(t); s.p.download(p); m.base->pb.download(pb);
+  auto q = [&](const char* name, std::vector<real>& h) {
+    for (int n = 0; n < s.n_scalars(); ++n)
+      if (s.q_names[std::size_t(n)] == name) { s.q_2[n].download(h); return; }
+  };
+  q("qv", qv); q("qc", qc); q("qi", qi);
+  const Layout &L = s.t_2.layout(), &Lb = m.base->pb.layout();
+  std::vector<double> rh(std::size_t(nz) * ny * nx);
+  for (int k = 0; k < nz; ++k)
+    for (int j = 0; j < ny; ++j)
+      for (int i = 0; i < nx; ++i) {
+        const std::size_t n = L.index(i, j, k);
+        const double v = qv.empty() ? 0.0 : double(qv[n]);
+        const double pres = double(p[n]) + double(pb[Lb.index(i, j, k)]);
+        const double th = double(t[n]) + cst::t0;
+        const double temp = (qv.empty() ? th : th / (1. + cst::rvovrd * v)) * libm::pow(pres / cst::p1000mb, cst::rcp);
+        const double qs = dfi_rslf(pres, temp);
+        const double x = v / qs;
+        double r = 1. < (0. > x ? 0. : x) ? 1. : (0. > x ? 0. : x);
+        if (((!qc.empty() && double(qc[n]) > 1.e-6) || (!qi.empty() && double(qi[n]) > 1.e-6)) && r < 1.) r = 1.;
+        rh[(std::size_t(k) * ny + j) * nx + i] = r;
+      }
+  return rh;
+}
+
 // dfi_array_reset of the dynamics and the species into m (the model of make_accum's `full`), halos filled
 void array_reset(const Accum& a, Model& m) {
   dyn::State& s = *m.st;
@@ -197,6 +260,41 @@ void restore_surface(Model& m, const SurfaceSave& v) {
   up(su.snow, snow); up(su.snowh, snowh); up(su.snowc, snowc); up(su.canwat, canwat); up(su.tsk, tsk);
   copy_to_dev(su.tslb.data() - Ls.offset, tslb.data(), su.tslb.bytes());
   copy_to_dev(su.smois.data() - Ls.offset, smois.data(), su.smois.bytes());
+}
+
+// WRF's DFI restart fields (Registry dfi_*, the restart stream) as the forecast has them: the forward stage's
+// accumulations (sums, not divided: dfi_clear_accumulation at fwd_init, dfi_accumulate returns in the forecast),
+// dfi_save_arrays' surface fields of the backward stage's start and its DFI_RH; PH0_DFI, TKE_DFI, RAD_TTEN_DFI and the
+// RUC fields zero (ph0 and tke_2 are zero without km_opt 2, tten_rad without radar data assimilation). Into
+// mf.init_out under the files' names (WrfHistory writes them to wrfrst)
+void restart_fields(const Accum& a, const Model& w, std::vector<double> rh, const SurfaceSave& save0, Model& mf) {
+  const int nx = w.g.nx, ny = w.g.ny, nz = w.g.nz, ns = w.st->n_scalars();
+  auto& o = mf.init_out;
+  auto acc = [&](std::size_t i, int nk) { return wrf_order(a.items[i].acc, a.items[i].L, nx, ny, nk); };
+  o["MU_DFI"] = acc(0, 1); o["U_DFI"] = acc(1, nz); o["V_DFI"] = acc(2, nz); o["W_DFI"] = acc(3, nz);
+  o["WW_DFI"] = acc(4, nz + 1); o["TT_DFI"] = acc(5, nz); o["PHP_DFI"] = acc(6, nz + 1); o["PH_DFI"] = acc(7, nz);
+  static const std::map<std::string, std::string> wn = {{"qv", "QVAPOR"}, {"qc", "QCLOUD"}, {"qr", "QRAIN"},
+                                                        {"qi", "QICE"},   {"qs", "QSNOW"},  {"qg", "QGRAUP"}};
+  for (int n = 0; n < ns; ++n) {
+    auto it = wn.find(w.st->q_names[std::size_t(n)]);
+    if (it != wn.end()) o["DFI_" + it->second] = acc(std::size_t(8 + n), nz);
+  }
+  const std::size_t e = std::size_t(8 + ns);
+  o["P_DFI"] = acc(e, nz); o["AL_DFI"] = acc(e + 1, nz); o["ALT_DFI"] = acc(e + 2, nz); o["PB_DFI"] = acc(e + 3, nz);
+  o["PHB_DFI"] = acc(e + 4, nz + 1);
+  const std::size_t n3 = std::size_t(nz) * ny * nx, n2 = std::size_t(ny) * nx;
+  o["PH0_DFI"] = std::vector<double>(n3 + n2, 0.0);
+  o["TKE_DFI"] = std::vector<double>(n3, 0.0);
+  o["RAD_TTEN_DFI"] = std::vector<double>(n3, 0.0);
+  o["RH_DFI"] = std::move(rh);
+  if (mf.suite) {
+    const phys::driver::PhysicsSuite& su = *mf.suite;
+    const Layout &L2 = su.snow.layout(), &Ls = su.tslb.layout();
+    o["SNOW_DFI"] = wrf_order(save0.snow, L2, nx, ny, 1); o["SNOWH_DFI"] = wrf_order(save0.snowh, L2, nx, ny, 1);
+    o["SNOWC_DFI"] = wrf_order(save0.snowc, L2, nx, ny, 1); o["CANWAT_DFI"] = wrf_order(save0.canwat, L2, nx, ny, 1);
+    o["TSK_DFI"] = wrf_order(save0.tsk, L2, nx, ny, 1);
+    o["TSLB_DFI"] = wrf_order(save0.tslb, Ls, nx, ny, Ls.nz); o["SMOIS_DFI"] = wrf_order(save0.smois, Ls, nx, ny, Ls.nz);
+  }
 }
 
 // the physics state of the forward stage's end, into the forecast's model (both of the same configuration): the column
@@ -383,6 +481,7 @@ void run_dfi(const io::Config& cfg, const io::Config& cfg_f, Model& mf) {
               o.opt == 1 ? "DFL" : o.opt == 2 ? "DDFI" : "TDFI", o.nfilter, o.cutoff);
 
   const SurfaceSave save0 = save_surface(mf);  // dfi_save_arrays (bck_init; DFL: fwd_init): the initial fields
+  std::vector<double> rh0 = dfi_rh(mf);         // dfi_save_arrays' DFI_RH of the backward stage's start
   auto mw = std::make_unique<Model>(Model::build(derive(cfg_f, {"run.run_time=" + std::to_string(fwd_s - fwd_start)})));
   if (mw->nsteps != (fwd_s - fwd_start) / idt) throw std::logic_error("dfi: the forward stage's step count");
   real dtbc_carry = 0;
@@ -449,6 +548,7 @@ void run_dfi(const io::Config& cfg, const io::Config& cfg_f, Model& mf) {
     Accum acc = make_accum(w, w);
     dump_state(w, "fwd", 0);
     run_stage(w, w.nsteps, acc, dfi_weights(fwd_s - fwd_start, real(dt), o.nfilter, o.cutoff), "fwd");
+    restart_fields(acc, w, std::move(rh0), save0, mf);
     // ---- dfi_array_reset and dfi_fst_init: the forecast from the filtered state
     copy_physics_state(w, mf);
     array_reset(acc, mf);

@@ -11,7 +11,10 @@ cutoff of 3600 s, history every 10 min:
         gmt of that time, XTIME and the radiation's xtime from the start after the boundary file's input_wrf), the
         history's START_DATE and km_opt_dfi / diff_opt_dfi, which are not ported (WRF references DFI1_r8 / DFI1_r4
         exist in the wrfref assets of the tags above);
-  DFI3R: DFI3 with wrfrst at 30 min, resumed from it (a restart runs no DFI: check_a_mundo).
+  DFI3R: DFI3 with wrfrst at 30 min (WRF's DFI restart fields: the forward stage's accumulations, the saved surface
+         fields, DFI_RH), resumed from it (a restart runs no DFI: check_a_mundo).
+FP64 only: the FP32 build refuses dfi.opt (its filtered state differs from WRF real*4's already in the first frame;
+the real*4 references DFI2_r4, DFI3_r4, DFI3R_r4 stay in dfi_data.tar).
 
 CASES: see tests/verify/cases/__init__.py."""
 from cases.common import WR  # noqa: F401
@@ -30,14 +33,13 @@ _COMMON = ["dfi.nfilter=7", "dfi.cutoff_seconds=3600"]
 
 CASES = []
 for _tag, (_dir, _first, _t, _keys) in _DFI.items():
-    for _kind, _fl, _suffix in (("cpu_dp", "r8", "_r8_fp64_cpu_1h"), ("cuda_dp", "r8", "_r8_fp64_cuda_1h"),
-                                ("cpu_sp", "r4", "_fp32_cpu_1h")):
+    for _kind, _fl, _suffix in (("cpu_dp", "r8", "_r8_fp64_cpu_1h"), ("cuda_dp", "r8", "_r8_fp64_cuda_1h")):
         _run = f"{WR}/run_{_dir}_{_fl}"
         CASES.append((f"real_{_tag}{_suffix}", _kind, _CFG, [f"real.dir={_run}"] + _keys + _COMMON + _1H,
                       f"{_run}/wrfout_d01_{_first}", _t, _T))
 # restart after the filtering: CPPWRF stops at 30 min, writes wrfrst (compared with WRF's) and resumes from it, against
 # WRF's run in two parts (run.segment = 1800)
-for _kind, _fl, _suffix in (("cpu_dp", "r8", "_r8_fp64_cpu_1h_rst"), ("cpu_sp", "r4", "_fp32_cpu_1h_rst")):
+for _kind, _fl, _suffix in (("cpu_dp", "r8", "_r8_fp64_cpu_1h_rst"),):
     _run = f"{WR}/run_DFI3R_{_fl}"
     CASES.append((f"real_dfi3r{_suffix}", _kind, _CFG,
                   [f"real.dir={_run}"] + _DFI["dfi3"][3] + _COMMON + _1H + ["suite.restart_at=1800"],
