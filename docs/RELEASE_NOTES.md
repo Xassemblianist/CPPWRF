@@ -1,3 +1,91 @@
+# CPPWRF 1.7.1 release notes
+
+CPPWRF 1.7.1 adds FP32 identity for the CLM lake model and the single-layer urban canopy model (UCM), on one
+domain and on two-way nests. It follows the operand that WRF's compiled MIN and MAX return on a signed-zero tie or a
+NaN at more sites, fixes or refuses a few unproven Goddard 4-ice, Ferrier-Aligo and Noah paths, and makes the YSU and
+WSM6 GPU kernels lighter with identical results.
+
+## Added
+
+- **FP32 identity for the CLM lake model and the single-layer UCM** (`sf_lake_physics = 1`,
+  `sf_urban_physics = 1`). CPU FP32 matched WRF v4.8.0 real\*4 at tolerance 0 in `LK1` (3 minutes, 1 hour and
+  restarted at 30 minutes, its `wrfrst` identical to WRF's) and `U4` on one domain, and in `LKN3`, `LKN3R`
+  (restarted at 30 minutes), `LKN3M` and `UCN3` on two-way nests. Each case also has a CUDA FP32 identity
+  counterpart. The FP32 build no longer refuses the lake model and the UCM on nests. On nests it runs the lake model
+  with the Noah LSM only.
+
+## Fixed
+
+- **MIN and MAX on ties and NaN.** Which operand WRF's `MIN` and `MAX` return on a signed-zero tie or a NaN is
+  decided by gfortran 14.2's register allocation, not by the source order. CPPWRF now reads it from the final
+  compiler output of WRF's own real\*4, `-r8` and `-r8 -fdefault-double-8` builds, for calls with a literal or
+  `PARAMETER` constant and for calls of two variables, including the packed min / max of vectorised loops and the
+  cumulus, PBL, surface, microphysics and radiation driver modules. The rule that the zero constant wins a tie held
+  at most sites but not at about 100. About 470 constant-operand calls in 43 files and about 340 two-variable
+  calls in 35 files now take WRF's operand, and a review corrected about 90 more. Finite results that are not ties
+  do not change.
+- **New Tiedtke** (`cu_physics = 16`) used NaN-ignoring `fmax` / `fmin` at every MIN and MAX. It now returns the
+  operand WRF returns on a NaN or a tie, on CPU and GPU.
+- **Goddard 4-ice** stops with WRF's message at a cloudy point whose `XLAND` is neither 1 nor 2, instead of carrying
+  NaN radii forward. LSMINIT refuses vegetation categories outside WRF's 50-entry `MAXALB` table instead of reading
+  past it.
+- **Refused as not proven against WRF:** Ferrier-Aligo with ACM2, Goddard 4-ice with MYNN or ACM2, the lake model on
+  moving nests, and nests whose domains set different `sf_urban_physics` values.
+- Without `sf_urban_physics` in `namelist.input`, `wrfout` and `wrfrst` now take the UCM fields and
+  `SF_URBAN_PHYSICS` from the model's setting.
+
+## Changed
+
+- **Lighter YSU and WSM6 GPU kernels** in the CUDA FP64 and FP32 identity builds, with the same operations on the
+  same values. YSU keeps 11 column arrays instead of 28. WSM6's sedimentation stages return early on dry columns.
+  `CPPWRF_YSU_LEAN=0` and `CPPWRF_WSM6_LEAN=0` select the earlier kernels. CPU builds and fast CUDA FP32 are
+  unchanged.
+- On a Colab G4 (RTX PRO 6000 Blackwell, sm_120) at `4274b74d`, the `wrfout` files of both forms were
+  byte-identical. Median step times were 1.3–3.0 % lower in M15, L15 and P4 (FP32 identity) and M15 and P4 (FP64).
+  YSU's kernel time on M15 fell by 22 % in FP32 identity and 13 % in FP64. A control case without YSU and WSM6
+  changed by less than 0.1 %.
+
+## 1.7.1 verification
+
+| Where | Result |
+|---|---|
+| CPU CI at the release commit | CPU CI: <run> |
+| GCP G4 at `74a6f2e0` (NVIDIA RTX PRO 6000 Blackwell, sm_120, driver 590.48.01, nvcc 13.1.115) | CUDA FP64 passed 533/533 and CUDA FP32 identity passed 107/107 at tolerance 0. Fast CUDA FP32 passed 47/47 at suite tolerances. |
+
+`74a6f2e0` has the device code of the release: the release commit only adds a skip of `test_ysu_lean` in the fast
+FP32 GPU build, which never runs the lean YSU kernel, and the version and documentation updates. The exact suite
+comparisons used WRF v4.8.0 real\*8 and real\*4 references (gfortran 14.2, glibc 2.41, one process).
+
+On the G4, `test_device_minmax`, `test_device_ieee`, `test_ntiedtke_minmax`, `test_ysu_lean` and `test_wsm6_lean`
+passed in the CUDA FP64 and FP32 identity builds. Inspection of the three model binaries found no `FMNMX` or
+`DSETP.MIN/MAX` instruction with a zero operand.
+
+## Known issues and limitations
+
+- Some MIN and MAX sites stay undecided. Where WRF's vectorised loop body and its scalar remainder, or its builds,
+  return different operands, one C++ operand order cannot match both. Other sites could not be traced to a compiled
+  operand, for example compare-and-branch lowerings. These sites keep their previous order. For the real\*4 build,
+  the two-variable check decides about 1,040 calls and leaves about 480 undecided, 230 of them of the first kind.
+- On `sm_89` and `sm_120`, some CUDA min/max clamps against non-zero constants can still lower to hardware min/max
+  (`FMNMX` in FP32) and return a canonical NaN, losing the selected NaN's sign and payload.
+- FP32 identity for the UCM is checked with `use_wudapt_lcz = 0` at night. The daytime UCM shortwave, frozen or
+  snowy lakes, and the lake model with Noah-MP on one domain have no WRF real\*4 reference yet.
+- The UCM refuses restarts and `use_wudapt_lcz = 1` on nests. The lake model and the UCM refuse moving nests. Lake
+  nests refuse lake options that differ between domains, and FP32 lake nests require Noah.
+- The other limits of 1.7.0 still apply (see below). FP32 still refuses `nwp_diagnostics`, `p_lev_diags`,
+  `z_lev_diags`, `tslist`, and nests with terrain corrections.
+
+## Upgrading
+
+- Resume across versions from WRF-format `wrfrst` files. Native `restart_<step>.nc` files are tied to the commit
+  that wrote them.
+- Namelists with Ferrier-Aligo and ACM2, Goddard 4-ice with MYNN or ACM2, or the lake model on a moving nest are now
+  refused. `cppwrf-check namelist.input` reports them.
+
+See [the 1.7.1 changelog](../CHANGELOG.md#171-2026-12-02) for case details. Cite with the
+[concept DOI 10.5281/zenodo.24442751](https://doi.org/10.5281/zenodo.24442751) for all versions.
+Project contact is `omer@cppwrf.org`.
+
 # CPPWRF 1.7.0 release notes
 
 CPPWRF 1.7.0 adds three FP64 physics schemes, extends FP32 identity to more two-way nests, and matches the

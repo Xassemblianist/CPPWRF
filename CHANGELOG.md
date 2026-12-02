@@ -5,7 +5,7 @@ a verified configuration, of a configuration key or of an output file is a new m
 restart files (`restart_<step>.nc`) are not a stable interface: they are bound to the commit that wrote them; a run
 resumes across versions from WRF's wrfrst files.
 
-## Unreleased
+## 1.7.1 (2026-12-02)
 
 ### Added
 - FP32 identity with WRF 4.8.0 real*4 for the CLM lake model (sf_lake_physics = 1) and the single-layer UCM
@@ -64,6 +64,19 @@ resumes across versions from WRF's wrfrst files.
   and others; WDM's shared snow slope takes slope_snow's or slope_wdm6's operand by caller); values change only on a
   signed-zero tie or a NaN. test_ntiedtke_minmax compares host and device bit for bit where the operands pass
   through.
+
+### Changed
+- GPU performance, the same operations on the same values (CUDA FP64 and CUDA FP32 identity builds; CPU builds and the
+  fast CUDA FP32 build run the code before): YSU's column kernel keeps 11 column arrays instead of 28 (compute_lean:
+  recomputed heights and layer terms, in-place tridiagonal solves keeping the pivots, qc / qi reusing the qv
+  factorization; sm_75 stack 4240 -> 2128 B in FP32 identity, 8464 -> 4240 B in FP64), and WSM6's sedimentation
+  stages return early on columns whose rain and snow + graupel sums are zero, without the dead loads and the 2nd-order
+  fall speeds the 3rd order overwrites. CPPWRF_YSU_LEAN=0 / CPPWRF_WSM6_LEAN=0 select the kernels before. Unit tests
+  test_ysu_lean and test_wsm6_lean compare both forms bit for bit (test_ysu_lean is skipped in the fast FP32 GPU
+  build, which never runs the lean kernel). On a Colab G4 (RTX PRO 6000 Blackwell, sm_120, at 4274b74d) the wrfout
+  files of both forms were byte-identical and the median step time fell by 1.3 - 3.0 % (M15, L15 and P4 in FP32
+  identity, M15 and P4 in FP64; the control D0, Thompson and MYJ, within 0.1 %); YSU's kernel time on M15 fell 22 % in
+  FP32 identity and 13 % in FP64.
 
 ## 1.7.0 (2026-12-01)
 

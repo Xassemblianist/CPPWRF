@@ -45,6 +45,10 @@ match WRF v4.8.0 real*8 (gfortran 14.2, glibc 2.41, one process, `-r8` or `-r8 -
 CPU and default CUDA FP32 identity match WRF v4.8.0 default real*4 (gfortran 14.2, glibc 2.41, one process) in the [FP32 case list](FP32_IDENTITY.md).
 Fast CUDA FP32 uses FMA contraction and CUDA math. See [FP32_ACCURACY.md](FP32_ACCURACY.md) for its error norms.
 
+For v1.7.1, CPU CI: <run>. GCP G4 at `74a6f2e0` (RTX PRO 6000 Blackwell, sm_120, nvcc 13.1.115; the release's
+device code) passed 533/533 CUDA FP64 checks and 107/107 CUDA FP32 identity checks at tolerance 0, and fast CUDA
+FP32 47/47 checks at suite tolerances.
+
 For v1.7.0 at `1884e3fa`, CPU CI passed 40/40 jobs
 ([run 46543352972](https://github.com/Xassemblianist/cppwrf-data/actions/runs/46543352972)). Colab G4 at `1884e3fa`
 (RTX PRO 6000 Blackwell, sm_120, nvcc 13.1.115) passed 533/533 CUDA FP64 checks (509 cases and 24 restart checks)
@@ -551,7 +555,7 @@ CPU build.
 - **FP64** (`-DCPPWRF_DOUBLE=ON`) uses `--fmad=false` and the device glibc math ports in the exact
   comparisons with WRF v4.8.0 (gfortran 14.2, glibc 2.41, one process, `-r8` with case-specific flags).
   Verified CUDA configurations ran on Tesla T4 (sm_75), L4 (sm_89), A100 (sm_80) and RTX PRO 6000 Blackwell
-  (sm_120, including nvcc 13.1.115 for v1.7.0). See [STATUS.md](STATUS.md).
+  (sm_120, including nvcc 13.1.115 for v1.7.0 and v1.7.1). See [STATUS.md](STATUS.md).
 - **FP32** (`-DCPPWRF_DOUBLE=OFF`) defaults to identity mode. The [FP32 case list](FP32_IDENTITY.md) gives the
   verified cases against the WRF v4.8.0 default real*4 reference (gfortran 14.2, glibc 2.41, one process).
 - **FP32 fast mode** (`-DCPPWRF_DOUBLE=OFF -DCPPWRF_CUDA_FP32_IDENTITY=OFF`): opt-in, with CUDA's math library and

@@ -29,10 +29,10 @@ matched with NaN) in the verified configurations of [docs/STATUS.md](docs/STATUS
 gfortran 14.2 and glibc 2.41 and run as one process. WRF's own last bits change with the compiler, its flags and the
 MPI layout.
 
-| Build | Compared with | v1.7.0 results (`1884e3fa`) |
+| Build | Compared with | v1.7.1 results |
 |---|---|---|
-| CPU and CUDA FP64 | WRF real*8 (`-r8`, or `-r8 -fdefault-double-8` where noted) | bit-identical: CPU CI 40/40 jobs ([run 46543352972](https://github.com/Xassemblianist/cppwrf-data/actions/runs/46543352972)); 533/533 CUDA FP64 checks on a Colab G4 (RTX PRO 6000 Blackwell, sm_120, nvcc 13.1.115) |
-| CPU and CUDA FP32 identity (default FP32) | WRF real*4 (default build) | bit-identical in the cases of [docs/FP32_IDENTITY.md](docs/FP32_IDENTITY.md): 95/95 CUDA FP32 identity checks on the same G4 |
+| CPU and CUDA FP64 | WRF real*8 (`-r8`, or `-r8 -fdefault-double-8` where noted) | bit-identical: CPU CI: <run>; 533/533 CUDA FP64 checks on a GCP G4 (RTX PRO 6000 Blackwell, sm_120, nvcc 13.1.115) at `74a6f2e0`, whose device code is the release's |
+| CPU and CUDA FP32 identity (default FP32) | WRF real*4 (default build) | bit-identical in the cases of [docs/FP32_IDENTITY.md](docs/FP32_IDENTITY.md): 107/107 CUDA FP32 identity checks on the same G4 |
 | CUDA FP32 fast (opt-in, `-DCPPWRF_CUDA_FP32_IDENTITY=OFF`) | WRF, by relative L2 error | 47/47 checks within their suite tolerances on the same G4 |
 
 Each scheme is also tested alone: its C++ port and WRF's own compiled Fortran object run on the same column inputs
@@ -76,9 +76,8 @@ the same in an installed CPPWRF.
 - **Scoring against observations:** [docs/VERIFY_OBS.md](docs/VERIFY_OBS.md): `cppwrf-verify-obs` scores a run
   against METAR, ISD or your own station observations. Turkish: [docs/tr/GOZLEM_DOGRULAMA.md](docs/tr/GOZLEM_DOGRULAMA.md).
 
-Version 1.7.0 ([release notes](docs/RELEASE_NOTES.md), [changelog](CHANGELOG.md#170-2026-12-01)). Concept DOI for
-all versions: [10.5281/zenodo.24442751](https://doi.org/10.5281/zenodo.24442751); v1.7.0:
-[10.5281/zenodo.24710145](https://doi.org/10.5281/zenodo.24710145).
+Version 1.7.1 ([release notes](docs/RELEASE_NOTES.md), [changelog](CHANGELOG.md#171-2026-12-02)). Concept DOI for
+all versions: [10.5281/zenodo.24442751](https://doi.org/10.5281/zenodo.24442751).
 
 ## What is ported
 
@@ -107,7 +106,12 @@ ported options are limited to certain combinations (for example moving nests, th
 observation nudging). `cppwrf-check namelist.input` checks a given case; the full lists are in
 [docs/STATUS.md](docs/STATUS.md#not-yet-implemented) and [docs/USER_GUIDE.md](docs/USER_GUIDE.md#rejected-options-and-why).
 
-Version 1.7.0 adds the Ferrier-Aligo (`mp_physics = 5`) and Goddard 4-ice (`mp_physics = 7`) microphysics and the
+Version 1.7.1 adds FP32 identity for the CLM lake model and the single-layer UCM, on one domain and on two-way
+nests, follows the operand WRF's compiled code returns from MIN / MAX on a signed-zero tie or a NaN at more sites,
+and makes the YSU and WSM6 GPU kernels lighter with identical results. See the
+[changelog](CHANGELOG.md#171-2026-12-02).
+
+Version 1.7.0 added the Ferrier-Aligo (`mp_physics = 5`) and Goddard 4-ice (`mp_physics = 7`) microphysics and the
 Pleim-Xiu LSM (`sf_surface_physics = 7`) in FP64, FP32 identity for RUC, NSSL and P3 and for two-way nests with Lin,
 WDM5/6, aerosol-aware Thompson, Noah-MP, RUC, NSSL and P3, and two-GPU runs verified at v1.7. See the
 [changelog](CHANGELOG.md#170-2026-12-01) for restrictions and case results.
