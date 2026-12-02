@@ -2468,7 +2468,7 @@ class TestWrfNamelistSemantics(unittest.TestCase):
         self.assertEqual(t.errors, [])
         self.assertEqual(sec["d02"]["output.auxhist23_interval"], 20)
         t, _ = run("auxhist22_interval = 2*10, io_form_auxhist22 = 2, input_from_file = 2*.true.", z_ok, text=nest)
-        self.assertTrue(any("z_lev_diags = 1 in a nested run" in e for e in t.errors), t.errors)
+        self.assertEqual(t.errors, [])
         t, _ = run("auxhist23_interval = 10, io_form_auxhist23 = 2, input_from_file = 2*.true.", p_ok, text=nest)
         self.assertTrue(any("d02" in e and "auxhist23_interval" in e for e in t.errors), t.errors)
 

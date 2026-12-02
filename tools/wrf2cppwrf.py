@@ -1523,8 +1523,6 @@ class WrfTranslator:
             if max(1, self._max_dom) > 1:
                 # nests: each domain's auxhistN_interval (the [d0N] entries in the nest loop); not on moving nests,
                 # nor with an interval of one time step (start_domain(parent) after the initial feedback reruns pld)
-                if opt == "z_lev_diags":
-                    self.error("WRF z_lev_diags = 1 in a nested run is not supported by CPPWRF.")
                 nm = self.get_opt("domains", "num_moves", 0)
                 if isinstance(nm, int) and not isinstance(nm, bool) and nm > 0:
                     self.error(f"WRF {opt} = 1 with moving nests (num_moves) is not supported by CPPWRF.")

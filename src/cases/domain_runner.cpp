@@ -1050,6 +1050,7 @@ void DomainRunner::prepare_output() {
     // output.wrf_dir: the directory of the WRF files (wrfout, wrfrst, auxhist; default: the domain's output directory)
     wrfout_ = std::make_unique<WrfHistory>(cfg_, m_, cfg_.get_string("output.wrf_dir", out_dir_), domain_tag_,
                                            start_date_, f2, f3);
+    if (!plz_start_state_.empty()) wrfout_->plz_start_state(std::move(plz_start_state_));
     if (m_.rk) m_.rk->on_first_rk_prep = [this] { wrfout_->first_rk_prep(); };
   }
 #endif
@@ -1111,8 +1112,6 @@ bool DomainRunner::start() {
       throw std::runtime_error(k + "_interval of one time step in a nested run is not supported");
     // a decomposed run: the workers' collective calls diverge in the stream's computation (not ported)
     if (tile::tiled() || tile::count() > 1) throw std::runtime_error(k + " with run.tiles or run.ranks is not supported");
-    // zld on a nest: the start frame of heights above the ground differs from WRF's in the last bits (not ported)
-    if (nested && s == 22) throw std::runtime_error(k + " (z_lev_diags) in a nested run is not supported");
     if (!m_.suite) throw std::runtime_error(k + " needs the column physics (phy_prep's p_hyd, p_hyd_w)");
     auxh_.push_back({s, std::lround(st), 0});
   }
@@ -1412,6 +1411,28 @@ void DomainRunner::sample_time_series(long n) {
   ts_step_ = n;
   ts_->sample(*m_.st, *m_.base, m_.suite.get(), m_.rk && m_.rk->physics() ? &m_.rk->physics()->rainnc : nullptr,
               double(wrf_time::minutes<real>(elapsed(n))));
+}
+
+void DomainRunner::keep_plz_start_state() {
+  if (cfg_.get_int("diags.p_lev_diags", 0) != 1 && cfg_.get_int("diags.z_lev_diags", 0) != 1) return;
+  const dyn::State& s = *m_.st;
+  const int nx = m_.g.nx, ny = m_.g.ny, nz = m_.g.nz;
+  auto keep = [&](const char* name, const Field3& f, int ni, int nj, int nk) {
+    std::vector<real> h;
+    f.download(h);
+    const Layout& L = f.layout();
+    std::vector<double>& o = plz_start_state_[name];
+    o.resize(std::size_t(ni) * std::size_t(nj) * std::size_t(nk));
+    for (int k = 0; k < nk; ++k)
+      for (int j = 0; j < nj; ++j)
+        for (int i = 0; i < ni; ++i)
+          o[(std::size_t(k) * std::size_t(nj) + std::size_t(j)) * std::size_t(ni) + std::size_t(i)] = double(h[L.index(i, j, k)]);
+  };
+  keep("U", s.u_2, nx + 1, ny, nz);
+  keep("V", s.v_2, nx, ny + 1, nz);
+  keep("THM", s.t_2, nx, ny, nz);
+  keep("QVAPOR", s.q_2[std::size_t(s.P_QV)], nx, ny, nz);
+  keep("PH", s.ph_2, nx, ny, nz + 1);
 }
 
 void DomainRunner::after_solve(long n) {

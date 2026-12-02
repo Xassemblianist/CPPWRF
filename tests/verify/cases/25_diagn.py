@@ -11,8 +11,8 @@ Xassemblianist/cppwrf-data, tag diagn; data diagn_data.tar):
   inputs, wrfrst at 30 min (PLZR: restarted there; the auxhist22 / auxhist23 files of the resumed run after it).
 - DGN3 = N3 (two-way nest) with nwp_diagnostics = 1 and PLZ's p_lev_diags on both domains (the parent's pld at the
   end of its solve, before the nest's feedback); WRF r8d8 run_DGN3P_r8d8 from run_N3h_r8's inputs (wrfref tag diagn2;
-  data diagn2_data.tar). z_lev_diags is refused on nests: in run_DGN3_r8d8 (diagn_data.tar, not used by a case) the
-  nest's start frame of the heights above the ground differed from CPPWRF's in the last bits.
+  data diagn2_data.tar). DGN3Z = DGN3 with PLZ's z_lev_diags too (run_DGN3_r8d8, diagn_data.tar). A nest's t = 0
+  frame holds start_em's pld / zld of the state before the first med_nest_force's couple / uncouple round trip.
 - FP32 against WRF real*4: PLZ from run_P4_cpu_sp's real*4 inputs with the real*4 build's RRTMG
   tables (base_DGNSP): run_PLZ_r4 (run_NWP1_r4: REFL_10CM / REFD_MAX differ, FP32 refuses nwp_diagnostics). Each also runs as a cuda_sp_id case.
 Tiled NWP1 / NWPT: tests/verify/cases/85_tiles.py (the level diagnostics refuse decomposed runs).
@@ -26,7 +26,7 @@ _TT = {v: 0.0 for v in ("U", "W", "THM", "QV", "QGRAUP", "QNRAIN", "REFL_10CM") 
 _TW = {v: 0.0 for v in ("U", "W", "THM", "QV", "QGRAUP", "REFL_10CM") + _NWP}
 _TP = {"U": 0.0, "W": 0.0, "THM": 0.0, "QV": 0.0}
 _TN = {f"{d}.{x}": 0.0 for d in ("d01", "d02") for x in ("U", "W", "THM", "QV", "QGRAUP", "REFL_10CM") + _NWP}
-_NT, _PZ, _DN = f"{WR}/run_NWPT_r8d8", f"{WR}/run_PLZ_r8", f"{WR}/run_DGN3P_r8d8"
+_NT, _PZ, _DN, _DZ = f"{WR}/run_NWPT_r8d8", f"{WR}/run_PLZ_r8", f"{WR}/run_DGN3P_r8d8", f"{WR}/run_DGN3_r8d8"
 _P4 = f"{WR}/run_PLZ_r4"
 _PLZ = ["diags.p_lev_diags=1", "diags.press_levels=100000,92500,85000,70000,50000,30000,20000", "diags.z_lev_diags=1",
         "diags.z_levels=-2,-10,-100,-500,1500,3000", "diags.z_lev_missing=-777", "output.auxhist23=true",
@@ -46,6 +46,9 @@ CASES = [
      _1H + ["real.dir=" + _PZ] + _PLZ + ["suite.restart_at=1800"], f"{_PZ}/wrfout_d01_{_D}", 3600, _TP),
     ("real_dgn3_r8_fp64_cpu_1h", "cpu_dp", "configs/real_n3.ini", _N3,
      {d: f"{_DN}/wrfout_{d}_{_D}" for d in ("d01", "d02")}, 3600, _TN),
+    ("real_dgn3z_r8_fp64_cpu_1h", "cpu_dp", "configs/real_n3.ini",
+     [x.replace(_DN, _DZ) for x in _N3] + _PLZ[2:5] + _PLZ[7:],
+     {d: f"{_DZ}/wrfout_{d}_{_D}" for d in ("d01", "d02")}, 3600, _TN),
 ]
 # CUDA FP64 twins (tolerance 0) of the CPU FP64 cases: the same configuration, reference and variables
 CASES += [(c[0].replace("_fp64_cpu", "_fp64_cuda"), "cuda_dp") + tuple(c[2:]) for c in list(CASES)]
@@ -62,8 +65,8 @@ STATUS = [
      "the hail diameter from Thompson's graupel intercept); restarted at 30 min (NWPTR)", '1 h'),
     ('PLZ', 'P4 with p_lev_diags = 1 and z_lev_diags = 1 every 10 min (the auxhist23 / auxhist22 files); restarted at '
      '30 min (PLZR)', '1 h'),
-    ('DGN3', 'N3 with nwp_diagnostics = 1 and p_lev_diags = 1 on both domains', '1 h'),
+    ('DGN3 / DGN3Z', 'N3 with nwp_diagnostics = 1 and p_lev_diags = 1 on both domains / also z_lev_diags', '1 h'),
 ]
 
 # the data tars (tests/verify/vm_data.txt) each case reads
-DATA = {c[0]: 'diagn2_data.tar' if c[0].startswith('real_dgn3') else 'diagn_data.tar' for c in CASES}
+DATA = {c[0]: 'diagn2_data.tar' if c[0].startswith('real_dgn3_') else 'diagn_data.tar' for c in CASES}

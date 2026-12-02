@@ -3,6 +3,7 @@
 
 #include <chrono>
 #include <functional>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -45,6 +46,9 @@ class DomainRunner {
   bool reads_state(long n) const;
   // Called right after the solve of step n, before nests run and feed back (WRF's end of solve_em)
   void after_solve(long n);
+  // a nest before its first med_nest_force: start_em's pld / zld read the state before that force's couple /
+  // uncouple round trip (U, V, THM, QVAPOR, PH, NetCDF order), which the nest's t = 0 frame shows afterwards
+  void keep_plz_start_state();
   // Nested domains: WRF writes history in med_before_solve_io, i.e. a frame for step n at the start
   // of step n+1 (after the parent's next med_nest_force, whose couple/uncouple round trip changes
   // the state by an ulp); the last frame after the last step (med_last_solve_io).
@@ -138,6 +142,7 @@ class DomainRunner {
     int ring_at_start;  // resumed from a WRF file whose AUXHISTN_ALARM rings at the restart time
   };
   std::vector<AuxHist> auxh_;
+  std::map<std::string, std::vector<double>> plz_start_state_;  // keep_plz_start_state
   bool auxh_due(const AuxHist& a, long n) const { return a.iv > 0 && n > 0 && n % a.iv == 0; }
   // any auxiliary history frame at step n (auxhist3 or another stream)
   bool aux_due(long n) const {

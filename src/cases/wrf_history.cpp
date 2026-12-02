@@ -1646,6 +1646,13 @@ void WrfHistory::plz_compute(bool start, bool resumed, bool do_p, bool do_z) {
   PlzInput in;
   in.nx = g.nx; in.ny = g.ny; in.nz = g.nz;
   auto get = [&](const char* nm, const char* var, std::vector<std::size_t> dims, std::vector<double>& v) {
+    if (start) {  // a nest: the state before its first med_nest_force's couple / uncouple round trip
+      auto it = plz_start_in_.find(nm);
+      if (it != plz_start_in_.end()) {
+        v = it->second;
+        return;
+      }
+    }
     if (!value(nm, var, dims, v)) throw std::runtime_error(std::string("p_lev_diags / z_lev_diags: no ") + nm);
   };
   get("U", "u_2", {nz, ny, nx + 1}, in.u);

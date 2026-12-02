@@ -67,6 +67,8 @@ class WrfHistory {
   // end of step n of a run that started at step s0 (before the nests' steps and their feedback), where
   // MOD(NINT(curr_secs2 + dt), NINT(auxhistN_interval * 60)) = 0. Collective in a decomposed run.
   void plz_start(bool resumed);
+  // a nest's state before its first med_nest_force (DomainRunner::keep_plz_start_state): start_em's inputs
+  void plz_start_state(std::map<std::string, std::vector<double>> v) { plz_start_in_ = std::move(v); }
   void plz_after_solve(long n, long s0);
   bool plz_on() const { return plz_.p_lev_diags == 1 || plz_.z_lev_diags == 1; }
   // med_nest_feedback for the history fields the model does not carry (Registry u= functions)
@@ -209,6 +211,7 @@ class WrfHistory {
   long plz_done_ = -1;  // the step plz_after_solve last ran for
   double plz_p_iv_s_ = 0, plz_z_iv_s_ = 0;  // p_lev_interval / z_lev_interval (s)
   std::map<std::string, std::vector<double>> plz_out_;
+  std::map<std::string, std::vector<double>> plz_start_in_;
   bool plz_value(const std::string& name, std::size_t n, std::vector<double>& out);
   void plz_compute(bool start, bool resumed, bool do_p, bool do_z);
   int jrep_ = 1;  // output rows per model row: 2 for ideal x-z runs (ny = 1)
