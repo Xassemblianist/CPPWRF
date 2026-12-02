@@ -742,7 +742,7 @@ void DomainRunner::load_restart_file(const std::string& path) {
     // WRF_ALARM_SECS_TIL_NEXT_RING_51 of the file, PrevRingTime = the restart time)
     native_rst_iv_same_ = std::abs(meta.scalar("RST_IV_CFG", rst_iv_s_) - rst_iv_s_) <= 1e-9 * std::max(1.0, rst_iv_s_);
     if (native_rst_iv_same_) {
-      native_rst_prev_ = meta.scalar("RST_PREV", double(meta.step) * g.dt);
+      native_rst_prev_ = meta.scalar("RST_PREV", double(meta.step) * g.clock_dt());
       native_rst_ring_time_ = meta.scalar("RST_RING_TIME", -1.0);
     }
     aux4_first_s_ = meta.scalar("AUX4_FIRST_S", aux4_first_s_);
@@ -774,7 +774,7 @@ void DomainRunner::load_restart_file(const std::string& path) {
       } else {
         // the restart time: start_step time steps (input_wrf's curtime, the resumed clock's start; the file's XTIME is
         // REAL, rounded in a real*4 file: 610 s = 10.166667 min = 610.0000191 s, past the step's tolerance)
-        rst_ring_time_ = double(start_step) * g.dt + double(rsecs);
+        rst_ring_time_ = double(start_step) * g.clock_dt() + double(rsecs);
       }
     }
     if (!wrf_file && native_rst_iv_same_) rst_ring_time_ = native_rst_ring_time_;
@@ -803,7 +803,7 @@ void DomainRunner::load_restart_file(const std::string& path) {
     } else if (hsecs >= 1700000000) {
       hist_iv_ = 0;  // a forever interval: no history
     } else if (hsecs >= 0) {
-      const double st = double(hsecs) / g.dt;
+      const double st = double(hsecs) / g.clock_dt();
       if (hsecs == 0 || std::abs(st - std::round(st)) > 1e-9 * st)
         throw std::runtime_error(path + ": WRF_ALARM_SECS_TIL_NEXT_RING_01 = " + std::to_string(hsecs) +
                                  " s (the history interval after the restart) is not a multiple of the time step");
@@ -838,10 +838,10 @@ void DomainRunner::load_restart_file(const std::string& path) {
       if (m_.run_time > 0 && m_.sim_offset >= wrf_time::make(std::llround(m_.run_time))) m_.nsteps = start_step;
     }
     const auto [aring, asecs] = wrf_alarm(path, 30);
-    if (asecs >= 0 && asecs < 1700000000) aux4_first_s_ = double(start_step) * g.dt + double(asecs);
+    if (asecs >= 0 && asecs < 1700000000) aux4_first_s_ = double(start_step) * g.clock_dt() + double(asecs);
     aux4_ring_at_start_ = aring == 1 ? 1 : 0;
     const auto [ring10, secs10] = wrf_alarm(path, 36);  // AUXINPUT10_ALARM (grid_fdda)
-    if (secs10 >= 0 && secs10 < 1700000000) aux10_first_s_ = double(start_step) * g.dt + double(secs10);
+    if (secs10 >= 0 && secs10 < 1700000000) aux10_first_s_ = double(start_step) * g.clock_dt() + double(secs10);
     aux10_ring_at_start_ = ring10 == 1 ? 1 : 0;
     if (secs10 >= 0) aux10_no_stop_ = true;  // input_wrf's WRFU_AlarmSet without StopTime
     if (aux3_iv_ > 0) {  // AUXHIST3_ALARM: an output alarm as the history one (share/input_wrf.F:290-325)
@@ -849,7 +849,7 @@ void DomainRunner::load_restart_file(const std::string& path) {
       if (secs3 >= 1700000000) {
         aux3_iv_ = 0;
       } else if (secs3 >= 0) {
-        const double st = double(secs3) / g.dt;
+        const double st = double(secs3) / g.clock_dt();
         if (secs3 == 0 || std::abs(st - std::round(st)) > 1e-9 * st)
           throw std::runtime_error(path + ": WRF_ALARM_SECS_TIL_NEXT_RING_04 = " + std::to_string(secs3) +
                                    " s (the auxhist3 interval after the restart) is not a multiple of the time step");
@@ -1062,7 +1062,7 @@ bool DomainRunner::start() {
   hist_ref_ = 0;
   {  // AUXHIST3_ALARM: auxhist3_interval (minutes); load_restart_file may change it
     const long a3 = cfg_.get_int("phys.auxhist3_interval", 0);
-    const double st = double(a3) * 60.0 / g.dt;
+    const double st = double(a3) * 60.0 / g.clock_dt();
     if (a3 < 0 || (a3 > 0 && st != std::floor(st)))
       throw std::runtime_error("phys.auxhist3_interval must be >= 0 and a multiple of time.dt (minutes)");
     aux3_iv_ = std::lround(st);
@@ -1088,7 +1088,7 @@ bool DomainRunner::start() {
     const std::string k = ak.on;
     if (!cfg_.get_bool(ak.on, false)) continue;
     const long mins = cfg_.get_int(ak.interval, 0);
-    const double st = double(mins) * 60.0 / g.dt;
+    const double st = double(mins) * 60.0 / g.clock_dt();
     if (mins <= 0 || st != std::floor(st))
       throw std::runtime_error(k + "_interval must be > 0 and a multiple of time.dt (minutes)");
     if (!write_wrfout_) throw std::runtime_error(k + " needs output.format = wrfout or both");
@@ -1108,15 +1108,15 @@ bool DomainRunner::start() {
       (cfg_.get_int("diags.p_lev_diags", 0) != 0 || cfg_.get_int("diags.z_lev_diags", 0) != 0))
     throw std::runtime_error("diags.p_lev_diags / diags.z_lev_diags are supported in FP64 only (no real*4 reference)");
 
-  if (g.dt <= 0.0) throw std::runtime_error("time.dt must be > 0 (got " + std::to_string(g.dt) + ")");
+  if (g.clock_dt() <= 0.0) throw std::runtime_error("time.dt must be > 0 (got " + std::to_string(g.clock_dt()) + ")");
   if (g.nx <= 0) throw std::runtime_error("grid.nx must be > 0 (got " + std::to_string(g.nx) + ")");
   if (g.ny <= 0) throw std::runtime_error("grid.ny must be > 0 (got " + std::to_string(g.ny) + ")");
   if (g.nz <= 0) throw std::runtime_error("grid.nz must be > 0 (got " + std::to_string(g.nz) + ")");
   if (m_.run_time < 0.0) throw std::runtime_error("run.run_time must be >= 0 (got " + std::to_string(m_.run_time) + ")");
   if (m_.run_time > 0.0 && !m_.adapt) {
-    double steps_exact = m_.run_time / g.dt;
+    double steps_exact = m_.run_time / g.clock_dt();
     if (std::abs(steps_exact - std::round(steps_exact)) > 1e-4) {
-      throw std::runtime_error("run.run_time (" + std::to_string(m_.run_time) + ") must be an integer multiple of time.dt (" + std::to_string(g.dt) + ")");
+      throw std::runtime_error("run.run_time (" + std::to_string(m_.run_time) + ") must be an integer multiple of time.dt (" + std::to_string(g.clock_dt()) + ")");
     }
   }
 
@@ -1124,7 +1124,7 @@ bool DomainRunner::start() {
   double restart_interval = cfg_.get_double("restart.interval", cfg_.get_double("output.restart_interval", 0.0));
   if (restart_interval < 0.0) throw std::runtime_error("restart.interval must be >= 0 (got " + std::to_string(restart_interval) + ")");
   rst_iv_s_ = restart_interval;
-  rst_end_ = m_.adapt ? 0 : std::lround(cfg_.get_double("restart.end", 0.0) / g.dt);
+  rst_end_ = m_.adapt ? 0 : std::lround(cfg_.get_double("restart.end", 0.0) / g.clock_dt());
   if (m_.adapt && cfg_.get_double("restart.end", 0.0) > 0)
     throw std::runtime_error("restart.end is not supported with time.adaptive");
   if (m_.adapt) {  // the history alarm by time (set_timekeeping: history_interval), PrevRingTime = the start
@@ -1172,12 +1172,12 @@ bool DomainRunner::start() {
   // time and stops ("Could not find matching time in input file", share/input_wrf.F:1105-1160, 1285)
   if (!m_.adapt) {
     auto check_iv = [&](double iv, const char* key, const char* file) {
-      const double st = iv / g.dt;
+      const double st = iv / g.clock_dt();
       if (iv > 0 && std::abs(st - std::round(st)) > 1e-9 * st) {
         char b[400];
         std::snprintf(b, sizeof b, "%s (%g s) is not a multiple of time.dt (%g s): WRF's alarm rings at the first step "
                       "past the interval, finds no %s record of that time and stops (\"Could not find matching time "
-                      "in input file\")", key, iv, double(g.dt), file);
+                      "in input file\")", key, iv, double(g.clock_dt()), file);
         throw std::runtime_error(b);
       }
     };
@@ -1200,7 +1200,7 @@ bool DomainRunner::start() {
     load_restart_file(restart_file);
     if (wrfout_)
       // the start of this run (a wrfrst resume), or of the run that wrote CPPWRF's own file (START_DATE, alarm 55)
-      wrfout_->set_restart_time(m_.adapt ? wrf_time::real_time<double>(m_.sim_offset) : double(run_start_step_) * g.dt);
+      wrfout_->set_restart_time(m_.adapt ? wrf_time::real_time<double>(m_.sim_offset) : double(run_start_step_) * g.clock_dt());
     if (wrfout_ && is_wrfrst(restart_file)) wrfout_->phy_init_from_restart(restart_file);
     // med_before_solve_io writes an auxiliary history stream whose alarm the restart file left ringing
     if (aux3_write_ && wrfout_ && aux3_ring_at_start_ == 1) {
@@ -1210,7 +1210,7 @@ bool DomainRunner::start() {
   }
 #endif
   // the alarm's PrevRingTime starts at the run's start (ESMF_Clock.F90:773); CPPWRF's own file: as it was there
-  rst_prev_ = native_rst_prev_ >= 0.0 ? native_rst_prev_ : double(start_step) * g.dt;
+  rst_prev_ = native_rst_prev_ >= 0.0 ? native_rst_prev_ : double(start_step) * g.clock_dt();
   if (m_.adapt) {
     rst_iv_t_ = wrf_time::make(std::llround(rst_iv_s_));
     if (rst_iv_s_ != std::floor(rst_iv_s_)) throw std::runtime_error("restart.interval must be whole seconds");
@@ -1220,7 +1220,7 @@ bool DomainRunner::start() {
   if (aux10_on()) {  // set_timekeeping: StopTime = the run's start + auxinput10_end_h (none without an end)
     const int end_h = m_.suite->options().fdda.end_h;
     // the run's start: this one's, or (resumed from CPPWRF's own file) that of the run that wrote the file
-    aux10_stop_s_ = end_h > 0 && !aux10_no_stop_ ? double(m_.suite->run_start_step) * g.dt + double(end_h) * 3600.0
+    aux10_stop_s_ = end_h > 0 && !aux10_no_stop_ ? double(m_.suite->run_start_step) * g.clock_dt() + double(end_h) * 3600.0
                                                   : -1.0;
     if (wrfout_)
       wrfout_->set_auxinput10_alarm(double(m_.suite->options().fdda.interval_m) * 60.0, aux10_first_s_, aux10_stop_s_);
@@ -1463,7 +1463,7 @@ void DomainRunner::before_step(long n) {
       if (tile::count() > 1)
         throw std::runtime_error("obs nudging: decomposed runs (tiles, MPI) are not supported (one patch only)");
       const long it = m_.suite->itimestep;
-      ob.start(it > 0, it, wrf_io::add_seconds(start_date_, std::lround(double(it) * m_.g.dt)));
+      ob.start(it > 0, it, wrf_io::add_seconds(start_date_, std::lround(double(it) * m_.g.clock_dt())));
     }
     m_.suite->obs_before_step();
   }
@@ -1474,7 +1474,7 @@ void DomainRunner::before_step(long n) {
 // a WRF restart file rings first as the file says (load_restart_file)
 bool DomainRunner::aux4_due(long s) const {
   if (s == start_step && start_step > 0 && aux4_ring_at_start_ >= 0) return aux4_ring_at_start_ == 1;
-  const double t = double(s) * m_.g.dt, iv = cfg_.get_double("phys.auxinput4_interval", 0.0) * 60.0;
+  const double t = double(s) * m_.g.clock_dt(), iv = cfg_.get_double("phys.auxinput4_interval", 0.0) * 60.0;
   return iv > 0 && t >= aux4_first_s_ - 1e-6 &&
          std::fabs((t - aux4_first_s_) - iv * std::round((t - aux4_first_s_) / iv)) < 1e-6;
 }
@@ -1483,7 +1483,7 @@ bool DomainRunner::aux10_on() const { return m_.suite && m_.suite->options().fdd
 
 bool DomainRunner::aux10_due(long s) const {
   if (s == start_step && start_step > 0 && aux10_ring_at_start_ >= 0) return aux10_ring_at_start_ == 1;
-  const double t = double(s) * m_.g.dt, iv = double(m_.suite->options().fdda.interval_m) * 60.0;
+  const double t = double(s) * m_.g.clock_dt(), iv = double(m_.suite->options().fdda.interval_m) * 60.0;
   if (aux10_stop_s_ >= 0 && t > aux10_stop_s_ + 1e-6) return false;  // ESMF_ClockAdvance: CurrTime > StopTime
   return iv > 0 && t >= aux10_first_s_ - 1e-6 &&
          std::fabs((t - aux10_first_s_) - iv * std::round((t - aux10_first_s_) / iv)) < 1e-6;
@@ -1491,7 +1491,7 @@ bool DomainRunner::aux10_due(long s) const {
 
 void DomainRunner::read_aux10(long s) {
   read_wrffdda(cfg_.get_string("real.dir") + "/" + cfg_.get_string("real.wrffdda", "wrffdda_" + domain_tag_),
-               wrf_io::add_seconds(start_date_, std::lround(double(s) * m_.g.dt)), *m_.suite);
+               wrf_io::add_seconds(start_date_, std::lround(double(s) * m_.g.clock_dt())), *m_.suite);
   aux10_read_step_ = s;
 }
 
@@ -1499,7 +1499,7 @@ void DomainRunner::read_aux4(long s) {
   std::string lw = cfg_.get_string("real.wrfinput", "wrfinput_d01");
   if (lw.rfind("wrfinput", 0) == 0) lw.replace(0, 8, "wrflowinp");
   read_wrflowinp(cfg_.get_string("real.dir") + "/" + cfg_.get_string("real.wrflowinp", lw),
-                 wrf_io::add_seconds(start_date_, std::lround(double(s) * m_.g.dt)), *m_.suite);
+                 wrf_io::add_seconds(start_date_, std::lround(double(s) * m_.g.clock_dt())), *m_.suite);
   aux4_read_step_ = s;
 }
 #endif
@@ -1558,7 +1558,7 @@ bool DomainRunner::after_step(long n) {
   const bool ring = rst_due(n);
   if (ring && !m_.adapt) {  // ESMF_ClockAdvance: the one-shot RingTime sets PrevRingTime to this time, else += interval
     if (rst_one_shot(n)) {
-      rst_prev_ = double(n) * m_.g.dt;
+      rst_prev_ = double(n) * m_.g.clock_dt();
       rst_ring_time_ = -1.0;
     } else {
       rst_prev_ += rst_iv_s_;
@@ -1725,7 +1725,7 @@ bool DomainRunner::rst_due(long n) const {
   if (m_.adapt) return n > start_step && n - start_step < long(rst_ring_.size()) && rst_ring_[std::size_t(n - start_step)];
   // restart.interval = 0: WRF's alarm has the forever interval, and a resumed run still rings once at the RingTime of
   // the restart file (input_wrf sets it whatever the interval) and writes its wrfrst files there
-  return rst_one_shot(n) || (rst_iv_s_ > 0 && rst_prev_ + rst_iv_s_ <= double(n) * m_.g.dt + 1e-6 * m_.g.dt);
+  return rst_one_shot(n) || (rst_iv_s_ > 0 && rst_prev_ + rst_iv_s_ <= double(n) * m_.g.clock_dt() + 1e-6 * m_.g.clock_dt());
 }
 
 // the whole seconds of a non-negative time difference x of the fixed time step clock (WRFU_TimeIntervalGet's S of
@@ -1743,7 +1743,7 @@ static long whole_seconds(double x) {
 // the earlier of the pending RingTime and PrevRingTime + interval (ESMF_ClockAdvance rings at either), so a run
 // resumed from it rings there too
 long DomainRunner::rst_secs_to_ring(long n, bool ring) const {
-  const double t = double(n) * m_.g.dt;
+  const double t = double(n) * m_.g.clock_dt();
   const long by_iv = long(std::trunc(rst_iv_s_)) - whole_seconds(t - rst_prev_);
   if (!ring && rst_ring_time_ >= 0.0 && t < rst_ring_time_) {
     const long to_rt = whole_seconds(rst_ring_time_ - t);
@@ -1768,8 +1768,8 @@ long DomainRunner::rst_secs_to_ring_adapt(long n, bool ring) const {
 // a resumed run's first ring: RingTime <= time < RingTime + dt (ESMF_ClockAdvance's PRED2, Is_alarm_tstep's)
 bool DomainRunner::rst_one_shot(long n) const {
   if (rst_ring_time_ < 0.0) return false;
-  const double d = double(n) * m_.g.dt - rst_ring_time_, eps = 1e-6 * m_.g.dt;
-  return d >= -eps && d < m_.g.dt - eps;
+  const double d = double(n) * m_.g.clock_dt() - rst_ring_time_, eps = 1e-6 * m_.g.clock_dt();
+  return d >= -eps && d < m_.g.clock_dt() - eps;
 }
 
 void DomainRunner::do_restart(long n, bool ring, bool wrfrst) {
@@ -1800,9 +1800,9 @@ void DomainRunner::do_restart(long n, bool ring, bool wrfrst) {
                            rst_iv_s_ > 0 ? double(rst_iv_t_.S - (t - rst_prev_t_).S) : 1700000000.0, aux4_first_s_);
   } else if (wrfout_ && wrfrst) {
     wrfout_->set_exact_time(elapsed(n), false);
-    wrfout_->set_auxhist3_alarm(double(aux3_iv_) * m_.g.dt, double(aux3_ref_) * m_.g.dt);
-    for (const AuxHist& a : auxh_) wrfout_->set_auxhist_alarm(a.stream, double(a.iv) * m_.g.dt, 0.0);
-    wrfout_->write_restart(n, n * m_.g.dt, double(hist_iv_) * m_.g.dt, double(hist_ref_) * m_.g.dt,
+    wrfout_->set_auxhist3_alarm(double(aux3_iv_) * m_.g.clock_dt(), double(aux3_ref_) * m_.g.clock_dt());
+    for (const AuxHist& a : auxh_) wrfout_->set_auxhist_alarm(a.stream, double(a.iv) * m_.g.clock_dt(), 0.0);
+    wrfout_->write_restart(n, n * m_.g.clock_dt(), double(hist_iv_) * m_.g.clock_dt(), double(hist_ref_) * m_.g.clock_dt(),
                            double(rst_secs_to_ring(n, true)), aux4_first_s_);
   }
   if (wrf_timing_ && wrfout_ && wrfrst) wrf_timing_line(writing("restart", domain_tag_), t_rst);

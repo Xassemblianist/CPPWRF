@@ -75,6 +75,16 @@ struct Model {
   static Model build(const io::Config& cfg);
 };
 
+// after g.dt = time.dt: that is the clock's step (Grid::dt_exact); time.dt_wrf, set by the nest driver for a nest
+// whose WRF grid%dt (the parent's REAL grid%dt / parent_time_step_ratio, set_timekeeping.F:368) is not time.dt rounded
+// to real (the FP32 build's nests of nests), is WRF's grid%dt, the model's dt
+inline void set_wrf_dt(const io::Config& cfg, Grid& g) {
+  g.dt_exact = 0;
+  if (!cfg.has("time.dt_wrf")) return;
+  g.dt_exact = g.dt;
+  g.dt = cfg.get_double("time.dt_wrf");
+}
+
 // case = real: grid, base and initial state, boundaries from wrfinput/wrfbdy (src/cases/real_case.cpp)
 void init_real_case(const io::Config& cfg, Model& m);
 // mp_physics = 28: QNWFA2D / QNIFA2D from wrfinput, then thompson_init's aerosol profiles (real_case.cpp)

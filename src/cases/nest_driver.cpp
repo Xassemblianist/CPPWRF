@@ -648,20 +648,18 @@ std::vector<NestDomainSpec> parse_nest_specs(const io::Config& root_cfg) {
       const NestDomainSpec& parent_sp = specs[sp.parent_id - 1];
       const double parent_dt = parent_sp.cfg.get_double("time.dt", 60.0);
       child_dt = parent_dt / sp.parent_time_step_ratio;
-      // The FP32 build keeps the exact dt (the clock, alarms and step counts) and rounds it to real where WRF uses
-      // grid%dt. That equals WRF's real*4 grid%dt when the parent's dt is a real*4 value (domain 1, a nest of domain
-      // 1); a deeper nest under a parent whose dt is not (d01 20 s, ratios 3, 3: real(20 / 9) != real(real(20 / 3) /
-      // 3)) would run with a dt 1 ulp off WRF's in every scheme
+      // WRF's REAL grid%dt: the parent's REAL grid%dt / parent_time_step_ratio (set_timekeeping.F:368), while the clock
+      // steps by the exact parent's step / ratio (time.dt, time.dt_den below). time.dt rounded to real is that grid%dt
+      // when the parent's dt is a real value (domain 1, a nest of domain 1, any domain of the FP64 build: time.dt is
+      // the parent's double dt / ratio there); a deeper FP32 nest under a parent whose dt is not (d01 20 s, ratios 3, 3:
+      // real(20 / 9) != real(real(20 / 3) / 3)) gets WRF's grid%dt as time.dt_wrf, the model's dt (Grid::dt; the
+      // clock keeps time.dt, Grid::clock_dt)
       wrf_dt[id - 1] = (sp.parent_id == 1 ? real(parent_dt) : wrf_dt[sp.parent_id - 1]) / real(sp.parent_time_step_ratio);
-      if (std::is_same_v<real, float> && wrf_dt[id - 1] != real(child_dt)) {  // the FP64 build keeps the exact dt
-        if (!root_cfg.get_bool("cppwrf.allow_unverified", false))
-          throw std::runtime_error(sp.tag + ": the FP32 build's time step (" + std::to_string(child_dt) +
-                                   " s rounded to real) differs from WRF real*4's (the parent's real dt / "
-                                   "parent_time_step_ratio) in the last bit; unverified, set cppwrf.allow_unverified = "
-                                   "true to run it anyway (or choose time steps the parent's dt divides into a "
-                                   "real*4 value, e.g. d01 dt a multiple of 9 s for ratios 3, 3)");
-        std::fprintf(stderr, "cppwrf: warning: %s: FP32 time step differs from WRF real*4's in the last bit "
-                             "(unverified), run because cppwrf.allow_unverified is set\n", sp.tag.c_str());
+      if (wrf_dt[id - 1] != real(child_dt) && !root_cfg.get_bool("time.adaptive", false)) {
+        std::ostringstream oss;
+        oss.precision(17);
+        oss << "time.dt_wrf=" << double(wrf_dt[id - 1]);
+        ov.push_back(oss.str());
       }
       const long long parent_out_iv = parent_sp.cfg.get_int("output.out_interval", 1);
       const long long parent_diag_iv = parent_sp.cfg.get_int("output.diag_interval", 10);
@@ -1477,9 +1475,9 @@ int run_nested(const io::Config& root_cfg, const std::string& out_dir) {
       // med_restart_out: domain 1's restart alarm writes every domain's restart files, after the nests' feedback and
       // moves (advance_domain); this nest's step n ends at domain 1's step m when n * dt = m * dt1
       doms[i].runner->set_restart_by_parent([&doms, i](long n) {
-        const double t = double(n) * doms[i].model.g.dt, dt1 = doms[0].model.g.dt;
+        const double t = double(n) * doms[i].model.g.clock_dt(), dt1 = doms[0].model.g.clock_dt();
         const long m = std::lround(t / dt1);
-        return std::abs(double(m) * dt1 - t) <= 1e-6 * doms[i].model.g.dt && doms[0].runner->restart_files_due(m);
+        return std::abs(double(m) * dt1 - t) <= 1e-6 * doms[i].model.g.clock_dt() && doms[0].runner->restart_files_due(m);
       });
     }
     // moving nests: the history fields the model does not carry move with the nest (WrfHistory's move arrays)
