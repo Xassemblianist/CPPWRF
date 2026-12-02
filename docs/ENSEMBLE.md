@@ -255,10 +255,13 @@ ensemble of the two 11.5 s against 8.5 + 8.1 s in sequence (each member with hal
 What milestone 1 covers, and refuses at start-up with a message:
 
 - One grid, one physics configuration, one fixed time step. A member's overrides may set only its inputs
-  (`real.dir`, `real.wrfinput`, `real.wrfbdy`, `real.wrflowinp`, `real.wrffdda`, `case.*`), its output (`output.*`)
-  and the dynamics coefficients `dyn.khdif`, `kvdif`, `dampcoef`, `zdamp`, `epssm`, `smdiv`, `emdiv`, `c_s`, `c_k`,
+  (`real.dir`, `real.wrfinput`, `real.wrfbdy`, `real.wrflowinp`, `real.wrffdda`, `case.*`), its output (`output.*`,
+  except `restart_interval` and `write_queue_mb`) and the dynamics coefficients `dyn.khdif`, `kvdif`, `dampcoef`, `zdamp`, `epssm`, `smdiv`, `emdiv`, `c_s`, `c_k`,
   `diff_6th_factor`. Any other key that differs between members is refused (use `mode = threads`). After the members'
-  models are built, their grids, time steps, step counts and acoustic step counts must agree.
+  models are built, their grids, time steps, step counts, acoustic step counts and diffusion options must agree. The
+  device work budget is fixed for the run before the members are built, so all members size their column work and
+  RRTMG batches alike. Thompson's and P3's device tables are shared by members with the same table directory
+  (`phys.table_dir`, default `real.dir`): members with their own `real.dir` should set one `phys.table_dir`.
 - Refused: the adaptive time step (`time.adaptive`), `CPPWRF_KTIME`, and, as in every mode, nests, tiles and MPI
   ranks. CPPWRF has no stochastic perturbation schemes, so there is no random number state to keep per member.
 - The layout is a table of functors. Each member keeps its own
