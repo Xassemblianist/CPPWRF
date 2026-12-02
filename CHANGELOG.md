@@ -8,14 +8,15 @@ resumes across versions from WRF's wrfrst files.
 ## Unreleased
 
 ### Added
-- Digital filter initialisation (WRF's `&dfi_control`: dfi_opt = 1 DFL, 2 DDFI, 3 TDFI; share/dfi.F, wrf_dfi,
+- Digital filter initialisation (WRF's `&dfi_control`: dfi_opt = 2 DDFI, 3 TDFI; share/dfi.F, wrf_dfi,
   set_timekeeping's stage clocks): the backward integration (adiabatic, qv only, a negative time step, boundaries
   extrapolated back), the filtered forward integration with the physics, the filter weights of dfi_nfilter 0-7
   (bit-identical to WRF's Fortran in FP64 and FP32: tests/unit/test_dfi_weights.cpp), dfi_array_reset (the surface
   fields' restore) and each stage's start_domain (start_em's state, phy_init again), the forecast from the filtered
-  state (DFL: half the forward window later, with km_opt_dfi / diff_opt_dfi as WRF's). One domain, one process, the
+  state. DFL (dfi_opt = 1) is refused (its forecast's late start with WRF's clock and output quirks is not ported).
+  One domain, one process, the
   physics phy_init runs again for (mp_physics 0 / 6, cu_physics 0 / 1, bl_pbl_physics 0 / 1, sf_sfclay_physics 0 / 1,
-  sf_surface_physics 0 / 2, RRTMG). Suite cases DFI3, DFI2, DFI1 (1 h, CPU and CUDA FP64 against WRF -r8, CPU FP32
+  sf_surface_physics 0 / 2, RRTMG). Suite cases DFI3, DFI2 (1 h, CPU and CUDA FP64 against WRF -r8, CPU FP32
   against WRF real*4) and DFI3R (restarted at 30 min); data dfi_data.tar.
 
 ### Fixed

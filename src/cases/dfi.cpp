@@ -317,6 +317,13 @@ void run_dfi(const io::Config& cfg, const io::Config& cfg_f, Model& mf) {
   const Options o = read_options(cfg);
   if (o.opt == 0) return;
   if (cfg.get_string("run.case") != "real") throw std::runtime_error("dfi.opt: real-data runs only");
+  // DFL's forecast starts half the forward window late: WRF's start_domain dates gmt / julday from that time, the
+  // boundary file's input_wrf then resets the simulation start to the start (XTIME, the radiation's xtime count from
+  // it), the history keeps START_DATE and writes km_opt_dfi / diff_opt_dfi: not ported (the code below has the stage
+  // logic, unverified)
+  if (o.opt == 1)
+    throw std::runtime_error("dfi.opt = 1 (DFL) is not supported (its forecast's clock and output starting half the "
+                             "forward window late are not ported); use dfi.opt = 2 (DDFI) or 3 (TDFI)");
   if (tile::tiled() || tile::count() > 1)
     throw std::runtime_error("dfi.opt with run.tiles or run.ranks is not supported (one patch)");
   if (mf.adapt) throw std::runtime_error("dfi.opt with time.adaptive is not supported");

@@ -1585,6 +1585,14 @@ class WrfTranslator:
             self.error(f"WRF dfi_opt = {opt} is not a WRF value (wrf_dfi: 'Unrecognized DFI_OPT in namelist').")
             return
         name = {1: "DFL", 2: "DDFI", 3: "TDFI"}[opt]
+        if opt == 1:
+            # the forecast starts half the forward window late: start_domain dates gmt / julday from that time
+            # (Setup_Timekeeping's simulation start), the boundary file's input_wrf resets the simulation start to the
+            # start before the first step (XTIME, the radiation's xtime from it), the history keeps START_DATE and
+            # km_opt_dfi / diff_opt_dfi: not ported
+            self.error("WRF dfi_opt = 1 (DFL) is not supported by CPPWRF (its forecast's clock and output starting half "
+                       "the forward window late are not ported); use dfi_opt = 2 (DDFI) or 3 (TDFI).")
+            return
         if max(1, self._max_dom) > 1:
             self.error(f"WRF dfi_opt = {opt} ({name}) in a nested run is not supported by CPPWRF (one domain only).")
         if sections["time"].get("adaptive") or self.get_opt("domains", "use_adaptive_time_step_dfi", False):

@@ -3016,12 +3016,9 @@ class TestWrfNamelistSemantics(unittest.TestCase):
         self.assertEqual(t.errors, [])
         self.assertEqual((sec["dfi"]["opt"], sec["dfi"]["nfilter"], sec["dfi"]["cutoff_seconds"],
                           sec["dfi"]["moist_adv_dfi_opt"]), (2, 2, 1800, 1))
-        # DFL: the filtering and the forecast run with km_opt_dfi / diff_opt_dfi (dfi_fwd_init)
-        t, sec = self.translate(base.replace("diff_opt = 0, km_opt = 1", "diff_opt = 1, km_opt = 4") + dfi(1))
-        self.assertEqual(t.errors, [])
-        self.assertEqual((sec["dfi"]["km_opt_dfi"], sec["dfi"]["diff_opt_dfi"]), (1, 0))
-        self.assertNotIn("bckstop", sec["dfi"])
-        self.assertTrue(any("km_opt_dfi" in w for w in t.warnings), t.warnings)
+        # DFL: its forecast's clock and output (half the forward window late) are not ported
+        t, _ = self.translate(base + dfi(1))
+        self.assertTrue(any("dfi_opt = 1 (DFL)" in e for e in t.errors), t.errors)
         # a restart runs no DFI (check_a_mundo)
         t, sec = self.translate(base.replace("start_hour = 0", "start_hour = 0, restart = .true.") + dfi(3))
         self.assertNotIn("dfi", sec)

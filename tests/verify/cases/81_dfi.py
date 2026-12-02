@@ -7,8 +7,10 @@ run_P4_cpu_sp's, with the r4 build's RRTMG tables, directory base_P4R4), the Dol
 cutoff of 3600 s, history every 10 min:
   DFI3: TDFI, backward to 23:40 the day before, forward from 23:50 to 00:10, then the 1 h forecast from 00:00;
   DFI2: DDFI, backward to 23:50, forward from 23:50 to 00:10, then the forecast from 00:00;
-  DFI1: DFL, forward from 00:00 to 00:20, then the forecast from 00:10 to 01:00 (DFL runs with km_opt_dfi = 1 and
-        diff_opt_dfi = 0, WRF's defaults: dfi_fwd_init takes them, and only dfi_bck_init saves the namelist's values);
+  DFL (dfi_opt 1) is refused: its forecast starts half the forward window late with WRF's clock quirks (start_domain's
+        gmt of that time, XTIME and the radiation's xtime from the start after the boundary file's input_wrf), the
+        history's START_DATE and km_opt_dfi / diff_opt_dfi, which are not ported (WRF references DFI1_r8 / DFI1_r4
+        exist in the wrfref assets of the tags above);
   DFI3R: DFI3 with wrfrst at 30 min, resumed from it (a restart runs no DFI: check_a_mundo).
 
 CASES: see tests/verify/cases/__init__.py."""
@@ -23,7 +25,6 @@ _CFG = "configs/real_p4_r8.ini"
 _DFI = {
     "dfi3": ("DFI3", _D, 3600, ["dfi.opt=3", "dfi.bckstop=2026-10-11_23:40:00", "dfi.fwdstop=2026-10-12_00:10:00"]),
     "dfi2": ("DFI2", _D, 3600, ["dfi.opt=2", "dfi.bckstop=2026-10-11_23:50:00", "dfi.fwdstop=2026-10-12_00:10:00"]),
-    "dfi1": ("DFI1", "2026-10-12_00:10:00", 3000, ["dfi.opt=1", "dfi.fwdstop=2026-10-12_00:20:00"]),
 }
 _COMMON = ["dfi.nfilter=7", "dfi.cutoff_seconds=3600"]
 
@@ -45,7 +46,6 @@ for _kind, _fl, _suffix in (("cpu_dp", "r8", "_r8_fp64_cpu_1h_rst"), ("cpu_sp", 
 STATUS = [
     ("DFI3", "P4 + TDFI (dfi_opt 3, Dolph filter; backward 20 min, forward 20 min); restarted at 30 min (DFI3R)", "1 h"),
     ("DFI2", "P4 + DDFI (dfi_opt 2, Dolph filter; backward 10 min, forward 20 min)", "1 h"),
-    ("DFI1", "P4 + DFL (dfi_opt 1, Dolph filter; forward 20 min, forecast from 10 min)", "50 min"),
 ]
 
 DATA = {c[0]: "dfi_data.tar" for c in CASES}
