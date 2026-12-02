@@ -280,22 +280,6 @@ void run_stage(Model& m, long nsteps, Accum& acc, const std::vector<real>& h, co
   acc.add(h[std::size_t(nsteps)]);
 }
 
-// start_em.F:1514-1567 at the stage's start (start_of_simulation): set_w_surface (fill) when W at the surface is
-// within 1e-6 of 0 everywhere; ported for the state that has it (a filtered or integrated W with terrain does)
-void check_w_surface(const Model& m) {
-  std::vector<real> w;
-  m.st->w_2.download(w);
-  const Layout& L = m.st->w_2.layout();
-  real wmax = w[L.index(0, 0, 0)], wmin = wmax;
-  for (int j = 0; j < m.g.ny; ++j)
-    for (int i = 0; i < m.g.nx; ++i) {
-      wmax = c_max(wmax, w[L.index(i, j, 0)]);
-      wmin = c_min(wmin, w[L.index(i, j, 0)]);
-    }
-  if (std::fabs(wmax) < real(1.e-6) && std::fabs(wmin) < real(1.e-6))
-    throw std::runtime_error("dfi: W at the surface is 0 at a stage's start (start_em sets it again): not supported");
-}
-
 struct Options {
   int opt = 0, nfilter = 7, cutoff = 3600, moist_adv_dfi_opt = 0, km_opt_dfi = 1, diff_opt_dfi = 0;
   std::string bckstop, fwdstop;
@@ -453,7 +437,6 @@ void run_dfi(const io::Config& cfg, const io::Config& cfg_f, Model& mf) {
   Model& w = *mw;
   const std::string fwd_date = wrf_io::add_seconds(start, fwd_start);
   set_stage_start(w, fwd_date);
-  check_w_surface(w);
   start_em_state(w);
   phy_init_dfi(cfg_f, w, day_of_year(parse_date(fwd_date)));
   if (o.opt != 1) {
@@ -494,7 +477,6 @@ void run_dfi(const io::Config& cfg, const io::Config& cfg_f, Model& mf) {
     };
   }
   set_stage_start(mf, fst_date);
-  check_w_surface(mf);
   start_em_state(mf);
   phy_init_dfi(cfg_f, mf, day_of_year(parse_date(fst_date)));
   dump_state(mf, "fst", 0);

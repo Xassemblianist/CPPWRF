@@ -599,8 +599,9 @@ void init_real_case(const io::Config& cfg, Model& m) {
   }
 }
 
-// start_em.F:655-891 again on the model's state (a first trip, not a restart, one domain), as start_domain does at
-// each stage of the digital filter initialisation (share/dfi.F dfi_*_init): t_1 = t_2, ph_1 = ph_2, mu_1 = mu_2; the
+// start_em.F:655-891 and 1514-1567 again on the model's state (a first trip, not a restart, one domain), as
+// start_domain does at each stage of the digital filter initialisation (share/dfi.F dfi_*_init): W from the surface
+// condition (set_w_surface, fill), t_1 = t_2, ph_1 = ph_2, mu_1 = mu_2; the
 // base state (pb, alb, phb, mub) is the one init_real_case computed (start_em recomputes it from the terrain alone); al
 // from ph_1 and mu_1 (hypsometric_opt), p from al and t_1 (theta_m: qvf = 1), alt = al + alb. One patch.
 void start_em_state(Model& m) {
@@ -645,6 +646,11 @@ void start_em_state(Model& m) {
         }
         alt[n] = a + albk;
       }
+  // start_em.F:1514-1567 (start_of_simulation, not a restart): without use_input_w, W is set again from the
+  // kinematic surface condition (set_w_surface with the znw^2 fill) whatever it holds; WRF's w_1 comes from u_1, which
+  // the next step's small_step_prep replaces, so w_1 = w_2 here
+  dyn::set_w_surface(s.w_2, s.u_2, s.v_2, b, g, true);
+  s.w_1.copy_from(s.w_2);
   copy_to_dev(s.al.data() - Lm.offset, al.data(), s.al.bytes());
   copy_to_dev(s.p.data() - Lm.offset, p.data(), s.p.bytes());
   copy_to_dev(s.alt.data() - s.alt.layout().offset, alt.data(), s.alt.bytes());
