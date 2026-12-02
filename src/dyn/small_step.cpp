@@ -571,6 +571,10 @@ void SmallStep::run_stage(State& s, const Tendencies& tend, const BaseState& b, 
   // dump was asked for (CPPWRF_VM_DUMP), so only a real dump keeps them.
   const bool merge = !(vmdump::on() && std::getenv("CPPWRF_VM_DUMP"));
   FillAsync pending;  // the fill before the next advance_uv
+  static const bool uv_overlap = [] {  // CPPWRF_HALO_OVERLAP_UV=0: the u_2, v_2 fill before KMuTDiv as before
+    const char* e = std::getenv("CPPWRF_HALO_OVERLAP_UV");
+    return !(e && *e == '0');
+  }();
   if (!merge) {
     fill_halos({&s.u_2, &s.v_2, &s.ph_2, &t_save, &u_save, &v_save}, g);
     fill_halos({&s.mu_2, &s.muts}, g);
@@ -619,13 +623,28 @@ void SmallStep::run_stage(State& s, const Tendencies& tend, const BaseState& b, 
       advance_uv();
     }
     if (bc_) bc_->update_uv(s, tend, dts);  // spec_bdyupdate u, v
-    if (do_y) fill_halos({&s.u_2, &s.v_2}, g);
-    else fill_halo(s.u_2, g);
-    if (it == 1) vmdump::dump("vm_s1_rk", stage_, {&s.u_2, &s.v_2});
-
-    parallel_for(g.mass_cells(), KMuTDiv{s.u_2.cview(), s.v_2.cview(), u_save.cview(), v_save.cview(), s.muu.cview(),
-                                         s.muv.cview(), c, real(b.rdx), real(b.rdy), do_y, b.msftx.view(),
-                                         b.msfty.view(), b.msfuy.view(), b.msfvx_inv.view(), dvdxi.view()});
+    const KMuTDiv kdiv{s.u_2.cview(), s.v_2.cview(), u_save.cview(), v_save.cview(), s.muu.cview(), s.muv.cview(), c,
+                       real(b.rdx), real(b.rdy), do_y, b.msftx.view(), b.msfty.view(), b.msfuy.view(),
+                       b.msfvx_inv.view(), dvdxi.view()};
+    const auto mut_div = [&] { parallel_for(g.mass_cells(), kdiv); };
+    if (do_y && merge && uv_overlap) {
+      // The u_2, v_2 fill overlaps KMuTDiv's interior points (CPPWRF_HALO_OVERLAP_UV, docs/MPI.md section 3.4):
+      // KMuTDiv reads u_2 at (i, j), (i + 1, j) and v_2 at (i, j), (i, j + 1) (u_save, v_save, muu, muv: filled
+      // before this stage's first advance_uv, written by no launch since), writes only dvdxi; the points at least
+      // one point inside the patch read no halo point of u_2, v_2, nor the domain's edge faces (0, nx / ny), the
+      // only owned points the boundary fill may write (periodic: face n from face 0; Parity::Odd and specified
+      // keep their values).
+      FillAsync uv;
+      uv.begin({s.u_2, s.v_2}, g);
+      launch_interior(g, 1, mut_div);
+      uv.finish();
+      launch_rest(g, 1, mut_div);
+    } else {
+      if (do_y) fill_halos({&s.u_2, &s.v_2}, g);
+      else fill_halo(s.u_2, g);
+      if (it == 1) vmdump::dump("vm_s1_rk", stage_, {&s.u_2, &s.v_2});
+      mut_div();
+    }
     column_for(g.columns(), KMuTCol{dvdxi.cview(), ww1.cview(), s.ww.view(), s.ww_m.view(), s.mu_2.view(), mudf.view(),
                                     s.muts.view(), muave.view(), s.mut.cview(), tend.mu_tend.cview(), b.msfty.view(), c,
                                     dts, p_.epssm, nz, it, n_small, ed});
