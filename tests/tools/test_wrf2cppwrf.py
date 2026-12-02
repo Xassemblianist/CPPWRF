@@ -2636,8 +2636,8 @@ class TestWrfNamelistSemantics(unittest.TestCase):
 
     def test_adaptive_time_step_nest(self):
         """use_adaptive_time_step with a two-way nest (adaptation_domain 1): a nest's own max_domains values (a missing
-        entry: the Registry default) go to [d02] time.<key> where they differ from d01's, its history interval to
-        [d02] time.history_interval_s; more than two domains, adaptation_domain > 1 and a one-way nest are errors."""
+        entry: the Registry default) go to [d02] time_<key> where they differ from d01's, its history interval to
+        [d02] time_history_interval_s; more than two domains, adaptation_domain > 1 and a one-way nest are errors."""
         nest = self.NEST.replace("input_from_file = .true., .true.", "input_from_file = .true., .true., "
                                  "history_interval_s = 600, 300")
         adapt = "time_step = 60, use_adaptive_time_step = .true., "
@@ -2649,10 +2649,10 @@ class TestWrfNamelistSemantics(unittest.TestCase):
         self.assertEqual((sec["time"]["target_cfl"], sec["time"]["starting_time_step"]), (1.0, 60))
         d2 = sec["d02"]
         # starting_time_step has no nest entry: the Registry default -1 (NINT(4 * dx / 1000) of the nest)
-        self.assertEqual((d2["time.target_cfl"], d2["time.max_step_increase_pct"], d2["time.starting_time_step"],
-                          d2["time.max_time_step"], d2["time.history_interval_s"], d2["out_interval"]),
+        self.assertEqual((d2["time_target_cfl"], d2["time_max_step_increase_pct"], d2["time_starting_time_step"],
+                          d2["time_max_time_step"], d2["time_history_interval_s"], d2["out_interval"]),
                          (0.9, 51, -1, 30, 300, 10**9))
-        self.assertNotIn("time.target_hcfl", d2)
+        self.assertNotIn("time_target_hcfl", d2)
         for extra, err in (("adaptation_domain = 2,", "adaptation_domain > 1"),
                            ("feedback = 0,", "one-way nest"),
                            ("max_dom = 3,", "more than two domains")):

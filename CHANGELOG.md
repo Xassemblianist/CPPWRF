@@ -12,8 +12,8 @@ resumes across versions from WRF's wrfrst files.
   nest branch: the nest adapts at its first step of each parent step and rounds its step down to one that divides its
   parent's evenly, CEILING(parent%dt / dt); its lbc_fcx_gcx weights stay those of its start; between its adapting
   steps the physics run by their step counts), per-domain target_cfl, target_hcfl, max_step_increase_pct and
-  starting / max / min_time_step (translator: [d0N] time.<key>, the nest's history interval [d0N]
-  time.history_interval_s): suite cases ADN3 and ADN3B (3 minutes and 1 h, both domains) and ADN3R (restarted at 30
+  starting / max / min_time_step (translator: [d0N] time_<key>, the nest's history interval [d0N]
+  time_history_interval_s): suite cases ADN3 and ADN3B (3 minutes and 1 h, both domains) and ADN3R (restarted at 30
   min from its own wrfrst files against WRF's run resumed there, the wrfrst files against WRF's) in CPU and CUDA
   FP64 against WRF -r8, ADN3 in CPU FP32 against WRF real\*4 (wrfref tag adtn, data adtn_data.tar); the files test
   adn3 (wrfrst every minute, resumed from WRF's file at minute 1). Refused: adaptation_domain > 1 (the parent's step

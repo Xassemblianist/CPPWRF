@@ -66,7 +66,7 @@ def main():
     ad = ["time.adaptive=true", "time.history_interval_s=60"]
     expect("adapt_domain2", ad + ["time.adaptation_domain=2"], "adaptation_domain = 1 only")
     expect("adapt_oneway", ad + ["domains.feedback=0"], "with a one-way nest (feedback = 0) is not supported")
-    expect("adapt_mixed", ad + ["d02.time.adaptive=false"], "time.adaptive differs from domain 1's")
+    expect("adapt_mixed", ad + ["d02.time_adaptive=false"], "time.adaptive differs from domain 1's")
     expect("adapt_tiles", ad + ["run.tiles=2x1"], "with nests in a decomposed run")
     expect("adapt_plain", ad, None)
 

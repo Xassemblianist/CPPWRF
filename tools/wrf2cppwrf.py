@@ -1325,7 +1325,7 @@ class WrfTranslator:
 
     def translate_adaptive(self, sections: Dict[str, Dict[str, Any]], case_name: str, total_s: int):
         """use_adaptive_time_step = .true. (dyn_em/adapt_timestep_em.F, start_em.F): d01's options to [time], a
-        nest's own max_domains values to [d0N] time.<key> (its step from its parent's, adaptation_domain = 1)."""
+        nest's own max_domains values to [d0N] time_<key> (its step from its parent's, adaptation_domain = 1)."""
         if case_name != "real":
             self.error("WRF use_adaptive_time_step is ported for real-data runs only.")
         if self._max_dom > 2:
@@ -1353,7 +1353,7 @@ class WrfTranslator:
             for d in range(1, self._max_dom):
                 v_d = self.get_dom_opt("domains", key, d, default, fallback_d0=False)
                 if v_d != val:
-                    sections.setdefault(f"d{d + 1:02d}", {})[f"time.{key}"] = v_d
+                    sections.setdefault(f"d{d + 1:02d}", {})[f"time_{key}"] = v_d
         if not self.get_opt("domains", "step_to_output_time", True):
             t["step_to_output_time"] = False
         self.get_opt("domains", "adaptation_domain", 1)  # nests only (max_dom = 2): 1 above
@@ -3874,13 +3874,13 @@ class WrfTranslator:
                 child_dt = dom_dt[p_idx] / float(ts_ratio)  # the model derives it the same way (no [d0N] dt)
                 dom_dt[d] = child_dt
 
-                if sections["time"].get("adaptive"):  # the nest's history alarm by time (its time.history_interval_s)
+                if sections["time"].get("adaptive"):  # the nest's history alarm by time (its [d0N] time_history_interval_s)
                     hs_d = self.history_seconds(d)
                     if hs_d <= 0 and self.output_format in ("wrfout", "both"):
                         self.error(f"Domain {tag}: WRF writes no history without a history interval (history_interval, "
                                    "history_interval_d/h/m/s); not supported by CPPWRF.")
                     if hs_d != sections["time"].get("history_interval_s"):
-                        sections[tag]["time.history_interval_s"] = hs_d
+                        sections[tag]["time_history_interval_s"] = hs_d
                     child_out_iv = 10**9
                 else:
                     child_out_iv = self.history_steps(d, child_dt, dom_out_iv[p_idx] * ts_ratio)
