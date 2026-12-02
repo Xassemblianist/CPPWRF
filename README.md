@@ -31,13 +31,13 @@ MPI layout.
 
 | Build | Compared with | v1.7.1 results |
 |---|---|---|
-| CPU and CUDA FP64 | WRF real*8 (`-r8`, or `-r8 -fdefault-double-8` where noted) | bit-identical: the full CPU CI of the release commit (its run is linked in the GitHub release notes); 533/533 CUDA FP64 checks on a GCP G4 (RTX PRO 6000 Blackwell, sm_120, nvcc 13.1.115) at `74a6f2e0`, whose device code is the release's |
-| CPU and CUDA FP32 identity (default FP32) | WRF real*4 (default build) | bit-identical in the cases of [docs/FP32_IDENTITY.md](docs/FP32_IDENTITY.md): 107/107 CUDA FP32 identity checks on the same G4 |
+| CPU and CUDA FP64 | WRF real\*8 (`-r8`, or `-r8 -fdefault-double-8` where noted) | bit-identical: the full CPU CI of the release commit passed (its run is linked in the GitHub release notes); 533/533 CUDA FP64 checks on a GCP G4 (RTX PRO 6000 Blackwell, sm_120, nvcc 13.1.115) at `74a6f2e0`, whose device code is the release's |
+| CPU and CUDA FP32 identity (default FP32) | WRF real\*4 (default build) | bit-identical in the cases of [docs/FP32_IDENTITY.md](docs/FP32_IDENTITY.md): 107/107 CUDA FP32 identity checks on the same G4 |
 | CUDA FP32 fast (opt-in, `-DCPPWRF_CUDA_FP32_IDENTITY=OFF`) | WRF, by relative L2 error | 47/47 checks within their suite tolerances on the same G4 |
 
 Each scheme is also tested alone: its C++ port and WRF's own compiled Fortran object run on the same column inputs
 and must give the same bits (`ctest -L diff`). FP32 identity covers fewer configurations than FP64; options without a
-WRF real*4 reference are refused in FP32 builds. Terms are explained in the [glossary](docs/GLOSSARY.md).
+WRF real\*4 reference are refused in FP32 builds. Terms are explained in the [glossary](docs/GLOSSARY.md).
 
 ## Quick start
 
@@ -137,8 +137,8 @@ float functions in the executable, so their result does not depend on the host's
 All timings are steady stepping (the time steps after start-up) with history output off, on one Google Colab G4
 runtime: an AMD EPYC 9B45 slice of 24 cores / 48 vCPUs and one NVIDIA RTX PRO 6000 Blackwell. WRF v4.8.0 is GNU
 (gfortran 14.2, MPICH) at the fastest of eight screened MPI or MPI + OpenMP layouts per case, with the stock flags
-(`-O2 -ftree-vectorize -funroll-loops`) or, as "tuned", real*4 with `-O3 -march=native -funroll-loops`. Intel, AMD and
-NVIDIA Fortran compilers, a tuned real*8 build, WRF's I/O quilting and parallel NetCDF were not measured. The cases
+(`-O2 -ftree-vectorize -funroll-loops`) or, as "tuned", real\*4 with `-O3 -march=native -funroll-loops`. Intel, AMD and
+NVIDIA Fortran compilers, a tuned real\*8 build, WRF's I/O quilting and parallel NetCDF were not measured. The cases
 (protocol: [tools/bench/PROTOCOL.md](tools/bench/PROTOCOL.md)):
 
 - **C1:** 119 x 89 x 44 at 15 km (0.47 M cells), WSM6, Kain-Fritsch, YSU, revised MM5 surface layer, Noah, RRTMG
@@ -150,7 +150,7 @@ NVIDIA Fortran compilers, a tuned real*8 build, WRF's I/O quilting and parallel 
 **CPPWRF 1.6.1** (`418e0e60`, nvcc 13.1.115, 4 host threads, median ms per step of 5 timed runs), divided into the
 WRF medians of the v1.2.1 session (WRF not re-run; another VM of the same type):
 
-| Case | CUDA FP32 identity, ms/step | vs WRF real*4 | vs tuned WRF real*4 | CUDA FP64, ms/step | vs WRF real*8 |
+| Case | CUDA FP32 identity, ms/step | vs WRF real\*4 | vs tuned WRF real\*4 | CUDA FP64, ms/step | vs WRF real\*8 |
 |---|---|---|---|---|---|
 | C1 | 7.7 | 6.04x | 5.31x | 25.2 | 2.89x |
 | C2 | 42.8 | 11.18x | 9.99x | 150.4 | 5.60x |
@@ -158,18 +158,18 @@ WRF medians of the v1.2.1 session (WRF not re-run; another VM of the same type):
 | C4 | 51.9 | 9.66x | 7.75x | 154.4 | 4.56x |
 
 **The v1.3.0 paper benchmark** (`9f9bb77`) measured WRF and CPPWRF in the same session. Seconds of steady stepping per
-simulated hour (unrounded `step_s` medians of its `runs.csv` and `summary.json`; speed-ups against WRF real*4 for FP32
-and WRF real*8 for FP64):
+simulated hour (unrounded `step_s` medians of its `runs.csv` and `summary.json`; speed-ups against WRF real\*4 for FP32
+and WRF real\*8 for FP64):
 
-| Case | WRF real*4 | WRF real*8 | CPPWRF GPU FP32 (fast) | CPPWRF GPU FP64 | CPPWRF CPU FP64 |
+| Case | WRF real\*4 | WRF real\*8 | CPPWRF GPU FP32 (fast) | CPPWRF GPU FP64 | CPPWRF CPU FP64 |
 |---|---|---|---|---|---|
 | C1 | 2.90 | 4.36 | 0.46 (6.33x) | 1.54 (2.83x) | 5.49 |
 | C2 | 28.60 | 50.38 | 2.78 (10.28x) | 9.16 (5.50x) | 49.83 |
 | C3 | 11.77 | 14.43 | 1.61 (7.31x) | 5.00 (2.89x) | 11.99 |
 | C4 | 30.00 | 39.63 | 3.32 (9.05x) | 9.78 (4.05x) | 36.05 |
 
-GPU FP32 identity ran 5.36x to 10.07x faster than WRF real*4 there, and took 2.1 to 18.0 % longer than fast FP32
-(identity time / fast time - 1). CPPWRF's CPU FP64 build runs at about WRF real*8's speed (0.79x to 1.20x in this
+GPU FP32 identity ran 5.36x to 10.07x faster than WRF real\*4 there, and took 2.1 to 18.0 % longer than fast FP32
+(identity time / fast time - 1). CPPWRF's CPU FP64 build runs at about WRF real\*8's speed (0.79x to 1.20x in this
 table); the speed-up comes from the GPU. These are one GPU against a 24-core slice, not against a full two-socket node.
 Peak GPU memory, history output and NetCDF-4 compression are covered in [docs/FAQ.md](docs/FAQ.md#how-big-a-domain-fits)
 and [docs/PERF.md](docs/PERF.md).
@@ -208,8 +208,8 @@ starts the model with `cppwrf run.ini`. See [USER_GUIDE.md](docs/USER_GUIDE.md) 
 - [docs/STATUS.md](docs/STATUS.md): what is ported, how it is verified, every case and result
 - [docs/PERF.md](docs/PERF.md): the benchmark against WRF, the GPU profile and the performance roadmap
 - [docs/FP32_IDENTITY.md](docs/FP32_IDENTITY.md): verified FP32 cases and the reference builds
-- [docs/FP32_ACCURACY.md](docs/FP32_ACCURACY.md): how close the fast GPU FP32 build is to WRF real*8, against stock
-  WRF real*4
+- [docs/FP32_ACCURACY.md](docs/FP32_ACCURACY.md): how close the fast GPU FP32 build is to WRF real\*8, against stock
+  WRF real\*4
 - [docs/PHYSICS_SUITE.md](docs/PHYSICS_SUITE.md), [docs/PHYSICS_DRIVER.md](docs/PHYSICS_DRIVER.md),
   [docs/PHYSICS_INTERFACE.md](docs/PHYSICS_INTERFACE.md): the physics port
 - [docs/NESTING.md](docs/NESTING.md), [docs/NEST_NUMERICS.md](docs/NEST_NUMERICS.md): nesting

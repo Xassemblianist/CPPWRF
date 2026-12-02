@@ -16,21 +16,22 @@ WSM6 GPU kernels lighter with identical results.
 
 ## Fixed
 
-- **MIN and MAX on ties and NaN.** Which operand WRF's `MIN` and `MAX` return on a signed-zero tie or a NaN is
-  decided by gfortran 14.2's register allocation, not by the source order. CPPWRF now reads it from the final
-  compiler output of WRF's own real\*4, `-r8` and `-r8 -fdefault-double-8` builds, for calls with a literal or
-  `PARAMETER` constant and for calls of two variables, including the packed min / max of vectorised loops and the
-  cumulus, PBL, surface, microphysics and radiation driver modules. The rule that the zero constant wins a tie held
-  at most sites but not at about 100. About 470 constant-operand calls in 43 files and about 340 two-variable
-  calls in 35 files now take WRF's operand, and a review corrected about 90 more. Finite results that are not ties
-  do not change.
-- **New Tiedtke** (`cu_physics = 16`) used NaN-ignoring `fmax` / `fmin` at every MIN and MAX. It now returns the
-  operand WRF returns on a NaN or a tie, on CPU and GPU.
-- **Goddard 4-ice** stops with WRF's message at a cloudy point whose `XLAND` is neither 1 nor 2, instead of carrying
-  NaN radii forward. LSMINIT refuses vegetation categories outside WRF's 50-entry `MAXALB` table instead of reading
-  past it.
-- **Refused as not proven against WRF:** Ferrier-Aligo with ACM2, Goddard 4-ice with MYNN or ACM2, the lake model on
-  moving nests, and nests whose domains set different `sf_urban_physics` values.
+- **MIN and MAX on ties and NaN.** Which operand WRF's `MIN` and `MAX` return on a signed-zero tie or a NaN is decided
+  by gfortran 14.2's code generation (register allocation, vectorisation), not by the source order. CPPWRF now reads it
+  from the final compiler output of WRF's own real\*4, `-r8` and `-r8 -fdefault-double-8` builds, for calls with a
+  literal or `PARAMETER` constant and for calls of two variables, including the packed min / max of vectorised loops and
+  the cumulus, PBL, surface, microphysics and radiation driver modules. The rule that the zero constant wins a tie held
+  at most sites but not at about 85. About 470 constant-operand calls in 43 files and about 340 two-variable calls in 35
+  files now take WRF's operand. A follow-up review of the matching then corrected about 90 calls, many of them sites the
+  first rewrite had decided wrongly. Finite results that are not ties do not change.
+- **New Tiedtke** (`cu_physics = 16`) used NaN-ignoring `fmax` / `fmin` at every MIN and MAX. It now returns the operand
+  WRF returns on a NaN or a tie at the sites the oracles decide, on CPU and GPU.
+- **Goddard 4-ice** stops with WRF's message at a cloudy point whose `XLAND` is neither 1 nor 2, instead of carrying NaN
+  radii forward. With `rdmaxalb = .false.`, LSMINIT refuses vegetation categories outside WRF's 50-entry `MAXALB` table
+  instead of reading past it.
+- **Refused as not proven against WRF:** Ferrier-Aligo with ACM2, and Goddard 4-ice with MYNN or ACM2. Also refused: the
+  lake model on moving nests (the lake initialisation of the points a move uncovers is not ported), and INI
+  configurations whose nests set different `sf_urban_physics` values (WRF runs one value on every domain).
 - Without `sf_urban_physics` in `namelist.input`, `wrfout` and `wrfrst` now take the UCM fields and
   `SF_URBAN_PHYSICS` from the model's setting.
 
@@ -40,20 +41,28 @@ WSM6 GPU kernels lighter with identical results.
   same values. YSU keeps 11 column arrays instead of 28. WSM6's sedimentation stages return early on dry columns.
   `CPPWRF_YSU_LEAN=0` and `CPPWRF_WSM6_LEAN=0` select the earlier kernels. CPU builds and fast CUDA FP32 are
   unchanged.
-- On a Colab G4 (RTX PRO 6000 Blackwell, sm_120) at `4274b74d`, the `wrfout` files of both forms were
-  byte-identical. Median step times were 1.3–3.0 % lower in M15, L15 and P4 (FP32 identity) and M15 and P4 (FP64).
-  YSU's kernel time on M15 fell by 22 % in FP32 identity and 13 % in FP64. A control case without YSU and WSM6
-  changed by less than 0.1 %.
+- Timing was measured on a Colab G4 (RTX PRO 6000 Blackwell, sm_120, driver 580.82.07) at `4274b74d`, the pre-merge
+  commit of the lean kernels. The binaries were built with nvcc 12.4 for sm_75, so the driver JIT-compiled their PTX for
+  sm_120; the release's own nvcc 13.1 sm_120 build was not timed. Each binary ran both forms (the earlier kernels via
+  `CPPWRF_YSU_LEAN=0 CPPWRF_WSM6_LEAN=0`, and the default lean kernels) for 1 h with history output off. The median step
+  time over 2 runs per form (3 for M15 in FP32 identity) was 1.3–3.0 % lower with the lean kernels in M15, L15 and P4
+  (FP32 identity) and in M15 and P4 (FP64). M15 and L15 are P4's physics with `radt = 15` on larger 15 km domains (L15
+  is the L domain of [PERF.md](PERF.md)). The control D0 (Thompson, MYJ and Tiedtke, without YSU and WSM6; one run per
+  form) changed by about 0.1 %. Per-kernel timing (`CPPWRF_KTIME=1`, one M15 run per form) showed YSU 22 % faster in
+  FP32 identity and 13 % faster in FP64.
+- In the same session, 1 h `wrfout` files with history every 10 minutes were byte-identical between the two forms
+  for M15 and P4 (FP32 identity and FP64) and for D0. L15 was timed only.
 
 ## 1.7.1 verification
 
 | Where | Result |
 |---|---|
-| CPU CI at the release commit | the full CPU CI of the release commit (its run is linked in the GitHub release notes) |
-| GCP G4 at `74a6f2e0` (NVIDIA RTX PRO 6000 Blackwell, sm_120, driver 590.48.01, nvcc 13.1.115) | CUDA FP64 passed 533/533 and CUDA FP32 identity passed 107/107 at tolerance 0. Fast CUDA FP32 passed 47/47 at suite tolerances. |
+| CPU CI at the release commit | The full CPU CI passed (its run is linked in the GitHub release notes). |
+| GCP G4 at `74a6f2e0` (NVIDIA RTX PRO 6000 Blackwell, sm_120, driver 590.48.01, nvcc 13.1.115) | CUDA FP64 passed 533/533 and CUDA FP32 identity passed 107/107 at tolerance 0. Fast CUDA FP32 passed 47/47: 46 against WRF at suite relative L2 tolerances and one bit-identical restart self-check. |
 
-`74a6f2e0` has the device code of the release: the release commit only adds a skip of `test_ysu_lean` in the fast
-FP32 GPU build, which never runs the lean YSU kernel, and the version and documentation updates. The exact suite
+`74a6f2e0` has the device code of the release: the commits after it only add a skip of `test_ysu_lean` in the fast
+FP32 GPU build, which never runs the lean YSU kernel (the test failed there at `74a6f2e0` because that build
+contracts FMAs per kernel; the model suites passed), and the version and documentation updates. The exact suite
 comparisons used WRF v4.8.0 real\*8 and real\*4 references (gfortran 14.2, glibc 2.41, one process).
 
 On the G4, `test_device_minmax`, `test_device_ieee`, `test_ntiedtke_minmax`, `test_ysu_lean` and `test_wsm6_lean`
@@ -64,14 +73,15 @@ passed in the CUDA FP64 and FP32 identity builds. Inspection of the three model 
 
 - Some MIN and MAX sites stay undecided. Where WRF's vectorised loop body and its scalar remainder, or its builds,
   return different operands, one C++ operand order cannot match both. Other sites could not be traced to a compiled
-  operand, for example compare-and-branch lowerings. These sites keep their previous order. For the real\*4 build,
-  the two-variable check decides about 1,040 calls and leaves about 480 undecided, 230 of them of the first kind.
+  operand, for example compare-and-branch lowerings. These sites keep their previous order. For the real\*4 build, the
+  two-variable check decides about 1,040 of the calls it matches to a Fortran site and leaves about 480 of them
+  undecided, 230 of the first kind. About 980 further calls are not matched to a Fortran site.
 - On `sm_89` and `sm_120`, some CUDA min/max clamps against non-zero constants can still lower to hardware min/max
   (`FMNMX` in FP32) and return a canonical NaN, losing the selected NaN's sign and payload.
 - FP32 identity for the UCM is checked with `use_wudapt_lcz = 0` at night. The daytime UCM shortwave, frozen or
   snowy lakes, and the lake model with Noah-MP on one domain have no WRF real\*4 reference yet.
-- The UCM refuses restarts and `use_wudapt_lcz = 1` on nests. The lake model and the UCM refuse moving nests. Lake
-  nests refuse lake options that differ between domains, and FP32 lake nests require Noah.
+- The UCM refuses restarts, and refuses `use_wudapt_lcz = 1` on nests. The lake model and the UCM refuse moving nests.
+  Lake nests refuse lake options that differ between domains, and FP32 lake nests require Noah.
 - The other limits of 1.7.0 still apply (see below). FP32 still refuses `nwp_diagnostics`, `p_lev_diags`,
   `z_lev_diags`, `tslist`, and nests with terrain corrections.
 
@@ -213,7 +223,7 @@ Project contact is `omer@cppwrf.org`.
 # CPPWRF 1.6.2 release notes
 
 CPPWRF 1.6.2 extends two-way nesting and CUDA test coverage. The verified CPU FP64 configurations below match
-WRF v4.8.0 real*8 (gfortran 14.2, glibc 2.41, one process, `-r8` or `-r8 -fdefault-double-8` as noted) at tolerance 0.
+WRF v4.8.0 real\*8 (gfortran 14.2, glibc 2.41, one process, `-r8` or `-r8 -fdefault-double-8` as noted) at tolerance 0.
 NSSL uses `-r8 -fdefault-double-8`.
 
 | Two-way nest option | CPU FP64 cases |
@@ -237,7 +247,7 @@ signed zeros, subnormals and NaNs, including min/max selections with zero and no
 | Where | Result |
 |---|---|
 | CPU CI at `b60770c2` ([run 46355378550](https://github.com/Xassemblianist/CPPWRF/actions/runs/46355378550)) | 40/40 jobs passed |
-| GCP G4 at `bc9d2b4d` (same device code as the release, RTX PRO 6000 Blackwell, sm_120, nvcc 13.1.115) | CUDA FP64 510/510 (491 cases and 19 restart checks) and CUDA FP32 identity 63/63 at tolerance 0. Fast CUDA FP32 47/47 at suite tolerances. FP32 identity used WRF v4.8.0 default real*4 (gfortran 14.2, glibc 2.41, one process). |
+| GCP G4 at `bc9d2b4d` (same device code as the release, RTX PRO 6000 Blackwell, sm_120, nvcc 13.1.115) | CUDA FP64 510/510 (491 cases and 19 restart checks) and CUDA FP32 identity 63/63 at tolerance 0. Fast CUDA FP32 47/47 at suite tolerances. FP32 identity used WRF v4.8.0 default real\*4 (gfortran 14.2, glibc 2.41, one process). |
 | CUDA math table check at `418e0e60` (Colab G4, NVIDIA) | Device `log`, `log10` and `powf` matched the host in Intel and AMD libmvec table modes. HIP remains compile-only, and whole-model CUDA FP64 with AMD tables remains unverified. |
 
 See [the 1.6.2 changelog](../CHANGELOG.md#162-2026-11-30) and [STATUS.md](STATUS.md) for restrictions and references.
@@ -474,7 +484,7 @@ also improves CUDA nest stepping and RRTMG shortwave preparation. The 1.3.0 note
   streams, domains and restart files. Restart checks use WRF's `wrfrst` files and the suite compares the covered
   restart chains against WRF at tolerance 0. The N3T case checks every domain of a three-domain, two-way nest on
   CPU and CUDA FP64. The `ideal_grav2d_x` cases now provide the suite's Straka density-current check against WRF
-  real*8 at tolerance 0.
+  real\*8 at tolerance 0.
 - **CUDA.** The CUDA FP64 build with MPI matched WRF at tolerance 0 for seven cases in each of seven layouts on a
   Kaggle node with two T4 GPUs. CUDA nests use graphs for forcing and feedback, reduce field copies and reuse a
   host upload buffer. RRTMG shortwave preparation runs per column and layer. See [MPI.md](MPI.md) and
@@ -518,16 +528,16 @@ See [STATUS.md](STATUS.md) for the verified configurations and current limitatio
 
 # CPPWRF 1.3.0 release notes
 
-CPPWRF 1.3.0 makes WRF real*4's arithmetic the default of the GPU FP32 builds. `-DCPPWRF_ENABLE_CUDA=ON
+CPPWRF 1.3.0 makes WRF real\*4's arithmetic the default of the GPU FP32 builds. `-DCPPWRF_ENABLE_CUDA=ON
 -DCPPWRF_DOUBLE=OFF` now builds the FP32 identity build: bit-identical to the CPU FP32 build and to stock WRF v4.8.0
-real*4 on the configurations of [FP32_IDENTITY.md](FP32_IDENTITY.md). The fast FP32 build stays available with
+real\*4 on the configurations of [FP32_IDENTITY.md](FP32_IDENTITY.md). The fast FP32 build stays available with
 `-DCPPWRF_CUDA_FP32_IDENTITY=OFF`. The results of every verified configuration are unchanged: CPU FP64 and CUDA FP64
-reproduce WRF v4.8.0 real*8 bit for bit, CPU FP32 and the CUDA FP32 identity build reproduce WRF v4.8.0 real*4. It
+reproduce WRF v4.8.0 real\*8 bit for bit, CPU FP32 and the CUDA FP32 identity build reproduce WRF v4.8.0 real\*4. It
 covers 12 commits (not counting merges) from `v1.2.3` to the 1.3.0 release commit. The 1.2.3 notes follow below.
 
 ## Changed
 
-- **GPU FP32 = WRF real*4 by default:** CPPWRF_CUDA_FP32_IDENTITY and CPPWRF_HIP_FP32_IDENTITY default to ON (no
+- **GPU FP32 = WRF real\*4 by default:** CPPWRF_CUDA_FP32_IDENTITY and CPPWRF_HIP_FP32_IDENTITY default to ON (no
   effect on FP64 and CPU builds). The default `gpu-fp32` build now uses identity mode; the fast
   build (FMA contraction and CUDA's math library) is `-DCPPWRF_CUDA_FP32_IDENTITY=OFF`. In the v1.3.0 paper benchmark
   (`9f9bb77`), the identity build takes 2.1 to 18.0 % longer in steady stepping than the fast build (identity time /
@@ -565,9 +575,9 @@ covers 12 commits (not counting merges) from `v1.2.3` to the 1.3.0 release commi
 | GPU: Colab G4 at 318159a (NVIDIA RTX PRO 6000 Blackwell Server Edition, sm_120, CUDA 13.0), 2026-11-22 | CUDA FP64 423 / 423, FAIL 0, SKIP 0; CUDA FP32 identity 44 / 44 at tolerance 0; fast CUDA FP32 44 / 44 within the measured tolerances; device glibc math proof identical; ctest: FP64 35 passed, 6 skipped (reference data not on the runtime), 1 failed (docs_options_current, fixed in c0de113); FP32 36 passed, 6 skipped (reference data not on the runtime), 1 failed (docs_options_current, fixed in c0de113) |
 | HIP compile on Colab (ROCm 6.4.1, no AMD GPU) | FP64 (gfx90a), fast FP32 and FP32 identity (gfx942) build to the end |
 
-The FP64 comparisons against WRF real*8 used tolerance 0, including `ideal_grav2d_x` for the Straka density current.
-The CPU FP32 comparisons against WRF real*4 also used tolerance 0. The FP64 suite totals include the legacy
-`straka_wrf` and `straka_wrf_cuda` RMS checks against WRF real*4 at 1e-4 K.
+The FP64 comparisons against WRF real\*8 used tolerance 0, including `ideal_grav2d_x` for the Straka density current.
+The CPU FP32 comparisons against WRF real\*4 also used tolerance 0. The FP64 suite totals include the legacy
+`straka_wrf` and `straka_wrf_cuda` RMS checks against WRF real\*4 at 1e-4 K.
 
 The G4 run's commit 318159a predates the change of the default. For the binaries it tested the change is none: CMake
 at 318159a and at 5c1a7de gives the same compile flags for CUDA FP64, for the fast FP32 build (old default, new
@@ -584,8 +594,8 @@ As 1.2.3 ([STATUS.md](STATUS.md)). The HIP build path compiles but is unverified
 # CPPWRF 1.2.3 release notes
 
 CPPWRF 1.2.3 widens the verified set and fixes restarts and translator details outside it. The results of every
-verified configuration are unchanged: CPU FP64 and CUDA FP64 reproduce WRF v4.8.0 real*8 bit for bit, CPU FP32 and
-the CUDA FP32 identity build reproduce WRF v4.8.0 real*4 on the configurations of [FP32_IDENTITY.md](FP32_IDENTITY.md). It covers
+verified configuration are unchanged: CPU FP64 and CUDA FP64 reproduce WRF v4.8.0 real\*8 bit for bit, CPU FP32 and
+the CUDA FP32 identity build reproduce WRF v4.8.0 real\*4 on the configurations of [FP32_IDENTITY.md](FP32_IDENTITY.md). It covers
 19 commits (not counting merges) from `v1.2.2` to the 1.2.3 release commit. The 1.2.2 notes follow below.
 
 ## Added
@@ -627,7 +637,7 @@ How the counts relate (`tests/verify/wrf_suite.py --list`): the suite defines 11
 FP64, 43 CUDA FP32, 44 `cpu_sp` and 44 `cuda_sp_id`, 171 more than 1.2.2. The CI's 527 checks are the 464 CPU FP64
 cases that are not `--slow`, 18 restart checks, the legacy `straka_wrf` RMS check and the 44 `cpu_sp` cases; the G4's
 423 CUDA FP64 checks are the 404 cases, 18 restart checks and the legacy `straka_wrf_cuda` RMS check. The legacy
-checks used 1e-4 K against WRF real*4. The FP64 cases against WRF real*8 and the `cpu_sp` cases used tolerance 0.
+checks used 1e-4 K against WRF real\*4. The FP64 cases against WRF real\*8 and the `cpu_sp` cases used tolerance 0.
 
 The commits after c29a32d change tests, documentation and version strings only.
 
@@ -638,7 +648,7 @@ As 1.2.2 ([STATUS.md](STATUS.md)). The HIP build path is unverified (see [HIP.md
 # CPPWRF 1.2.2 release notes
 
 CPPWRF 1.2.2 is a fix release of 1.2.1. The results of every verified configuration are unchanged: CPU FP64 and CUDA
-FP64 reproduce WRF v4.8.0 real*8 bit for bit, CPU FP32 and the CUDA FP32 identity build reproduce WRF v4.8.0 real*4
+FP64 reproduce WRF v4.8.0 real\*8 bit for bit, CPU FP32 and the CUDA FP32 identity build reproduce WRF v4.8.0 real\*4
 on the configurations of [FP32_IDENTITY.md](FP32_IDENTITY.md). What changes are columns, grids, restarts and options outside the
 verified set where CPPWRF read outside its arrays, accepted what WRF refuses or continued a run differently from
 WRF, and the verified set itself: 18 more WRF references with 54 cases. It covers 18 commits (not
@@ -658,7 +668,7 @@ counting merges) from `v1.2.1` (bd0f7d5) to the 1.2.2 release commit. The 1.2.1 
   uninterrupted run also in the alarms and attributes of the WRF files, and a resumed run with another restart,
   history or auxhist3 interval follows WRF's rules; runs resumed from wrfrst files take STEPRA / STEPBL / STEPCU /
   STEPFG and the phy_init fields from their own options as wrf.exe does; the adaptive time step resumed from a
-  real*4 wrfrst file starts at the second of the file's Times, not 1 s early.
+  real\*4 wrfrst file starts at the second of the file's Times, not 1 s early.
 - **Options as WRF:** `sst_update` without an interval, WUDAPT LCZ without URBPARM_LCZ.TBL, unknown `physics_suite`
   values (with WRF's TRIM), iofields lines split as WRF's get_fieldstr, `time_step = 0` with the adaptive time step,
   the WRF ideal cases' start date from the namelist.
@@ -700,7 +710,7 @@ How the counts relate (`tests/verify/wrf_suite.py --list`): the suite defines 98
 FP64, 43 CUDA FP32, 44 `cpu_sp` and 44 `cuda_sp_id`, 54 more than 1.2.1 (the coverage wave). The CI's 423 checks are the 360 CPU FP64 cases that are not `--slow`, 18
 restart checks, the legacy `straka_wrf` RMS check and the 44 `cpu_sp` cases; the G4's 356 CUDA FP64 checks are the
 337 cases, 18 restart checks and the legacy `straka_wrf_cuda` RMS check. The legacy checks used 1e-4 K against WRF
-real*4. The FP64 cases against WRF real*8 and the `cpu_sp` cases used tolerance 0.
+real\*4. The FP64 cases against WRF real\*8 and the `cpu_sp` cases used tolerance 0.
 
 The commits after fbbcf57 change documentation and version strings only.
 
@@ -711,7 +721,7 @@ As 1.2.1 ([STATUS.md](STATUS.md)).
 # CPPWRF 1.2.1 release notes
 
 CPPWRF 1.2.1 is a fix release of 1.2.0. The results of every verified configuration are unchanged: CPU FP64 and CUDA
-FP64 reproduce WRF v4.8.0 real*8 bit for bit, CPU FP32 and the CUDA FP32 identity build reproduce WRF v4.8.0 real*4
+FP64 reproduce WRF v4.8.0 real\*8 bit for bit, CPU FP32 and the CUDA FP32 identity build reproduce WRF v4.8.0 real\*4
 on the configurations of [FP32_IDENTITY.md](FP32_IDENTITY.md). What changes are runs outside the verified set that differed from
 WRF without a word: tiled runs with the cumulus diagnostics, runs resumed from CPPWRF's own restart files, a resumed
 two-way nest, and a few options CPPWRF accepted where WRF stops or does something else. It also makes several MPI
@@ -759,8 +769,8 @@ How the counts relate (`tests/verify/wrf_suite.py --list` at 4a57df7): the suite
 (154 of them `--slow`), 319 CUDA FP64, 43 CUDA FP32, 44 `cpu_sp` and 44 `cuda_sp_id`, one more CPU FP64 case than
 1.2.0 (`real_a05g_r8_fp64_cpu_1h_t2x2`). The CI's 387 checks are the other 324 CPU FP64 cases, 18 restart checks,
 the legacy `straka_wrf` RMS check and the 44 `cpu_sp` cases; the G4's 338 CUDA FP64 checks are the 319 cases, 18
-restart checks and the legacy `straka_wrf_cuda` RMS check. The legacy checks used 1e-4 K against WRF real*4. The
-FP64 cases against WRF real*8 and the `cpu_sp` cases used tolerance 0.
+restart checks and the legacy `straka_wrf_cuda` RMS check. The legacy checks used 1e-4 K against WRF real\*4. The
+FP64 cases against WRF real\*8 and the `cpu_sp` cases used tolerance 0.
 
 The commits after 4a57df7 change documentation and version strings only.
 
@@ -773,15 +783,15 @@ restart files with nests, the adaptive time step or `tmn_update`, all refused wi
 # CPPWRF 1.2.0 release notes
 
 CPPWRF 1.2.0 is a C++20 / CUDA port of WRF-ARW v4.8.0. As before, the CPU FP64 and CUDA FP64 builds reproduce WRF
-v4.8.0 real*8 bit for bit in every verified configuration, and their results are unchanged from 1.1.1. New in this
-release: the FP32 build is bit-identical to WRF v4.8.0 real*4 on 24 configurations, on the CPU and, with an opt-in
+v4.8.0 real\*8 bit for bit in every verified configuration, and their results are unchanged from 1.1.1. New in this
+release: the FP32 build is bit-identical to WRF v4.8.0 real\*4 on 24 configurations, on the CPU and, with an opt-in
 CUDA build, on the GPU, and its result no longer depends on the host's libm. It covers 31 commits (not counting
 merges) from `v1.1.1` (7629981) to `main` 0bc4652. The 1.1.1 notes follow below.
 
 ## Highlights
 
-- **FP32 bit-identical to WRF real*4.** The CPU FP32 build (`-DCPPWRF_ENABLE_CUDA=OFF -DCPPWRF_DOUBLE=OFF`) gives the output of stock WRF
-  v4.8.0 real*4 (gfortran, WRF's default real*4 build), every history variable and every bit, on 24 configurations:
+- **FP32 bit-identical to WRF real\*4.** The CPU FP32 build (`-DCPPWRF_ENABLE_CUDA=OFF -DCPPWRF_DOUBLE=OFF`) gives the output of stock WRF
+  v4.8.0 real\*4 (gfortran, WRF's default real\*4 build), every history variable and every bit, on 24 configurations:
   P1, P2, P3, P4, P9, Noah-MP (NMP1), Thompson (P6), MYNN, the aerosol-aware Thompson (C01), WDM6, WDM5, Morrison
   with hail and with graupel (MORR, MORG), the gravity wave drag (G2), the one-way nest N1, the two-way nest N3,
   monotonic advection on N3 (MON3), Kessler, ACM2 + Pleim-Xiu, QNSE, Tiedtke, New Tiedtke, the Dudhia shortwave and
@@ -794,13 +804,13 @@ merges) from `v1.1.1` (7629981) to `main` 0bc4652. The 1.1.1 notes follow below.
   tolerances ([FP32_ACCURACY.md](FP32_ACCURACY.md)).
 - **FP32 independent of the host's libm:** the FP32 executables define glibc 2.41's float functions themselves
   (src/core/glibc_mathf_host.cpp), each proven equal to glibc 2.41's libm on every float input. Binaries built on
-  Ubuntu 24.04 (glibc 2.39) reproduce the WRF real*4 references, which were made against Debian 13's glibc 2.41.
+  Ubuntu 24.04 (glibc 2.39) reproduce the WRF real\*4 references, which were made against Debian 13's glibc 2.41.
 - **GPU performance work with the same results:** fewer kernels and less memory traffic in the RK3 step, the vertical
   solve, the nest feedback, Noah, RRTMG LW and the surface driver (Changed). FP64 output is bit-identical to before.
 
 ## Added
 
-- **CPU FP32 identity with WRF v4.8.0 real*4.** The FP32 build rounds where WRF real*4 rounds: start_em's base state,
+- **CPU FP32 identity with WRF v4.8.0 real\*4.** The FP32 build rounds where WRF real\*4 rounds: start_em's base state,
   the lateral boundary coefficients, Noah's initialisation, history T, the initialisation constants of WSM6,
   Thompson, WDM5 / WDM6 and Morrison, the MYNN surface layer's tables, moist_physics_prep_em's R_v/R_d, the nest start
   (blend_terrain, adjust_tempqv, press_adj) and the feedback (copy_fcn's average, sm121, smdsm). gfortran's vectorised
@@ -808,16 +818,16 @@ merges) from `v1.1.1` (7629981) to `main` 0bc4652. The 1.1.1 notes follow below.
   by lane (src/core/libmvec_f4.hpp) and calls them for the same loop iterations.
 - **Suite backend `cpu_sp`** (`tests/verify/wrf_suite.py --cpu-sp BIN`): 44 cases, the 24 configurations above at
   1 h and 20 of them also over 3 minutes with history every step (every minute on the nests of N3 and MON3),
-  compared with WRF real*4 history files at tolerance 0. New data tars fp32id_data.tar, fp32id2_data.tar,
-  fp32id3_data.tar and fp32id4_data.tar hold the new WRF real*4 references; the 1 h references of P1, P2, P3, P9 and
-  NMP1 are earlier real*4 runs in suite_data.tar.
+  compared with WRF real\*4 history files at tolerance 0. New data tars fp32id_data.tar, fp32id2_data.tar,
+  fp32id3_data.tar and fp32id4_data.tar hold the new WRF real\*4 references; the 1 h references of P1, P2, P3, P9 and
+  NMP1 are earlier real\*4 runs in suite_data.tar.
 - **CUDA FP32 identity build**, CMake option `CPPWRF_CUDA_FP32_IDENTITY` (default `OFF`; needs `CPPWRF_ENABLE_CUDA=ON`,
   `CPPWRF_DOUBLE=OFF` and `CPPWRF_CUDA_GLIBC_MATH=ON`): `--fmad=false` in every kernel, glibc 2.41's scalar float
   functions on the device (from libm's FMA variants and from CORE-MATH's correctly rounded sources), glibc's double
   functions as in the CUDA FP64 build, libmvec's 4-lane float functions with the CPU build's lane rule, and
   `Reducer::sum` in the CPU build's order. It installs as the `gpu-fp32` flavour.
 - **Suite backend `cuda_sp_id`** (`--cuda-sp-id BIN`): the 44 `cpu_sp` cases on the GPU (`..._cuda_id...`) against
-  the same WRF real*4 references at tolerance 0.
+  the same WRF real\*4 references at tolerance 0.
 - **Proofs of the math ports:** tools/glibc_mathf_proof.cpp (each port against glibc 2.41's libm on every float input,
   2^32 pairs plus special values for powf and atan2f), tools/glibc_mathf_proof_cuda.cu (the device against the host),
   test_libmvec_f4 and test_glibc_mathf in ctest; the ctest `fp32_host_libm` checks that the FP32 `cppwrf` imports none
@@ -838,14 +848,14 @@ merges) from `v1.1.1` (7629981) to `main` 0bc4652. The 1.1.1 notes follow below.
   3 -> 2 s); the gains showed on the smaller RTX 2060. A change of NSSL's kernel launch in the same work made NSSL
   3 to 8 times slower on the G4 (P4N18 1 h: 47 -> 135 s FP64, 19 -> 165 s FP32) and was reverted: NSSL keeps 1.1's
   launch. No new benchmark was run; the numbers of [PERF.md](PERF.md) and README.md are those of 1.1.
-- **FP32 results:** the FP32 builds now round as WRF real*4 does in the places listed under Added, so their output
+- **FP32 results:** the FP32 builds now round as WRF real\*4 does in the places listed under Added, so their output
   differs from 1.1.1's. The fast CUDA FP32 build shares these code paths; its suite tolerances are unchanged. The
   FP64 builds are unchanged.
 
 ## Fixed
 
 - **FP32 results depended on the host's libm.** glibc 2.40 and 2.41 replaced several float functions with CORE-MATH's
-  correctly rounded ones; an FP32 build on Ubuntu 24.04 (glibc 2.39) differed from WRF real*4 from t = 0. The FP32
+  correctly rounded ones; an FP32 build on Ubuntu 24.04 (glibc 2.39) differed from WRF real\*4 from t = 0. The FP32
   executables (`cppwrf`, `cppwrf_real`; the CPU build and the host code of the CUDA builds) now define glibc 2.41's
   expf, logf, powf, sinf, cosf, sincosf, tanf, atanf, atan2f, asinf, acosf, sinhf, tanhf, log10f, erff and tgammaf
   themselves. On a Colab G4 (Ubuntu-built binaries: gcc 13.3, glibc 2.39) the FP32 cases failed before this change
@@ -869,8 +879,8 @@ How the suite counts relate (`tests/verify/wrf_suite.py --list` at 0bc4652): the
 FP64, 319 CUDA FP64, 43 CUDA FP32, 44 CPU FP32 (`cpu_sp`) and 44 CUDA FP32 identity (`cuda_sp_id`), and 18 restart
 configurations, each with a CPU and a CUDA FP64 check. The CI's 342 CPU FP64 checks are, as in 1.1, the 323 CPU FP64
 cases outside `--slow`, the 18 CPU restart checks and the legacy `straka_wrf` RMS check; the 154 slow CPU cases run on
-request. The legacy checks used 1e-4 K against WRF real*4. The FP64 cases against WRF v4.8.0 real*8 and the `cpu_sp`
-cases against WRF v4.8.0 real*4 used tolerance 0. The `cuda_sp_id` cases also all passed on an RTX 2060 (sm_75)
+request. The legacy checks used 1e-4 K against WRF real\*4. The FP64 cases against WRF v4.8.0 real\*8 and the `cpu_sp`
+cases against WRF v4.8.0 real\*4 used tolerance 0. The `cuda_sp_id` cases also all passed on an RTX 2060 (sm_75)
 during development ([FP32_IDENTITY.md](FP32_IDENTITY.md)).
 
 ## Known limitations
@@ -881,8 +891,8 @@ during development ([FP32_IDENTITY.md](FP32_IDENTITY.md)).
 - **The fast CUDA FP32 build** (the default) is not bit-identical to anything: FMA contraction and CUDA's math
   library. It is checked against WRF with measured tolerances ([FP32_ACCURACY.md](FP32_ACCURACY.md)).
 - **On the identity build's device** hypotf is CUDA's (no FP32 code calls it).
-- **FP32 identity needs a WRF real*4 reference:** only the configurations of [FP32_IDENTITY.md](FP32_IDENTITY.md) are checked bit for
-  bit. Other configurations are checked against WRF real*8 with tolerances, or not at all in FP32.
+- **FP32 identity needs a WRF real\*4 reference:** only the configurations of [FP32_IDENTITY.md](FP32_IDENTITY.md) are checked bit for
+  bit. Other configurations are checked against WRF real\*8 with tolerances, or not at all in FP32.
 - **Not covered by FP32 identity:** moving nests, more than two domains, vertical refinement, restarts, and the
   options listed in [FP32_IDENTITY.md](FP32_IDENTITY.md), "What is not identical yet".
 - **The WRF reference compiler:** the references are gfortran builds of WRF; WRF built with other compilers (or with
@@ -917,7 +927,7 @@ output as 1.1.0 for every namelist 1.1.0 runs.
   input has neither TSK nor TAVGSFC, as in WRF.
 - **`cppwrf_real`: surface pressure from PMSL** (sfcprs) when the met_em files have no PSFC or no SOILHGT, with WRF's
   850 / 700 / 500 hPa lapse rates, its fallback without those levels, and the TAVGSFC variant.
-- Both are compared with WRF v4.8.0 real.exe (real*8) at tolerance 0 in eight new runs of ctest `real_vs_wrf_runs`
+- Both are compared with WRF v4.8.0 real.exe (real\*8) at tolerance 0 in eight new runs of ctest `real_vs_wrf_runs`
   (wrfinput and wrfbdy identical): V111TAV, V111TAVT (`use_tavg_for_tsk`), V111TS2P (`sfcp_to_sfcp`), V111TSLAB (the
   slab), V111TNL (`ISLAKE = -1`), V111PMS (no PSFC), V111PMT (no PSFC, with TAVGSFC), V111NSH (no SOILHGT).
 
@@ -939,7 +949,7 @@ tolerance 0. The CUDA code is unchanged from 1.1.0 (its G4 proof holds).
 # CPPWRF 1.1.0 release notes
 
 CPPWRF 1.1.0 is a C++20 / CUDA port of WRF-ARW v4.8.0. As in 1.0.0, the CPU FP64 and CUDA FP64 builds reproduce
-WRF v4.8.0 real*8 bit for bit in every verified configuration. This release adds microphysics, cumulus, PBL,
+WRF v4.8.0 real\*8 bit for bit in every verified configuration. This release adds microphysics, cumulus, PBL,
 land-surface, urban and advection options, domain decomposition with MPI ranks, drop-in replacements for `wrf.exe`
 and `real.exe`, Noah-MP option values and terrain options, `cppwrf_real` support for more met_em inputs, the fixes
 of a code audit against WRF v4.8.0, and single-precision RRTMG in CUDA FP32 builds. It covers 208 commits (not counting
@@ -947,7 +957,7 @@ merges) from `v1.0.0` (e849149) to `main` 78e46c2. The 1.0.0 notes follow below.
 
 ## Highlights
 
-- **New schemes, each compared with WRF v4.8.0 real*8 at tolerance 0 (CPU FP64 and CUDA FP64):** WSM3, WSM5, WDM5,
+- **New schemes, each compared with WRF v4.8.0 real\*8 at tolerance 0 (CPU FP64 and CUDA FP64):** WSM3, WSM5, WDM5,
   WDM6, NSSL 2-moment and P3 (one ice category) microphysics; Betts-Miller-Janjic, Grell-3D ensemble and multi-scale
   Kain-Fritsch cumulus; QNSE PBL and surface layer with the EDKF mass flux; BouLac PBL; RUC land surface model;
   single-layer urban canopy model; skin SST and deep soil temperature update; monotonic and WENO advection.
@@ -972,7 +982,7 @@ merges) from `v1.0.0` (e849149) to `main` 78e46c2. The 1.0.0 notes follow below.
 
 ## New physics and dynamics options
 
-Every option below is verified: its whole-model output equals WRF v4.8.0 real*8 at tolerance 0 in the named suite
+Every option below is verified: its whole-model output equals WRF v4.8.0 real\*8 at tolerance 0 in the named suite
 cases. `data/option_tiers.txt` has no rows at 78e46c2, so no option is below the verified tier.
 
 ### Microphysics (`&physics mp_physics`)
@@ -1015,7 +1025,7 @@ Still rejected: KF-CuP (10), Grell-Devenyi (93), old Kain-Fritsch (99).
 Noah-MP (`sf_surface_physics = 4`), option values new in 1.1: `dveg` 1-9, `opt_crs` 2, `opt_btr` 2 / 3,
 `opt_runsrf` / `opt_runsub` 1, 2, 4, 6 (VIC), 7 (Xinanjiang), `opt_sfc` 2, `opt_frz` 2, `opt_inf` 2, `opt_rad` 1 / 2,
 `opt_alb` 1, `opt_snf` 2-5, `opt_tbot` 1, `opt_stc` 2 / 3, `opt_gla` 2, `opt_rsf` 2-4, `opt_tksno` 2-5,
-`opt_compact` 1, `opt_scf` 2, `opt_wetland` 1 (Zhang 2022), `soiltstep` (suite cases N*, X4*, V*, NMP1, V3).
+`opt_compact` 1, `opt_scf` 2, `opt_wetland` 1 (Zhang 2022), `soiltstep` (suite cases N\*, X4\*, V\*, NMP1, V3).
 `opt_runsrf` / `opt_runsub` 5 and 8, `opt_infdv`, `opt_alb` 3, `opt_soil` 2-4, crops, irrigation, tile drainage,
 `opt_wetland` 2 and `dveg` 10 stay errors.
 
@@ -1045,13 +1055,13 @@ Pleim-Xiu, CLM and SSiB land surface models.
 ## Performance
 
 - **RRTMG in single precision (CUDA FP32 only).** RRTMG's real kind `rb` (WRF's kind_rb, src/phys/ra_rrtmg_common/
-  parkind.hpp) is `float` in CUDA FP32 builds, as in WRF real*4, and `double` in CUDA FP64 and every
+  parkind.hpp) is `float` in CUDA FP32 builds, as in WRF real\*4, and `double` in CUDA FP64 and every
   CPU build. CUDA FP64 output is unchanged (tolerance 0), and CPU FP32 output was byte-identical at that change.
-  GPU FP32 output bytes change. Its distance from WRF real*8 stays at WRF real*4's level (P4 72 h, N3 24 h). GPU
+  GPU FP32 output bytes change. Its distance from WRF real\*8 stays at WRF real\*4's level (P4 72 h, N3 24 h). GPU
   FP32 on the Colab G4: P4 72 h 2.0x and N3 24 h 1.65x faster than the same build with RRTMG in double precision.
   The RRTM longwave stays in double.
 - **FP32 math in CUDA builds.** WSM6, the nest interpolation (SINT, boundary slabs) and the `vm` math functions
-  have float paths in CUDA FP32 builds. MYNN-EDMF's DOUBLE PRECISION locals stay double, as in WRF real*4. FP64
+  have float paths in CUDA FP32 builds. MYNN-EDMF's DOUBLE PRECISION locals stay double, as in WRF real\*4. FP64
   builds are unchanged. (A later change, under Fixes, makes CPU FP32 take the same single-precision paths.)
 - **GPU memory.** The column arrays of Tiedtke, New Tiedtke, Grell-Freitas-Li and GWDO (FP32 and FP64), and of
   Kain-Fritsch and MYJ (FP64), moved from the kernels' stack frames to a column work buffer. On an RTX PRO 6000,
@@ -1061,7 +1071,7 @@ Pleim-Xiu, CLM and SSiB land surface models.
 - `CPPWRF_DEVICE_MEMORY_MIB=N` sizes the work buffers as for a device with N MiB of memory.
 - **Benchmark.** No new benchmark was run for 1.1.0. The latest one is the rerun at c9c95c5 on the Colab G4
   (stepping time per simulated hour, before the RRTMG FP32 change): GPU FP32 is 5.1x to 10.3x faster than WRF
-  real*4 at its best MPI layout, and GPU FP64 is 3.1x to 6.0x faster than WRF real*8 ([PERF.md](PERF.md)). A new
+  real\*4 at its best MPI layout, and GPU FP64 is 3.1x to 6.0x faster than WRF real\*8 ([PERF.md](PERF.md)). A new
   benchmark will come with a later release.
 
 ## Verification
@@ -1089,7 +1099,7 @@ FP64 and 43 CUDA FP32, and 18 restart configurations, each with a CPU and a CUDA
 - CUDA FP32: the 44 runs are the 43 `cuda` cases and `restart_p1_fp32_cuda`.
 - v1.0.0 had 242 cases (153 CPU FP64, 71 CUDA FP64, 18 CUDA FP32; 8 slow) and 17 restart configurations.
 
-The FP64 cases against WRF v4.8.0 real*8 used tolerance 0. The legacy RMS checks used 1e-4 K against WRF real*4.
+The FP64 cases against WRF v4.8.0 real\*8 used tolerance 0. The legacy RMS checks used 1e-4 K against WRF real\*4.
 
 fb158f3 and 78e46c2 have the same model code: 78e46c2 only adds the CPU case N3M and changes two FP32 tolerances.
 In the G4 run, ACM7's W (relative L2 3.02e-2) was just above its earlier tolerance of 3e-2, and Q4's U and QV had
@@ -1108,7 +1118,7 @@ in one process, `configure -r8`, and WRF-4.8.0-r8d8 (`-fdefault-real-8 -fdefault
 DOUBLE PRECISION variables (Thompson, MYNN, radar reflectivity, New Tiedtke, Grell-Freitas, WENO advection, NSSL, P3).
 
 New suite coverage since 1.0.0:
-- Every new scheme above has CPU FP64 and CUDA FP64 cases against WRF real*8, most with a run restarted at 30 min.
+- Every new scheme above has CPU FP64 and CUDA FP64 cases against WRF real\*8, most with a run restarted at 30 min.
   Each scheme's column or patch driver is bit-identical to WRF's compiled routine: tests/phys/mp_wsm35, mp_wdm,
   mp_nssl, mp_p3, cu_bmj, cu_g3, cu_mskf, bl_qnse, bl_mfshconv, bl_boulac, lsm_ruc, sf_urban, and tests/dyn/advection.
 - Coverage cases for option values that had no case before: `cldovrlp` 1, 3, 4 (`idcor` 1), 5; `icloud` 0;
@@ -1116,7 +1126,7 @@ New suite coverage since 1.0.0:
   `bl_mynn_cloudpdf` -1 / -2.
 - Nests: N3F1 (land use of d02 differing at the fed-back points) and N3M (MYNN on the two-way nest with `km_opt`
   4 / 2). N3M's first WRF reference came from the stock `-r8` build, which computes MYNN's DOUBLE PRECISION locals in
-  real*16; like every MYNN case it now uses WRF-4.8.0-r8d8 (`-fdefault-real-8 -fdefault-double-8`) and is
+  real\*16; like every MYNN case it now uses WRF-4.8.0-r8d8 (`-fdefault-real-8 -fdefault-double-8`) and is
   bit-identical.
 - WRF's clock: P4D16 (30 h, dt 16 s) and N3D50 (nest step 50/3 s). Restart alarm: RSA and its resumed runs.
 - Order and initialisation checks: reversed and i-outer serial launch order, and a pattern-initialised,
@@ -1153,7 +1163,7 @@ From the code review (every finding verified against WRF v4.8.0's source and run
   stream contents (`iofields` files, auxiliary streams) follow WRF's output for the checked namelists.
 - **Nests:** the parent's physics initialisation after the first feedback, scalars paired by name in the force and
   feedback steps, and refusal of per-domain physics WRF does not run.
-- **FP32 builds follow WRF real*4 more closely:** the RRTMG tables as real*4 builds them, Thompson's double tables
+- **FP32 builds follow WRF real\*4 more closely:** the RRTMG tables as real\*4 builds them, Thompson's double tables
   and process rates, MSKF's momentum transport, P3's double temporaries, julian from the double day of year, and
   WRF's single-precision constants (small step, sfclayrev, NSSL, Noah-MP, RRTMG SW heating). CPU FP32 now uses the
   same single-precision paths as CUDA FP32. FP64 output is unchanged.
@@ -1225,12 +1235,12 @@ Other fixes:
   SECURITY and Code of Conduct, plus issue and pull request templates.
 - FP32 accuracy study: tools/verify/fp32_accuracy.py and tools/bench/colab_fp32.sh. The first-hour FP32 outliers
   (ACM7, MORR, SKV) trace back to Kain-Fritsch decisions that are ties at the last bit, not to a port defect
-  ([FP32_ACCURACY.md](FP32_ACCURACY.md)). The study (2026-11-09 to 11-15) predates the RRTMG FP32 change and the FP32 real*4
+  ([FP32_ACCURACY.md](FP32_ACCURACY.md)). The study (2026-11-09 to 11-15) predates the RRTMG FP32 change and the FP32 real\*4
   fixes of this release; its 1.1.0 section gives the suite's FP32 values before and after those fixes.
 
 ## Outlook
 
-The goal of the next release is GPU FP32 output bit-identical to WRF real*4, as FP64 already is to WRF real*8. A
+The goal of the next release is GPU FP32 output bit-identical to WRF real\*4, as FP64 already is to WRF real\*8. A
 new performance benchmark will come with a later release.
 
 ## Requirements
@@ -1250,7 +1260,7 @@ for the third-party and WRF trademark notices.
 # CPPWRF 1.0.0 release notes
 
 CPPWRF 1.0.0 is a C++20 / CUDA port of the WRF-ARW model v4.8.0. It reads WRF's inputs and writes WRF's output
-files, and its CPU FP64 and GPU FP64 builds give WRF v4.8.0 real*8's results bit for bit in every verified
+files, and its CPU FP64 and GPU FP64 builds give WRF v4.8.0 real\*8's results bit for bit in every verified
 configuration. CHANGELOG.md lists the contents; [USER_GUIDE.md](USER_GUIDE.md) explains the use; [STATUS.md](STATUS.md) lists every
 verified case.
 
@@ -1264,7 +1274,7 @@ tolerance 0 (NaN equals only NaN, -0 differs from +0).
 |---|---|
 | Model runs against WRF (`tests/verify/wrf_suite.py`) | 242 cases: 153 CPU FP64 and 71 GPU FP64 cases at tolerance 0, 18 GPU FP32 cases by relative L2; 8 of them are the 24 h and 72 h runs of `--slow` |
 | Restarts | a run restarted from its own restart files equals the uninterrupted run: 17 CPU and 17 GPU FP64 configurations, also one FP32 |
-| Straka | legacy `straka_wrf` and `straka_wrf_cuda` density-current RMS checks against WRF real*4 at 1e-4 K |
+| Straka | legacy `straka_wrf` and `straka_wrf_cuda` density-current RMS checks against WRF real\*4 at 1e-4 K |
 | WRF output files | the wrfout and wrfrst files of the CPU FP64 runs equal WRF's in values, variables, dimensions, attributes and global attributes (66 runs), also when resumed from WRF's wrfrst files; the wrfout files of WRF's ideal cases (14 runs) |
 | GPU FP64 | the 71 GPU FP64 cases and 17 GPU restart checks (88 runs) at tolerance 0 on NVIDIA RTX PRO 6000 Blackwell (sm_120); earlier subsets also on L4 (sm_89) and A100 (sm_80) |
 | Schemes against WRF's own objects | the differential tests (`ctest -L diff`) link each scheme's driver to the objects of the WRF build that made the references: Kessler, WSM6, Thompson, YSU, MYJ, MYNN, the surface layers, Noah, Noah-MP, Kain-Fritsch, diffusion, nest numerics, the physics driver, Grell-Freitas and New Tiedtke column replays |
@@ -1286,15 +1296,15 @@ Google Colab G4 runtime, where the example's GPU FP64 output equalled the CPU FP
 
 - CPU FP64 builds with the flags the CMake files set (no FMA contraction, no fast-math; [USER_GUIDE.md](USER_GUIDE.md),
   "Required Flags and Determinism"). Any x86-64 CPU with SSE4.1, FMA and AVX2.
-- The comparison is with WRF real*8 (`configure -r8`; `-r8 -fdefault-double-8` for Thompson, MYNN and radar
+- The comparison is with WRF real\*8 (`configure -r8`; `-r8 -fdefault-double-8` for Thompson, MYNN and radar
   reflectivity, whose DOUBLE PRECISION variables are 16-byte with `-r8` alone) built with gfortran 14.2 and glibc
   2.41 and run in one process. WRF's own result changes with its MPI process layout, its compiler version
   (another gfortran vectorises other loops) and `-march` (FMA contraction).
 - GPU FP64 builds with `--fmad=false` and `CPPWRF_CUDA_GLIBC_MATH` (the CMake defaults).
-- The v1.0.0 CUDA FP32 build uses CUDA math and FMA contraction. [FP32_ACCURACY.md](FP32_ACCURACY.md) compares its difference from WRF real*8 with stock
-  WRF real*4's (the usual production build), R = FP32's / real*4's, over eleven domains at 1 h (and 24 h / 72 h):
+- The v1.0.0 CUDA FP32 build uses CUDA math and FMA contraction. [FP32_ACCURACY.md](FP32_ACCURACY.md) compares its difference from WRF real\*8 with stock
+  WRF real\*4's (the usual production build), R = FP32's / real\*4's, over eleven domains at 1 h (and 24 h / 72 h):
   in the KF / WSM6 / Thompson / MYJ, nest, dry TKE and large-domain cases R is 0.4 to 1.1 for the state and surface
-  fields (as close as WRF real*4 or closer); with ACM2 + Pleim-Xiu, Morrison and the skin SST single runs reach up to
+  fields (as close as WRF real\*4 or closer); with ACM2 + Pleim-Xiu, Morrison and the skin SST single runs reach up to
   2 at 1 h (2.3 for QVAPOR in ACM7) and higher for sparse hydrometeors. These were traced to Kain-Fritsch decisions
   that are ties at the last bit, not to a port defect: other builds of the same code give 1.1 to 2.0, and from 6 h on
   R is 0.8 to 1.1 there too.
@@ -1304,7 +1314,7 @@ Google Colab G4 runtime, where the example's GPU FP64 output equalled the CPU FP
 On one Google Colab G4 runtime (AMD EPYC 9B45 with 48 hardware threads, NVIDIA RTX PRO 6000 Blackwell), stepping
 time per simulated hour against WRF v4.8.0 at its fastest MPI layout on the same machine ([PERF.md](PERF.md)):
 
-| Case | WRF real*4 | WRF real*8 | CPPWRF GPU FP32 | CPPWRF GPU FP64 |
+| Case | WRF real\*4 | WRF real\*8 | CPPWRF GPU FP32 | CPPWRF GPU FP64 |
 |---|---|---|---|---|
 | P4: 119 x 89 x 44, 15 km, full physics, radt 1 min | 7.84 s | 9.72 s | 1.66 s | 2.78 s |
 | N3: P4 with a two-way 5 km nest | 23.8 s | 34.0 s | 5.25 s | 10.4 s |
