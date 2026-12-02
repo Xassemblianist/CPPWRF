@@ -66,7 +66,7 @@ Registry (RUBLTEN ... RQIBLTEN, PBLH, EXCH_H, TKE_PBL, EL_PBL): nothing PBL-spec
 and the packaged fields (TKE_PBL / EL_PBL of MYJ, QNSE, BouLac) exist on the PBL domains only. Translator and model
 refuse: a nest value other than domain 1's or 0; 0 under MYNN / EEPS (wrf.exe stops: packaged scalars); 0 with
 MYJSFC (sf_sfclay_physics 2, which reads TKE_PBL that WRF does not allocate without the MYJ / BouLac PBL); a moving
-nest with another value than domain 1's. Suite cases PLN3, PLK2N3 (two domains), PLT3, PLT3B (three domains) and
+nest with another value than domain 1's. Suite cases PLK2N3, PLN3 (two domains), PLT3, PLT3S, PLT3B (three domains) and
 their restarted variants (tests/verify/cases/64_pblles.py).
 
 ## Moving nests (prescribed moves)

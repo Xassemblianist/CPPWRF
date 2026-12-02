@@ -11,9 +11,11 @@ resumes across versions from WRF's wrfrst files.
 - bl_pbl_physics per domain: a nest's value is domain 1's or 0 (check_a_mundo), so a PBL parent runs LES nests
   without a PBL scheme as WRF's test/em_real/namelist.input.pbl-les (bl_pbl_physics = 1, 0, 0, diff_opt 2, km_opt 4,
   3, 3): the nest mixes vertically through diff_opt 2 with its own km_opt (3-D Smagorinsky or 1.5-order TKE). Suite
-  cases PLN3 / PLK2N3 (N3 with YSU on d01 and no PBL on d02, km_opt 3 / 2), PLT3 (three domains, 1, 0, 0) and PLT3B
-  (1, 1, 0), 3 parent steps, 1 h and restarted at 30 min, against WRF 4.8.0 -r8 (wrfref; data pblles_data.tar), CUDA
-  FP64 twins, PLN3 / PLK2N3 in FP32 against WRF real\*4. Refused (model and translator): another nest value than
+  cases PLK2N3 (N3 with YSU on d01 and no PBL on d02, km_opt 4, 2; 3 parent steps, 1 h, restarted at 30 min), PLN3
+  (km_opt 4, 3; 3 parent steps: WRF blows up later on the 5 km nest), PLT3 (three domains, 1, 0, 0, km_opt 4, 2, 2;
+  3 parent steps, 1 h, restarted at 30 min), PLT3S (km_opt 4, 3, 3, WRF's layout) and PLT3B (1, 1, 0, km_opt 4, 4,
+  3), 3 parent steps (WRF blows up later with km_opt 3 on these nests), against WRF 4.8.0 -r8 (wrfref; data
+  pblles_data.tar), CUDA FP64 twins, PLK2N3 and PLN3 in FP32 against WRF real\*4. Refused (model and translator): another nest value than
   domain 1's or 0, 0 under MYNN / EEPS (wrf.exe stops), 0 with MYJSFC (sf_sfclay_physics 2 reads TKE_PBL, which WRF
   does not allocate without the MYJ / BouLac PBL), an LES moving nest.
 
