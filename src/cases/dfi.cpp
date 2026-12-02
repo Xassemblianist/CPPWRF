@@ -358,7 +358,13 @@ void run_dfi(const io::Config& cfg, const io::Config& cfg_f, Model& mf) {
   if (o.nfilter < 0 || o.nfilter > 7)
     throw std::runtime_error("dfi.nfilter = " + std::to_string(o.nfilter) + " is not supported (0-7)");
   if (o.cutoff <= 0) throw std::runtime_error("dfi.cutoff_seconds must be > 0");
-  if (o.moist_adv_dfi_opt < 0 || o.moist_adv_dfi_opt > 4) throw std::runtime_error("dfi.moist_adv_dfi_opt: 0 .. 4");
+  // the backward integration's advection: WRF's plain odd-order fluxes with sign(1,time_step) (ported); its positive-
+  // definite, monotonic and WENO schemes turn on the time step's sign elsewhere too (not ported)
+  if (o.moist_adv_dfi_opt != 0)
+    throw std::runtime_error("dfi.moist_adv_dfi_opt other than 0 is not supported (the backward integration's "
+                             "positive-definite / monotonic / WENO transport is not ported)");
+  if (cfg.get_int("dyn.scalar_adv_opt", 1) >= 3 || cfg.get_int("dyn.momentum_adv_opt", 1) == 3)
+    throw std::runtime_error("dfi.opt with WENO advection (scalar_adv_opt 3 / 4, momentum_adv_opt 3) is not supported");
   if (cfg.get_int("dyn.km_opt", 1) == 2 || (o.opt == 1 && o.km_opt_dfi == 2))
     throw std::runtime_error("dfi.opt with km_opt = 2 (the prognostic TKE) is not supported");
   if (!cfg.get_string("tracers.names", "").empty())

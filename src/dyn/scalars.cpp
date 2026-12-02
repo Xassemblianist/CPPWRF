@@ -545,7 +545,10 @@ void ScalarTransport::update(State& s, Tendencies& t, const BaseState& b, const 
   Range3D zf{0, g.nx, 0, g.ny, 0, g.nz + 1};
   tile::clip(zf);
   const bool do_y = !g.two_d();
-  const real hup = p_.h_adv_order == 5 ? real(1) : real(0), vup = p_.v_adv_order == 3 ? real(1) : real(0);
+  // WRF's odd-order fluxes take sign(1,time_step) (module_advect_em.F): a negative dt_rk (the digital filter's
+  // backward integration) turns the upwind dissipation round
+  const real tsg = dt_rk < real(0) ? real(-1) : real(1);
+  const real hup = p_.h_adv_order == 5 ? tsg : real(0), vup = p_.v_adv_order == 3 ? tsg : real(0);
   // debug (CPPWRF_VM_DUMP): the qv advection tendency * msfty
   if (vmdump::on() && !qvf_ && !dbg_qvf_) dbg_qvf_ = std::make_unique<Field3>(g, Stagger::M, "dbg_qvf");
   Field3* fsink = qvf_ ? qvf_ : (vmdump::on() ? dbg_qvf_.get() : nullptr);

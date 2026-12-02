@@ -3011,11 +3011,11 @@ class TestWrfNamelistSemantics(unittest.TestCase):
         self.assertEqual(t.errors, [])
         self.assertEqual(sec["dfi"], {"opt": 3, "nfilter": 7, "cutoff_seconds": 3600,
                                       "bckstop": "2026-10-11_23:40:00", "fwdstop": "2026-10-12_00:20:00"})
-        t, sec = self.translate(base.replace("diff_opt = 0,", "diff_opt = 0, moist_adv_dfi_opt = 1,") +
-                                dfi(2, ", dfi_nfilter = 2, dfi_cutoff_seconds = 1800"))
+        t, sec = self.translate(base + dfi(2, ", dfi_nfilter = 2, dfi_cutoff_seconds = 1800"))
         self.assertEqual(t.errors, [])
-        self.assertEqual((sec["dfi"]["opt"], sec["dfi"]["nfilter"], sec["dfi"]["cutoff_seconds"],
-                          sec["dfi"]["moist_adv_dfi_opt"]), (2, 2, 1800, 1))
+        self.assertEqual((sec["dfi"]["opt"], sec["dfi"]["nfilter"], sec["dfi"]["cutoff_seconds"]), (2, 2, 1800))
+        t, _ = self.translate(base.replace("diff_opt = 0,", "diff_opt = 0, moist_adv_dfi_opt = 1,") + dfi(2))
+        self.assertTrue(any("moist_adv_dfi_opt = 1" in e for e in t.errors), t.errors)
         # DFL: its forecast's clock and output (half the forward window late) are not ported
         t, _ = self.translate(base + dfi(1))
         self.assertTrue(any("dfi_opt = 1 (DFL)" in e for e in t.errors), t.errors)

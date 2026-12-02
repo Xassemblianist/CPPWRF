@@ -1675,11 +1675,11 @@ class WrfTranslator:
             d["bckstop"] = stops["bckstop"].strftime("%Y-%m-%d_%H:%M:%S")
         d["fwdstop"] = stops["fwdstop"].strftime("%Y-%m-%d_%H:%M:%S")
         madv = self.get_opt("dynamics", "moist_adv_dfi_opt", 0)
-        if opt != 1:
-            if madv not in ADV_OPTS:
-                self.error(f"WRF moist_adv_dfi_opt = {madv} is not supported. {ADV_OPTS_TEXT}")
-            elif madv != 0:
-                d["moist_adv_dfi_opt"] = madv
+        if madv != 0:  # the backward integration's PD / monotonic / WENO transport with a negative time step
+            self.error(f"WRF moist_adv_dfi_opt = {madv} is not supported by CPPWRF (0 only).")
+        if self.get_opt("dynamics", "scalar_adv_opt", 1) >= 3 or self.get_opt("dynamics", "momentum_adv_opt", 1) == 3:
+            self.error(f"WRF dfi_opt = {opt} with WENO advection (scalar_adv_opt 3 / 4, momentum_adv_opt 3) is not "
+                       "supported by CPPWRF.")
         if opt == 1:
             # dfi_fwd_init sets km_opt / diff_opt to km_opt_dfi / diff_opt_dfi, which only dfi_bck_init saves the
             # namelist values in: with DFL the filtering and the forecast run with the namelist's km_opt_dfi /
