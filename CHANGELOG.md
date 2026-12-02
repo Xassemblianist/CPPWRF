@@ -16,6 +16,14 @@ resumes across versions from WRF's wrfrst files.
   restarted at 15 min, its wrfrst identical to WRF's) in CPU FP32 against WRF real*4 and in CPU FP64 against WRF -r8
   (wrfref flavors r4 / r8; data fp32nb_data.tar), each also a CUDA FP32 identity or CUDA FP64 case. FP64 results and
   every other configuration are unchanged (the FP64 build already ran WRF -r8's iterated double dt).
+- Restarts with the single-layer UCM (sf_urban_physics = 1, URBPARM.TBL) on one domain and on two-way nests: the UCM
+  state is in CPPWRF's restart files and read from WRF's wrfrst files, and a run resumed from a wrfrst file goes
+  through phy_init's urban_var_init with restart = .true. as wrf.exe (QC_URB2D = 0.01, SH / LH / G / RN_URB2D = 0,
+  UTYPE_URB2D and FRC_URB2D again), so it matches WRF's resumed run, not the uninterrupted one. Suite cases U4R and
+  UCN3R (restarted at 30 min, the wrfrst files identical to WRF's but FLXHUMVG_URB and FLXHUMT_URB, uninitialised locals in WRF)
+  in CPU FP64 and FP32 against WRF 4.8.0 r8 / r4 run in two parts (wrfref run.segment; data ucmrst_data.tar), and U4
+  resumed from CPPWRF's own restart file against the uninterrupted run; CUDA twins defined, not yet run. Restarts
+  with use_wudapt_lcz = 1 stay refused (model and translator).
 
 ### Fixed
 - A nest started from its own wrfinput file now blends and adjusts from the base state WRF's start_domain recomputes

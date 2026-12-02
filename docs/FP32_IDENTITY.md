@@ -75,6 +75,8 @@ references. See [STATUS.md](STATUS.md) for FP64 and [FP32_ACCURACY.md](FP32_ACCU
 | `real_lk1_fp32_cpu_1h_rst` | LK1 restarted at 30 min from its own wrfrst file | WRF real\*4 run_LK1_r4 (1 h, wrfrst at 30 min) | 7 frames x 241 variables, and the wrfrst file (667 variables) | identical |
 | `real_p4u_fp32_cpu` | U4: P4 with the single-layer UCM (sf_urban_physics 1, URBPARM.TBL) | WRF real\*4 run_U4_r4/steps | 4 frames x 219 variables | identical |
 | `real_p4u_fp32_cpu_1h` | U4 | WRF real\*4 run_U4_r4 (1 h) | 7 frames x 219 variables | identical |
+| `real_p4u_fp32_cpu_1h_nrst` | U4 restarted at 30 min from its own native restart file | WRF real\*4 run_U4_r4 (1 h) | 7 frames x 219 variables | identical |
+| `real_p4ur_fp32_cpu_1h` | U4R: U4 restarted at 30 min from its own wrfrst file | WRF real\*4 run_U4R_r4 (1 h, resumed from its wrfrst at 30 min) | 7 frames x 219 variables, and the wrfrst file at 30 min (but FLXHUMVG_URB / FLXHUMT_URB) | identical |
 | `real_lkn3_fp32_cpu` | LKN3: N3 with the lake model on both domains | WRF real\*4 run_LKN3_r4/steps (3 parent steps, history every parent step) | 8 frames x 438 variables | identical |
 | `real_lkn3_fp32_cpu_1h` | LKN3 | WRF real\*4 run_LKN3_r4 (1 h) | 14 frames x 438 variables | identical |
 | `real_lkn3r_fp32_cpu_1h` | LKN3R: LKN3 restarted at 30 min from its own wrfrst files | WRF real\*4 run_LKN3_r4 (1 h, wrfrst at 30 min) | 14 frames x 438 variables, and the wrfrst files at 30 min | identical |
@@ -82,6 +84,7 @@ references. See [STATUS.md](STATUS.md) for FP64 and [FP32_ACCURACY.md](FP32_ACCU
 | `real_lkn3m_fp32_cpu_1h` | LKN3M | WRF real\*4 run_LKN3M_r4 (1 h) | 14 frames x 438 variables | identical |
 | `real_ucn3_fp32_cpu` | UCN3: N3 with the UCM on both domains | WRF real\*4 run_UCN3_r4/steps | 8 frames x 394 variables | identical |
 | `real_ucn3_fp32_cpu_1h` | UCN3 | WRF real\*4 run_UCN3_r4 (1 h) | 14 frames x 394 variables | identical |
+| `real_ucn3r_fp32_cpu_1h` | UCN3R: UCN3 restarted at 30 min from its own wrfrst files | WRF real\*4 run_UCN3R_r4 (1 h, resumed from its wrfrst files at 30 min) | 14 frames x 394 variables, and the wrfrst files at 30 min (but FLXHUMVG_URB / FLXHUMT_URB) | identical |
 | `real_n3t20_fp32_cpu` | N3T20: three domains (N3T) with d01 dt 20 s, so d03's REAL grid%dt is real(real(20 / 3) / 3) | WRF real\*4 run_N3T20_r4/steps (3 d01 steps, history every d01 step) | every domain | identical |
 | `real_n3t20_fp32_cpu_30m` | N3T20 | WRF real\*4 run_N3T20_r4 (30 min) | every domain | identical |
 | `real_n3t20r_fp32_cpu_30m` | N3T20R: N3T20 restarted at 15 min from its own wrfrst files | WRF real\*4 run_N3T20_r4 (30 min, wrfrst at 15 min) | every domain, and the wrfrst files at 15 min | identical |
@@ -107,7 +110,7 @@ references. See [STATUS.md](STATUS.md) for FP64 and [FP32_ACCURACY.md](FP32_ACCU
 | `dropin_au2dt_fp32_cpu` | Adaptive time step via the drop-in launcher | WRF real\*4, 3 min | history | CPU suite case |
 
 The five two-way physics variants LINN3, D6N3, D5N3, TAN3 and NMPN3 above have unreleased CPU results.
-The branch defines 107 cases per identity backend. The [1.6.2 release proof](RELEASE_NOTES.md#162-verification)
+The branch defines 110 cases per identity backend. The [1.6.2 release proof](RELEASE_NOTES.md#162-verification)
 completed 63 CUDA FP32 identity checks.
 
 The P4 references are WRF real\*4 runs made on a local Linux host, as run_P1/steps (both in fp32id_data.tar), and so
@@ -296,7 +299,7 @@ C3 1.61 / 1.71, C4 3.32 / 3.80. The identity build is the default from 1.3.0.
   (MYNNX1 / MYNNX2, SPP), WDM6 with hail_opt 1, the other microphysics, cumulus, PBL, surface and radiation schemes,
   nests other than N1 / N3 / MON3 / MV1 / VX1, the N3 physics variants above and N3T20 (other three-domain
   configurations, vertical refinement), restarts other than those of LINN3R / D6N3R / TAN3R / NMPN3R / RUCN3R / NSN3R /
-  P3N3R / LKN3R / N3T20R / RUC4 / N18 / P3MP / LK1 (the UCM has no restart); P3 with mp_physics 51 and NSSL with mp_physics 17 (column tests only). Each needs
+  P3N3R / LKN3R / N3T20R / RUC4 / N18 / P3MP / LK1 / U4R / UCN3R; P3 with mp_physics 51 and NSSL with mp_physics 17 (column tests only). Each needs
   the same work: its WRF real\*4 reference, the dumps, its vectorised loops, its REAL constants.
 - The lake model and the UCM in FP32: the cases above run at night (00-01 UTC, no shortwave on any lake or urban
   point) over unfrozen lakes without snow, with the Noah LSM and the UCM's URBPARM.TBL. The UCM's daytime shortwave

@@ -3304,7 +3304,8 @@ class WrfTranslator:
 
         # urban canopy: the single-layer UCM (sf_urban_physics = 1, module_sf_urban.F) with the Noah LSM on one domain
         # with URBPARM.TBL (use_wudapt_lcz = 0) or URBPARM_LCZ.TBL (1), on two-way nests with URBPARM.TBL only; BEP (2),
-        # BEP+BEM (3), slucm_distributed_drag and restarts with the UCM are not ported (src/phys/sf_urban)
+        # BEP+BEM (3) and slucm_distributed_drag are not ported (src/phys/sf_urban); restarts with use_wudapt_lcz = 1
+        # are not verified
         sf_urban = self.get_opt("physics", "sf_urban_physics", 0)
         if sf_urban not in (0, 1):
             self.error(f"WRF sf_urban_physics = {sf_urban} ({'BEP' if sf_urban == 2 else 'BEP+BEM' if sf_urban == 3 else 'unknown'}"
@@ -3333,9 +3334,10 @@ class WrfTranslator:
             if lcz not in (0, 1):
                 self.error(f"WRF use_wudapt_lcz = {lcz} is not supported; CPPWRF supports 0 and 1.")
                 ok = False
-            if self.get_opt("time_control", "restart", False):
-                self.error("WRF restart = .true. with sf_urban_physics = 1 is not supported by CPPWRF (the UCM "
-                           "restart state is not ported).")
+            if self.get_opt("time_control", "restart", False) and lcz == 1:
+                # resumed runs are verified with URBPARM.TBL (suite cases U4R, UCN3R)
+                self.error("WRF restart = .true. with sf_urban_physics = 1 and use_wudapt_lcz = 1 is not supported "
+                           "by CPPWRF.")
                 ok = False
             if ok:
                 sections.setdefault("phys", {})["sf_urban_physics"] = 1
