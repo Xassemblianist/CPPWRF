@@ -6,7 +6,7 @@
 #   share/cppwrf/tools      the namelist translator; share/cppwrf/python the cppwrf package the tools import;
 #                           share/cppwrf/verify the comparison code of cppwrf-compare
 #   share/cppwrf/configs, share/cppwrf/examples
-#   share/doc/cppwrf        README, CHANGELOG, docs/, the licences
+#   share/doc/cppwrf        README, CHANGELOG, docs/*.md, docs/img, docs/tr, the licences
 # The flavour (cpu-fp64, cpu-fp32, gpu-fp64, gpu-fp32) names the model binary, so the builds of several flavours can
 # be installed into one prefix (cppwrf-wrf --mode chooses among them); `cppwrf` links to the last one installed.
 include(GNUInstallDirs)
@@ -61,7 +61,12 @@ endif()
 install(FILES README.md CHANGELOG.md NOTICE.md CONTRIBUTING.md SECURITY.md CODE_OF_CONDUCT.md
         DESTINATION ${CPPWRF_DOC} COMPONENT runtime)
 install(FILES LICENSE DESTINATION ${CPPWRF_DOC} RENAME LICENSE COMPONENT runtime)
-install(DIRECTORY licenses/ docs/ DESTINATION ${CPPWRF_DOC} COMPONENT runtime)
+install(DIRECTORY licenses/ DESTINATION ${CPPWRF_DOC} COMPONENT runtime)
+# the published documentation only (docs/*.md, docs/img, docs/tr): a checkout's other docs/ subdirectories are not
+# part of the release
+file(GLOB _cppwrf_docs ${CMAKE_CURRENT_SOURCE_DIR}/docs/*.md)
+install(FILES ${_cppwrf_docs} DESTINATION ${CPPWRF_DOC} COMPONENT runtime)
+install(DIRECTORY docs/img docs/tr DESTINATION ${CPPWRF_DOC} COMPONENT runtime)
 
 # CPack: one .tar.gz per flavour, cppwrf-<version>-<flavour>[-sm<arch>-...]-linux-<cpu>.tar.gz (cmake --build B
 # --target package, or cpack in B; tools/release/make_release.sh builds them all)

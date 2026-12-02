@@ -1,4 +1,4 @@
-# Data tars in gs://cppwrf-data-244589 that the full VM suite needs (tools/gcp/gcp_run.sh --data, comma-joined).
+# Data tars in the data bucket that the full VM suite needs (tools/gcp/gcp_run.sh --data, comma-joined).
 # A change that adds suite references adds its tar here.
 suite_data.tar
 ideal_data.tar
