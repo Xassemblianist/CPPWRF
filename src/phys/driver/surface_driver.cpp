@@ -1914,6 +1914,8 @@ void PhysicsSuite::surface_driver(const dyn::State& s, const dyn::BaseState& b) 
         const std::size_t n = 2 * std::size_t(px) * std::size_t(ny);
         if (noah_rc_tab_n_ != n) {
           if (d_noah_rc_tab_) dev_free(d_noah_rc_tab_);
+          d_noah_rc_tab_ = nullptr;
+          noah_rc_tab_n_ = 0;
           d_noah_rc_tab_ = static_cast<double*>(dev_alloc(n * sizeof(double)));
           noah_rc_tab_n_ = n;
         }

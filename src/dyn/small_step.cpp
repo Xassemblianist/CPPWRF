@@ -627,7 +627,8 @@ void SmallStep::run_stage(State& s, const Tendencies& tend, const BaseState& b, 
                        real(b.rdx), real(b.rdy), do_y, b.msftx.view(), b.msfty.view(), b.msfuy.view(),
                        b.msfvx_inv.view(), dvdxi.view()};
     const auto mut_div = [&] { parallel_for(g.mass_cells(), kdiv); };
-    if (do_y && merge && uv_overlap) {
+    // No interior point (a patch at most 2 points wide, or no overlap support): the plain fill, no empty segment
+    if (do_y && merge && uv_overlap && interior_box(g, 1).on) {
       // The u_2, v_2 fill overlaps KMuTDiv's interior points (CPPWRF_HALO_OVERLAP_UV, docs/MPI.md section 3.4):
       // KMuTDiv reads u_2 at (i, j), (i + 1, j) and v_2 at (i, j), (i, j + 1) (u_save, v_save, muu, muv: filled
       // before this stage's first advance_uv, written by no launch since), writes only dvdxi; the points at least

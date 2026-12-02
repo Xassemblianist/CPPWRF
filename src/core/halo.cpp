@@ -95,7 +95,8 @@ struct HaloLineT {  // HaloLine with (tangential, slot) thread order
 
 // The halo slots a0 <= a < a1 of one direction that hold a point lo <= i < hi (HaloLine's mapping a -> i): the
 // other slots' threads return at once. A patch inside the domain along a direction (a decomposed run) holds none of
-// them there: its pass does nothing. Empty: a0 >= a1.
+// them there, except face slot 0 (i = 0) of a patch whose allocation reaches index 0 (a patch 3 points from the
+// edge: a face field's i = 0 is in its halo); otherwise its pass does nothing. Empty: a0 >= a1.
 struct SlotRange {
   int a0 = 8, a1 = 0;
   void add(bool face, int n, int lo, int hi) {

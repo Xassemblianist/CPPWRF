@@ -151,10 +151,12 @@ one as before (the same values; up to 8 fields per launch, as before, instead of
 
 The fill after advance_uv (u_2, v_2) is a `FillAsync` as well: KMuTDiv (advance_mu_t's divergence) reads u_2 at
 (i, j), (i + 1, j) and v_2 at (i, j), (i, j + 1) and writes only its own array, so its points at least one point
-inside the patch run during the transfer and the other points after the fill; the only owned points the boundary
+inside the patch run during the transfer and the other points after the fill (a patch with no such point: the
+plain fill); the only owned points the boundary
 fill may write (the domain's edge faces) are outside that box. `CPPWRF_HALO_OVERLAP_UV=0` keeps the fill before
 KMuTDiv. The boundary fill of a decomposed run launches only the halo slots its allocation holds in that direction:
-a patch with neighbours on both sides along x (or y) has none there and launches no x (y) pass
+a patch with neighbours on both sides along x (or y) usually has none there and launches no x (y) pass (a patch
+whose first point is 3 from the edge still holds a face field's point 0 in its halo and fills it)
 (`CPPWRF_HALO_SKIP=0`: every pass over all slots, as before; the threads left out returned at once). Neither
 changes a value; with `CPPWRF_TILE_CHECK` both are off (its launch sequence is the one-patch run's).
 
