@@ -112,6 +112,15 @@ struct Worker {
   std::size_t dbuf_bytes = 0;
 #endif
   struct Halo* halo = nullptr;  // the halo exchanges' plans and buffers (created at the first exchange)
+  // the writer's batched gathers in a keyed tile::Service scope (core/tiles.hpp Service(key))
+  struct Prefetch {
+    std::string key;         // the open scope's key ("": no batching)
+    std::vector<int> seen;   // the fields downloaded in the scope, in order
+    std::vector<int> plan;   // those of the last scope with the same key
+    std::size_t next = 0;    // plan entries requested so far
+    std::unordered_map<int, std::vector<char>> got;  // whole fields of a requested group, not taken yet
+  } pf;
+  std::map<std::string, std::vector<int>> plans;  // key -> the fields its last scope downloaded
 };
 thread_local Worker* W = nullptr;
 
@@ -314,7 +323,7 @@ struct Hdr {
 enum Kind : std::uint32_t {
   kExchange = 1, kWrap, kMax, kSum, kCode, kOwner, kDownload, kRaw, kService, kUpload, kGather, kLine, kMaxEach
 };
-enum ServiceOp : std::int32_t { kOpDone = 0, kOpDownload, kOpUpload };
+enum ServiceOp : std::int32_t { kOpDone = 0, kOpDownload, kOpUpload, kOpBatch };
 
 // CPPWRF_TILE_TRACE=1: every message on stderr (worker, collective, kind, peer, bytes). It only prints: every worker
 // moves the same messages with it or without it (a rank's own setting cannot make its calls differ from the others')
@@ -1585,6 +1594,7 @@ int count() { return W ? W->n : 1; }
 bool tiled() { return W != nullptr; }
 bool checking() { return S && S->o.check; }
 bool writer() { return !W || W->id == 0; }
+bool mpi() { return W && !S; }  // tiles run under a Set (tile::run); an MPI rank's worker has none
 int patches_x() { return W ? W->px : 1; }
 int patches_y() { return W ? W->py : 1; }
 
@@ -1688,6 +1698,49 @@ void upload_recv(int i) {
   move_pieces(mine, m.data(), nb, true);
   dev_sync();
 }
+// CPPWRF_IO_GATHER_BATCH (default 1; 0: one request per field) and CPPWRF_IO_GATHER_BATCH_MB (default 64): the
+// writer's batched gathers (Service(key)); only the writer reads them (the others answer whatever it requests)
+bool batch_gathers() {
+  static const bool on = [] {
+    const char* e = std::getenv("CPPWRF_IO_GATHER_BATCH");
+    return !(e && std::strcmp(e, "0") == 0);
+  }();
+  return on && !checking();
+}
+std::size_t batch_bytes() {
+  static const std::size_t b = [] {
+    const char* e = std::getenv("CPPWRF_IO_GATHER_BATCH_MB");
+    long mb = 64;
+    if (e && *e) {
+      char* end = nullptr;
+      mb = std::strtol(e, &end, 10);
+      if (!end || *end || mb < 1 || mb > (1L << 20))
+        throw std::runtime_error(std::string("CPPWRF_IO_GATHER_BATCH_MB: a number of MiB 1 .. 1048576, not '") + e +
+                                 "'");
+    }
+    return std::size_t(mb) << 20;
+  }();
+  return b;
+}
+// a worker's part of a batched download (kOpBatch): its points of each field of the list, one message to the writer
+void batch_send(int count) {
+  if (count <= 0 || count > (1 << 24))
+    throw std::logic_error("decomposition: a batched download of " + std::to_string(count) + " fields");
+  const std::vector<char> m = recv_msg(0, kService, std::size_t(count) * sizeof(std::int32_t));
+  std::vector<Piece> mine;
+  for (int q = 0; q < count; ++q) {
+    std::int32_t i;
+    std::memcpy(&i, m.data() + std::size_t(q) * sizeof i, sizeof i);
+    if (i < 0 || i >= std::int32_t(W->reg.e.size()) || !W->reg.e[std::size_t(i)].live)
+      throw std::logic_error("decomposition: a batched download of no live field");
+    mine.push_back(own_piece(W->reg.e[std::size_t(i)], i, W->id));
+  }
+  dev_sync();
+  const std::size_t nb = layout_pieces(mine);
+  std::vector<char> buf(nb);
+  move_pieces(mine, buf.data(), nb, false);
+  send_msg(0, kDownload, buf.data(), nb);
+}
 void check_domain_field(const Entry& e, const char* what) {
   if (!domain_field(e)) throw std::logic_error(std::string("decomposition: ") + what + " of " + e.name + ", not a field of a decomposed domain");
 }
@@ -1705,6 +1758,79 @@ void place_piece(const Layout& L, const Layout& whole, std::size_t esz, const Pi
 }
 }  // namespace
 
+namespace {
+// The writer (keyed Service scope): the next group of the plan's fields (up to batch_bytes() of whole fields, at least
+// one) with one request, one device copy per worker and one message per worker; each field assembled as download
+// assembles it (the same pieces into a zeroed whole field). Entries no longer live, not of a decomposed domain,
+// already fetched or twice in the group are skipped.
+void fetch_group() {
+  Worker::Prefetch& f = W->pf;
+  std::vector<std::int32_t> ids;
+  std::size_t total = 0;
+  while (f.next < f.plan.size()) {
+    const int i = f.plan[f.next];
+    const bool ok = i >= 0 && i < int(W->reg.e.size()) && W->reg.e[std::size_t(i)].live &&
+                    domain_field(W->reg.e[std::size_t(i)]) && !f.got.count(i) &&
+                    std::find(ids.begin(), ids.end(), i) == ids.end();
+    if (!ok) {
+      ++f.next;
+      continue;
+    }
+    const Entry& e = W->reg.e[std::size_t(i)];
+    const std::size_t b = whole_layout(e.L).total * std::size_t(e.esz);
+    if (!ids.empty() && total + b > batch_bytes()) break;
+    ids.push_back(i);
+    total += b;
+    ++f.next;
+  }
+  if (ids.empty()) return;
+  request(kOpBatch, std::int32_t(ids.size()));
+  for (int o = 1; o < W->n; ++o)
+    send_msg(o, kService, reinterpret_cast<const char*>(ids.data()), ids.size() * sizeof(std::int32_t));
+  std::vector<std::vector<char>> hs(ids.size());
+  std::vector<Layout> wl(ids.size());
+  for (std::size_t q = 0; q < ids.size(); ++q) {
+    const Entry& e = W->reg.e[std::size_t(ids[q])];
+    wl[q] = whole_layout(e.L);
+    hs[q].assign(wl[q].total * std::size_t(e.esz), 0);
+  }
+  dev_sync();
+  for (int s = 0; s < W->n; ++s) {
+    std::vector<Piece> ps;
+    for (std::int32_t i : ids) ps.push_back(own_piece(W->reg.e[std::size_t(i)], i, s));
+    const std::size_t nb = layout_pieces(ps);
+    std::vector<char> m;
+    if (s == 0) {
+      m.resize(nb);
+      move_pieces(ps, m.data(), nb, false);
+    } else {
+      m = recv_msg(s, kDownload, nb);
+    }
+    for (std::size_t q = 0; q < ids.size(); ++q) {
+      const Entry& e = W->reg.e[std::size_t(ids[q])];
+      place_piece(e.L, wl[q], std::size_t(e.esz), ps[q], m.data() + ps[q].off, hs[q]);
+    }
+  }
+  end_collective();
+  for (std::size_t q = 0; q < ids.size(); ++q) f.got[ids[q]] = std::move(hs[q]);
+}
+// the writer in a keyed Service scope: field i from a fetched group (requesting the plan's groups up to it when the
+// plan holds it later on); false: not batched, the caller requests it alone
+bool take_batched(int i, std::vector<char>& h) {
+  Worker::Prefetch& f = W->pf;
+  if (f.key.empty()) return false;
+  f.seen.push_back(i);
+  auto it = f.got.find(i);
+  if (it == f.got.end() && std::find(f.plan.begin() + std::ptrdiff_t(f.next), f.plan.end(), i) != f.plan.end())
+    while (f.next < f.plan.size() && f.got.find(i) == f.got.end()) fetch_group();
+  it = f.got.find(i);
+  if (it == f.got.end()) return false;
+  h = std::move(it->second);
+  f.got.erase(it);
+  return true;
+}
+}  // namespace
+
 void download(const void* base, std::vector<char>& h, Layout& whole) {
   if (!W) throw std::logic_error("decomposition: tile::download without a decomposition");
   const int i = index_of(base);
@@ -1713,6 +1839,7 @@ void download(const void* base, std::vector<char>& h, Layout& whole) {
   const Layout& L = e.L;
   whole = whole_layout(L);
   h.clear();
+  if (W->service && take_batched(i, h)) return;  // no collective: the field came with its group
   if (W->service) request(kOpDownload, i);
   if (W->id != 0) {
     download_send(i);
@@ -1883,6 +2010,7 @@ void upload(const void* base, const char* h, const Layout& whole) {
   check_domain_field(e, "upload");
   const Layout& L = e.L;
   const std::size_t esz = std::size_t(e.esz);
+  W->pf.got.erase(i);  // a fetched copy of the field is stale from here on (a later download requests it again)
   request(kOpUpload, i);
   for (int s = 0; s < W->n; ++s) {
     std::vector<Piece> ps{inner_piece(e, i, s)};
@@ -1921,13 +2049,26 @@ Service::Service() {
     std::memcpy(r, m.data(), sizeof r);
     if (r[0] == kOpDownload) download_send(r[1]);
     else if (r[0] == kOpUpload) upload_recv(r[1]);
+    else if (r[0] == kOpBatch) batch_send(r[1]);
     end_collective();
     if (r[0] == kOpDone) break;
   }
 }
+Service::Service(const char* key) : Service() {
+  if (!opened_ || !key || !*key || !batch_gathers()) return;
+  Worker::Prefetch& f = W->pf;
+  f = Worker::Prefetch{};
+  f.key = key;
+  auto it = W->plans.find(f.key);
+  if (it != W->plans.end()) f.plan = it->second;
+}
 Service::~Service() {
   if (!opened_ || !W) return;
   W->service = false;
+  if (!W->pf.key.empty()) {  // the next scope with this key requests these fields in groups
+    W->plans[W->pf.key] = std::move(W->pf.seen);
+    W->pf = Worker::Prefetch{};
+  }
   try {
     request(kOpDone, 0);
     end_collective();

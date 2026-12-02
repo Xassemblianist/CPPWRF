@@ -29,6 +29,12 @@ using namespace cppwrf;
 
 // One worker of a decomposed run (core/tiles.hpp): the run of a single domain on the worker's patch. The writer
 // (patch 0) writes the output in out_dir, the check's reference run in out_dir.ref.
+// CPPWRF_MPI_IO_ASYNC=0: an MPI run's writer writes its files in the model's thread (the path before MGPU6)
+[[maybe_unused]] static bool mpi_io_sync() {
+  const char* e = std::getenv("CPPWRF_MPI_IO_ASYNC");
+  return e && std::string(e) == "0";
+}
+
 static int run_tile(const io::Config& cfg, const std::string& out_dir, int t) {
   // tiles: the start, the input and the output one tile at a time (tile::Serial); the time steps together
   tile::Serial serial;
@@ -44,12 +50,18 @@ static int run_tile(const io::Config& cfg, const std::string& out_dir, int t) {
       r.before_step(n);
     }
     {
-      tile::Step step;
-      m.rk->step(*m.st, *m.tend, *m.base);
+#ifdef CPPWRF_HAVE_NETCDF
+      // the time step makes no NetCDF call: an MPI writer's output thread may (output_queue; tiles: no queue)
+      const wrf_io::NcReleased io;
+#endif
+      {
+        tile::Step step;
+        m.rk->step(*m.st, *m.tend, *m.base);
+      }
+      // CUDA graphs (an MPI rank: core/backend.cpp graphs_mode): the host prepares the next step while the device
+      // runs this one, as one process does; else (tiles) the step is waited for
+      if (!step_graphs_on() || n == m.nsteps) dev_sync();
     }
-    // CUDA graphs (an MPI rank: core/backend.cpp graphs_mode): the host prepares the next step while the device runs
-    // this one, as one process does; else (tiles) the step is waited for
-    if (!step_graphs_on() || n == m.nsteps) dev_sync();
     tile::Serial s;
     if (!r.after_step(n)) return 3;
   }
@@ -118,14 +130,27 @@ static int run(int argc, char** argv, bool mpi) {
   // an MPI run's halo transport: device buffers to a GPU-aware MPI, or pinned host buffers (docs/MPI.md)
   const std::string gpu_aware = cfg.get_string("run.gpu_aware_mpi", "auto");
 #ifdef CPPWRF_HAVE_NETCDF
-  // a decomposed run writes its files in the model's thread (output.write_queue_mb has no effect)
-  if (mpi || tiles.on()) wrf_io::output_queue::forbid();
+  // tiles write their files in the model's thread (output.write_queue_mb has no effect: the tiles' threads read their
+  // inputs without the NetCDF lock). MPI ranks: the writer (rank 0) is one process's only NetCDF user besides its own
+  // writer thread, so it writes from the output queue as one process does (MGPU6); CPPWRF_MPI_IO_ASYNC=0: in the
+  // model's thread, as before
+  if (tiles.on() || (mpi && mpi_io_sync())) wrf_io::output_queue::forbid();
 #endif
   if (mpi) {  // several MPI ranks: each is the worker of one patch (docs/MPI.md)
     if (tiles.on()) throw std::runtime_error("run.tiles: an MPI run has one patch per rank (run.ranks)");
     const bool nests = cases::has_nests(cfg);  // every domain in the same P x Q patches
-    return tile::mpi_run(ranks, gpu_aware,
-                         [&](int t) { return nests ? cases::run_nested(cfg, out_dir) : run_tile(cfg, out_dir, t); });
+    return tile::mpi_run(ranks, gpu_aware, [&](int t) {
+      try {
+        return nests ? cases::run_nested(cfg, out_dir) : run_tile(cfg, out_dir, t);
+      } catch (...) {
+#ifdef CPPWRF_HAVE_NETCDF
+        // the writer's records queued before the error are written before mpi_run aborts every rank, as the
+        // synchronous writer had written them (no effect on the other ranks: they queue nothing)
+        (void)wrf_io::output_queue::finish();
+#endif
+        throw;
+      }
+    });
   }
   if (tiles.on()) {
     const bool nests = cases::has_nests(cfg);

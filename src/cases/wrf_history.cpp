@@ -1455,8 +1455,9 @@ std::string WrfHistory::date_of(double time_sec) const {
 
 void WrfHistory::write_restart(long step, double time_sec, double history_interval_s, double history_ref_s,
                                double restart_secs_to_ring, double auxinput4_ref_s) {
-  // a decomposed run: the writer's code; the other workers answer its requests for the fields (tile::Service)
-  const tile::Service svc;
+  // a decomposed run: the writer's code; the other workers answer its requests for the fields (tile::Service, batched
+  // gathers from the second scope with this key)
+  const tile::Service svc((std::string("wrfrst ") + domain_tag_).c_str());
   if (svc.served()) return;
   run_queued_feedback();
   step_ = step;
@@ -1547,8 +1548,9 @@ void WrfHistory::write_restart(long step, double time_sec, double history_interv
 }
 
 void WrfHistory::write(long step, double time_sec) {
-  // a decomposed run: the writer's code; the other workers answer its requests for the fields (tile::Service)
-  const tile::Service svc;
+  // a decomposed run: the writer's code; the other workers answer its requests for the fields (tile::Service, batched
+  // gathers from the second scope with this key)
+  const tile::Service svc((std::string("wrfout ") + domain_tag_).c_str());
   if (svc.served()) return;
   run_queued_feedback();
   step_ = step;
@@ -1655,8 +1657,9 @@ bool WrfHistory::plz_value(const std::string& name, std::size_t n, std::vector<d
 // output_wrf treats the auxiliary history streams as the history (global attributes of history_only) except
 // adjust_output_times; the variables are those of stream h:N (Registry hN, iofields_filename)
 void WrfHistory::write_auxhist(int stream, long step, double time_sec) {
-  // a decomposed run: the writer's code; the other workers answer its requests for the fields (tile::Service)
-  const tile::Service svc;
+  // a decomposed run: the writer's code; the other workers answer its requests for the fields (tile::Service, batched
+  // gathers from the second scope with this key)
+  const tile::Service svc(("auxhist" + std::to_string(stream) + " " + domain_tag_).c_str());
   if (svc.served()) return;
   run_queued_feedback();
   step_ = step;

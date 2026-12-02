@@ -368,8 +368,8 @@ DomainRunner::~DomainRunner() = default;
 
 #ifdef CPPWRF_HAVE_NETCDF
 void DomainRunner::save_restart_file(const std::string& path, long step, double time_sec, bool ring) {
-  // a decomposed run: the writer's code with the whole fields (tile::Service)
-  const tile::Service svc;
+  // a decomposed run: the writer's code with the whole fields (tile::Service; batched gathers from the second file)
+  const tile::Service svc(("restart " + domain_tag_).c_str());
   if (svc.served()) return;
   const Grid& g = m_.g;
   dyn::State& st = *m_.st;
@@ -1141,10 +1141,12 @@ bool DomainRunner::start() {
     if (mb < 0) throw std::runtime_error("output.write_queue_mb must be >= 0 (got " + std::to_string(mb) + ")");
     if (std::size_t(mb) > (std::size_t(-1) >> 21))
       throw std::runtime_error("output.write_queue_mb: " + std::to_string(mb) + " is too large");
-    // a decomposed run (tiles, MPI ranks, the tile check's reference run) writes in the model's thread: its host
-    // work holds tile::Serial, not the NetCDF lock (wrf_io/output_queue.hpp). The first domain configures the
-    // queue for the run; another domain or member with another value is refused (output_queue::configure)
-    if (!tile::tiled() && tile::id() >= 0) {
+    // tiles (and the tile check's reference run) write in the model's thread: their host work holds tile::Serial,
+    // not the NetCDF lock (wrf_io/output_queue.hpp). An MPI run's writer (rank 0) queues as one process does (MGPU6;
+    // main.cpp forbids the queue under CPPWRF_MPI_IO_ASYNC=0); the other ranks write nothing. The first domain
+    // configures the queue for the run; another domain or member with another value is refused
+    // (output_queue::configure)
+    if ((!tile::tiled() || tile::mpi()) && tile::writer() && tile::id() >= 0) {
       try {
         wrf_io::output_queue::configure(std::size_t(mb) << 20);
       } catch (const std::exception& e) {

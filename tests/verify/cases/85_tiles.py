@@ -70,6 +70,9 @@ _TILED = [
     # P4's restart chain (tests/verify/cases/66_restart_chain.py) as 2 x 2 tiles: straight and resumed from the wrfrst
     # file and from CPPWRF's own restart file (its halo points HALO_<name> go to the patches that hold them)
     ("real_p4_r8_fp64_cpu_chain", "2x2"),
+    # a history frame every 10 min for 1 h on two patches: the writer's batched gathers (tile::Service keyed by the
+    # stream, from the second frame on: core/tiles.hpp)
+    ("real_p4_r8_fp64_cpu_1h", "1x2"),
 ]
 
 CASES = [(f"{n}_t{lay}", c[1], c[2], list(c[3]) + [f"run.tiles={lay}"], c[4], c[5], dict(c[6]))

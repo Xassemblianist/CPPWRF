@@ -192,6 +192,31 @@ order. The writer holds one whole variable at a time, as WRF's monitor process d
 proof of identical bytes for no gain in correctness. Running `WrfHistory` on every worker with gathers inside was
 rejected too: every branch of that code would have to be symmetric on workers that hold no whole arrays.
 
+Overlap with the steps (MGPU6). The other workers are held only while the writer gathers a file's fields; the NetCDF
+work comes after:
+- **The writer's output thread.** An MPI run's writer (rank 0) queues each record for its output thread
+  (`output.write_queue_mb`, wrf_io/output_queue.hpp) as a run with one process does: the record's values are gathered
+  and staged inside the `tile::Service` scope, the scope ends, every rank steps on, and the writer's thread makes the
+  record's NetCDF calls (puts, sync, close) in the same order while the writer's own time steps release the NetCDF
+  lock. Rank 0 is the only rank with NetCDF output, so its thread meets no other rank's NetCDF calls. An error of a
+  rank: the writer writes the records it queued before `mpi_run` aborts every rank (the files the synchronous writer
+  would have left; an abort that another rank starts can still cut the writer's queue short, on failing runs only).
+  Tiles keep writing in the model's thread (their threads read their inputs without the lock).
+  `CPPWRF_MPI_IO_ASYNC=0`: the writer writes in the model's thread, as before.
+- **Batched gathers.** A `tile::Service` scope of a file (keys `wrfout dNN`, `wrfrst dNN`, `auxhistN dNN`,
+  `restart dNN`) remembers the fields its writer downloaded, in order; the next scope with the same key requests them
+  in groups of up to `CPPWRF_IO_GATHER_BATCH_MB` (default 64) MiB of whole fields: one request, one dev_sync, one
+  device copy and one message per worker per group instead of per field. A field comes from the same pieces assembled
+  the same way; inside a scope only `tile::upload` changes a field and it drops the fetched copy; a field outside the
+  plan (or requested again) is requested alone. So every download returns what the single request returns (unit test
+  `test_tiles_batch`: plan order, reversed order, repeats, a field outside the plan, an upload inside the scope, groups
+  of one and of several fields). Tiles and MPI ranks alike; off under `CPPWRF_TILE_CHECK`.
+  `CPPWRF_IO_GATHER_BATCH=0`: one request per field, as before.
+
+Input is not funnelled through rank 0: every worker reads only its window of the 3-D variables (below), so a rank-0
+read and scatter would serialise reads that now run side by side; it could save only the repeated reads of the 2-D
+variables and boundary slabs, which are small.
+
 Input: a real-data start reads only the worker's window (patch and halo) of wrfinput's 3-D variables
 (`io_netcdf::WArray`: a window of a variable under the whole variable's flat index, so the start's code is the
 one-patch code) and computes the base state on it. What is still whole on every worker: wrfinput's 2-D variables

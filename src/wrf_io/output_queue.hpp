@@ -15,7 +15,8 @@
 //
 // output.write_queue_mb (cases/domain_runner.cpp) bounds the memory of the records queued (their values and the
 // precompressed chunks); a record waits for the queue to shrink below it (one record is always admitted). 0: every
-// record is written in the caller's thread, as before. A decomposed run (tiles, MPI) writes synchronously.
+// record is written in the caller's thread, as before. Tiles write synchronously; an MPI run's writer (rank 0) queues
+// as one process does (MGPU6; CPPWRF_MPI_IO_ASYNC=0: synchronously), the other ranks write nothing.
 #include <cstddef>
 #include <functional>
 #include <string>

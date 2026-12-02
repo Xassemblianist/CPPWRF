@@ -1014,8 +1014,10 @@ domain_runner.cpp):
   that repeats with a sub-second step): `NcOut` keeps the set of open paths, and a new file of a path still open on
   the writer thread waits for the queued records first, so that the previous file is closed before `nc_create`
   clobbers it (it failed before with `create ...: Permission denied` from HDF5; ctest `ensemble`, same-path check).
-- Decomposed runs (`run.tiles`, MPI ranks) write in the model's thread (`output_queue::forbid`): their host work holds
-  `tile::Serial`, and their gathers are collectives of the writing patch.
+- Tiles (`run.tiles`) write in the model's thread (`output_queue::forbid`): their host work holds `tile::Serial`, and
+  their gathers are collectives of the writing patch. MPI ranks (MGPU6): the writer (rank 0) queues as one process
+  does once its gathers are done, with the fields of a file gathered in batches (docs/MPI.md 3.6;
+  `CPPWRF_MPI_IO_ASYNC=0`, `CPPWRF_IO_GATHER_BATCH=0`: the old path).
 - The precomputed chunks are kept per record (`deflate::Group`, waited for and dropped together; before: one pool
   wait and one `clear` for the process). The filter takes the writing record's own chunks first (`UseGroup`): a wrfrst
   record staged while the history frame of the same time is written has the same chunks, and took them before

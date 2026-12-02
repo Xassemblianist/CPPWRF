@@ -164,6 +164,30 @@ class PlanTest(unittest.TestCase):
         self.assertIn(("M11", "ab5/L/dp", "2x1 old", "2x1 new"),
                       {(c["measure"], c["group"], c["base"], c["new"]) for c in comps})
 
+    def test_ab6_block(self):
+        runs, comps, ident = perf.plan_runs(["ab6"], ["dp", "id"], 3)
+        self.assertEqual({r["group"] for r in runs},
+                         {f"ab6/{c}/{b}" for c in ("P4", "M", "L") for b in ("dp", "id")} | {"ab6id/N3/dp"})
+        timed = [r for r in runs if r["group"] == "ab6/M/id" and r["kind"] == "timed"]
+        self.assertEqual(len(timed), 10)  # plain, 1x2 old / new, 2x1 old / new, 2 rounds
+        for r in runs:
+            self.assertEqual(r["env"]["CPPWRF_HALO_MERGE"], "1")
+            self.assertEqual(r["env"]["CPPWRF_HALO_SKIP"], "1")
+            want = "0" if r["variant"].endswith(" old") else "1"
+            self.assertEqual({r["env"]["CPPWRF_MPI_IO_ASYNC"], r["env"]["CPPWRF_IO_GATHER_BATCH"]}, {want})
+            self.assertIn("output.out_interval=10", r["sets"])
+            self.assertIn("restart.interval=1800", r["sets"])
+        diag = [r for r in runs if r["kind"] == "diag" and r["group"].startswith("ab6/")]
+        self.assertEqual([(r["group"], r["variant"]) for r in diag], [("ab6/P4/dp", "1x2 new io-timing"),
+                                                                       ("ab6/P4/id", "1x2 new io-timing")])
+        self.assertEqual(len([r for r in runs if r["group"] == "ab6id/N3/dp"]), 3)
+        self.assertIn({"group": "ab6/L/dp", "base": "1x2 old"}, ident)
+        self.assertIn({"group": "ab6/P4/id", "base": "plain"}, ident)
+        self.assertIn({"group": "ab6id/N3/dp", "base": "plain"}, ident)
+        self.assertIn(("M12", "ab6/P4/dp", "1x2 old", "1x2 new", "wall"),
+                      {(c["measure"], c["group"], c["base"], c["new"], c["metric"]) for c in comps})
+        self.assertEqual(perf.plan_runs(["ab6"], ["id"], 2)[0][-1]["group"], "ab6/L/id")  # no N3 without dp
+
     def test_identity(self):
         job = {"identity": [{"group": "g", "base": "plain old"}],
                "runs": [{"group": "g", "variant": v} for v in ("plain old", "1x2 new", "2x1 new", "2x1 old")]}

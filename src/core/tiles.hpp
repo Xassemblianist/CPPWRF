@@ -62,6 +62,8 @@ bool tiled();   // the calling thread is a worker of a decomposed run
 bool checking();  // a CPPWRF_TILE_CHECK run (the reference run with one patch is compared after every launch)
 // the calling worker writes the output files and prints the log: no decomposition, patch 0, the reference run
 bool writer();
+// the calling worker is an MPI rank of a decomposed run (mpi_run), not a tile thread
+bool mpi();
 
 // The calling worker's patch of a new domain, before its first field: sets g's patch (Grid::dom, pi0 .. pj1) and
 // makes it the patch that clips the launches. Patch t = tx + px ty owns the mass points [tx nx / px, (tx + 1) nx / px)
@@ -177,9 +179,19 @@ void recv(int from, void* p, std::size_t n);
 //   tile::Service svc;
 //   if (svc.served()) return;   // not the writer: the scope is over
 // Inside the scope the writer makes no other collective call (no launches over the domain, no halo fills).
+//
+// Batched gathers (MGPU6; CPPWRF_IO_GATHER_BATCH=0: off, one request per field as before): a scope with a `key` (the
+// output stream and domain, "hist d01") remembers the fields the writer downloaded in it, in order. The next scope
+// with the same key requests them in groups (CPPWRF_IO_GATHER_BATCH_MB of whole fields each, default 64): one
+// request, one device copy and one message per worker for the group instead of one each per field. Each field is
+// assembled from the same pieces as by a single download; a field taken from a group is the one the workers held at
+// the group's request, and inside a scope only tile::upload changes a field (it drops the field's fetched copy), so
+// every download returns what the single request would have. A field the plan does not hold (or that was dropped) is
+// requested alone. Off under CPPWRF_TILE_CHECK.
 class Service {
  public:
   Service();
+  explicit Service(const char* key);
   ~Service();
   Service(const Service&) = delete;
   Service& operator=(const Service&) = delete;
