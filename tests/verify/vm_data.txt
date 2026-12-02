@@ -227,4 +227,7 @@ v17fp32lu_data.tar
 # M (239 x 179 x 44, 4 x P4: WPS 4.6.0 + WRF r8 real.exe on GFS 2026-10-12, P4's physics) with WRF r8's 10 min
 # reference, and the inputs of the large domain L (359 x 269 x 44, timed only; feat/MGPU3)
 mgpu3_bench_data.tar
+# BEP (sf_urban_physics = 2) with Noah and YSU against WRF real*8 and real*4 (BP4: run_BP4_r8, run_BP4_r4 with
+# base_BP4 / base_BP4R4, wrfref tag bep-20261202T2251Z; feat/BEP)
+bep_data.tar
 # not here: the slow cases' data (gcp_run.sh --slow --data ...,long_data.tar,long72_data.tar,long72n3_data.tar)
