@@ -93,6 +93,32 @@ struct HaloLineT {  // HaloLine with (tangential, slot) thread order
   CPPWRF_HD void operator()(int b, int a, int k) const { h(a, b, k); }
 };
 
+// The halo slots a0 <= a < a1 of one direction that hold a point lo <= i < hi (HaloLine's mapping a -> i): the
+// other slots' threads return at once. A patch inside the domain along a direction (a decomposed run) holds none of
+// them there: its pass does nothing. Empty: a0 >= a1.
+struct SlotRange {
+  int a0 = 8, a1 = 0;
+  void add(bool face, int n, int lo, int hi) {
+    const int nl = face ? 4 : 3, na = face ? 8 : 6;
+    for (int a = 0; a < na; ++a) {
+      const int i = a < nl ? (face ? -a : -1 - a) : n + (a - nl);
+      if (i < lo || i >= hi) continue;
+      a0 = std::min(a0, a);
+      a1 = std::max(a1, a + 1);
+    }
+  }
+};
+// Passes and slots without work skipped (SlotRange): on unless CPPWRF_HALO_SKIP=0 (every launch over all 8 slots,
+// as before; an A/B in one binary). A CPPWRF_TILE_CHECK run launches all (the check counts each launch). The
+// launched threads compute the same points with the same operations either way.
+static bool halo_skip_on() {
+  static const bool env = [] {
+    const char* e = std::getenv("CPPWRF_HALO_SKIP");
+    return !(e && *e == '0');
+  }();
+  return env && tile::ctx.patch && !tile::hooks.check;
+}
+
 // Several fields in one launch per direction; field f and level k are folded into the third
 // index (kk = f * nkmax + k). In the y pass the x index is the fastest thread index (coalesced).
 // Up to 12 fields per launch; CPPWRF_HALO_MERGE=0: 8, the launches (and their arguments) of the rounds before the merge
@@ -143,8 +169,13 @@ void fill_impl(real* p, const Layout& L, const Grid& g, bool ux, bool vy, Parity
   } else {  // x direction over interior rows
     HaloLine h{p, 1, L.sj, L.sk, g.nx, ux, g.bc_x == BC::Periodic, px != Parity::Even, g.flat_x(), px == Parity::OddFace,
                L.wi0, L.wi1};
-    int na = ux ? 8 : 6;
-    parallel_for(Range3D{L.j0(), L.j1(), 0, na, 0, nk}, HaloLineT{h});  // rows as the fastest thread index
+    int a0 = 0, a1 = ux ? 8 : 6;
+    if (halo_skip_on()) {
+      SlotRange sr;
+      sr.add(ux, g.nx, L.wi0, L.wi1);
+      a0 = sr.a0; a1 = sr.a1;
+    }
+    if (a0 < a1) parallel_for(Range3D{L.j0(), L.j1(), a0, a1, 0, nk}, HaloLineT{h});  // rows as the fastest thread index
   }
   if (g.two_d()) return;
   if (wraps(L, 1)) {
@@ -153,8 +184,13 @@ void fill_impl(real* p, const Layout& L, const Grid& g, bool ux, bool vy, Parity
   } else {  // y direction over full x extent incl. halos -> corners
     HaloLine h{p, L.sj, 1, L.sk, g.ny, vy, g.bc_y == BC::Periodic, py != Parity::Even, g.flat_y(), py == Parity::OddFace,
                L.wj0, L.wj1};
-    int na = vy ? 8 : 6;
-    parallel_for(Range3D{0, na, L.wi0, L.wi1, 0, nk}, h);
+    int a0 = 0, a1 = vy ? 8 : 6;
+    if (halo_skip_on()) {
+      SlotRange sr;
+      sr.add(vy, g.ny, L.wj0, L.wj1);
+      a0 = sr.a0; a1 = sr.a1;
+    }
+    if (a0 < a1) parallel_for(Range3D{a0, a1, L.wi0, L.wi1, 0, nk}, h);
   }
 }
 }  // namespace
@@ -236,7 +272,13 @@ static void fill_batches(const std::vector<HaloField>& v, std::vector<const void
       h.nkmax = nkmax;
       if (pass == 0) { h.n = g.nx; h.periodic = g.bc_x == BC::Periodic; h.ydir = false; h.flat = g.flat_x(); }
       else { h.n = g.ny; h.periodic = g.bc_y == BC::Periodic; h.ydir = true; h.flat = g.flat_y(); }
-      parallel_for(Range3D{ta, tb, 0, 8, 0, nf * nkmax}, h);
+      int a0 = 0, a1 = 8;
+      if (halo_skip_on()) {
+        SlotRange sr;
+        for (int f = 0; f < nf; ++f) sr.add(h.face[f], h.n, h.lo[f], h.hi[f]);
+        a0 = sr.a0; a1 = sr.a1;
+      }
+      if (a0 < a1) parallel_for(Range3D{ta, tb, a0, a1, 0, nf * nkmax}, h);
     }
   }
 }
