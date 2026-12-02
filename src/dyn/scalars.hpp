@@ -19,6 +19,7 @@ struct ScalarParams {
   int tke_adv_opt = 1;       // WRF tke_adv_opt (default 1 = positive definite)
   bool any(int opt) const { return moist_adv_opt == opt || scalar_adv_opt == opt || tke_adv_opt == opt; }
   int h_adv_order = 5, v_adv_order = 3;
+  int zadvect_implicit = 0;  // WRF zadvect_implicit: 1 = IEVA on the last RK stage (rk_scalar_tend; src/dyn/ieva.hpp)
 };
 
 class LateralBC;
@@ -55,6 +56,9 @@ class ScalarTransport {
   };
   enum class Mode { Plain, PD, Mono, Weno, WenoPD };
   std::vector<std::unique_ptr<Work>> work_;  // min(n_scalars, kBatch)
+  struct IevaWork;                           // rk_scalar_tend's wwE, wwI (zadvect_implicit > 0)
+  std::shared_ptr<IevaWork> ieva_;
+  bool ieva_on_ = false;                     // this stage runs IEVA (the last one)
   void update(State& s, Tendencies& t, const BaseState& b, const std::vector<int>& ns, Mode mode, int rk, real dt_rk);
 };
 

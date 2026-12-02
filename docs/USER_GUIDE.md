@@ -414,6 +414,7 @@ non-default value is an error unless it only concerns WPS / real.exe or I/O quil
 | `khdif`, `kvdif`, `c_s`, `c_k`, `mix_isotropic`, `mix_upper_bound`, `mix_full_fields`, `tke_drag_coefficient`, `tke_heat_flux`, `tke_upper_bound`, `*_mix2_off`, `*_mix6_off` | any |
 | `diff_6th_opt`, `diff_6th_factor` | 0, 1, 2 |
 | `damp_opt`, `zdamp`, `dampcoef`, `w_damping`, `w_crit_cfl` | 0-3; any; 0, 1 |
+| `zadvect_implicit` | 0, 1 (implicit-explicit vertical advection, IEVA, on the last RK stage: one real-data domain without nests, run as one patch; any value > 0 is 1 as in WRF) |
 | `h_mom_adv_order` = `h_sca_adv_order`, `v_mom_adv_order` = `v_sca_adv_order` | 5, 6; 3, 4 |
 | `moist_adv_opt`, `scalar_adv_opt`, `tke_adv_opt` | 0, 1, 2 (monotonic: h 5 / v 3 orders), 3 (WENO), 4 (positive-definite WENO) |
 | `momentum_adv_opt` | 1, 3 (WENO) |
@@ -708,6 +709,7 @@ nested; a `[d0N]` key reaches that domain's configuration and is checked there.
 | `[dyn]` | `v_adv_order` | integer | `3` | Vertical advection order (3 = upwind, 4 = centered) | `v_mom_adv_order` |
 | `[dyn]` | `w_damping` | integer | `0` | Vertical velocity damping where $w$-CFL > 1 (0 = off, 1 = on) | `w_damping` |
 | `[dyn]` | `w_crit_cfl` | double | `1.0` | Critical Courant number threshold for $w$-damping | `w_crit_cfl` |
+| `[dyn]` | `zadvect_implicit` | integer | `0` | Implicit-explicit vertical advection (IEVA) on the last RK stage (1 = on; $w$-damping then starts at `w_crit_cfl`) | `zadvect_implicit` |
 | `[dyn]` | `damp_opt` | integer | `0` | Upper damping layer (0 = off, 1 = diffusive layer, 2 = Rayleigh relaxation, 3 = implicit Rayleigh damping of $w$) | `damp_opt` |
 | `[dyn]` | `zdamp` | double | `5000.0` | Depth of upper Rayleigh damping sponge layer in meters | `zdamp` |
 | `[dyn]` | `dampcoef` | double | `0.2` | Rayleigh damping coefficient ($s^{-1}$) | `dampcoef` |

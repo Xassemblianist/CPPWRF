@@ -23,6 +23,9 @@ struct LargeStepParams {
   // (module_em.F rk_tendency)
   bool weno_theta = false;
   bool weno_mom = false;  // momentum_adv_opt 3: advect_weno_u/v/w on the last RK stage
+  // WRF zadvect_implicit: 1 = implicit-explicit vertical advection (IEVA) on the last RK stage (src/dyn/ieva.hpp);
+  // also w_damp's threshold: w_crit_cfl instead of w_beta = 1 when > 0
+  int zadvect_implicit = 0;
 };
 
 // 1D vertical coefficients packed for kernels.
@@ -61,6 +64,7 @@ class LargeStep {
   // FP64 builds: the advection face fluxes of rk_tendency's U, V, W and theta kernels, each computed once per
   // face (large_step.cpp KFace); one set of three arrays, used by one kernel after the other
   struct FaceScratch;
+  struct IevaWork;  // IEVA (zadvect_implicit > 0): wwE, wwI, mut_new of the last stage
 
  private:
   Grid g_;
@@ -70,6 +74,7 @@ class LargeStep {
   const DiffusionDriver* dd_ = nullptr;
   mutable std::unique_ptr<Reducer> red_;
   std::shared_ptr<FaceScratch> faces_;
+  std::shared_ptr<IevaWork> ieva_;
 };
 
 }  // namespace cppwrf::dyn

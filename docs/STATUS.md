@@ -377,6 +377,8 @@ CPU, FP64 against WRF real\*8 (tolerance 0: every compared value identical):
 | AU2N3T | N3T for 3 min with d03's history every 20 s (med_last_solve_io of a nest of a nest in domain 1's last step: the rewritten record, frames_per_outfile) | 3 min |
 | M | P4 physics on 239 x 179 x 44 cells (4 x P4; WPS + real.exe), the domain of the multi-GPU timings | 10 min |
 | W1 | active w_damping (dt 450 s) | 10 steps |
+| IEV | implicit-explicit vertical advection (zadvect_implicit 1, w_crit_cfl 2) with the physics of WRF's namelist.input.IEVA.4km (Thompson, RRTMG, YSU, Noah; monotonic advection), dt 180 s on 15 km; restarted at 30 min (IEVR) | 1 h |
+| IEVK | IEVA with the P4 physics (WSM6, Kain-Fritsch, RRTMG, YSU, Noah; positive-definite advection), dt 180 s | 1 h |
 
 V1-V3, T6, G2, F1, F2, D0, D0V, SU1 and SU2 are compared in every wrfout variable over the whole run; V1-V3 start from the
 global GFS of 2026-10-12 00 UTC through WPS, so the domains, projections and surface types differ from the P

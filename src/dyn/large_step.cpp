@@ -7,7 +7,9 @@
 
 #include "core/constants.hpp"
 #include "core/halo.hpp"
+#include "core/limits.hpp"
 #include "dyn/diffusion_driver.hpp"
+#include "dyn/ieva.hpp"
 #include "dyn/kernels_common.hpp"
 #include "dyn/lateral_bc.hpp"
 
@@ -286,14 +288,20 @@ template <bool W> struct KTendUT {
       return;
     }
     // advect_u: horizontal terms times msfux (ADT eq. 44), vertical term without
-    real t = -(m.msfux(i, j) * rdx) * (fx(i + 1, j, k) - fx(i, j, k));
-    if (do_y) {
-      // open_ys/ye: the y flux divergence skips the outermost rows, which take the open terms
-      const bool orow = sp.oy && (j == 0 || j == sp.ny - 1);
-      if (!orow) t -= (m.msfux(i, j) * rdy) * (fy(i, j + 1, k) - fy(i, j, k));
-      else t -= open_y_term(i, j, k);
+    real t;
+    if (part != 2) {
+      t = -(m.msfux(i, j) * rdx) * (fx(i + 1, j, k) - fx(i, j, k));
+      if (do_y) {
+        // open_ys/ye: the y flux divergence skips the outermost rows, which take the open terms
+        const bool orow = sp.oy && (j == 0 || j == sp.ny - 1);
+        if (!orow) t -= (m.msfux(i, j) * rdy) * (fy(i, j + 1, k) - fy(i, j, k));
+        else t -= open_y_term(i, j, k);
+      }
+      if (!(sp.oy && sp.x && (i == 0 || i == sp.nx))) t -= c.rdnw(k) * (fz(i, j, k + 1) - fz(i, j, k));
+      if (part == 1) { out(i, j, k) = t; return; }  // IEVA: the advection (advect_u_implicit follows)
+    } else {
+      t = out(i, j, k);  // IEVA: the advection after advect_u_implicit
     }
-    if (!(sp.oy && sp.x && (i == 0 || i == sp.nx))) t -= c.rdnw(k) * (fz(i, j, k + 1) - fz(i, j, k));
     // horizontal_pressure_gradient (non-hydrostatic)
     const real rm = m.msfux(i, j) / m.msfuy(i, j);
     real dpx = rm * H * rdx * (c.c1h(k) * muu(i, j) + c.c2h(k)) *
@@ -318,6 +326,7 @@ template <bool W> struct KTendUT {
     if (use_tendf) t += tendf(i, j, k) / m.msfuy(i, j);  // rk_addtend_dry
     out(i, j, k) = t;
   }
+  int part = 0;  // 0: all; IEVA's last stage: 1 the advection only, 2 the terms after it (from out)
   CPPWRF_FACES  // after the other members (aggregate initialisation)
 };
 using KTendU = KTendUT<false>;
@@ -418,14 +427,19 @@ template <bool W> struct KTendVT {
     // advect_v: horizontal terms times msfvy, vertical times msfvy/msfvx (ADT eq. 45)
     const real rm = m.msfvy(i, j) / m.msfvx(i, j);
     real t;
-    if (sp.ox && (i == 0 || i == sp.nx - 1)) {  // open x: y flux, then the open term instead of the x flux
-      t = -(m.msfvy(i, j) * rdy) * (fy(i, j + 1, k) - fy(i, j, k));
-      t -= open_x_term(i, j, k);
+    if (part != 2) {
+      if (sp.ox && (i == 0 || i == sp.nx - 1)) {  // open x: y flux, then the open term instead of the x flux
+        t = -(m.msfvy(i, j) * rdy) * (fy(i, j + 1, k) - fy(i, j, k));
+        t -= open_x_term(i, j, k);
+      } else {
+        t = -(m.msfvy(i, j) * rdx) * (fx(i + 1, j, k) - fx(i, j, k));
+        t -= (m.msfvy(i, j) * rdy) * (fy(i, j + 1, k) - fy(i, j, k));
+      }
+      t -= rm * c.rdnw(k) * (fz(i, j, k + 1) - fz(i, j, k));
+      if (part == 1) { out(i, j, k) = t; return; }  // IEVA: the advection (advect_v_implicit follows)
     } else {
-      t = -(m.msfvy(i, j) * rdx) * (fx(i + 1, j, k) - fx(i, j, k));
-      t -= (m.msfvy(i, j) * rdy) * (fy(i, j + 1, k) - fy(i, j, k));
+      t = out(i, j, k);  // IEVA: the advection after advect_v_implicit
     }
-    t -= rm * c.rdnw(k) * (fz(i, j, k + 1) - fz(i, j, k));
     real dpy = rm * H * rdy * (c.c1h(k) * muv(i, j) + c.c2h(k)) *
                ((ph(i, j, k + 1) - ph(i, j - 1, k + 1) + ph(i, j, k) - ph(i, j - 1, k)) +
                 (alt(i, j, k) + alt(i, j - 1, k)) * (p(i, j, k) - p(i, j - 1, k)) +
@@ -448,6 +462,7 @@ template <bool W> struct KTendVT {
     if (use_tendf) t += tendf(i, j, k) * m.msfvx_inv(i, j);  // rk_addtend_dry
     out(i, j, k) = t;
   }
+  int part = 0;  // 0: all; IEVA's last stage: 1 the advection only, 2 the terms after it (from out)
   CPPWRF_FACES  // after the other members (aggregate initialisation)
 };
 using KTendV = KTendVT<false>;
@@ -457,7 +472,7 @@ template <bool W> struct KTendWT {
   C3 w, ru, rv, ww, p, tendf; C2 mu; B2 mub; VCoef c; kern::MoistCoef mc;
   V3 out; real rdx, rdy; int nz; bool do_y, use_tendf; real hup, vup;
   C3 u, v; MapC m; kern::Spec sp;
-  C2 mut; real wd_dt, w_crit;  // w_damp (wd_dt = 0: off)
+  C2 mut; real wd_dt, w_crit;  // w_damp (wd_dt = 0: off); ww: the full eta velocity (w_damp reads it, not wwE)
   CPPWRF_HD real rux(int i, int j, int k) const {  // ru interpolated to w level k
     if (k < nz) return c.fnm(k) * ru(i, j, k) + c.fnp(k) * ru(i, j, k - 1);
     return (real(2) - c.fnm(nz - 1)) * ru(i, j, nz - 1) - c.fnp(nz - 1) * ru(i, j, nz - 2);
@@ -548,20 +563,26 @@ template <bool W> struct KTendWT {
   CPPWRF_HD void operator()(int i, int j, int k) const {
     // advect_w: horizontal terms times msftx (ADT eq. 46 / my)
     real t;
-    const bool ocol = sp.ox && (i == 0 || i == sp.nx - 1), orow = sp.oy && (j == 0 || j == sp.ny - 1);
-    if (ocol || orow) {  // WRF order: y flux, x flux, open x terms, open y terms
-      t = real(0);
-      if (do_y && !orow) t = t - (m.msftx(i, j) * rdy) * (fy(i, j + 1, k) - fy(i, j, k));
-      if (!ocol) t = t - (m.msftx(i, j) * rdx) * (fx(i + 1, j, k) - fx(i, j, k));
-      if (ocol) t = t - open_x_term(i, j, k);
-      if (orow) t = t - open_y_term(i, j, k);
+    if (part != 2) {
+      const bool ocol = sp.ox && (i == 0 || i == sp.nx - 1), orow = sp.oy && (j == 0 || j == sp.ny - 1);
+      if (ocol || orow) {  // WRF order: y flux, x flux, open x terms, open y terms
+        t = real(0);
+        if (do_y && !orow) t = t - (m.msftx(i, j) * rdy) * (fy(i, j + 1, k) - fy(i, j, k));
+        if (!ocol) t = t - (m.msftx(i, j) * rdx) * (fx(i + 1, j, k) - fx(i, j, k));
+        if (ocol) t = t - open_x_term(i, j, k);
+        if (orow) t = t - open_y_term(i, j, k);
+      } else {
+        t = -(m.msftx(i, j) * rdx) * (fx(i + 1, j, k) - fx(i, j, k));
+        if (do_y) t -= (m.msftx(i, j) * rdy) * (fy(i, j + 1, k) - fy(i, j, k));
+      }
+      if (k < nz) t -= c.rdn(k) * (fz(i, j, k) - fz(i, j, k - 1));
+      else t += real(2) * c.rdn(nz - 1) * fz(i, j, nz - 1);
+      if (part == 1) { out(i, j, k) = t; return; }  // IEVA: the advection (advect_w_implicit follows)
     } else {
-      t = -(m.msftx(i, j) * rdx) * (fx(i + 1, j, k) - fx(i, j, k));
-      if (do_y) t -= (m.msftx(i, j) * rdy) * (fy(i, j + 1, k) - fy(i, j, k));
+      t = out(i, j, k);  // IEVA: the advection after advect_w_implicit (the top level: advect_w's)
     }
     const real rmsft = real(1) / m.msfty(i, j);
     if (k < nz) {
-      t -= c.rdn(k) * (fz(i, j, k) - fz(i, j, k - 1));
       // pg_buoy_w: cq1 = 1/(1+cqw), cq2 = cqw cq1 (moisture loading of the base state)
       const real cqw = mc.cqw(i, j, k), cq1 = real(1) / (real(1) + cqw), cq2 = cqw * cq1;
       t += rmsft * Gr * (cq1 * c.rdn(k) * (p(i, j, k) - p(i, j, k - 1)) - c.c1f(k) * mu(i, j) -
@@ -570,7 +591,7 @@ template <bool W> struct KTendWT {
         const real muf = c.c1f(k) * mut(i, j) + c.c2f(k);
         real cfl = ww(i, j, k) / muf * c.rdnw(k) * wd_dt;
         cfl = cfl < real(0) ? -cfl : cfl;
-        if (cfl > real(1)) t = t - (w(i, j, k) < real(0) ? real(-1) : real(1)) * real(0.3) * (cfl - w_crit) * muf;
+        if (cfl > w_on) t = t - (w(i, j, k) < real(0) ? real(-1) : real(1)) * real(0.3) * (cfl - w_crit) * muf;
       }
       // coriolis, curvature (levels 2..kde-1 in WRF)
       const real ruw = H * (c.fnm(k) * (ru(i, j, k) + ru(i + 1, j, k)) + c.fnp(k) * (ru(i, j, k - 1) + ru(i + 1, j, k - 1)));
@@ -581,7 +602,6 @@ template <bool W> struct KTendWT {
       const real vw = H * (c.fnm(k) * (v(i, j, k) + v(i, j + 1, k)) + c.fnp(k) * (v(i, j, k - 1) + v(i, j + 1, k - 1)));
       t = t + RERADIUS * (ruw * uw + rmt * rvw * vw);
     } else {
-      t += real(2) * c.rdn(nz - 1) * fz(i, j, nz - 1);
       const real cqw = mc.cqw(i, j, nz - 1), cq1 = real(1) / (real(1) + cqw), cq2 = cqw * cq1;
       t += rmsft * Gr * (cq1 * real(2) * c.rdnw(nz - 1) * (-p(i, j, nz - 1)) - c.c1f(nz) * mu(i, j) -
                          cq2 * (c.c1f(nz) * mub(i, j) + c.c2f(nz)));
@@ -589,6 +609,9 @@ template <bool W> struct KTendWT {
     if (use_tendf) t += tendf(i, j, k) / m.msfty(i, j);  // rk_addtend_dry
     out(i, j, k) = t;
   }
+  // w_damp's threshold (w_damp_on): w_crit_cfl with zadvect_implicit > 0, else w_beta = 1
+  real w_on = real(1);
+  int part = 0;  // 0: all; IEVA's last stage: 1 the advection only, 2 the terms after it (from out)
   CPPWRF_FACES  // after the other members (aggregate initialisation)
 };
 using KTendW = KTendWT<false>;
@@ -642,7 +665,37 @@ template <bool W> struct KTendTT {
     }
     return vel * flux3(t(i, j, k - 2), t(i, j, k - 1), t(i, j, k), t(i, j, k + 1), -vel, vup);
   }
+  // advect_scalar's tendency in a spec-zone cell of a specified boundary (WRF's t_tend there): the x flux divergence
+  // is skipped in the outer columns, the y one in the outer rows; the vertical term is everywhere
+  CPPWRF_HD real adv_spec(int i, int j, int k) const {
+    const bool scol = sp.sx() && (i == 0 || i == sp.nx - 1), srow = sp.sy() && (j == 0 || j == sp.ny - 1);
+    real q = real(0);
+    if (!scol) q = -(msftx(i, j) * rdx) * (fx(i + 1, j, k) - fx(i, j, k));
+    if (do_y && !srow) q -= (msftx(i, j) * rdy) * (fy(i, j + 1, k) - fy(i, j, k));
+    q -= c.rdnw(k) * (fz(i, j, k + 1) - fz(i, j, k));
+    return q;
+  }
+  CPPWRF_HD bool spec_cell(int i, int j) const {
+    return (sp.sx() && (i == 0 || i == sp.nx - 1)) || (sp.sy() && (j == 0 || j == sp.ny - 1));
+  }
   CPPWRF_HD void operator()(int i, int j, int k) const {
+    if (part == 1) {  // IEVA: WRF's t_tend after advect_scalar (advect_s_implicit follows)
+      out(i, j, k) = spec_cell(i, j) ? adv_spec(i, j, k) : adv(i, j, k);
+      return;
+    }
+    real r;
+    if (part == 2) {  // IEVA: after advect_s_implicit; set_tend(RTHFTEN) everywhere from it
+      r = out(i, j, k);
+      if (want_thf) thf(i, j, k) = r * msfty(i, j);
+    } else {
+      r = adv(i, j, k);
+      if (want_thf) thf(i, j, k) = (spec_cell(i, j) ? adv_spec(i, j, k) : r) * msfty(i, j);
+    }
+    if (use_tendf) r += tendf(i, j, k) / msfty(i, j);  // rk_addtend_dry
+    if (use_hd) r += (c.c1h(k) * mut(i, j) + c.c2h(k)) * hd(i, j, k) / msfty(i, j);  // "divide by my to couple heating"
+    out(i, j, k) = r;
+  }
+  CPPWRF_HD real adv(int i, int j, int k) const {
     // advect_scalar: horizontal terms times msftx (ADT eq. 48 / my)
     real r;
     const bool ocol = sp.ox && (i == 0 || i == sp.nx - 1), orow = sp.oy && (j == 0 || j == sp.ny - 1);
@@ -657,24 +710,9 @@ template <bool W> struct KTendTT {
       if (do_y) r -= (msftx(i, j) * rdy) * (fy(i, j + 1, k) - fy(i, j, k));
     }
     r -= c.rdnw(k) * (fz(i, j, k + 1) - fz(i, j, k));
-    if (want_thf) {
-      // WRF advect_scalar on a specified boundary: the x flux divergence is skipped in the outer
-      // columns, the y one in the outer rows (degrade_xs/xe, ys/ye); the vertical term is everywhere
-      const bool scol = sp.sx() && (i == 0 || i == sp.nx - 1), srow = sp.sy() && (j == 0 || j == sp.ny - 1);
-      if (!scol && !srow) {
-        thf(i, j, k) = r * msfty(i, j);
-      } else {
-        real q = real(0);
-        if (!scol) q = -(msftx(i, j) * rdx) * (fx(i + 1, j, k) - fx(i, j, k));
-        if (do_y && !srow) q -= (msftx(i, j) * rdy) * (fy(i, j + 1, k) - fy(i, j, k));
-        q -= c.rdnw(k) * (fz(i, j, k + 1) - fz(i, j, k));
-        thf(i, j, k) = q * msfty(i, j);
-      }
-    }
-    if (use_tendf) r += tendf(i, j, k) / msfty(i, j);  // rk_addtend_dry
-    if (use_hd) r += (c.c1h(k) * mut(i, j) + c.c2h(k)) * hd(i, j, k) / msfty(i, j);  // "divide by my to couple heating"
-    out(i, j, k) = r;
+    return r;
   }
+  int part = 0;  // 0: all; IEVA's last stage: 1 the advection only, 2 the terms after it (from out)
   CPPWRF_FACES  // after the other members (aggregate initialisation)
 };
 using KTendT = KTendTT<false>;
@@ -718,7 +756,12 @@ struct KTendPh {
     if (i == 2 || i == n - 3) return (is_x && !sp.ox) ? 0 : 4;  // open x: 4th order (open_xs/xe only)
     return 6;
   }
+  int part = 0;  // 0: all; IEVA's last stage: 1 rhs_ph only, 2 the rk_addtend_dry term after advect_ph_implicit
   CPPWRF_HD void operator()(int i, int j, int k) const {
+    if (part == 2) {
+      if (use_tendf) out(i, j, k) = out(i, j, k) + tendf(i, j, k) / msfty(i, j);
+      return;
+    }
     real t = 0;
     if (k < nz) t = t - (c.fnm(k) * wdwn(i, j, k) + c.fnp(k) * wdwn(i, j, k - 1));
     t = t + (c.c1f(k) * mut(i, j) + c.c2f(k)) * Gr * w(i, j, k) / msfty(i, j);
@@ -777,7 +820,7 @@ struct KTendPh {
         t = t - (msftx(i, j) / msfty(i, j)) * rdx * muf * (ur * (ph(i, j, k) - ph(i - 1, j, k)));
       }
     }
-    if (use_tendf) t = t + tendf(i, j, k) / msfty(i, j);  // rk_addtend_dry: ph_tend += ph_tendf/msfty
+    if (use_tendf && part == 0) t = t + tendf(i, j, k) / msfty(i, j);  // rk_addtend_dry: ph_tend += ph_tendf/msfty
     out(i, j, k) = t;
   }
 };
@@ -878,10 +921,31 @@ struct LargeStep::FaceScratch {
   }
 };
 
+struct LargeStep::IevaWork {
+  Field3 wwE, wwI;  // W
+  Field2 mut_new;   // M
+  explicit IevaWork(const Grid& g)
+      : wwE(g, Stagger::W, "ieva_wwE"), wwI(g, Stagger::W, "ieva_wwI"), mut_new(g, Stagger::M, "ieva_mut_new") {}
+};
+
 LargeStep::LargeStep(const Grid& g, const LargeStepParams& p) : g_(g), p_(p) {
 #if defined(CPPWRF_DOUBLE)
   faces_ = std::make_shared<FaceScratch>(g);
 #endif
+  if (p_.zadvect_implicit > 0) {
+    // module_ieva_em.F is ported for one specified (real-data) domain run as one patch: advect_w_implicit reads the
+    // neighbours' ru_tend / rv_tend of the same rk_tendency call (no halo exchange in WRF either), and the loop
+    // ranges are the specified ones
+    if (g.bc_x != BC::Specified || g.bc_y != BC::Specified || g.two_d())
+      throw std::runtime_error("zadvect_implicit = 1 (IEVA) is ported for specified (real-data) lateral boundaries "
+                               "of a 3-D domain only");
+    if (g.patched())
+      throw std::runtime_error("zadvect_implicit = 1 (IEVA) with run.tiles or run.ranks is not supported "
+                               "(advect_w_implicit reads the neighbouring columns' momentum tendencies of the same "
+                               "rk_tendency call)");
+    check_limit("IEVA", "e_vert - 1", g.nz, ieva::kMaxLevels);
+    ieva_ = std::make_shared<IevaWork>(g);
+  }
 }
 
 namespace {
@@ -951,34 +1015,89 @@ void LargeStep::tendencies(const State& s, Tendencies& t, const BaseState& b, in
     parallel_for(r, k);
 #endif
   };
-  auto tend_m = [&]<bool W>() {  // W: advect_weno_u / _v / _w (momentum_adv_opt 3, rk_step == rk_order)
-    launch_tend(ur, Range3D{ur.i0, ur.i1, ur.j0, ur.j1, ur.k0, ur.k1 + 1}, do_y, KTendUT<W>{s.u_2.cview(), s.ru.cview(), s.rv.cview(), s.ww.cview(), s.p.cview(), s.ph_2.cview(),
+  // IEVA (zadvect_implicit > 0, the last RK stage: CHK_IEVA): rk_tendency's WW_SPLIT and CALC_MUT_NEW; the explicit
+  // advection with wwE (rhs_ph's too), advect_{u,v,s}_implicit, rhs_ph, advect_ph_implicit, advect_w_implicit, then
+  // the terms after the advection (pressure gradient, buoyancy, w_damp with the full ww, Coriolis, curvature,
+  // rk_addtend_dry), as WRF's order
+  const bool ieva = p_.zadvect_implicit > 0 && rk_step == 3;
+  if (ieva) {
+    const Range2D cols = g.columns();
+    parallel_for(Range3D{0, g.nx, 0, g.ny, 0, nz + 1},
+                 ieva::KWWSplit{s.u_2.cview(), s.v_2.cview(), s.ww.cview(), s.mut.cview(), c, ieva::Consts::make(),
+                                ieva_->wwE.view(), ieva_->wwI.view(), rdx, rdy, real(g_.dt), nz});
+    column_for(cols, ieva::KMutNew{s.u_2.cview(), s.v_2.cview(), s.mu_1.cview(), s.muu.cview(), s.muv.cview(),
+                                   b.mub.view(), b.msftx.view(), b.msfuy.view(), b.msfvx_inv.view(), c,
+                                   ieva_->mut_new.view(), rdx, rdy, real(g_.dt), nz});
+  }
+  const C3 wwa = ieva ? ieva_->wwE.cview() : s.ww.cview();  // the advecting eta velocity
+  // part (KTend*: 0 all, 1 the advection, 2 the rest): the advection with its faces (FP64), the rest without
+  auto launch_part = [&](int part, const Range3D& r, const Range3D& zr, bool fy, auto k) {
+    k.part = part;
+    if (part == 2) parallel_for(r, k);
+    else launch_tend(r, zr, fy, k);
+  };
+  auto tend_m = [&]<bool W>(int part) {  // W: advect_weno_u / _v / _w (momentum_adv_opt 3, rk_step == rk_order)
+    launch_part(part, ur, Range3D{ur.i0, ur.i1, ur.j0, ur.j1, ur.k0, ur.k1 + 1}, do_y, KTendUT<W>{s.u_2.cview(), s.ru.cview(), s.rv.cview(), wwa, s.p.cview(), s.ph_2.cview(),
                             s.alt.cview(), s.al.cview(), s.php.cview(), t.ru_tendf.cview(), s.mu_2.cview(),
                             s.muu.cview(), b.pb.view(), c, moist_coef(s), t.ru_tend.view(), rdx, rdy, nz, do_y, p_.top_lid, tendf, hup, vup,
                             s.v_2.cview(), s.rw.cview(), m, sp, s.mut.cview()});
     if (do_y)
-      launch_tend(vr, Range3D{vr.i0, vr.i1, vr.j0, vr.j1, vr.k0, vr.k1 + 1}, true, KTendVT<W>{s.v_2.cview(), s.ru.cview(), s.rv.cview(), s.ww.cview(), s.p.cview(), s.ph_2.cview(),
+      launch_part(part, vr, Range3D{vr.i0, vr.i1, vr.j0, vr.j1, vr.k0, vr.k1 + 1}, true, KTendVT<W>{s.v_2.cview(), s.ru.cview(), s.rv.cview(), wwa, s.p.cview(), s.ph_2.cview(),
                               s.alt.cview(), s.al.cview(), s.php.cview(), t.rv_tendf.cview(), s.mu_2.cview(),
                               s.muv.cview(), b.pb.view(), c, moist_coef(s), t.rv_tend.view(), rdx, rdy, nz, p_.top_lid, tendf, hup, vup,
                               s.u_2.cview(), s.rw.cview(), m, sp, s.mut.cview()});
-    launch_tend(wr, Range3D{wr.i0, wr.i1, wr.j0, wr.j1, wr.k0 - 1, wr.k1 - 1}, do_y, KTendWT<W>{s.w_2.cview(), s.ru.cview(), s.rv.cview(), s.ww.cview(), s.p.cview(), t.rw_tendf.cview(),
-                            s.mu_2.cview(), b.mub.view(), c, moist_coef(s), t.rw_tend.view(), rdx, rdy, nz, do_y, tendf, hup, vup,
-                            s.u_2.cview(), s.v_2.cview(), m, sp, s.mut.cview(),
-                            p_.w_damping == 1 ? real(g_.dt) : real(0), p_.w_crit_cfl});
+    KTendWT<W> kw{s.w_2.cview(), s.ru.cview(), s.rv.cview(), part == 2 ? s.ww.cview() : wwa, s.p.cview(), t.rw_tendf.cview(),
+                  s.mu_2.cview(), b.mub.view(), c, moist_coef(s), t.rw_tend.view(), rdx, rdy, nz, do_y, tendf, hup, vup,
+                  s.u_2.cview(), s.v_2.cview(), m, sp, s.mut.cview(),
+                  p_.w_damping == 1 ? real(g_.dt) : real(0), p_.w_crit_cfl};
+    kw.w_on = p_.zadvect_implicit > 0 ? p_.w_crit_cfl : real(1);  // w_damp: w_damp_on
+    launch_part(part, wr, Range3D{wr.i0, wr.i1, wr.j0, wr.j1, wr.k0 - 1, wr.k1 - 1}, do_y, kw);
   };
-  if (p_.weno_mom && rk_step == 3) tend_m.template operator()<true>();
-  else tend_m.template operator()<false>();
-  auto tend_t = [&]<bool W>() {
-    launch_tend(mr, Range3D{mr.i0, mr.i1, mr.j0, mr.j1, mr.k0, mr.k1 + 1}, do_y, KTendTT<W>{s.t_2.cview(), s.ru.cview(), s.rv.cview(), s.ww.cview(), t.t_tendf.cview(), c,
+  auto tend_t = [&]<bool W>(int part) {
+    launch_part(part, mr, Range3D{mr.i0, mr.i1, mr.j0, mr.j1, mr.k0, mr.k1 + 1}, do_y, KTendTT<W>{s.t_2.cview(), s.ru.cview(), s.rv.cview(), wwa, t.t_tendf.cview(), c,
                             t.t_tend.view(), rdx, rdy, nz, do_y, tendf, hup, vup, s.h_diabatic.cview(), s.mut.cview(),
                             s.n_moist > 0, b.msftx.view(), b.msfty.view(), sp, thf, thf_on});
   };
-  if (p_.weno_theta && rk_step == 3) tend_t.template operator()<true>();  // WENO scalar options, rk_step == rk_order
-  else tend_t.template operator()<false>();
-  parallel_for(wr, KTendPh{s.u_2.cview(), s.v_2.cview(), s.w_2.cview(), s.ww.cview(), s.ph_2.cview(), s.mut.cview(),
-                           s.muu.cview(), s.muv.cview(), b.phb.view(), c, t.ph_tend.view(), rdx, rdy, nz, do_y,
-                           b.msfty.view(), b.msfux.view(), b.msfvy.view(), sp, t.ph_tendf.cview(), bc_ != nullptr,
-                           b.msftx.view()});
+  auto tend_ph = [&](int part) {
+    KTendPh k{s.u_2.cview(), s.v_2.cview(), s.w_2.cview(), wwa, s.ph_2.cview(), s.mut.cview(),
+              s.muu.cview(), s.muv.cview(), b.phb.view(), c, t.ph_tend.view(), rdx, rdy, nz, do_y,
+              b.msfty.view(), b.msfux.view(), b.msfvy.view(), sp, t.ph_tendf.cview(), bc_ != nullptr,
+              b.msftx.view()};
+    k.part = part;
+    parallel_for(wr, k);
+  };
+  auto all_parts = [&](int part) {
+    if (p_.weno_mom && rk_step == 3) tend_m.template operator()<true>(part);
+    else tend_m.template operator()<false>(part);
+    if (p_.weno_theta && rk_step == 3) tend_t.template operator()<true>(part);  // WENO scalar options, rk_step == rk_order
+    else tend_t.template operator()<false>(part);
+  };
+  if (!ieva) {
+    all_parts(0);
+    tend_ph(0);
+  } else {
+    const IevaWork& iw = *ieva_;
+    const real dt_rk = real(g_.dt);  // rk_tendency's dt_step = dt / (rk_order - rk_step + 1)
+    all_parts(1);  // advect_u / _v / _w / advect_scalar (theta) with wwE
+    column_for(Range2D{1, g.nx, 0, g.ny},
+               ieva::KImpU{t.ru_tend.view(), s.u_1.cview(), iw.wwI.cview(), s.mu_1.cview(), iw.mut_new.cview(),
+                           b.mub.view(), b.msfuy.view(), c, dt_rk, nz});
+    column_for(Range2D{0, g.nx, 1, g.ny},
+               ieva::KImpV{t.rv_tend.view(), s.v_1.cview(), iw.wwI.cview(), s.mu_1.cview(), iw.mut_new.cview(),
+                           b.mub.view(), b.msfvy.view(), b.msfvx.view(), c, dt_rk, nz});
+    column_for(g.columns(), ieva::KImpT{ieva::ImpS{s.t_1.cview(), iw.wwI.cview(), c, dt_rk, nz}, t.t_tend.view(),
+                                        s.mu_1.cview(), iw.mut_new.cview(), b.mub.view()});
+    tend_ph(1);  // rhs_ph with wwE
+    column_for(g.columns(), ieva::KImpPh{t.ph_tend.view(), s.ph_1.cview(), iw.wwI.cview(), b.phb.view(),
+                                         s.mut.cview(), b.msfty.view(), c, dt_rk, nz});
+    column_for(g.columns(),
+               ieva::KImpW{t.rw_tend.view(), s.w_1.cview(), iw.wwI.cview(), t.ru_tend.cview(), t.rv_tend.cview(),
+                           s.ph_2.cview(), s.ph_1.cview(), t.ph_tend.cview(), s.mu_1.cview(), s.mut.cview(),
+                           iw.mut_new.cview(), b.mub.view(), b.msftx.view(), b.msfty.view(), b.ht.view(), c,
+                           real(b.cf1), real(b.cf2), real(b.cf3), rdx, rdy, dt_rk, nz, 0, g.nx, 0, g.ny});
+    all_parts(2);  // the terms after the advection
+    tend_ph(2);    // rk_addtend_dry
+  }
   if (bc_) bc_->spec_dry(t);  // spec_bdy_dry: spec-zone tendencies from the boundary file
   // mu_tend stays 0 (dry, no physics); allocated zero.
 }

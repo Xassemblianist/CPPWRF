@@ -289,6 +289,15 @@ Model Model::build(const io::Config& cfg) {
   lp.v_adv_order = int(cfg.get_int("dyn.v_adv_order", 3));
   lp.w_damping = int(cfg.get_int("dyn.w_damping", 0));
   lp.w_crit_cfl = real(cfg.get_double("dyn.w_crit_cfl", 1.0));
+  // implicit-explicit vertical advection (WRF zadvect_implicit; module_ieva_em.F, src/dyn/ieva.hpp): 0 or 1 (WRF
+  // treats every value > 0 as 1: CHK_IEVA's other branches are commented out)
+  lp.zadvect_implicit = int(cfg.get_int("dyn.zadvect_implicit", 0));
+  if (lp.zadvect_implicit < 0 || lp.zadvect_implicit > 1)
+    throw std::runtime_error("dyn.zadvect_implicit must be 0 or 1 (implicit-explicit vertical advection on the last "
+                             "RK stage)");
+  if (lp.zadvect_implicit > 0 && cname != "real")
+    throw std::runtime_error("dyn.zadvect_implicit = 1 (IEVA) is ported for real-data cases (specified lateral "
+                             "boundaries) only");
   if ((lp.h_adv_order != 5 && lp.h_adv_order != 6) || (lp.v_adv_order != 3 && lp.v_adv_order != 4))
     throw std::runtime_error("dyn.h_adv_order must be 5 or 6, dyn.v_adv_order 3 or 4");
   m.ap.epssm = real(cfg.get_double("dyn.epssm", 0.1));
@@ -307,6 +316,7 @@ Model Model::build(const io::Config& cfg) {
   sp.moist_adv_opt = int(cfg.get_int("dyn.moist_adv_opt", 1));
   sp.scalar_adv_opt = int(cfg.get_int("dyn.scalar_adv_opt", 1));
   sp.tke_adv_opt = int(cfg.get_int("dyn.tke_adv_opt", 1));
+  sp.zadvect_implicit = lp.zadvect_implicit;
   if (sp.moist_adv_opt < 0 || sp.moist_adv_opt > 4 || sp.scalar_adv_opt < 0 || sp.scalar_adv_opt > 4 ||
       sp.tke_adv_opt < 0 || sp.tke_adv_opt > 4)
     throw std::runtime_error("dyn.moist_adv_opt, dyn.scalar_adv_opt and dyn.tke_adv_opt must be 0 .. 4 "

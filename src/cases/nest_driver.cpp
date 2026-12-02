@@ -586,6 +586,10 @@ std::vector<NestDomainSpec> parse_nest_specs(const io::Config& root_cfg) {
   // fer_hires_init's module constants (CBFR from DTPH) are the last initialised domain's in WRF
   // the Goddard 4-ice microphysics is proven on one domain only (its RE_*_GSFC, ACPHYS*: no nest interpolation or
   // feedback in WRF's Registry; not proven)
+  // IEVA is proven on one domain only (no nested reference)
+  if (max_dom > 1 && root_cfg.get_int("dyn.zadvect_implicit", 0) > 0)
+    throw std::runtime_error("nested runs with dyn.zadvect_implicit = 1 (IEVA) are not supported (proven on one domain "
+                             "only)");
   if (max_dom > 1 && root_cfg.get_int("phys.mp_physics", 0) == 7)
     throw std::runtime_error("nested runs with the Goddard 4-ice microphysics (mp_physics = 7) are not supported "
                              "(proven on one domain only)");

@@ -1344,6 +1344,46 @@ class TestValidationAndWarnings(unittest.TestCase):
         t.translate()
         self.assertTrue(any("seaice_albedo_default = 0.8" in e for e in t.errors))
 
+    def test_ieva_zadvect_implicit(self):
+        """zadvect_implicit (IEVA, module_ieva_em.F): any value > 0 is IEVA on the last RK stage (dyn.zadvect_implicit
+        = 1); real-data single domains only; WRF's time-step check (start_em.F) still applies: the WRF example
+        test/em_real/namelist.input.IEVA.4km (dt 30 s, dx 4 km: 7.5 s/km) stops without reasonable_time_step_ratio."""
+        text = """
+        &time_control /
+        &domains time_step = {dt}, dx = 4000, dy = 4000 {extra} /
+        &dynamics zadvect_implicit = {zi}, w_damping = 1, w_crit_cfl = 2.0 /
+        """
+        t = WrfTranslator(parse_namelist(real_case(text.format(dt=20, extra="", zi=1))))
+        d = t.translate()["dyn"]
+        self.assertEqual(t.errors, [])
+        self.assertEqual(d["zadvect_implicit"], 1)
+        self.assertEqual(d["w_crit_cfl"], 2.0)
+        t = WrfTranslator(parse_namelist(real_case(text.format(dt=20, extra="", zi=3))))
+        d = t.translate()["dyn"]
+        self.assertEqual(t.errors, [])
+        self.assertEqual(d["zadvect_implicit"], 1)
+        self.assertTrue(any("zadvect_implicit = 3" in n for n in t.notices))
+        t = WrfTranslator(parse_namelist(real_case(text.format(dt=20, extra="", zi=0))))
+        self.assertNotIn("zadvect_implicit", t.translate()["dyn"])
+        # dt / dx = 7.5 s/km: stopped like WRF unless reasonable_time_step_ratio is above it
+        t = WrfTranslator(parse_namelist(real_case(text.format(dt=30, extra="", zi=1))))
+        t.translate()
+        self.assertTrue(any("Time step too large" in e for e in t.errors))
+        t = WrfTranslator(parse_namelist(real_case(text.format(dt=30, extra=", reasonable_time_step_ratio = 8", zi=1))))
+        d = t.translate()["dyn"]
+        self.assertEqual(t.errors, [])
+        self.assertEqual(d["zadvect_implicit"], 1)
+        # nests: not supported
+        nest = """
+        &time_control /
+        &domains time_step = 20, max_dom = 2, dx = 4000, dy = 4000, parent_id = 0, 1, parent_grid_ratio = 1, 3,
+         parent_time_step_ratio = 1, 3, i_parent_start = 1, 10, j_parent_start = 1, 10, e_we = 40, 31, e_sn = 40, 31 /
+        &dynamics zadvect_implicit = 1 /
+        """
+        t = WrfTranslator(parse_namelist(real_case(nest)))
+        t.translate()
+        self.assertTrue(any("zadvect_implicit > 0 (IEVA) with nests" in e for e in t.errors))
+
     def test_extended_dynamics_options_mapping(self):
         text = """
         &time_control /
