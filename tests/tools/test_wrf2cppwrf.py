@@ -1185,6 +1185,27 @@ class TestValidationAndWarnings(unittest.TestCase):
             self.assertEqual(g["phys"]["mp_physics"], mp)
             self.assertFalse(any("WDM" in x for x in t.warnings), t.warnings)
 
+    def test_fine_input_stream(self):
+        # fine_input_stream = 2 (a nest's wrfinput through input stream 2) with io_form_auxinput2 = 2: [d02]
+        # fine_input_stream = 2; without io_form_auxinput2 WRF stops (check_a_mundo); other streams and forms refused
+        def nest(tc):
+            t = WrfTranslator(parse_namelist(real_case(
+                f"&time_control input_from_file = .true., .true. {tc} /\n&domains time_step = 60, max_dom = 2, "
+                "e_we = 100, 61, e_sn = 100, 61, e_vert = 45, 45, parent_id = 0, 1, i_parent_start = 1, 30, "
+                "j_parent_start = 1, 30, parent_grid_ratio = 1, 3, parent_time_step_ratio = 1, 3 /\n")))
+            return t, t.translate()
+        t, g = nest("fine_input_stream = 0, 2, io_form_auxinput2 = 2")
+        self.assertEqual(t.errors, [])
+        self.assertEqual(g["d02"]["fine_input_stream"], 2)
+        t, g = nest("fine_input_stream = 0, 0, io_form_auxinput2 = 2")
+        self.assertNotIn("fine_input_stream", g.get("d02", {}))
+        t, g = nest("fine_input_stream = 0, 2")
+        self.assertIn("needs io_form_auxinput2 /= 0", " ".join(t.errors))
+        t, g = nest("fine_input_stream = 0, 1, io_form_auxinput2 = 2")
+        self.assertIn("fine_input_stream = 1 is not supported", " ".join(t.errors))
+        t, g = nest("fine_input_stream = 0, 2, io_form_auxinput2 = 11")
+        self.assertIn("io_form_auxinput2 = 11 is not supported", " ".join(t.errors))
+
     def test_pleim_xiu_lsm(self):
         # sf_surface_physics = 7 (module_sf_pxlsm.F): 2 soil layers (check_a_mundo), with PXSFCLAY and ACM2,
         # pxlsm_smois_init / pxlsm_modis_veg 0 or 1 (written when not WRF's default), a warning (FP64, one domain); errors: soil nudging, other surface layers / PBL schemes, fractional sea ice, num_soil_cat other than

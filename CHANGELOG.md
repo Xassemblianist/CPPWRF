@@ -5,6 +5,19 @@ a verified configuration, of a configuration key or of an output file is a new m
 restart files (`restart_<step>.nc`) are not a stable interface: they are bound to the commit that wrote them; a run
 resumes across versions from WRF's wrfrst files.
 
+## Unreleased
+
+### Added
+- Nests initialised from their wrfinput through input stream 2 (`fine_input_stream = 2` with `io_form_auxinput2 = 2`,
+  `[d0N] fine_input_stream = 2`): the nest reads only the Registry i2 fields of its wrfinput (terrain, map factors,
+  land use, soil and surface fields, the vertical coordinate) and takes its wind, theta, geopotential, dry-air mass,
+  moisture and the 2-m / 10-m diagnostics from the parent's interpolation, as WRF's med_nest_initial does. Suite cases
+  FIS3 (N3 with the nest through stream 2: 3 parent steps, 1 h, and 1 h restarted at 30 min against WRF's own resumed
+  run) in CPU FP64, CUDA FP64, CPU FP32 against WRF real\*4 and CUDA FP32 identity (data fis_data.tar). The
+  translator accepts `fine_input_stream` 0 and 2 per domain and `io_form_auxinput2 = 2`, and stops as wrf.exe does on
+  `fine_input_stream /= 0` without `io_form_auxinput2`. Not supported (refused): moving nests, decomposed runs, the
+  UCM, the lake model, land surface models other than the slab and Noah, the MYNN PBL, the aerosol-aware Thompson.
+
 ## 1.7.1 (2026-12-02)
 
 ### Added

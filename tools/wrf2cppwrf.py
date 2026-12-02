@@ -3725,6 +3725,20 @@ class WrfTranslator:
                     self.error(f"Domain {tag}: input_from_file = .false. (also the default of a missing entry) is "
                                f"not supported; CPPWRF requires wrfinput_{tag}.")
 
+                # fine_input_stream (share/mediation_wrfmain.F, inc/fine_stream_input.inc): a nest's wrfinput read
+                # through input stream 0 (0) or auxiliary input stream 2 (2: only the Registry i2 fields, the rest
+                # interpolated from the parent); domain 1 always reads stream 0. check_a_mundo
+                # (share/module_check_a_mundo.F:1036-1046): a nonzero value needs io_form_auxinput2 /= 0.
+                fis = self.get_dom_opt("time_control", "fine_input_stream", d, 0, fallback_d0=False)
+                if fis != 0 and self.get_opt("time_control", "io_form_auxinput2", 0) == 0:
+                    self.error(f"Domain {tag}: fine_input_stream = {fis} needs io_form_auxinput2 /= 0 (wrf.exe stops: "
+                               "\"If fine_input_stream /= 0, io_form_auxinput2 must be /= 0\", check_a_mundo).")
+                elif d > 0 and fis not in (0, 2):
+                    self.error(f"Domain {tag}: fine_input_stream = {fis} is not supported by CPPWRF (0 or 2).")
+                elif d > 0 and fis == 2 and self.get_opt("time_control", "io_form_auxinput2", 0) != 2:
+                    self.error(f"Domain {tag}: fine_input_stream = 2 with io_form_auxinput2 = "
+                               f"{self.get_opt('time_control', 'io_form_auxinput2', 0)} is not supported; CPPWRF "
+                               "reads NetCDF (io_form_auxinput2 = 2).")
                 if d == 0:
                     continue
 
@@ -3853,6 +3867,8 @@ class WrfTranslator:
                     sections[tag]["parent_time_step_ratio"] = ts_ratio
 
                 sections[tag]["wrfinput"] = f"wrfinput_{tag}"
+                if fis == 2:
+                    sections[tag]["fine_input_stream"] = 2  # wrfinput_{tag} through input stream 2
                 for k in ("e_we", "e_sn", "e_vert"):  # checked against wrfinput_d0N as input_wrf.F does
                     sections[tag][k] = self.get_dom_opt("domains", k, d, REGISTRY_DEFAULTS[k][1],
                                                         fallback_d0=False)  # the nest driver's real.<k>

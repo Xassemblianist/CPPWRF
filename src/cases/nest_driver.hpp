@@ -35,6 +35,9 @@ struct NestDomainSpec {
   int smooth_option = 2;           // 0 = none, 1 = 1-2-1, 2 = smoother-desmoother
   int spec_bdy_width = 5;
   int blend_width = 5;
+  // time_control fine_input_stream of the nest: 0 (every input field of wrfinput_d0N) or 2 (input stream 2: only
+  // the Registry i2 fields; the rest stays med_interp_domain's, the parent's interpolated)
+  int fine_input_stream = 0;
   io::Config cfg;                  // domain-specific Config passed to Model::build & DomainRunner
 };
 
@@ -46,7 +49,9 @@ std::vector<NestDomainSpec> parse_nest_specs(const io::Config& root_cfg);
 
 // WRF med_nest_initial(parent, child):
 //   1. SINT-interpolates parent ht, mub, phb onto child
-//   2. Loads raw wrfinput_d0N fields (ht_fine, save_mub, phb, p, w=0)
+//   2. Loads raw wrfinput_d0N fields (ht_fine, save_mub, phb, p, w=0); with fine_input_stream = 2 the state that
+//      input stream 2 does not read (u, v, w, ph, t, mu, the scalars, T2, Q2, TH2, PSFC, U10, V10, WATER_DEPTH) is the
+//      parent's interpolated and start_domain(child) runs on it before the blending
 //   3. Blends terrain (ht, mub, phb) if save_topo_from_real == 1
 //   4. Adjusts child potential temperature (t_2) and water vapor (qv) via adjust_tempqv
 //   5. If feedback != 0, applies med_nest_feedback(parent, child) at t = 0
