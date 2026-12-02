@@ -648,20 +648,18 @@ std::vector<NestDomainSpec> parse_nest_specs(const io::Config& root_cfg) {
       const NestDomainSpec& parent_sp = specs[sp.parent_id - 1];
       const double parent_dt = parent_sp.cfg.get_double("time.dt", 60.0);
       child_dt = parent_dt / sp.parent_time_step_ratio;
-      // The FP32 build keeps the exact dt (the clock, alarms and step counts) and rounds it to real where WRF uses
-      // grid%dt. That equals WRF's real*4 grid%dt when the parent's dt is a real*4 value (domain 1, a nest of domain
-      // 1); a deeper nest under a parent whose dt is not (d01 20 s, ratios 3, 3: real(20 / 9) != real(real(20 / 3) /
-      // 3)) would run with a dt 1 ulp off WRF's in every scheme
+      // WRF's REAL grid%dt: the parent's REAL grid%dt / parent_time_step_ratio (set_timekeeping.F:368), while the clock
+      // steps by the exact parent's step / ratio (time.dt, time.dt_den below). time.dt rounded to real is that grid%dt
+      // when the parent's dt is a real value (domain 1, a nest of domain 1, any domain of the FP64 build: time.dt is
+      // the parent's double dt / ratio there); a deeper FP32 nest under a parent whose dt is not (d01 20 s, ratios 3, 3:
+      // real(20 / 9) != real(real(20 / 3) / 3)) gets WRF's grid%dt as time.dt_wrf, the model's dt (Grid::dt; the
+      // clock keeps time.dt, Grid::clock_dt)
       wrf_dt[id - 1] = (sp.parent_id == 1 ? real(parent_dt) : wrf_dt[sp.parent_id - 1]) / real(sp.parent_time_step_ratio);
-      if (std::is_same_v<real, float> && wrf_dt[id - 1] != real(child_dt)) {  // the FP64 build keeps the exact dt
-        if (!root_cfg.get_bool("cppwrf.allow_unverified", false))
-          throw std::runtime_error(sp.tag + ": the FP32 build's time step (" + std::to_string(child_dt) +
-                                   " s rounded to real) differs from WRF real*4's (the parent's real dt / "
-                                   "parent_time_step_ratio) in the last bit; unverified, set cppwrf.allow_unverified = "
-                                   "true to run it anyway (or choose time steps the parent's dt divides into a "
-                                   "real*4 value, e.g. d01 dt a multiple of 9 s for ratios 3, 3)");
-        std::fprintf(stderr, "cppwrf: warning: %s: FP32 time step differs from WRF real*4's in the last bit "
-                             "(unverified), run because cppwrf.allow_unverified is set\n", sp.tag.c_str());
+      if (wrf_dt[id - 1] != real(child_dt) && !root_cfg.get_bool("time.adaptive", false)) {
+        std::ostringstream oss;
+        oss.precision(17);
+        oss << "time.dt_wrf=" << double(wrf_dt[id - 1]);
+        ov.push_back(oss.str());
       }
       const long long parent_out_iv = parent_sp.cfg.get_int("output.out_interval", 1);
       const long long parent_diag_iv = parent_sp.cfg.get_int("output.diag_interval", 10);
@@ -844,7 +842,11 @@ void med_nest_initial(const io::Config& parent_cfg, Model& parent,
                  nest::KSintView3D<decltype(c_phb), decltype(n_phb)>{c_phb, n_phb, ipos, jpos, nri, nrj, false, false});
   }
 
-  // 2. Load raw wrfinput_d0N fields (before start_domain(child) recomputes base state / w)
+  // 2. The nest's input as WRF's med_initialdata_input leaves it: wrfinput_d0N read, then start_domain(nest) (input
+  // from file, not a restart: start_em recomputes the base state mub, phb, pb, t_init and alb from the file's terrain,
+  // start_em.F 590-650), as the child's own start did. HT is the file's; mub_save (adjust_tempqv's old mub) and the
+  // mub / phb blend_terrain blends are the recomputed ones, not the file's MUB / PHB (equal only when real.exe ran in
+  // the same precision)
   const std::string dir = child_spec.cfg.get_string("real.dir");
   const std::string wi = dir + "/" + child_spec.cfg.get_string("real.wrfinput", "wrfinput_" + child_spec.tag);
   // a decomposed run reads the worker's patch and halo of the 3-D variables
@@ -858,21 +860,15 @@ void med_nest_initial(const io::Config& parent_cfg, Model& parent,
   auto m2 = [&](const std::vector<double>& v) {
     return [&v, nx, ny, cl](int i, int j, int) { return v[std::size_t(cl(j, 0, ny - 1)) * nx + cl(i, 0, nx - 1)]; };
   };
-  auto m3 = [&](const io_netcdf::WArray& v, int nk) {
-    return [&v, nx, ny, nk, cl](int i, int j, int k) {
-      return v[(std::size_t(cl(k, 0, nk - 1)) * ny + cl(j, 0, ny - 1)) * nx + cl(i, 0, nx - 1)];
-    };
-  };
 
   BaseField2 ht_fine(cg, Stagger::M, "ht_fine", false), save_mub(cg, Stagger::M, "save_mub", false);
   ht_fine.fill_host_halo(m2(d.hgt));
-  save_mub.fill_host_halo(m2(d.mub));
-
+  {
+    std::vector<real> h;
+    child.base->mub.download(h);
+    copy_to_dev(save_mub.data() - save_mub.layout().offset, h.data(), h.size() * sizeof(real));
+  }
   child.base->ht.fill_host_halo(m2(d.hgt));
-  child.base->mub.fill_host_halo(m2(d.mub));
-  child.base->phb.fill_host_halo(m3(d.phb, nz + 1));
-  child.base->pb.fill_host_halo(m3(d.pb, nz));
-  child.base->alb.fill_host_halo(m3(d.alb, nz));
 
   // p: kept from the child's own start (WRF: med_initialdata_input runs start_domain(nest) after reading
   // wrfinput, which recomputes p from theta_m and al before adjust_tempqv)
@@ -1477,9 +1473,9 @@ int run_nested(const io::Config& root_cfg, const std::string& out_dir) {
       // med_restart_out: domain 1's restart alarm writes every domain's restart files, after the nests' feedback and
       // moves (advance_domain); this nest's step n ends at domain 1's step m when n * dt = m * dt1
       doms[i].runner->set_restart_by_parent([&doms, i](long n) {
-        const double t = double(n) * doms[i].model.g.dt, dt1 = doms[0].model.g.dt;
+        const double t = double(n) * doms[i].model.g.clock_dt(), dt1 = doms[0].model.g.clock_dt();
         const long m = std::lround(t / dt1);
-        return std::abs(double(m) * dt1 - t) <= 1e-6 * doms[i].model.g.dt && doms[0].runner->restart_files_due(m);
+        return std::abs(double(m) * dt1 - t) <= 1e-6 * doms[i].model.g.clock_dt() && doms[0].runner->restart_files_due(m);
       });
     }
     // moving nests: the history fields the model does not carry move with the nest (WrfHistory's move arrays)

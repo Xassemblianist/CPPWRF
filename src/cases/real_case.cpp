@@ -100,6 +100,7 @@ void init_real_case(const io::Config& cfg, Model& m) {
   // input_wrf only compares the file's DX / DY with them (checked below)
   g.dx = cfg.get_double("real.dx", d.dx); g.dy = cfg.get_double("real.dy", d.dy);
   g.dt = cfg.get_double("time.dt", d.dt);
+  set_wrf_dt(cfg, g);
   g.p_top = d.p_top;
   g.bc_x = g.bc_y = BC::Specified;
   check_grid_size(g);
@@ -107,8 +108,8 @@ void init_real_case(const io::Config& cfg, Model& m) {
   m.run_time = cfg.get_double("run.run_time", 0.0);
   // the adaptive time step replaces time.dt by the starting time step (start_em; init_adaptive sets nsteps)
   const bool adaptive = cfg.get_bool("time.adaptive", false);
-  if (!(g.dt > 0.0) && !adaptive) throw std::runtime_error("time.dt must be > 0");
-  m.nsteps = g.dt > 0.0 ? std::lround(m.run_time / g.dt) : 0;
+  if (!(g.clock_dt() > 0.0) && !adaptive) throw std::runtime_error("time.dt must be > 0");
+  m.nsteps = g.clock_dt() > 0.0 ? std::lround(m.run_time / g.clock_dt()) : 0;
   m.xlat = d.xlat;
   m.xlong = d.xlong;
   m.hybrid_opt = d.hybrid_opt;
@@ -521,7 +522,7 @@ void init_real_case(const io::Config& cfg, Model& m) {
   // WRF's dtbc is a running sum of dt, reset only when the model time equals a boundary time exactly
   // (mediation_integrate.F); dtbc = t0 - need * interval below is that sum only when dt is an integer
   // (exact sums) that divides the interval
-  if (!adaptive && (g.dt != std::floor(g.dt) || std::fmod(interval, g.dt) != 0.0))
+  if (!adaptive && (g.clock_dt() != std::floor(g.clock_dt()) || std::fmod(interval, g.clock_dt()) != 0.0))
     throw std::runtime_error("real: time.dt must be an integer number of seconds that divides the boundary interval");
   if (adaptive && (interval != std::floor(interval) ||
                    std::lround(interval) != cfg.get_int("time.interval_seconds", std::lround(interval))))
@@ -577,7 +578,7 @@ void init_real_case(const io::Config& cfg, Model& m) {
   };
   load(0);
   auto rec_now = std::make_shared<int>(0);
-  const double dt = g.dt;
+  const double dt = g.clock_dt();
   m.before_step = [load, bc, rec_now, interval, dt](long n) {
     const double t0 = double(n - 1) * dt;  // model time at the start of step n
     const int need = int(std::floor(t0 / interval + 1e-9));

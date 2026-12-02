@@ -208,11 +208,12 @@ void init_wrf_ideal(const io::Config& cfg, Model& m, const std::string& name) {
   gr.bc_x = parse_bc(cfg.get_string("domain.bc_x", "periodic"));
   gr.bc_y = parse_bc(cfg.get_string("domain.bc_y", "periodic"));
   gr.dt = cfg.get_double("time.dt");
+  set_wrf_dt(cfg, gr);
   check_grid_size(gr);
   tile::set_domain(gr);
   m.run_time = cfg.get_double("run.run_time", 0.0);
-  m.nsteps = std::lround(m.run_time / gr.dt);
-  if (std::fabs(m.nsteps * gr.dt - m.run_time) > 1e-9 * std::max(1.0, m.run_time))
+  m.nsteps = std::lround(m.run_time / gr.clock_dt());
+  if (std::fabs(m.nsteps * gr.clock_dt() - m.run_time) > 1e-9 * std::max(1.0, m.run_time))
     throw std::runtime_error("run.run_time must be a multiple of time.dt");
   const int hybrid_opt = int(cfg.get_int("dyn.hybrid_opt", 2));
   const double etac = cfg.get_double("dyn.etac", 0.2);

@@ -82,6 +82,9 @@ references. See [STATUS.md](STATUS.md) for FP64 and [FP32_ACCURACY.md](FP32_ACCU
 | `real_lkn3m_fp32_cpu_1h` | LKN3M | WRF real\*4 run_LKN3M_r4 (1 h) | 14 frames x 438 variables | identical |
 | `real_ucn3_fp32_cpu` | UCN3: N3 with the UCM on both domains | WRF real\*4 run_UCN3_r4/steps | 8 frames x 394 variables | identical |
 | `real_ucn3_fp32_cpu_1h` | UCN3 | WRF real\*4 run_UCN3_r4 (1 h) | 14 frames x 394 variables | identical |
+| `real_n3t20_fp32_cpu` | N3T20: three domains (N3T) with d01 dt 20 s, so d03's REAL grid%dt is real(real(20 / 3) / 3) | WRF real\*4 run_N3T20_r4/steps (3 d01 steps, history every d01 step) | every domain | identical |
+| `real_n3t20_fp32_cpu_30m` | N3T20 | WRF real\*4 run_N3T20_r4 (30 min) | every domain | identical |
+| `real_n3t20r_fp32_cpu_30m` | N3T20R: N3T20 restarted at 15 min from its own wrfrst files | WRF real\*4 run_N3T20_r4 (30 min, wrfrst at 15 min) | every domain, and the wrfrst files at 15 min | identical |
 | `real_kesskf_fp32_cpu` | KESSKF: P4 with Kessler (mp_physics 1) | WRF real\*4 run_KESSKF_cpu_sp/steps | 4 frames x 194 variables | identical |
 | `real_kesskf_fp32_cpu_1h` | KESSKF | WRF real\*4 run_KESSKF_cpu_sp (1 h) | 7 frames x 216 variables | identical |
 | `real_acm7_fp32_cpu` | ACM7: P4 with the ACM2 PBL over the Pleim-Xiu surface layer | WRF real\*4 run_ACM7_cpu_sp/steps | 4 frames x 197 variables | identical |
@@ -130,6 +133,14 @@ is not used for the CPU FP32 cases.
 The LK1 / U4 and LKN3 / LKN3M / UCN3 references (v17fp32lu_data.tar) are WRF real\*4 runs of wrfref (flavor r4) from
 P4's and N3's real\*4 inputs with the lake model or the UCM switched on (U4 / UCN3 with SF_URBAN_PHYSICS = 1 in the
 inputs and WRF 4.8.0's URBPARM.TBL; LKN3M with the nest's LAKEMASK changed as in the FP64 case).
+The N3T20 reference (fp32nb_data.tar) is a WRF real\*4 run of wrfref (flavor r4) on N3T's real\*8 inputs with every
+double rounded to float (the same input files for both models). WRF divides a nest's REAL grid%dt from its parent's
+REAL grid%dt (set_timekeeping.F:368) while its clock steps by the exact fraction: with d01 dt 20 s and ratios 3, 3,
+d03's grid%dt is real(real(20 / 3) / 3), one ulp from real(20 / 9). The FP32 build runs such a nest's model with
+WRF's grid%dt and keeps the exact step for the clock, alarms and step counts (it refused these nests before).
+Rounded real\*8 inputs also showed that a nest's start must take its base state (mub, phb, pb, alb, and adjust_tempqv's
+mub_save) from start_domain's recomputation from the terrain, as WRF's med_initialdata_input does, not from the
+wrfinput file's MUB / PHB / PB / ALB (equal only for inputs of a real.exe of the same precision).
 The lake model and the UCM needed no change. WRF real\*4 vectorises lakeini's soil conductivity loop 4 iterations per
 vector (levels 1 to 8 in libmvec's 2-lane pow, levels 9 and 10 in the scalar pow; the -r8 build has all 10 in vector
 lanes), but for every soil category the double results lie at least 775373 double ulps from a float rounding
@@ -283,9 +294,9 @@ C3 1.61 / 1.71, C4 3.32 / 3.80. The identity build is the default from 1.3.0.
 - Schemes and options other than those of the cases above are not checked against WRF real\*4: aerosol-aware Thompson
   (mp_physics 28) with aerosol input fields or wif_input_opt 2, the MYNN options other than the defaults
   (MYNNX1 / MYNNX2, SPP), WDM6 with hail_opt 1, the other microphysics, cumulus, PBL, surface and radiation schemes,
-  nests other than N1 / N3 / MON3 / MV1 / VX1 and the N3 physics variants above (more than two domains, vertical
-  refinement), restarts other than those of LINN3R / D6N3R / TAN3R / NMPN3R / RUCN3R / NSN3R / P3N3R / LKN3R / RUC4 / N18 /
-  P3MP / LK1 (the UCM has no restart); P3 with mp_physics 51 and NSSL with mp_physics 17 (column tests only). Each needs
+  nests other than N1 / N3 / MON3 / MV1 / VX1, the N3 physics variants above and N3T20 (other three-domain
+  configurations, vertical refinement), restarts other than those of LINN3R / D6N3R / TAN3R / NMPN3R / RUCN3R / NSN3R /
+  P3N3R / LKN3R / N3T20R / RUC4 / N18 / P3MP / LK1 (the UCM has no restart); P3 with mp_physics 51 and NSSL with mp_physics 17 (column tests only). Each needs
   the same work: its WRF real\*4 reference, the dumps, its vectorised loops, its REAL constants.
 - The lake model and the UCM in FP32: the cases above run at night (00-01 UTC, no shortwave on any lake or urban
   point) over unfrozen lakes without snow, with the Noah LSM and the UCM's URBPARM.TBL. The UCM's daytime shortwave

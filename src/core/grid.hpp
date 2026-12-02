@@ -21,7 +21,12 @@ enum class BC { Periodic, Symmetric, Specified, Open };
 struct Grid {
   int nx = 1, ny = 1, nz = 1;  // number of mass points
   double dx = 1, dy = 1;       // m
-  double dt = 1;               // s (large step)
+  double dt = 1;               // s (large step): WRF's grid%dt
+  // s: the clock's step (the namelist's dt; a nest's: its parent's / parent_time_step_ratio exactly) where it is not
+  // dt (0: dt). Only the FP32 build's nests of nests have one: WRF divides their REAL grid%dt from the parent's REAL
+  // grid%dt (set_timekeeping.F:368). The clock, alarms and step counts take clock_dt(), the model dt
+  double dt_exact = 0;
+  double clock_dt() const { return dt_exact > 0 ? dt_exact : dt; }
   double ztop = 0;             // m (nominal, for flat terrain)
   double p_top = 0;            // Pa
   BC bc_x = BC::Periodic, bc_y = BC::Periodic;

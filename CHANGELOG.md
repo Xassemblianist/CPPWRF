@@ -5,6 +5,25 @@ a verified configuration, of a configuration key or of an output file is a new m
 restart files (`restart_<step>.nc`) are not a stable interface: they are bound to the commit that wrote them; a run
 resumes across versions from WRF's wrfrst files.
 
+## Unreleased
+
+### Added
+- FP32 identity on nests of nests whose time step WRF real*4 iterates: WRF divides a nest's REAL grid%dt from its
+  parent's REAL grid%dt (set_timekeeping.F) while its clock steps by the exact fraction, so with d01 dt 20 s and
+  ratios 3, 3 d03's grid%dt is real(real(20 / 3) / 3), one ulp from real(20 / 9). The FP32 build now runs such a
+  nest's model with WRF's grid%dt and keeps the exact step for the clock, alarms and step counts; it refused these
+  nests before (unless `allow_unverified`). Suite case N3T20 (N3T with d01 dt 20 s: 3 d01 steps, 30 min, and N3T20R
+  restarted at 15 min, its wrfrst identical to WRF's) in CPU FP32 against WRF real*4 and in CPU FP64 against WRF -r8
+  (wrfref flavors r4 / r8; data fp32nb_data.tar), each also a CUDA FP32 identity or CUDA FP64 case. FP64 results and
+  every other configuration are unchanged (the FP64 build already ran WRF -r8's iterated double dt).
+
+### Fixed
+- A nest started from its own wrfinput file now blends and adjusts from the base state WRF's start_domain recomputes
+  from the nest's terrain (mub, phb, pb, alb; mub_save of adjust_tempqv), not from the file's MUB, PHB, PB and ALB.
+  Both agree when real.exe ran in the model's precision; with other inputs (N3T20's real*8 inputs rounded to float for
+  the FP32 build) the file's values put THM, QVAPOR and P of the parent off WRF's from t = 0 inside the nest's
+  footprint.
+
 ## 1.7.1 (2026-12-02)
 
 ### Added

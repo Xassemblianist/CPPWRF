@@ -169,7 +169,7 @@ class DomainRunner {
   void adapt_before_step(long n);
   // the model time at the end of step n, seconds since the simulation start
   double time_s(long n) const {
-    if (!m_.adapt) return double(n) * m_.g.dt;
+    if (!m_.adapt) return double(n) * m_.g.clock_dt();
     return wrf_time::real_time<double>(m_.sim_offset + t_end_[std::size_t(n - start_step)]);
   }
   // the clock at the end of step n since the simulation start (a fixed time step: n clock steps)

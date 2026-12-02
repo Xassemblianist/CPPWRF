@@ -1479,8 +1479,8 @@ void WrfHistory::write_restart(long step, double time_sec, double history_interv
   const bool specified = g.bc_x == BC::Specified || g.bc_y == BC::Specified;
   bool bdy_due = false;
   if (d.grid_id == 1 && specified) {
-    const double iv = wc_->num("interval_seconds"), eps = 1e-6 * g.dt;
-    bdy_due = iv > 0 && std::floor((time_sec + eps) / iv) > std::floor((time_sec - g.dt + eps) / iv);
+    const double iv = wc_->num("interval_seconds"), eps = 1e-6 * g.clock_dt();
+    bdy_due = iv > 0 && std::floor((time_sec + eps) / iv) > std::floor((time_sec - g.clock_dt() + eps) / iv);
   }
   phy_init_["WE_JUST_D01_LBC"] = {bdy_due ? 1.0 : 0.0};
   for (int a = 1; a <= 55; ++a) {

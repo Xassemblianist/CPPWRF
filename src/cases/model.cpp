@@ -100,11 +100,12 @@ static void init_ideal(const io::Config& cfg, Model& m, const std::string& cname
   g.bc_x = parse_bc(cfg.get_string("domain.bc_x", "periodic"));
   g.bc_y = parse_bc(cfg.get_string("domain.bc_y", "periodic"));
   g.dt = cfg.get_double("time.dt");
+  set_wrf_dt(cfg, g);
   check_grid_size(g);
   tile::set_domain(g);
   m.run_time = cfg.get_double("run.run_time", 0.0);
-  m.nsteps = std::lround(m.run_time / g.dt);
-  if (std::fabs(m.nsteps * g.dt - m.run_time) > 1e-9 * std::max(1.0, m.run_time))
+  m.nsteps = std::lround(m.run_time / g.clock_dt());
+  if (std::fabs(m.nsteps * g.clock_dt() - m.run_time) > 1e-9 * std::max(1.0, m.run_time))
     throw std::runtime_error("run.run_time must be a multiple of time.dt");
 
   // Test options: a constant map factor (physical spacing dx / m; the case is laid out in physical
@@ -241,6 +242,7 @@ static void init_adaptive(const io::Config& cfg, Model& m, const std::string& cn
   const bool restart = !cfg.get_string("run.restart_file", "").empty();
   m.adapt->start_em(0, g.dx, g.dy, maxval(m.base->msftx), maxval(m.base->msfty), restart);
   g.dt = double(m.adapt->dt());
+  g.dt_exact = 0;
   m.run_length = wrf_time::make(std::llround(m.run_time));
   m.nsteps = m.run_time > 0 ? std::numeric_limits<long>::max() / 4 : 0;  // set when the last step is known
   if (m.bc) m.bc->set_dt(g.dt);  // start_em's lbc_fcx_gcx
@@ -248,6 +250,7 @@ static void init_adaptive(const io::Config& cfg, Model& m, const std::string& cn
 
 void Model::set_dt(double dt) {
   g.dt = dt;
+  g.dt_exact = 0;
   n_sound = dyn::RK3::adaptive_sound_steps(real(dt), real(g.dx), real(g.dy), std::max(adapt->max_msftx(), adapt->max_msfty()));  // varmax: keep (map factors: no signed zero)
   if (rk) rk->set_dt(dt, n_sound);
   if (bc) bc->set_dt(dt);
@@ -378,7 +381,7 @@ Model Model::build(const io::Config& cfg) {
   if (mom_adv != 1 && mom_adv != 3)
     throw std::runtime_error("dyn.momentum_adv_opt must be 1 (standard) or 3 (WENO)");
   lp.weno_mom = mom_adv == 3;
-  m.dt_clock = wrf_time::from_seconds(g.dt, cfg.get_int("time.dt_den", 1));
+  m.dt_clock = wrf_time::from_seconds(g.clock_dt(), cfg.get_int("time.dt_den", 1));
   if (cfg.get_bool("time.adaptive", false)) init_adaptive(cfg, m, cname);
   // the adaptive time step sets time_step_sound = 0 (start_em.F:979)
   const int tss = m.adapt ? 0 : int(cfg.get_int("time.time_step_sound", 0));
@@ -583,8 +586,8 @@ Model Model::build(const io::Config& cfg) {
       if (cfg.get_int("phys.auxhist3_interval", 0) <= 0)
         throw std::runtime_error("CLWRF: ERROR -- error -- ERROR -- error : NO 'auxhist3_interval' has been defined in "
                                  "'namelist.input' (phys.auxhist3_interval, minutes)");
-      const double per = double(cfg.get_int("phys.auxhist3_interval", 0)) * 60.0 / g.dt;
-      if (g.dt != std::floor(g.dt) || per != std::floor(per))
+      const double per = double(cfg.get_int("phys.auxhist3_interval", 0)) * 60.0 / g.clock_dt();
+      if (g.clock_dt() != std::floor(g.clock_dt()) || per != std::floor(per))
         throw std::runtime_error("phys.output_diagnostics: phys.auxhist3_interval must be a multiple of time.dt and "
                                  "time.dt whole seconds");
     }
@@ -602,7 +605,7 @@ Model Model::build(const io::Config& cfg) {
       if (cfg.get_int("phys.nwp_history_interval", 0) <= 0)
         throw std::runtime_error("phys.nwp_diagnostics = 1 needs phys.nwp_history_interval > 0 (WRF's namelist "
                                  "history_interval in minutes; WRF's idump = history_interval*60/dt would be 0)");
-      if (int((double(cfg.get_int("phys.nwp_history_interval", 0)) * 60.0) / g.dt) <= 0)
+      if (int((double(cfg.get_int("phys.nwp_history_interval", 0)) * 60.0) / g.clock_dt()) <= 0)
         throw std::runtime_error("phys.nwp_diagnostics = 1: phys.nwp_history_interval * 60 / time.dt is 0");
       if (g.bc_x != BC::Specified || g.bc_y != BC::Specified)
         throw std::runtime_error("phys.nwp_diagnostics = 1 is ported for specified (real-data) boundaries only "
