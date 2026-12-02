@@ -286,7 +286,6 @@ CPPWRF runs these features only at WRF's default value (another value is an erro
 | `tracer_mix6_off` | tracer 6th-order diffusion switch |
 | `chem_mix2_off` | chemistry 2nd-order diffusion switch |
 | `chem_mix6_off` | chemistry 6th-order diffusion switch |
-| `zadvect_implicit` | implicit-explicit vertical advection (IEVA) |
 | `pert_coriolis` | perturbation Coriolis |
 | `tracer_opt` | passive tracers |
 

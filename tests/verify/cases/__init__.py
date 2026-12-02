@@ -61,6 +61,7 @@ NO_GPU_TWIN = {
     "bl1": "BouLac restart check only (real_bl1_r8_fp64_cpu_1h_rst); BouLac runs on the GPU in BL4",
     "g9f2": "output metadata (global attributes) of A09's run; the A09 physics has its cuda_dp case",
     "g9f6c": "output metadata of N3 steps; N3 has its cuda_dp cases",
+    "ievr": "IEVA restart check (IEVR against WRF restarted); IEV has its cuda_dp case",
     "m4c5": "MSKF with cudt 5, a variant of M4 (cuda_dp case real_m4_r8_fp64_cuda_1h)",
     "n3f1": "fed-back land use at the nest's start (host code at the nest's initialisation, the same on the GPU)",
     "n3m": "MYNN on nests: the domains' scalars paired by name (host code); MYNN runs on the GPU in its own cases",

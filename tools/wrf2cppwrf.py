@@ -558,7 +558,6 @@ UNSUPPORTED_DYNAMICS_SWITCHES = {
     "tracer_mix6_off": "tracer 6th-order diffusion switch",
     "chem_mix2_off": "chemistry 2nd-order diffusion switch",
     "chem_mix6_off": "chemistry 6th-order diffusion switch",
-    "zadvect_implicit": "implicit-explicit vertical advection (IEVA)",
     "pert_coriolis": "perturbation Coriolis",
     "tracer_opt": "passive tracers",
 }
@@ -2087,6 +2086,27 @@ class WrfTranslator:
                 self.error(f"WRF w_crit_cfl = {w_crit_cfl} must be > 0.")
             elif float(w_crit_cfl) != 1.0:
                 sections["dyn"]["w_crit_cfl"] = w_crit_cfl
+
+        # implicit-explicit vertical advection (module_ieva_em.F): CHK_IEVA runs it on the last RK stage for any
+        # zadvect_implicit > 0 (its other branches are commented out), W_DAMP takes w_crit_cfl as its threshold then
+        if self.has_opt("dynamics", "zadvect_implicit"):
+            zi = self.get_opt("dynamics", "zadvect_implicit", 0)
+            if isinstance(zi, bool) or not isinstance(zi, int):
+                self.error(f"WRF zadvect_implicit = {zi} must be an integer.")
+            elif zi > 0:
+                if case_name != "real":
+                    self.error("WRF zadvect_implicit > 0 (IEVA) is supported for real-data cases only "
+                               "(ported for specified lateral boundaries).")
+                elif self._max_dom > 1:
+                    self.error("WRF zadvect_implicit > 0 (IEVA) with nests (max_dom > 1) is not supported "
+                               "(proven on one domain only).")
+                else:
+                    sections["dyn"]["zadvect_implicit"] = 1
+                    if zi > 1:
+                        self.notice(f"Option &dynamics.zadvect_implicit = {zi}: WRF v4.8.0 runs IEVA on the last RK "
+                                    "stage for every value > 0 (as 1).")
+            elif zi < 0:
+                self.notice(f"Option &dynamics.zadvect_implicit = {zi}: no effect (IEVA is off for values <= 0).")
 
         # WRF v4.8.0 Registry default damp_opt = 3 (w Rayleigh damping, zdamp 5000, dampcoef 0.2); the
         # model's default is 0, so a namelist without damp_opt must still produce damp_opt = 3

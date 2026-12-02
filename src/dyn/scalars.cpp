@@ -10,7 +10,9 @@
 
 #include "core/backend.hpp"
 #include "core/halo.hpp"
+#include "core/limits.hpp"
 #include "dyn/diffusion_driver.hpp"
+#include "dyn/ieva.hpp"
 #include "dyn/kernels_common.hpp"
 #include "dyn/lateral_bc.hpp"
 
@@ -190,7 +192,12 @@ CPPWRF_HD inline real m_full(const VCoef& c, int k, real mub, real mu) { return 
 template <class F> struct KUpdateT {
   F f; C3 q1, tendf; C2 mu1, mu2; B2 mub; V3 qn; real dt_rk; bool add_tendf;
   V3 ften; bool want_ften;  // set_tend: advect_tend * msfty
+  bool tend_only = false;   // IEVA: WRF's advect_tend into qn (spec-zone cells: the tendency WRF forms there)
   CPPWRF_HD void operator()(int i, int j, int k) const {
+    if (tend_only) {
+      qn(i, j, k) = f.spec_cell(i, j) ? f.adv_spec(i, j, k) : f.adv(i, j, k);
+      return;
+    }
     real tend = f.adv(i, j, k) * f.msfty(i, j);  // rk_update_scalar: advect_tend * msfty + sc_tend
     if (want_ften) ften(i, j, k) = f.spec_cell(i, j) ? f.adv_spec(i, j, k) * f.msfty(i, j) : tend;
     if (add_tendf) tend += tendf(i, j, k);
@@ -312,14 +319,16 @@ struct KUpdatePD {
     return d * (d > 0 ? scale(i, j, k) : (d < 0 ? scale(i, j, k - 1) : real(1)));
   }
   V3 ften; bool want_ften;  // set_tend: advect_tend * msfty
+  bool tend_only = false;   // IEVA: WRF's advect_tend into qn (spec-zone cells: the tendency WRF forms there)
   CPPWRF_HD void operator()(int i, int j, int k) const {  // WRF advect_scalar_pd final tendency
     if (f.spec_cell(i, j)) {
-      if (want_ften) {  // WRF still forms the tendency here: x term off in outer columns, y off in outer rows
+      if (want_ften || tend_only) {  // WRF still forms the tendency here: x term off in outer columns, y off in outer rows
         const bool ocol = f.sp.sx() && (i == 0 || i == f.sp.nx - 1), orow = f.sp.sy() && (j == 0 || j == f.sp.ny - 1);
         real tend = -f.c.rdnw(k) * (dz(i, j, k + 1) - dz(i, j, k) + a.loz(i, j, k + 1) - a.loz(i, j, k));
         if (!ocol) tend -= f.msftx(i, j) * (f.rdx * (dx(i + 1, j, k) - dx(i, j, k) + a.lox(i + 1, j, k) - a.lox(i, j, k)));
         if (f.do_y && !orow)
           tend -= f.msftx(i, j) * (f.rdy * (dy(i, j + 1, k) - dy(i, j, k) + a.loy(i, j + 1, k) - a.loy(i, j, k)));
+        if (tend_only) { qn(i, j, k) = tend; return; }
         ften(i, j, k) = tend * f.msfty(i, j);
       }
       qn(i, j, k) = m_full(f.c, k, mub(i, j), mu1(i, j)) * q1(i, j, k) / m_full(f.c, k, mub(i, j), mu2(i, j));
@@ -338,6 +347,7 @@ struct KUpdatePD {
       tend -= f.msftx(i, j) * (f.rdx * (dx(i + 1, j, k) - dx(i, j, k) + a.lox(i + 1, j, k) - a.lox(i, j, k)));
       if (f.do_y) tend -= f.msftx(i, j) * (f.rdy * (dy(i, j + 1, k) - dy(i, j, k) + a.loy(i, j + 1, k) - a.loy(i, j, k)));
     }
+    if (tend_only) { qn(i, j, k) = tend; return; }
     if (want_ften) ften(i, j, k) = tend * f.msfty(i, j);
     qn(i, j, k) = (m_full(f.c, k, mub(i, j), mu1(i, j)) * q1(i, j, k) + dt_rk * (tend * f.msfty(i, j))) /
                   m_full(f.c, k, mub(i, j), mu2(i, j));
@@ -412,6 +422,7 @@ CPPWRF_HD inline real min0(real a) {
 // and ieva_corr is c1*mut + c2 (mut is muts, as rk_scalar_tend passes it).
 struct KScaleMono {
   Fluxes f; FacesPD a; C2 mu_old; B2 mub; V3 sout, sin;
+  C3 wwI{}; bool ieva = false;  // IEVA's last stage: the implicit part of the eta velocity (romI)
   CPPWRF_HD void operator()(int i, int j, int k) const {
     if (f.edge_cell(i, j)) { sin(i, j, k) = 1; sout(i, j, k) = 1; return; }
     const VCoef& c = f.c;
@@ -429,7 +440,10 @@ struct KScaleMono {
     }
     if (k > 0 && -f.ww(i, j, k) > 0) take(f.qo(i, j, k - 1));
     if (k + 1 < f.nz && !(-f.ww(i, j, k + 1) > 0)) take(f.qo(i, j, k + 1));
-    const real ieva_corr = c.c1h(k) * f.mut(i, j) + c.c2h(k);
+    // IEVA: ieva_corr = (c1*mut + c2) + dt*msfty*rdzw*(romI(k+1) - romI(k)) (advect_scalar_mono)
+    const real ieva_corr = ieva ? (c.c1h(k) * f.mut(i, j) + c.c2h(k)) +
+                                      f.dt * f.msfty(i, j) * c.rdnw(k) * (wwI(i, j, k + 1) - wwI(i, j, k))
+                                : c.c1h(k) * f.mut(i, j) + c.c2h(k);
     const real mxy = f.msftx(i, j) * f.msfty(i, j);
     real hlow = f.rdx * (a.lox(i + 1, j, k) - a.lox(i, j, k));
     if (f.do_y) hlow += f.rdy * (a.loy(i, j + 1, k) - a.loy(i, j, k));
@@ -460,6 +474,7 @@ struct KScaleMono {
 struct KUpdateMono {
   Fluxes f; FacesPD a; C3 sout, sin, q1; C2 mu1, mu2; B2 mub; V3 qn; real dt_rk;
   V3 ften; bool want_ften;  // set_tend: advect_tend * msfty
+  bool tend_only = false;   // IEVA: WRF's advect_tend into qn (spec-zone cells: the tendency WRF forms there)
   CPPWRF_HD static real mn(real x, real y) { return x < y ? x : y; }
   CPPWRF_HD real dx(int i, int j, int k) const {
     const real d = a.dhx(i, j, k);
@@ -485,11 +500,12 @@ struct KUpdateMono {
   }
   CPPWRF_HD void operator()(int i, int j, int k) const {
     if (f.spec_cell(i, j)) {
-      if (want_ften) {  // the tendency WRF forms there: x term off in outer columns, y off in outer rows
+      if (want_ften || tend_only) {  // the tendency WRF forms there: x term off in outer columns, y off in outer rows
         const bool ocol = f.sp.sx() && (i == 0 || i == f.sp.nx - 1), orow = f.sp.sy() && (j == 0 || j == f.sp.ny - 1);
         real tend = -tz(i, j, k);
         if (!ocol) tend -= tx(i, j, k);
         if (f.do_y && !orow) tend -= ty(i, j, k);
+        if (tend_only) { qn(i, j, k) = tend; return; }
         ften(i, j, k) = tend * f.msfty(i, j);
       }
       qn(i, j, k) = m_full(f.c, k, mub(i, j), mu1(i, j)) * q1(i, j, k) / m_full(f.c, k, mub(i, j), mu2(i, j));
@@ -506,9 +522,34 @@ struct KUpdateMono {
       tend -= tx(i, j, k);
       if (f.do_y) tend -= ty(i, j, k);
     }
+    if (tend_only) { qn(i, j, k) = tend; return; }
     if (want_ften) ften(i, j, k) = tend * f.msfty(i, j);
     qn(i, j, k) = (m_full(f.c, k, mub(i, j), mu1(i, j)) * q1(i, j, k) + dt_rk * (tend * f.msfty(i, j))) /
                   m_full(f.c, k, mub(i, j), mu2(i, j));
+  }
+};
+
+// IEVA's last stage, one species: advect_s_implicit (qn holds WRF's advect_tend, read for the whole column first) with
+// romI = wwI, mut_old = mub + mu_1, mut = mut_new = muts, then set_tend (RQVFTEN, every cell) and the update: pd =
+// rk_update_scalar_pd's form (tendf folded into q_1; spec-zone cells keep m_old q_1 / m_new), else rk_update_scalar's
+// (advect_tend * msfty but in the spec zone, plus tendf)
+struct KImpScalar {
+  ieva::ImpS s; V3 qn; C3 q1, tendf; C2 mu1, mu2, muts; B2 mub, msfty; kern::Spec sp; real dt_rk; bool pd;
+  V3 ften; bool want_ften;
+  CPPWRF_HD void operator()(int i, int j) const {
+    const bool spec = (sp.sx() && (i == 0 || i == sp.nx - 1)) || (sp.sy() && (j == 0 || j == sp.ny - 1));
+    const VCoef& c = s.c;
+    s.solve(i, j, mub(i, j) + mu1(i, j), muts(i, j), [&](int k) { return qn(i, j, k); }, [&](int k, real x) {
+      if (want_ften) ften(i, j, k) = x * msfty(i, j);
+      const real m1 = m_full(c, k, mub(i, j), mu1(i, j)), m2 = m_full(c, k, mub(i, j), mu2(i, j));
+      if (pd) {
+        qn(i, j, k) = spec ? m1 * q1(i, j, k) / m2 : (m1 * q1(i, j, k) + dt_rk * (x * msfty(i, j))) / m2;
+      } else {
+        real tend = (spec ? real(0) : x) * msfty(i, j);
+        tend += tendf(i, j, k);
+        qn(i, j, k) = (m1 * q1(i, j, k) + dt_rk * tend) / m2;
+      }
+    });
   }
 };
 
@@ -521,7 +562,17 @@ ScalarTransport::Work::Work(const Grid& g, bool mono)
   if (mono) scale_in = std::make_unique<Field3>(g, Stagger::M, "mono_scale_in");
 }
 
-ScalarTransport::ScalarTransport(const Grid& g, const ScalarParams& p) : g_(g), p_(p) {}
+struct ScalarTransport::IevaWork {
+  Field3 wwE, wwI;  // W
+  explicit IevaWork(const Grid& g) : wwE(g, Stagger::W, "ieva_s_wwE"), wwI(g, Stagger::W, "ieva_s_wwI") {}
+};
+
+ScalarTransport::ScalarTransport(const Grid& g, const ScalarParams& p) : g_(g), p_(p) {
+  if (p_.zadvect_implicit > 0) {
+    check_limit("IEVA", "e_vert - 1", g.nz, ieva::kMaxLevels);
+    ieva_ = std::make_shared<IevaWork>(g);
+  }
+}
 
 void ScalarTransport::reserve(int n_scalars) {
   const int n = n_scalars < kBatch ? n_scalars : kBatch;
@@ -554,13 +605,25 @@ void ScalarTransport::update(State& s, Tendencies& t, const BaseState& b, const 
     const int nb = int(std::min<std::size_t>(kBatch, ns.size() - n0));
     auto species = [&](int m) { return ns[n0 + m]; };
     auto fluxes_of = [&]<class F>(int n) {  // F = Fluxes, or FluxesW (WENO) for the face fluxes of options 3 / 4
-      F fl{s.q_2[n].cview(), s.q_1[n].cview(), s.ru_m.cview(), s.rv_m.cview(), s.ww_m.cview(), s.muts.cview(), c,
+      F fl{s.q_2[n].cview(), s.q_1[n].cview(), s.ru_m.cview(), s.rv_m.cview(),
+           ieva_on_ ? ieva_->wwE.cview() : s.ww_m.cview(), s.muts.cview(), c,
            real(b.rdx), real(b.rdy), dt_rk, hup, vup, g.nz, do_y, b.msftx.view(), b.msfty.view(), kern::Spec::of(g)};
       fl.pd = pd;
       return fl;
     };
     auto fluxes = [&](int n) { return fluxes_of.template operator()<Fluxes>(n); };
     auto ften = [&](int n) { return fsink != nullptr && n == s.P_QV ? fsink->view() : V3{}; };
+    // IEVA's last stage: the final kernels above wrote advect_tend into q_new; advect_s_implicit and the update
+    auto implicit = [&](bool pd_form) {
+      if (!ieva_on_) return;
+      for (int m = 0; m < nb; ++m) {  // one column launch per species
+        const int n = species(m);
+        column_for(g.columns(), KImpScalar{ieva::ImpS{s.q_1[n].cview(), ieva_->wwI.cview(), c, dt_rk, g.nz},
+                                        work_[m]->q_new.view(), s.q_1[n].cview(), t.q_tendf[n].cview(),
+                                        s.mu_1.cview(), s.mu_2.cview(), s.muts.cview(), b.mub.view(), b.msfty.view(),
+                                        kern::Spec::of(g), dt_rk, pd_form, ften(n), ften(n).p != nullptr});
+      }
+    };
     // rk_update_scalar's advection: advect_scalar (Plain) or, option 3 on the last stage, advect_scalar_weno
     auto plain = [&]<class F>() {
 #if defined(CPPWRF_DOUBLE)
@@ -594,11 +657,14 @@ void ScalarTransport::update(State& s, Tendencies& t, const BaseState& b, const 
       LaunchBatch<KUpdateT<F>, kBatch> up;
       for (int m = 0; m < nb; ++m) {
         const int n = species(m);
-        up.add(mr, KUpdateT<F>{fluxes_stored(n, *work_[m]), s.q_1[n].cview(), t.q_tendf[n].cview(), s.mu_1.cview(),
-                               s.mu_2.cview(), b.mub.view(), work_[m]->q_new.view(), dt_rk, true, ften(n),
-                               ften(n).p != nullptr});
+        KUpdateT<F> k{fluxes_stored(n, *work_[m]), s.q_1[n].cview(), t.q_tendf[n].cview(), s.mu_1.cview(),
+                      s.mu_2.cview(), b.mub.view(), work_[m]->q_new.view(), dt_rk, true, ften(n),
+                      ften(n).p != nullptr};
+        k.tend_only = ieva_on_;
+        up.add(mr, k);
       }
       up.run();
+      implicit(false);
     };
     if (mode == Mode::Plain) {
       plain.template operator()<Fluxes>();
@@ -638,8 +704,10 @@ void ScalarTransport::update(State& s, Tendencies& t, const BaseState& b, const 
         std::vector<Field3*> scales;
         for (int m = 0; m < nb; ++m) {
           Work& w = *work_[m];
-          sc.add(mr, KScaleMono{fluxes(species(m)), faces(w), s.mu_1.cview(), b.mub.view(), w.scale.view(),
-                                w.scale_in->view()});
+          KScaleMono k{fluxes(species(m)), faces(w), s.mu_1.cview(), b.mub.view(), w.scale.view(),
+                       w.scale_in->view()};
+          if (ieva_on_) { k.wwI = ieva_->wwI.cview(); k.ieva = true; }
+          sc.add(mr, k);
           scales.push_back(&w.scale);
           scales.push_back(w.scale_in.get());
         }
@@ -649,11 +717,14 @@ void ScalarTransport::update(State& s, Tendencies& t, const BaseState& b, const 
         for (int m = 0; m < nb; ++m) {
           const int n = species(m);
           const Work& w = *work_[m];
-          up.add(mr, KUpdateMono{fluxes(n), faces(w), w.scale.cview(), w.scale_in->cview(), s.q_1[n].cview(),
-                                 s.mu_1.cview(), s.mu_2.cview(), b.mub.view(), w.q_new.view(), dt_rk, ften(n),
-                                 ften(n).p != nullptr});
+          KUpdateMono k{fluxes(n), faces(w), w.scale.cview(), w.scale_in->cview(), s.q_1[n].cview(),
+                        s.mu_1.cview(), s.mu_2.cview(), b.mub.view(), w.q_new.view(), dt_rk, ften(n),
+                        ften(n).p != nullptr};
+          k.tend_only = ieva_on_;
+          up.add(mr, k);
         }
         up.run();
+        implicit(true);
       } else {
         {
           const tile::Whole whole;  // the ranges xf, yf, zf of the tile's cells
@@ -689,10 +760,13 @@ void ScalarTransport::update(State& s, Tendencies& t, const BaseState& b, const 
         for (int m = 0; m < nb; ++m) {
           const int n = species(m);
           const Work& w = *work_[m];
-          up.add(mr, KUpdatePD{fluxes(n), faces(w), w.scale.cview(), s.q_1[n].cview(), s.mu_1.cview(), s.mu_2.cview(),
-                               b.mub.view(), w.q_new.view(), dt_rk, ften(n), ften(n).p != nullptr});
+          KUpdatePD k{fluxes(n), faces(w), w.scale.cview(), s.q_1[n].cview(), s.mu_1.cview(), s.mu_2.cview(),
+                      b.mub.view(), w.q_new.view(), dt_rk, ften(n), ften(n).p != nullptr};
+          k.tend_only = ieva_on_;
+          up.add(mr, k);
         }
         up.run();
+        implicit(true);
       }
     }
     std::vector<int> fd;  // species of this batch for flow_dep_bdy
@@ -732,6 +806,14 @@ void ScalarTransport::run_stage(State& s, Tendencies& t, const BaseState& b, int
     if (bc_) bc_->relax_scalars(all, t, s, b);  // relax_bdy_scalar (rk 1): scalars with boundary data
   }
   if (bc_) bc_->spec_scalars(all, t);  // spec_bdy_scalar (every stage)
+  // IEVA (CHK_IEVA: the last stage): rk_scalar_tend's WW_SPLIT of ww_m with u_1, v_1, muts and dt = dt_step *
+  // (rk_order - rk_step + 1) = dt_rk; the advection then uses wwE, the monotonic limiter and advect_s_implicit wwI
+  ieva_on_ = ieva_ && rk == 3;
+  if (ieva_on_)
+    parallel_for(Range3D{0, g.nx, 0, g.ny, 0, g.nz + 1},
+                 ieva::KWWSplit{s.u_1.cview(), s.v_1.cview(), s.ww_m.cview(), s.muts.cview(), VCoef::from(b),
+                                ieva::Consts::make(), ieva_->wwE.view(), ieva_->wwI.view(), real(b.rdx), real(b.rdy),
+                                dt_rk * real(1), g.nz});
   if (!plain_n.empty()) update(s, t, b, plain_n, Mode::Plain, rk, dt_rk);
   if (!pd_n.empty()) update(s, t, b, pd_n, Mode::PD, rk, dt_rk);
   if (!mono_n.empty()) update(s, t, b, mono_n, Mode::Mono, rk, dt_rk);
