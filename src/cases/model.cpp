@@ -592,9 +592,12 @@ Model Model::build(const io::Config& cfg) {
     // do_radar_ref = 1, so the microphysics must have REFL_10CM)
     if (const int nwp = int(cfg.get_int("phys.nwp_diagnostics", 0)); nwp != 0) {
       if (nwp != 1) throw std::runtime_error("phys.nwp_diagnostics: 0 or 1, not " + std::to_string(nwp));
-      // proven against WRF -r8 only (suite case NWP1; the column test also covers real*4); no real*4 model reference
-      if (std::is_same_v<real, float>)
-        throw std::runtime_error("phys.nwp_diagnostics = 1 is supported in FP64 only (no real*4 reference)");
+      // FP32 against WRF real*4 with WSM6 (suite case NWP1 FP32); Thompson's graupel number for the hail diameter
+      // (temp_ng: REAL alog10 / 10.** and DOUBLE PRECISION pow in one loop that gfortran may vectorize in both widths)
+      // has no real*4 reference
+      if (const int mpn = int(cfg.get_int("phys.mp_physics", 0)); std::is_same_v<real, float> && (mpn == 8 || mpn == 28))
+        throw std::runtime_error("phys.nwp_diagnostics = 1 with mp_physics = " + std::to_string(mpn) +
+                                 " (Thompson) is supported in FP64 only (no real*4 reference)");
       if (!m.suite)
         throw std::runtime_error("phys.nwp_diagnostics = 1 without surface-layer, land-surface, PBL or cumulus "
                                  "physics is not supported");
@@ -607,14 +610,6 @@ Model Model::build(const io::Config& cfg) {
       if (g.bc_x != BC::Specified || g.bc_y != BC::Specified)
         throw std::runtime_error("phys.nwp_diagnostics = 1 is ported for specified (real-data) boundaries only "
                                  "(cal_helicity's other boundary branches)");
-      if (tile::options(cfg.get_string("run.tiles", "1")).on() || !cfg.get_string("run.ranks", "").empty())
-        throw std::runtime_error("phys.nwp_diagnostics = 1 with run.tiles or run.ranks is not supported (cal_helicity "
-                                 "reads two-point neighbourhoods of the patch's halo)");
-      const int mp = int(cfg.get_int("phys.mp_physics", 0));
-      if (mp == 8 || mp == 28)
-        throw std::runtime_error("phys.nwp_diagnostics = 1 with mp_physics = " + std::to_string(mp) +
-                                 " (Thompson) is not ported: calc_refl10cm's lowest-level reflectivity between "
-                                 "history steps (ke_diag = kms)");
     }
     if (m.bc) m.rk->set_lateral_bc(m.bc.get());
     if (dc.on()) {

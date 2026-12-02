@@ -36,7 +36,8 @@ void run_thompson(
     View3<Real> re_snow,
     const ThompsonAeroFields<Real>* aero,
     View3<Real> refl,
-    const radar::RadarTables<Real>* radar) {
+    const radar::RadarTables<Real>* radar,
+    int ke_diag) {
     check_limit("Thompson", "nz", nz, kMaxLevels);
     // the column arrays sized to the next tier above nz (on the GPU in the shared work buffer: thompson_reserve)
     auto launch = [&](auto nl) {
@@ -81,6 +82,7 @@ void run_thompson(
         if (refl.p) {
             kernel.refl = refl;
             kernel.rtab = radar;
+            kernel.ke_diag = ke_diag;
         }
 #if defined(CPPWRF_USE_GPU)
         // the GPU: level0 (per (i, j, k)), stage1, level (per (i, j, k)), stage3 of each chunk of columns (ThompsonKernel::operator())
@@ -121,7 +123,7 @@ template void run_thompson<double>(
     View2<double>, View2<double>, View2<double>, View2<double>,
     View2<double>, View2<double>, View2<double>,
     double, const Range2D&, int, const ThompsonTablesView<double>&, View3<double>, View3<double>, View3<double>,
-    const ThompsonAeroFields<double>*, View3<double>, const radar::RadarTables<double>*);
+    const ThompsonAeroFields<double>*, View3<double>, const radar::RadarTables<double>*, int);
 
 template void run_thompson<float>(
     View3<float>, View3<float>, View3<float>, View3<float>, View3<float>,
@@ -130,6 +132,6 @@ template void run_thompson<float>(
     View2<float>, View2<float>, View2<float>, View2<float>,
     View2<float>, View2<float>, View2<float>,
     float, const Range2D&, int, const ThompsonTablesView<float>&, View3<float>, View3<float>, View3<float>,
-    const ThompsonAeroFields<float>*, View3<float>, const radar::RadarTables<float>*);
+    const ThompsonAeroFields<float>*, View3<float>, const radar::RadarTables<float>*, int);
 
 } // namespace cppwrf::phys::mp_thompson

@@ -135,6 +135,7 @@ class DomainRunner {
   struct AuxHist {
     int stream;
     long iv;  // steps
+    int ring_at_start;  // resumed from a WRF file whose AUXHISTN_ALARM rings at the restart time
   };
   std::vector<AuxHist> auxh_;
   bool auxh_due(const AuxHist& a, long n) const { return a.iv > 0 && n > 0 && n % a.iv == 0; }

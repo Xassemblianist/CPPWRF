@@ -5,6 +5,21 @@ a verified configuration, of a configuration key or of an output file is a new m
 restart files (`restart_<step>.nc`) are not a stable interface: they are bound to the commit that wrote them; a run
 resumes across versions from WRF's wrfrst files.
 
+## Unreleased
+
+- nwp_diagnostics = 1 with the Thompson microphysics (mp_physics 8 / 28): calc_refl10cm computes the lowest level only
+  between the history steps (solve_em's ke_diag = kms), as WRF's REFD_MAX reads it (suite case NWPT, restarted at
+  30 min: NWPTR). FP64 only (the hail diameter's graupel number has no real*4 reference).
+- nwp_diagnostics = 1 in decomposed runs (run.tiles, run.ranks): cal_helicity exchanges HALO_EM_HELICITY's fields
+  and the patches' UH before the smoothing; each patch copies the edge points it owns.
+- p_lev_diags / z_lev_diags: WRF's P_PL ... / Z_ZL ... fields are kept between their computations (start_em's pld /
+  zld, diagnostics_driver's at the end of the solve every interval) and written by the auxhist23 / auxhist22 frames.
+  Now on two-way nests (each domain's auxhistN_interval, the parent's fields before the nest's feedback; not on moving
+  nests, not with an interval of one time step), in decomposed runs and in resumed single-domain runs at a multiple of
+  the interval (wrfrst / restart files carry P_HYD / P_HYD_W). Suite cases PLZ, PLZR (restarted at 30 min), DGN3 (N3
+  with nwp_diagnostics, p_lev_diags and z_lev_diags on both domains), tiled variants.
+- FP32: nwp_diagnostics = 1 (but with Thompson) and p_lev_diags / z_lev_diags against WRF real*4 (NWP1 and PLZ FP32).
+
 ## 1.7.1 (2026-12-02)
 
 ### Added

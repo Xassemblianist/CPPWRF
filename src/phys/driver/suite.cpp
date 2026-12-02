@@ -1751,12 +1751,15 @@ void PhysicsSuite::after_all_rk_steps() {
 }
 
 // cal_helicity (module_diffusion_em.F), called by first_rk_step_part2 after compute_diff_metrics with the step-start
-// u_2, v_2, w_2, ph_2: specified / nested boundaries, one patch (model.cpp refuses the rest)
+// u_2, v_2, w_2, ph_2: specified / nested boundaries (model.cpp refuses the rest); a decomposed run exchanges the
+// halos of HALO_EM_HELICITY (u_2, v_2, w_2, ph_2, zx, zy, rdz(w)) first
 void PhysicsSuite::nwp_helicity(const dyn::State& s, const dyn::BaseState& b, const dyn::DiffusionDriver* dd) {
   if (o_.nwp_diagnostics != 1) return;
   const Grid& g = g_;
   const int nx = g.nx, ny = g.ny, nz = g.nz;
   const bool metrics = dd && dd->has_metrics();
+  if (metrics) tile::exchange(s.u_2, s.v_2, s.w_2, s.ph_2, dd->zx(), dd->zy(), dd->rdzw());
+  else tile::exchange(s.u_2, s.v_2, s.w_2, s.ph_2);
   nwp::KHelicity k{};
   k.u = s.u_2.cview(); k.v = s.v_2.cview(); k.w = s.w_2.cview(); k.ph = s.ph_2.cview();
   k.zx = metrics ? dd->zx().cview() : nwp_zx0_.cview();
@@ -1769,7 +1772,7 @@ void PhysicsSuite::nwp_helicity(const dyn::State& s, const dyn::BaseState& b, co
   nwp::helicity_coefs(k, b.dnw[nz - 1], b.dn[nz - 1], nz);
   k.g = real(cst::g);
   k.uh = uh.view(); k.ok = uh_ok_.view();
-  nwp::helicity_launch(k, up_heli_max.view(), nx, ny);
+  nwp::helicity_launch(k, up_heli_max.view(), nx, ny, uh, uh_ok_);
 }
 
 // diagnostic_output_nwp (module_diag_nwp.F), diagnostics_driver at the end of the step (after diagnostic_output_calc;

@@ -61,6 +61,13 @@ _TILED = [
     ("ideal_quarter_ss_k2_fp64_cpu", "2x2"),
     ("ideal_squall2d_x_fp64_cpu", "3x1"),
     ("ideal_squall2d_y_fp64_cpu", "1x3"),
+    # nwp_diagnostics (cal_helicity's halo: HALO_EM_HELICITY, uh exchanged before the smoothing, the edge copies of
+    # the patches at the west / south edges; Thompson's lowest-level reflectivity), the level diagnostics (pld / zld
+    # of the gathered fields), on one domain and on a two-way nest
+    ("real_nwp1_r8_fp64_cpu_1h", "2x2"),
+    ("real_nwpt_r8_fp64_cpu_1h", "3x1"),
+    ("real_plz_r8_fp64_cpu_1h", "1x3"),
+    ("real_dgn3_r8_fp64_cpu_1h", "2x2"),
     ("real_p4_r8_fp64_cuda_1h", "2x2"),
     ("real_mynnx1_r8_fp64_cuda_1h", "2x1"),
     ("ideal_quarter_ss_k2_fp64_cuda", "2x2"),

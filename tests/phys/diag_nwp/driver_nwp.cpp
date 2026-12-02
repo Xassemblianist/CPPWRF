@@ -85,7 +85,7 @@ int main(int argc, char** argv) {
     nwp::helicity_coefs(k, dnw[nz - 1], dnc[nz - 1], nz);
     k.g = real(9.81);
     k.uh = o[9].view(); k.ok = ok.view();
-    nwp::helicity_launch(k, o[1].view(), nx, ny);
+    nwp::helicity_launch(k, o[1].view(), nx, ny, o[9], ok);
     nwp::KDiagNwp d{};
     d.w = w.cview(); d.p8w = p8w.cview(); d.ph = ph.cview(); d.rho = rho.cview(); d.refl = refl.cview();
     d.p8w_mp = p8w.cview(); d.rho_mp = rho.cview();  // (the box is empty: p8w / rho as given)

@@ -1443,8 +1443,9 @@ class WrfTranslator:
             return
         sections["phys"]["nwp_diagnostics"] = 1
         sections["phys"]["nwp_history_interval"] = hi
-        self.warn("WRF nwp_diagnostics = 1: CPPWRF matches WRF in FP64 only (the FP32 build refuses it: no real*4 "
-                  "reference).")
+        if self.get_dom_opt("physics", "mp_physics", 0, 0) in (8, 28):
+            self.warn("WRF nwp_diagnostics = 1 with the Thompson microphysics: CPPWRF matches WRF in FP64 only (the "
+                      "FP32 build refuses it: no real*4 reference).")
         sections["phys"]["do_radar_ref"] = 1
 
     def translate_output_diagnostics(self, sections, dt: float, has_physics_suite: bool):
@@ -1486,8 +1487,10 @@ class WrfTranslator:
         """p_lev_diags = 1 / z_lev_diags = 1 (module_diag_pld.F / module_diag_zld.F, diagnostics_driver): [diags] with
         the levels and options, [output] auxhist23 / auxhist22 with auxhistN_interval (minutes; the model takes
         auxhistN_outname and frames_per_auxhistN from the namelist; iofields_filename may add fields to the streams).
-        check_a_mundo stops wrf.exe without the stream's interval or io_form. Ported for one domain with the column
-        physics, an interval that is a multiple of the time step, from the start of the run (not resumed)."""
+        check_a_mundo stops wrf.exe without the stream's interval or io_form. Ported with the column physics, an
+        interval that is a multiple of each domain's time step (nests: their own [d0N] output.auxhistN_interval when it
+        differs; not moving nests, not one time step), from the start of the run (the model resumes d01 runs at a
+        multiple of the interval)."""
         for opt, stream, num, levels, missing, what in (
                 ("p_lev_diags", 23, "num_press_levels", "press_levels", "p_lev_missing", "pressure-level"),
                 ("z_lev_diags", 22, "num_z_levels", "z_levels", "z_lev_missing", "height-level")):
@@ -1519,7 +1522,19 @@ class WrfTranslator:
             if not has_physics_suite:
                 self.error(f"WRF {opt} = 1 needs the column physics in CPPWRF (phy_prep's p_hyd / p_hyd_w).")
             if max(1, self._max_dom) > 1:
-                self.error(f"WRF {opt} = 1 in a nested run is not supported by CPPWRF.")
+                # nests: each domain's auxhistN_interval (the [d0N] entries in the nest loop); not on moving nests,
+                # nor with an interval of one time step (start_domain(parent) after the initial feedback reruns pld)
+                nm = self.get_opt("domains", "num_moves", 0)
+                if isinstance(nm, int) and not isinstance(nm, bool) and nm > 0:
+                    self.error(f"WRF {opt} = 1 with moving nests (num_moves) is not supported by CPPWRF.")
+                for d in range(1, max(1, self._max_dom)):
+                    dv = self.get_dom_opt("time_control", f"auxhist{stream}_interval", d, 0, fallback_d0=False) or 0
+                    if dv <= 0:
+                        self.error(f"Domain d{d + 1:02d}: WRF {opt} = 1 without auxhist{stream}_interval: wrf.exe stops "
+                                   f"(\"--- ERROR: {opt} requires auxhist{stream} file information\").")
+                if iv > 0 and abs(iv * 60.0 - dt) < 1e-9 * dt:
+                    self.error(f"WRF auxhist{stream}_interval of one time step in a nested run is not supported by "
+                               "CPPWRF (start_domain's pld / zld of the parent after the nest's initial feedback).")
             if sections["time"].get("adaptive"):
                 self.error(f"WRF {opt} with use_adaptive_time_step is not supported by CPPWRF.")
             steps = iv * 60.0 / dt
@@ -1550,8 +1565,6 @@ class WrfTranslator:
             self.get_opt("diags", f"{opt}_dfi", 0)  # digital filter initialisation only
             sections["output"][f"auxhist{stream}"] = True
             sections["output"][f"auxhist{stream}_interval"] = iv
-            self.warn(f"WRF {opt} = 1: CPPWRF matches WRF in FP64 only (the FP32 build refuses it: no real*4 "
-                      "reference).")
 
     def check_outname(self, key, default):
         """history_outname / rst_outname: the model names its files as WRF's construct_filename2a (<domain>, <date>,
@@ -3871,6 +3884,18 @@ class WrfTranslator:
                     iv3 = self.auxhist3_minutes(d, child_dt)
                     if iv3 != sections["phys"].get("auxhist3_interval"):
                         sections[tag]["phys_auxhist3_interval"] = iv3
+                for stream in (22, 23):  # z_lev_diags / p_lev_diags: this domain's auxhistN_interval (minutes)
+                    ivd = self.get_dom_opt("time_control", f"auxhist{stream}_interval", d, 0, fallback_d0=False) or 0
+                    if sections.get("output", {}).get(f"auxhist{stream}") and ivd > 0:
+                        steps_d = ivd * 60.0 / child_dt
+                        if abs(steps_d - round(steps_d)) > 1e-9 * steps_d:
+                            self.error(f"Domain {tag}: WRF auxhist{stream}_interval = {ivd} min is not a multiple of "
+                                       f"the time step {child_dt:g} s: not supported by CPPWRF.")
+                        elif round(steps_d) == 1:
+                            self.error(f"Domain {tag}: WRF auxhist{stream}_interval of one time step in a nested run "
+                                       "is not supported by CPPWRF.")
+                        if ivd != sections["output"].get(f"auxhist{stream}_interval"):
+                            sections[tag][f"output.auxhist{stream}_interval"] = ivd
                 if sections.get("phys", {}).get("nwp_diagnostics") == 1:
                     hi = self.get_dom_opt("time_control", "history_interval", d, 0) or 0
                     if hi <= 0:

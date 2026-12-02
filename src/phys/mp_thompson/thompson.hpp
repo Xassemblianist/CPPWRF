@@ -454,6 +454,9 @@ struct ThompsonKernel {
     // tables of module_mp_radar.F's radar_init
     const radar::RadarTables<Real>* rtab = nullptr;
     View3<Real> refl;
+    // solve_em's ke_diag as a level count: nz (min(k_end, kde-1)) at a history step, 1 (kms) between them with
+    // nwp_diagnostics = 1 (diag_flag every step); 0: nz
+    int ke_diag = 0;
 
     // the GPU's column arrays (column_for_work); per column: the kernel's, then those of calc_refl10cm or
     // calc_effectRad
@@ -578,14 +581,16 @@ struct ThompsonKernel {
         }
     }
 
-    // module_mp_thompson.F calc_refl10cm (ke_diag = kte: the reflectivity at every level), called by mp_gt_driver
-    // after mp_thompson with the column of its final update: qv, qr, nr, qs, qg as written back, t1d, p1d and the
-    // graupel number ng1d; REFL_10CM = MAX(-35., dBZ). Not hail aware: idx_bg = idx_bg1 everywhere (qb1d unused).
+    // module_mp_thompson.F calc_refl10cm, called by mp_gt_driver after mp_thompson with the column of its final
+    // update: qv, qr, nr, qs, qg as written back, t1d, p1d and the graupel number ng1d; REFL_10CM = MAX(-35., dBZ).
+    // ke_diag levels (ke below; Fortran kts .. ke_diag): the snow moments, ze_*, the melting snow and dBZ only there,
+    // dBZ = -35 above. Not hail aware: idx_bg = idx_bg1 everywhere (qb1d unused).
     template <class T1, class P1, class G1>
     CPPWRF_HD void refl10cm(int i, int j, const T1& t1d, const P1& p1d, const G1& ng1d,
                             [[maybe_unused]] ColumnSlots cppwrf_cw_) const {
         const radar::RadarTables<Real>& rt = *rtab;
         CPPWRF_THOMPSON_REFL(CPPWRF_COLUMN_ARRAY)
+        const int ke = ke_diag > 0 && ke_diag < nz ? ke_diag : nz;
         bool any_qs = false, any_qg = false;
         for (int k = 0; k < nz; ++k) {
             temp[k] = t1d[k];
@@ -625,8 +630,9 @@ struct ThompsonKernel {
         }
         // snow moments (bm_s = 2: smo2 = smob)
         for (int k = 0; k < nz; ++k) smob[k] = smoc[k] = smoz[k] = Real(0.);
-        if (any_qs) {
-            for (int k = 0; k < nz; ++k) {
+        // (ke_diag > kts .and. ANY(L_qs)) .or. (ke_diag == kts .and. L_qs(kts))
+        if ((ke > 1 && any_qs) || (ke == 1 && L_qs[0])) {
+            for (int k = 0; k < ke; ++k) {
                 if (!L_qs[k]) continue;
                 const Real tc0 = c_min(temp[k] - Real(273.15), Real(-0.1));
                 smob[k] = rs[k] * tables.oams;
@@ -671,7 +677,7 @@ struct ThompsonKernel {
                         (Real(am_s) / Real(900.0)) * (Real(am_s) / Real(900.0));
         const Real cg = Real(0.176) / Real(0.93) * (Real(6.0) / Real(PI_CONST)) * (Real(6.0) / Real(PI_CONST)) *
                         (Real(am_g5) / Real(900.0)) * (Real(am_g5) / Real(900.0));
-        for (int k = 0; k < nz; ++k) {
+        for (int k = 0; k < ke; ++k) {
             ze_rain[k] = Real(1.e-22);
             ze_snow[k] = Real(1.e-22);
             ze_graupel[k] = Real(1.e-22);
@@ -682,7 +688,7 @@ struct ThompsonKernel {
         }
         // melting snow (the graupel branch is commented out in WRF)
         if (melti && k_0 >= 1) {
-            for (int k = k_0 - 1; k >= 0; --k) {
+            for (int k = (k_0 < ke ? k_0 : ke) - 1; k >= 0; --k) {  // k_0loop = Min(k_0, ke_diag+1)
                 if (!(L_qs[k] && L_qs[k_0])) continue;
                 const double fmelt_s = c_max(c_min(1.0 - double(rs[k] / rs[k_0]), 0.99), 0.05);
                 double eta = 0.;
@@ -703,9 +709,10 @@ struct ThompsonKernel {
                 ze_snow[k] = Real(rt.lamda4 / (rt.pi5 * rt.k_w) * eta);
             }
         }
-        for (int k = nz - 1; k >= 0; --k) {
+        for (int k = nz - 1; k >= ke; --k) refl(i, j, k) = Real(-35.);  // MAX(-35., -35.0)
+        for (int k = ke - 1; k >= 0; --k) {  // DO k = ke_diag, kts, -1: lane ke-1-k of ke
             const double ze = double(ze_rain[k] + ze_snow[k] + ze_graupel[k]) * 1.e18;
-            const Real dbz = Real(double(Real(10.)) * vm::log10(ze, nz - 1 - k, nz));
+            const Real dbz = Real(double(Real(10.)) * vm::log10(ze, ke - 1 - k, ke));
             refl(i, j, k) = c_max(dbz, Real(-35.));
         }
     }
@@ -2919,6 +2926,7 @@ void run_thompson(
     View3<Real> re_snow = {},
     const ThompsonAeroFields<Real>* aero = nullptr,
     View3<Real> refl = {},  // REFL_10CM at a history step with do_radar_ref = 1 (with radar's tables)
-    const radar::RadarTables<Real>* radar = nullptr);
+    const radar::RadarTables<Real>* radar = nullptr,
+    int ke_diag = 0);  // calc_refl10cm's levels (0: nz)
 
 } // namespace cppwrf::phys::mp_thompson
