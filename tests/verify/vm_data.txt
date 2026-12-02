@@ -229,6 +229,7 @@ v17fp32lu_data.tar
 mgpu3_bench_data.tar
 # the adaptive time step on the two-way nest N3 (ADN3, ADN3B: WRF r8 on run_N3h_r8's inputs; ADN3S: ADN3 resumed at
 # 30 min (wrf_ref_run.py run.segment); ADN3_r4: WRF real*4 on run_N3_cpu_sp's inputs; rst_ / rsm_: the restart
-# references; wrfref tag adtn; feat/ADTN)
+# references; wrfref tag adtn; feat/ADTN); adtn_files.tar: the files test adn3 (run, rst_, rsm_ directories)
 adtn_data.tar
+adtn_files.tar
 # not here: the slow cases' data (gcp_run.sh --slow --data ...,long_data.tar,long72_data.tar,long72n3_data.tar)
