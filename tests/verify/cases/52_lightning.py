@@ -2,9 +2,9 @@
 """The lightning diagnostics (lightning_option, phys/module_lightning_driver.F): LTN1 / LTN2 = RADT (P6, Thompson,
 do_radar_ref = 1) with the CRM Price and Rind 1992 flash rate from the maximum vertical velocity / the reflectivity
 cloud top (cells of REFL_10CM > 20 dBZ, Boccippio's IC:CG partition: outside the CONUS box the prescribed ratio),
-LTN1B = LTN1 with iccg_method 1 (2 / 3), flashrate_factor 0.5, lightning_dt 120 s from 300 s, LTN3 = P6 with the
-lightning potential index (LPI), LTN11 = P4 with Grell-3D (cu_physics 5) and the CPM flash rate from its cloud top
-(KTOP_DEEP). Each against its WRF v4.8.0 run (r8d8 for Thompson, r8 for P4; wrfref tag sevdiag-ltn, refs
+LTN1B = LTN1 with iccg_method 2 (IC:CG 2 / 3 outside the CONUS box), flashrate_factor 0.5, lightning_dt 120 s from
+300 s, LTN3 = P6 with the lightning potential index (LPI), LTN11 = P4 with Grell-3D (cu_physics 5) and the CPM flash rate from its cloud top
+(KTOP_DEEP). Each against its WRF v4.8.0 run (r8d8 for Thompson, r8 for P4; wrfref tags sevdiag-ltn and sevdiag-ltn1b, refs
 tests/verify/refs/sevdiag_refs.txt; LTN2 with wrfrst at 30 and 60 min).
 
 CASES: see tests/verify/cases/__init__.py."""
@@ -13,7 +13,7 @@ from cases.common import WR  # noqa: F401
 _D = "2026-10-12_00:00:00"
 _T = {"U": 0.0, "W": 0.0, "THM": 0.0, "QV": 0.0, "IC_FLASHCOUNT": 0.0, "CG_FLASHCOUNT": 0.0}
 _1H = ["run.run_time=3600", "output.out_interval=10", "output.diag_interval=10"]
-_B = ["phys.iccg_method=1", "phys.iccg_prescribed_num=2.", "phys.iccg_prescribed_den=3.", "phys.flashrate_factor=0.5",
+_B = ["phys.iccg_method=2", "phys.iccg_prescribed_num=2.", "phys.iccg_prescribed_den=3.", "phys.flashrate_factor=0.5",
       "phys.lightning_dt=120.", "phys.lightning_start_seconds=300."]
 
 CASES = []
@@ -44,7 +44,7 @@ STATUS = [
     ('LTN1 / LTN2',
      'RADT (P6, Thompson, do_radar_ref 1) with lightning_option 1 / 2 (CRM Price and Rind 1992 from w_max / the '
      'reflectivity cloud top; IC_FLASHCOUNT, CG_FLASHCOUNT; LTN2 restarted at 30 min)', '3 steps, 1 h'),
-    ('LTN1B', 'LTN1 with iccg_method 1 (2 / 3), flashrate_factor 0.5, lightning_dt 120 s from 300 s', '1 h'),
+    ('LTN1B', 'LTN1 with iccg_method 2 (IC:CG 2 / 3), flashrate_factor 0.5, lightning_dt 120 s from 300 s', '1 h'),
     ('LTN3', 'P6 with lightning_option 3 (lightning potential index LPI)', '3 steps, 1 h'),
     ('LTN11', 'P4 with Grell-3D and lightning_option 11 (CPM Price and Rind 1992 from KTOP_DEEP)', '3 steps, 1 h'),
 ]

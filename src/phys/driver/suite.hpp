@@ -201,7 +201,7 @@ struct SuiteOptions {
   // from the maximum vertical velocity / the reflectivity cloud top (REFL_10CM of do_radar_ref = 1), 3 = the
   // lightning potential index (LPI), 11 = CPM Price and Rind 1992 from the Grell-3D cloud top (KTOP_DEEP);
   // lightning_dt (s, <= 0: dt), lightning_start_seconds, flashrate_factor, iccg_method (0 = the option's default,
-  // 1 = iccg_prescribed_num / iccg_prescribed_den, 2 = Boccippio 2001), cellcount_method (0 auto, 1 patch, 2 domain;
+  // 2 = Boccippio 2001 with iccg_prescribed_num / iccg_prescribed_den outside the CONUS box; 1 is refused), cellcount_method (0 auto, 1 patch, 2 domain;
   // the same in one patch), cldtop_adjustment (km). WRF's REAL namelist values.
   int lightning_option = 0;
   double lightning_dt = 0, lightning_start_seconds = 0, flashrate_factor = 1.0;

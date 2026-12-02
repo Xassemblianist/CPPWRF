@@ -1,10 +1,11 @@
 # WRF v4.8.0 reference runs of the lightning diagnostics (tests/verify/cases/52_lightning.py, data sevdiag_data.tar), for
 # the cppwrf-data wrfref workflow (refs-github, portable; lines NAME BASE_RUN FLAVOR section.key=value ...): P6 (Thompson,
-# r8d8) with do_radar_ref = 1 and lightning_option 1 / 2 (LTN1B: iccg_method 1, flashrate_factor, lightning_dt,
+# r8d8) with do_radar_ref = 1 and lightning_option 1 / 2 (LTN1B: iccg_method 2 with 2 / 3, flashrate_factor, lightning_dt,
 # lightning_start_seconds), P6 with lightning_option 3 (LPI), P4 with Grell-3D and lightning_option 11 (r8). Data:
 # suite_data.tar. Each: run_NAME (1 h, history every 10 min; LTN2 wrfrst at 30 and 60 min), run_NAME/steps, rst_ / rsm_.
 LTN1_r8d8 wrf_runs/run_P6_r8 r8d8 physics.do_radar_ref=1 physics.lightning_option=1 time_control.run_seconds=3600 time_control.history_interval_s=600
-LTN1B_r8d8 wrf_runs/run_P6_r8 r8d8 physics.do_radar_ref=1 physics.lightning_option=1 physics.iccg_method=1 physics.iccg_prescribed_num=2. physics.iccg_prescribed_den=3. physics.flashrate_factor=0.5 physics.lightning_dt=120. physics.lightning_start_seconds=300. time_control.run_seconds=3600 time_control.history_interval_s=600
 LTN2_r8d8 wrf_runs/run_P6_r8 r8d8 physics.do_radar_ref=1 physics.lightning_option=2 time_control.run_seconds=3600 time_control.history_interval_s=600 time_control.restart_interval=30
 LTN3_r8d8 wrf_runs/run_P6_r8 r8d8 physics.lightning_option=3 time_control.run_seconds=3600 time_control.history_interval_s=600
 LTN11_r8 wrf_runs/run_P4_r8 r8 physics.cu_physics=5 physics.lightning_option=11 time_control.run_seconds=3600 time_control.history_interval_s=600
+# LTN1B: dispatched alone with restart_refs=none (no 3-step run: lightning starts at 300 s)
+LTN1B_r8d8 wrf_runs/run_P6_r8 r8d8 physics.do_radar_ref=1 physics.lightning_option=1 physics.iccg_method=2 physics.iccg_prescribed_num=2. physics.iccg_prescribed_den=3. physics.flashrate_factor=0.5 physics.lightning_dt=120. physics.lightning_start_seconds=300. time_control.run_seconds=3600 time_control.history_interval_s=600

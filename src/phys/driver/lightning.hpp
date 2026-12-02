@@ -2,7 +2,7 @@
 #pragma once
 // lightning_option 1, 2, 3, 11: WRF 4.8.0 phys/module_lightning_driver.F (lightning_driver, countCells) with
 // module_ltng_crmpr92.F (ltng_crmpr92w, ltng_crmpr92z), module_ltng_cpmpr92z.F (ltng_cpmpr92z), module_ltng_lpi.F
-// (calclpi, calc_lpi) and module_ltng_iccg.F (iccg_user_prescribed, iccg_boccippio). diagnostics_driver calls the
+// (calclpi, calc_lpi) and module_ltng_iccg.F (iccg_boccippio). diagnostics_driver calls the
 // driver first, at the end of the step, on the patch (ips..ipe, jps..jpe, kps..kpe). C++ k = Fortran k - 1, i, j
 // 0-based. REAL as `real`, in WRF's order of operations; x**4.5 and x**4.9 are pow (WRF's -r8 objects call the
 // scalar pow, no libmvec lanes), x**2 is x * x.
@@ -121,7 +121,7 @@ struct KFlash {
   View2<const int> ktop_deep;
   const real* work;
   View2<real> ic_rate, cg_rate, ic_count, cg_count;
-  int nz, option, iccg_method;
+  int nz, option;
   real dx, dy, cldtop_adjustment, iccg_num, iccg_den, factor, ltng_dt;
   CPPWRF_HD void operator()(int i, int j) const {
     real total = real(0.);
@@ -144,19 +144,7 @@ struct KFlash {
       total = total * dA / real(1296.);
     }
     real ic = real(0.), cg = real(0.);
-    if (iccg_method == 1) {  // iccg_user_prescribed
-      if (iccg_den == real(0.)) {
-        ic = total;
-      } else if (iccg_num == real(0.)) {
-        cg = total;
-      } else {
-        const real ratio = iccg_num / iccg_den;
-        if (total != real(0.)) {
-          cg = total * (real(1.) / (ratio + real(1.)));
-          ic = total - cg;
-        }
-      }
-    } else if (total > real(0.)) {  // iccg_boccippio (iccg_method 0 and 2)
+    if (total > real(0.)) {  // iccg_boccippio (iccg_method 0 and 2; model.cpp refuses 1, 3 and 4)
       const real prescribed_ratio = iccg_num / iccg_den;
       const real lat = xlat(i, j), lon = xlong(i, j);
       if (lat < real(25.) || lat > real(55.) || lon < real(-120.) || lon > real(-70.)) {

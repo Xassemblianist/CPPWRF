@@ -11,7 +11,7 @@ resumes across versions from WRF's wrfrst files.
 - Lightning diagnostics (lightning_option 1, 2, 3, 11; WRF 4.8.0 module_lightning_driver.F): the CRM Price and Rind
   1992 flash rates from the maximum vertical velocity (1) and from the reflectivity cloud top of REFL_10CM (2), the
   lightning potential index LPI (3) and the CPM flash rate from the Grell-3D cloud top KTOP_DEEP (11), with the IC:CG
-  partitions iccg_method 0, 1 and 2, flashrate_factor, lightning_dt and lightning_start_seconds; IC_FLASHCOUNT,
+  partitions iccg_method 0 and 2 (1 is refused: WRF -r8 stops in lightning_driver, an 80-character message), flashrate_factor, lightning_dt and lightning_start_seconds; IC_FLASHCOUNT,
   CG_FLASHCOUNT and LPI in the history, the flash rates and LTNGACTTIME in wrfrst. Suite cases LTN1, LTN1B, LTN2
   (restarted at 30 min), LTN3, LTN11 in CPU FP64 against WRF -r8 / -r8d8 (data sevdiag_data.tar), CUDA FP64 twins.
   One domain, one patch, fixed time step, FP64; the translator writes [phys] lightning_option and its settings.

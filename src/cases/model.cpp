@@ -642,8 +642,13 @@ Model Model::build(const io::Config& cfg) {
         throw std::runtime_error("phys.lightning_option = 3 (LPI) needs microphysics with graupel (lightning_driver: "
                                  "'LPI option needs Microphysics Option with Graupel'): qc, qr, qi, qs, qg");
       const int iccg = int(cfg.get_int("phys.iccg_method", 0));
-      if (lo != 3 && iccg != 0 && iccg != 1 && iccg != 2)
-        throw std::runtime_error("phys.iccg_method = " + std::to_string(iccg) + " is not ported (0, 1 and 2 are; 3 = "
+      // iccg_method 1: lightning_driver writes the ratio into an 80-character message (list-directed): WRF -r8's
+      // real*8 number overflows it and wrf.exe stops (Fortran runtime error, End of record)
+      if (lo != 3 && iccg == 1)
+        throw std::runtime_error("phys.iccg_method = 1 is not supported: WRF -r8 stops in lightning_driver (its IC:CG "
+                                 "message overflows 80 characters); no reference");
+      if (lo != 3 && iccg != 0 && iccg != 2)
+        throw std::runtime_error("phys.iccg_method = " + std::to_string(iccg) + " is not ported (0 and 2 are; 3 = "
                                  "Price and Rind 1993, 4 = iccg_in_num / iccg_in_den input: not proven)");
       const double num = cfg.get_double("phys.iccg_prescribed_num", 0.0), den = cfg.get_double("phys.iccg_prescribed_den", 1.0);
       if (real(den) == real(0.) && real(num) == real(0.))

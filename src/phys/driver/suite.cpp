@@ -1885,7 +1885,7 @@ void PhysicsSuite::lightning(const dyn::State& s, const dyn::BaseState& b, const
     kf.work = work;
     kf.ic_rate = ic_flashrate.view(); kf.cg_rate = cg_flashrate.view();
     kf.ic_count = ic_flashcount.view(); kf.cg_count = cg_flashcount.view();
-    kf.nz = g.nz; kf.option = opt; kf.iccg_method = o_.iccg_method;
+    kf.nz = g.nz; kf.option = opt;
     kf.dx = real(g.dx); kf.dy = real(g.dy); kf.cldtop_adjustment = real(o_.cldtop_adjustment);
     kf.iccg_num = real(o_.iccg_prescribed_num); kf.iccg_den = real(o_.iccg_prescribed_den);
     kf.factor = real(o_.flashrate_factor); kf.ltng_dt = ltng_dt;

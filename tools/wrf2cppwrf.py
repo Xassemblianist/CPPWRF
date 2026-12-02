@@ -1451,7 +1451,7 @@ class WrfTranslator:
         """lightning_option 1, 2, 3, 11 (module_lightning_driver.F, the first package of diagnostics_driver): [phys]
         lightning_option and its &physics settings (domain 1's; WRF's Registry defaults are left out). IC_FLASHCOUNT,
         CG_FLASHCOUNT (history), LPI (option 3). Proven on one domain of one patch in FP64 with the fixed time step;
-        option 11 with the Grell-3D cumulus only, iccg_method 0, 1 and 2."""
+        option 11 with the Grell-3D cumulus only, iccg_method 0 and 2."""
         opts = self.get_opt_list("physics", "lightning_option")[:max(1, self._max_dom)]
         lo = opts[0] if opts else 0
         if not any(opts):
@@ -1477,8 +1477,12 @@ class WrfTranslator:
             self.error("WRF lightning_option with use_adaptive_time_step is not supported by CPPWRF (not proven).")
             return
         iccg = self.get_opt("physics", "iccg_method", 0)
-        if lo != 3 and iccg not in (0, 1, 2):
-            self.error(f"WRF iccg_method = {iccg} is not supported by CPPWRF (0, 1 and 2 are).")
+        if lo != 3 and iccg == 1:
+            self.error("WRF iccg_method = 1 is not supported by CPPWRF: WRF -r8 stops in lightning_driver (its IC:CG "
+                       "message overflows 80 characters).")
+            return
+        if lo != 3 and iccg not in (0, 2):
+            self.error(f"WRF iccg_method = {iccg} is not supported by CPPWRF (0 and 2 are).")
             return
         num = float(self.get_opt("physics", "iccg_prescribed_num", 0.0))
         den = float(self.get_opt("physics", "iccg_prescribed_den", 1.0))

@@ -2530,11 +2530,11 @@ class TestWrfNamelistSemantics(unittest.TestCase):
         self.assertEqual(sec["phys"]["lightning_option"], 2)
         self.assertNotIn("lightning_dt", sec["phys"])
         self.assertTrue(any("lightning_option" in w and "FP64 only" in w for w in t.warnings), t.warnings)
-        t, sec = run("mp_physics = 8, do_radar_ref = 1, lightning_option = 1, iccg_method = 1, iccg_prescribed_num = 2.,"
+        t, sec = run("mp_physics = 8, do_radar_ref = 1, lightning_option = 1, iccg_method = 2, iccg_prescribed_num = 2.,"
                      " flashrate_factor = 0.5, lightning_dt = 120., lightning_start_seconds = 600.")
         self.assertEqual(t.errors, [])
         self.assertEqual((sec["phys"]["iccg_method"], sec["phys"]["iccg_prescribed_num"], sec["phys"]["flashrate_factor"],
-                          sec["phys"]["lightning_dt"], sec["phys"]["lightning_start_seconds"]), (1, 2.0, 0.5, 120.0, 600.0))
+                          sec["phys"]["lightning_dt"], sec["phys"]["lightning_start_seconds"]), (2, 2.0, 0.5, 120.0, 600.0))
         t, sec = run("mp_physics = 8, lightning_option = 3")
         self.assertEqual((t.errors, sec["phys"]["lightning_option"]), ([], 3))
         t, sec = run("mp_physics = 6, cu_physics = 5, lightning_option = 11")
@@ -2543,6 +2543,7 @@ class TestWrfNamelistSemantics(unittest.TestCase):
                              ("mp_physics = 8, do_radar_ref = 1, lightning_option = 4", "lightning_option = 4"),
                              ("mp_physics = 6, cu_physics = 1, lightning_option = 11", "Grell-3D"),
                              ("mp_physics = 8, do_radar_ref = 1, lightning_option = 2, iccg_method = 3", "iccg_method = 3"),
+                             ("mp_physics = 8, do_radar_ref = 1, lightning_option = 2, iccg_method = 1", "80 characters"),
                              ("mp_physics = 8, do_radar_ref = 1, lightning_option = 2, iccg_prescribed_den = 0.",
                               "0 / 0")):
             t, _ = run(physics)
