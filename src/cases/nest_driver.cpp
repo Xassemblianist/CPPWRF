@@ -656,16 +656,6 @@ std::vector<NestDomainSpec> parse_nest_specs(const io::Config& root_cfg) {
       // clock keeps time.dt, Grid::clock_dt)
       wrf_dt[id - 1] = (sp.parent_id == 1 ? real(parent_dt) : wrf_dt[sp.parent_id - 1]) / real(sp.parent_time_step_ratio);
       if (wrf_dt[id - 1] != real(child_dt) && !root_cfg.get_bool("time.adaptive", false)) {
-        // not yet proven: the only such reference (N3T20) also has three FP32 domains, whose start differs from WRF
-        // real*4 with or without this dt (docs/FP32_IDENTITY.md)
-        if (!root_cfg.get_bool("cppwrf.allow_unverified", false))
-          throw std::runtime_error(sp.tag + ": WRF real*4's time step of this nest is its parent's REAL dt / "
-                                   "parent_time_step_ratio, not " + std::to_string(child_dt) + " s rounded to real; "
-                                   "unverified in FP32, set cppwrf.allow_unverified = true to run it anyway (or choose "
-                                   "time steps the parent's dt divides into a real*4 value, e.g. d01 dt a multiple of 9 "
-                                   "s for ratios 3, 3)");
-        std::fprintf(stderr, "cppwrf: warning: %s: FP32 nest with WRF real*4's iterated REAL time step (unverified), "
-                             "run because cppwrf.allow_unverified is set\n", sp.tag.c_str());
         std::ostringstream oss;
         oss.precision(17);
         oss << "time.dt_wrf=" << double(wrf_dt[id - 1]);
@@ -852,7 +842,11 @@ void med_nest_initial(const io::Config& parent_cfg, Model& parent,
                  nest::KSintView3D<decltype(c_phb), decltype(n_phb)>{c_phb, n_phb, ipos, jpos, nri, nrj, false, false});
   }
 
-  // 2. Load raw wrfinput_d0N fields (before start_domain(child) recomputes base state / w)
+  // 2. The nest's input as WRF's med_initialdata_input leaves it: wrfinput_d0N read, then start_domain(nest) (input
+  // from file, not a restart: start_em recomputes the base state mub, phb, pb, t_init and alb from the file's terrain,
+  // start_em.F 590-650), as the child's own start did. HT is the file's; mub_save (adjust_tempqv's old mub) and the
+  // mub / phb blend_terrain blends are the recomputed ones, not the file's MUB / PHB (equal only when real.exe ran in
+  // the same precision)
   const std::string dir = child_spec.cfg.get_string("real.dir");
   const std::string wi = dir + "/" + child_spec.cfg.get_string("real.wrfinput", "wrfinput_" + child_spec.tag);
   // a decomposed run reads the worker's patch and halo of the 3-D variables
@@ -866,21 +860,15 @@ void med_nest_initial(const io::Config& parent_cfg, Model& parent,
   auto m2 = [&](const std::vector<double>& v) {
     return [&v, nx, ny, cl](int i, int j, int) { return v[std::size_t(cl(j, 0, ny - 1)) * nx + cl(i, 0, nx - 1)]; };
   };
-  auto m3 = [&](const io_netcdf::WArray& v, int nk) {
-    return [&v, nx, ny, nk, cl](int i, int j, int k) {
-      return v[(std::size_t(cl(k, 0, nk - 1)) * ny + cl(j, 0, ny - 1)) * nx + cl(i, 0, nx - 1)];
-    };
-  };
 
   BaseField2 ht_fine(cg, Stagger::M, "ht_fine", false), save_mub(cg, Stagger::M, "save_mub", false);
   ht_fine.fill_host_halo(m2(d.hgt));
-  save_mub.fill_host_halo(m2(d.mub));
-
+  {
+    std::vector<real> h;
+    child.base->mub.download(h);
+    copy_to_dev(save_mub.data() - save_mub.layout().offset, h.data(), h.size() * sizeof(real));
+  }
   child.base->ht.fill_host_halo(m2(d.hgt));
-  child.base->mub.fill_host_halo(m2(d.mub));
-  child.base->phb.fill_host_halo(m3(d.phb, nz + 1));
-  child.base->pb.fill_host_halo(m3(d.pb, nz));
-  child.base->alb.fill_host_halo(m3(d.alb, nz));
 
   // p: kept from the child's own start (WRF: med_initialdata_input runs start_domain(nest) after reading
   // wrfinput, which recomputes p from theta_m and al before adjust_tempqv)

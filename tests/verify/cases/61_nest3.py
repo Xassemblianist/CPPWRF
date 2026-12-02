@@ -50,11 +50,9 @@ _N3T20 = [
      {d: f"{_R20}/wrfout_{d}_{_D}" for d in _DOMS}, 1800, _T20),
 ]
 CASES += _N3T20
-# the same in FP32 against WRF real*4 (run_N3T20_r4): not yet identical (three FP32 domains differ from WRF real*4 at
-# t = 0, docs/FP32_IDENTITY.md), so not in CASES; the FP32 build runs d03 only with cppwrf.allow_unverified
-N3T20_FP32_OPEN = [(c[0].replace("_r8_fp64_cpu", "_fp32_cpu"), "cpu_sp", c[2],
-                    [x.replace(_R20, _R20F) for x in c[3]] + ["cppwrf.allow_unverified=true"],
-                    {d: f.replace(_R20, _R20F) for d, f in c[4].items()}) + tuple(c[5:]) for c in _N3T20]
+# the same in FP32 against WRF real*4, bit for bit (each also a cuda_sp_id case)
+CASES += [(c[0].replace("_r8_fp64_cpu", "_fp32_cpu"), "cpu_sp", c[2], [x.replace(_R20, _R20F) for x in c[3]],
+           {d: f.replace(_R20, _R20F) for d, f in c[4].items()}) + tuple(c[5:]) for c in _N3T20]
 # CUDA FP64 twins (tolerance 0) of the CPU FP64 cases
 CASES += [(c[0].replace("_fp64_cpu", "_fp64_cuda"), "cuda_dp") + tuple(c[2:]) for c in _N3T20]
 
@@ -62,7 +60,7 @@ STATUS = [
     ('N3T', 'three domains, d03 (1.67 km) inside d02 (5 km) inside d01 (15 km), two-way feedback, smooth_option 2, '
      'P4 physics on every domain: every domain bit-identical with WRF (3 steps and 1 h)', '1 h'),
     ('N3T20', 'N3T with d01 dt 20 s (d03 20 / 9 s); restarted at 15 min (N3T20R): every domain bit-identical with WRF '
-     '(3 steps and 30 min); FP32 against WRF real*4 not yet identical', '30 min'),
+     '(3 steps and 30 min), in FP32 with WRF real*4 (d03 runs with real*4\'s iterated grid%dt)', '30 min'),
 ]
 
 DATA = {

@@ -279,7 +279,7 @@ CPU, FP64 against WRF real*8 (tolerance 0: every compared value identical):
 | TWN3 / TWN3R / TW2N3 | N3 with topo_wind 1 (VAR_SSO = VAR**2) / 2 on both domains; TWN3R restarted at 30 min | 3 parent steps, 1 h |
 | SRN3 / SRN3R / TSN3 / TSN3R | N3 with slope_rad 1 / slope_rad 1 + topo_shading 1 on both domains through sunrise; *R restarted at 150 min | 3 parent steps, 5 h |
 | N3T | three domains, d03 (1.67 km) inside d02 (5 km) inside d01 (15 km), two-way feedback, smooth_option 2, P4 physics on every domain: every domain bit-identical with WRF (3 steps and 1 h) | 1 h |
-| N3T20 | N3T with d01 dt 20 s (d03 20 / 9 s); restarted at 15 min (N3T20R): every domain bit-identical with WRF (3 steps and 30 min); FP32 against WRF real*4 not yet identical | 30 min |
+| N3T20 | N3T with d01 dt 20 s (d03 20 / 9 s); restarted at 15 min (N3T20R): every domain bit-identical with WRF (3 steps and 30 min), in FP32 with WRF real*4 (d03 runs with real*4's iterated grid%dt) | 30 min |
 | MV1 | N3 with d02 moved by one parent cell at 1, 2, 20 and 40 min ((+1, 0), (0, +1), (-1, -1), (+1, -1); num_moves, WRF dmpar with one MPI rank built with preset moves): both domains (3 parent steps and 1 h) | 1 h |
 | MV2 | N3 with two moves cancelled by the corral (corral_dist 39 on d02: the x part of the move at 1 min, the whole move at 2 min) | 3 parent steps |
 | P4, P6, P9, N3 long runs | inputs from real.exe for 24 h / 72 h (wrfbdy every 6 h; 24-72 h from the GFS forecast through WPS), history every 3 h, CPPWRF restarted in the middle from its own wrfrst files | 24 h; 72 h (P4, P6, P9) |
@@ -606,17 +606,18 @@ the same tables, the same code path and the same unit-test hashes. What was chec
 ### FP32 against WRF real*4
 
 The CPU FP32 build (`-DCPPWRF_ENABLE_CUDA=OFF -DCPPWRF_DOUBLE=OFF`) is bit-identical to stock WRF v4.8.0 real*4 (gfortran 14.2, glibc 2.41,
-the default real*4 build) on 43 configurations: P1, P2, P3, P4, P9, NMP1 (Noah-MP), P6 (Thompson), MYNN, C01
+the default real*4 build) on 44 configurations: P1, P2, P3, P4, P9, NMP1 (Noah-MP), P6 (Thompson), MYNN, C01
 (aerosol-aware Thompson), D6 (WDM6), D5 (WDM5), L4 (Lin), MORR and MORG (Morrison with hail / graupel), G2 (GWDO), the nests N1
 (one-way) and N3 (two-way, P4 physics), MON3 (monotonic advection on N3), KESSKF (Kessler), ACM7 (ACM2 + Pleim-Xiu),
 Q4 (QNSE), T6 (Tiedtke), P7 (New Tiedtke), DUD4 (Dudhia shortwave), SLAB1 (5-layer slab LSM) and the moving nests MV1
 (prescribed moves), VX1 (vortex following) and the two-way nests with Lin (LINN3), WDM6 (D6N3), WDM5 (D5N3), the
 aerosol-aware Thompson (TAN3), Noah-MP (NMPN3), P3 (P3N3), NSSL (NSN3), RUC (RUCN3), the lake model (LKN3, and LKN3M with lake points of one
-domain only under the nest) and the UCM (UCN3), and on one domain RUC4 (RUC LSM), N18 (NSSL 2-moment), P3MP (P3), LK1
+domain only under the nest) and the UCM (UCN3), the three domains of N3T20 (d01 dt 20 s: d03 runs with WRF real*4's
+REAL grid%dt, its parent's REAL grid%dt / 3, one ulp from 20 / 9 s), and on one domain RUC4 (RUC LSM), N18 (NSSL 2-moment), P3MP (P3), LK1
 (the lake model) and U4 (the UCM), these restarted at 30 min from their own wrfrst files (LINN3R, D6N3R, TAN3R,
-NMPN3R, P3N3R, NSN3R, RUCN3R, LKN3R, RUC4, N18, P3MP, LK1; the wrfrst files identical to WRF real*4's, but RUC4's TSNAV: WRF's
-uninitialised ILNB, src/phys/lsm_ruc/ruc.hpp). The 107 `cpu_sp` cases of these run each of them for 1 h (61 cases) and most of them also for
-3 minutes or 3 parent steps (46 cases) with history every step (every minute on the nests of N3 and MON3), every variable of the WRF
+NMPN3R, P3N3R, NSN3R, RUCN3R, LKN3R, RUC4, N18, P3MP, LK1, and N3T20R at 15 min; the wrfrst files identical to WRF real*4's, but RUC4's TSNAV: WRF's
+uninitialised ILNB, src/phys/lsm_ruc/ruc.hpp). The 110 `cpu_sp` cases run each of them for 1 h (61 cases; N3T20: 30 min, 2 cases) and most of them also for
+3 minutes or 3 parent steps (47 cases) with history every step (every minute on the nests of N3 and MON3), every variable of the WRF
 real*4 history at tolerance 0. The default CUDA FP32 build (`-DCPPWRF_ENABLE_CUDA=ON -DCPPWRF_DOUBLE=OFF`,
 `CPPWRF_CUDA_FP32_IDENTITY=ON` by default: no FMA contraction, glibc 2.41's float functions on the device) gives the
 same bits on the GPU: the `cuda_sp_id` cases passed on an RTX 2060 (sm_75) and on a Colab G4 (sm_120) (44 cases
@@ -625,8 +626,8 @@ executables define glibc 2.41's float functions themselves (src/core/glibc_mathf
 24.04 (glibc 2.39) pass these cases too. The opt-in fast CUDA FP32 build (`-DCPPWRF_CUDA_FP32_IDENTITY=OFF`) is compared
 by relative L2 (above and docs/FP32_ACCURACY.md). In the [v1.3.0 paper benchmark](#performance), the identity build
 takes 2.1 to 18.0 % longer in steady stepping than the fast build (identity time / fast time - 1). docs/FP32_IDENTITY.md
-has the method, the case table, the proofs of the ported functions, the cost and what is not identical yet (more than
-two domains: N3T20's three FP32 domains differ at t = 0, restarts other than the listed restarted FP32 cases, configurations without a WRF real*4 reference,
+has the method, the case table, the proofs of the ported functions, the cost and what is not identical yet (three
+domains other than N3T20, restarts other than the listed restarted FP32 cases, configurations without a WRF real*4 reference,
 other compilers for WRF).
 The moving nests MV1 and VX1 (the `cpu_sp` cases real_mv1_fp32_cpu* and real_vx1_fp32_cpu*) are identical to WRF
 real*4's dmpar runs with preset moves and with vortex following on the CPU; their `cuda_sp_id` twins are among the 48
