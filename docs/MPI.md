@@ -149,6 +149,15 @@ step's end the microphysics' fill goes with p, al and the scalars' exchange afte
 u_2, v_2. P4 with n_sound 4: 36 exchanges per time step instead of 53. `CPPWRF_HALO_MERGE=0` makes the rounds one by
 one as before (the same values; up to 8 fields per launch, as before, instead of 12).
 
+The fill after advance_uv (u_2, v_2) is a `FillAsync` as well: KMuTDiv (advance_mu_t's divergence) reads u_2 at
+(i, j), (i + 1, j) and v_2 at (i, j), (i, j + 1) and writes only its own array, so its points at least one point
+inside the patch run during the transfer and the other points after the fill; the only owned points the boundary
+fill may write (the domain's edge faces) are outside that box. `CPPWRF_HALO_OVERLAP_UV=0` keeps the fill before
+KMuTDiv. The boundary fill of a decomposed run launches only the halo slots its allocation holds in that direction:
+a patch with neighbours on both sides along x (or y) has none there and launches no x (y) pass
+(`CPPWRF_HALO_SKIP=0`: every pass over all slots, as before; the threads left out returned at once). Neither
+changes a value; with `CPPWRF_TILE_CHECK` both are off (its launch sequence is the one-patch run's).
+
 Rejected: one-sided pulls from the neighbours' arrays (`cudaMemcpy3D` between tiles' copies): needs every
 worker's memory in one address space. Not done: CUDA IPC between the ranks of a node (a neighbour's device buffer
 mapped once), which a GPU-aware MPI does itself over NVLink / PCIe where it can.
@@ -159,7 +168,7 @@ mapped once), which a GPU-aware MPI does itself over NVLink / PCIe where it can.
 |---|---|
 | maximum (CFL, adaptive time step, map factor maxima) | maximum over own points, then over the workers (exact) |
 | sums (diagnostics) | the summands go to the root in global order; the root adds them in the serial order |
-| "any point in the row" / scans in WRF's loop order (Tiedtke rows, Noah's carried RC) | a collective per-row reduction / west-to-east hand-over |
+| "any point in the row" / scans in WRF's loop order (Tiedtke rows, Noah's carried RC) | a collective per-row reduction / west-to-east hand-over. Noah's RC: a device kernel writes each own row's last SFLX column and its RC (2 values per row), only those go to the host for the collective, and a second kernel resolves every point from the merged table in the host walk's order (`CPPWRF_NOAH_RC_DEV=0`: the four arrays downloaded, the walk on the host and RS uploaded, as before; `CPPWRF_TILE_CHECK` keeps that path) |
 | a value at one point (ideal `u_base` = column (0, 0)) | the owner sends it to all |
 | fatal stops | each worker's code; the smallest non-zero code wins everywhere (WRF's first stop). Every check of an MPI rank is a collective by default (every rank stops at the check). `CPPWRF_FATAL_DEFER=1` (GPU builds, opt-in): a rank reads its checks inside a time step without a collective each and takes, at the step's end, the first raised check over the ranks and its smallest code: the same code, at the step's end, after the rank ran the rest of the step on the columns it rejected |
 
