@@ -15,8 +15,8 @@ resumes across versions from WRF's wrfrst files.
   precisions (unit test test_ieva against WRF's module_ieva_em.o of the real\*4 and -r8 builds). CPU and CUDA kernels.
   One real-data domain without nests, run as one patch (tiles / MPI ranks and nests are refused). Suite cases IEV (the
   physics of WRF's namelist.input.IEVA.4km, dt 180 s on 15 km; restarted at 30 min: IEVR; the drop-in wrf.exe) and
-  IEVK (P4 physics), CPU FP64 and FP32 (against WRF real\*4), CUDA FP64 twins; data ieva_data.tar. The translator
-  passes zadvect_implicit on (WRF's "Time step too large" check with reasonable_time_step_ratio stays).
+  IEVK (P4 physics), CPU FP64 and FP32 (against WRF real\*4), CUDA FP64 twins; data ieva_data.tar, ieva2_data.tar. The
+  translator passes zadvect_implicit on (WRF's "Time step too large" check with reasonable_time_step_ratio stays).
 
 ## 1.7.1 (2026-12-02)
 
