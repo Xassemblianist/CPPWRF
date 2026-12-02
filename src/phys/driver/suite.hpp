@@ -197,6 +197,18 @@ struct SuiteOptions {
   int nwp_history_interval = 0;
   int nwp_mp_physics = 0, nwp_hail_opt = 0;
   double nwp_max_time_step = 0;
+  // lightning_option (module_lightning_driver.F, diagnostics_driver's first package): 1 / 2 = CRM Price and Rind 1992
+  // from the maximum vertical velocity / the reflectivity cloud top (REFL_10CM of do_radar_ref = 1), 3 = the
+  // lightning potential index (LPI), 11 = CPM Price and Rind 1992 from the Grell-3D cloud top (KTOP_DEEP);
+  // lightning_dt (s, <= 0: dt), lightning_start_seconds, flashrate_factor, iccg_method (0 = the option's default,
+  // 1 = iccg_prescribed_num / iccg_prescribed_den, 2 = Boccippio 2001), cellcount_method (0 auto, 1 patch, 2 domain;
+  // the same in one patch), cldtop_adjustment (km). WRF's REAL namelist values.
+  int lightning_option = 0;
+  double lightning_dt = 0, lightning_start_seconds = 0, flashrate_factor = 1.0;
+  int iccg_method = 0;
+  double iccg_prescribed_num = 0, iccg_prescribed_den = 1;
+  int cellcount_method = 0;
+  double cldtop_adjustment = 0;
   FddaOptions fdda;  // grid nudging (fddagd_driver)
   ObsNudgeOptions obs;  // observation nudging (obs_nudge_opt = 1: fddaobs_driver)
   // terrain options (src/phys/driver/topo.hpp): topo_wind 1 / 2 (start_em's CTOPO / CTOPO2, read by YSU), slope_rad 1
@@ -225,6 +237,8 @@ class PhysicsSuite : public dyn::ColumnPhysics {
   // nwp_diagnostics = 1: cal_helicity (first_rk_step_part2) and diagnostic_output_nwp (diagnostics_driver)
   void nwp_helicity(const dyn::State& s, const dyn::BaseState& b, const dyn::DiffusionDriver* dd) override;
   void nwp_diagnostics(const dyn::State& s, const dyn::BaseState& b, const dyn::PhysicsCoupling* mp) override;
+  // lightning_option /= 0: lightning_driver (diagnostics_driver, before diagnostic_output_calc)
+  void lightning(const dyn::State& s, const dyn::BaseState& b, const dyn::PhysicsCoupling* mp) override;
   Field3* th_forcing() override {
     return o_.cu_physics == 16 || o_.cu_physics == 3 || o_.cu_physics == 5 ? &pt.rthften : nullptr;
   }
@@ -462,6 +476,16 @@ class PhysicsSuite : public dyn::ColumnPhysics {
   Field2 uh_ok_;
   Field3 nwp_zx0_, nwp_zy0_, nwp_rdzw0_;
   std::vector<Field2*> nwp_;  // the history / restart fields above (empty when the package is off)
+  // lightning_option /= 0 (packages ltng_crm_PR92w, ltng_crm_PR92z, ltng_cpm_PR92z, ltng_lpi): IC_FLASHCOUNT,
+  // CG_FLASHCOUNT (Registry rh), IC_FLASHRATE, CG_FLASHRATE (r), LPI (rhdu, option 3), the activation time
+  // LTNGACTTIME (r; lightning_init: lightning_start_seconds at the first step of a simulation); XLAT / XLONG for the
+  // IC:CG partition (iccg_boccippio); Grell-3D's KTOP_DEEP (option 11: G3DRV sets it on its tile, 0 outside its
+  // interior; not a restart field); the per-level cell counts and maxima of w and the CRM totals (scratch)
+  Field2 ic_flashcount, ic_flashrate, cg_flashcount, cg_flashrate, lpi, ltng_xlat, ltng_xlong;
+  IntField2 ktop_deep;
+  real ltngacttime = 0;
+  Buffer ltng_work_;
+  std::vector<Field2*> ltng_;  // the history / restart fields (empty without lightning_option)
   std::unique_ptr<RadiationDriver> rad_;
   Field3 *re_cloud_ = nullptr, *re_ice_ = nullptr, *re_snow_ = nullptr;
   // radiation needs latitude/longitude (wrfinput XLAT/XLONG, i + nx*j); call before the first step

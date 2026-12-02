@@ -389,6 +389,8 @@ void DomainRunner::save_restart_file(const std::string& path, long step, double 
   if (m_.suite) {  // Registry r scalars of WRF's restart stream: grid%nsteps; grid%declin, grid%solcon (DECLINX, SOLCONX
     // of the last radiation call: the surface driver's TOPO_RAD_ADJ and urban read them until the next call)
     meta.scalars.emplace_back("NSTEPS", double(m_.suite->nsteps));
+    if (m_.suite->options().lightning_option != 0)  // grid%ltngacttime (lightning_driver)
+      meta.scalars.emplace_back("LTNGACTTIME", double(m_.suite->ltngacttime));
     if (m_.suite->rad_) {
       meta.scalars.emplace_back("DECLIN", double(m_.suite->rad_->declin()));
       meta.scalars.emplace_back("SOLCON", double(m_.suite->rad_->solcon()));
@@ -709,6 +711,8 @@ void DomainRunner::load_restart_file(const std::string& path) {
     io_netcdf::read_restart(path, meta, vars);
     if (m_.suite) {  // the scalars save_restart_file stores (WRF's wrfrst: NSTEPS, DECLIN, SOLCON below)
       m_.suite->nsteps = int(std::lround(meta.scalar("NSTEPS", 0.0)));
+      if (m_.suite->options().lightning_option != 0)
+        m_.suite->ltngacttime = real(meta.scalar("LTNGACTTIME", double(m_.suite->ltngacttime)));
       if (m_.suite->rad_) m_.suite->rad_->set_solar(meta.scalar("DECLIN", 0.0), meta.scalar("SOLCON", 0.0));
       m_.suite->set_convtrans_stepave_count(int(std::lround(meta.scalar("STEPAVE_COUNT", 0.0))));
     }
@@ -859,6 +863,9 @@ void DomainRunner::load_restart_file(const std::string& path) {
       aux3_ring_at_start_ = ring3 == 1 ? 1 : 0;
     }
     if (m_.suite) m_.suite->nsteps = int(wrf_scalar(path, "NSTEPS"));  // grid%nsteps (clwrf_output_calc)
+    // grid%ltngacttime (Registry r; lightning_init leaves it on a restart)
+    if (m_.suite && m_.suite->options().lightning_option != 0)
+      m_.suite->ltngacttime = real(wrf_scalar(path, "LTNGACTTIME"));
     // grid%declin, grid%solcon (Registry r) of the last radiation call: slope_rad's TOPO_RAD_ADJ reads DECLIN until
     // the next one, and the next wrfrst file writes them
     if (m_.suite && m_.suite->rad_)

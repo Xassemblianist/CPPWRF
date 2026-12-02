@@ -220,6 +220,7 @@ WrfHistory::WrfHistory(const io::Config& cfg, const Model& m, std::string out_di
     c.set("prec_acc_dt", str(o.prec_acc_dt));
     c.set("output_diagnostics", std::to_string(o.output_diagnostics));
     c.set("nwp_diagnostics", std::to_string(o.nwp_diagnostics));  // package nwp_output (schema: do_radar_ref too)
+    c.set("lightning_option", std::to_string(o.lightning_option));  // packages ltng_*: IC_FLASHCOUNT ..., LPI
     c.set("obs_nudge_opt", std::to_string(o.obs.obs_nudge_opt));  // OBS_NUDGE_OPT and the OBS_* attributes
     if (o.obs.obs_nudge_opt == 1) {
       c.set("fdda_end", str(o.obs.fdda_end));
@@ -582,6 +583,10 @@ bool WrfHistory::value(const std::string& name, const std::string& varname, cons
   }
   if (name == "ITIMESTEP") { out.assign(1, double(step_)); return true; }
   if (name == "NSTEPS" && m_.suite) { out.assign(1, double(m_.suite->nsteps)); return true; }  // clwrf_output_calc
+  if (name == "LTNGACTTIME" && m_.suite && m_.suite->options().lightning_option != 0) {  // lightning_driver
+    out.assign(1, double(m_.suite->ltngacttime));
+    return true;
+  }
   if ((name == "NYEAR" || name == "NDAY") && m_.suite && m_.suite->options().tmn_update == 1) {  // tmnupdate
     out.assign(1, name == "NYEAR" ? double(m_.suite->nyear) : double(m_.suite->nday));
     return true;

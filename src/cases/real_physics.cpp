@@ -542,6 +542,16 @@ void init_real_physics(const io::Config& cfg, Model& m) {
   o.nwp_mp_physics = int(cfg.get_int("phys.mp_physics", 0));
   o.nwp_hail_opt = int(cfg.get_int("phys.hail_opt", 0));
   o.nwp_max_time_step = double(cfg.get_int("time.max_time_step", -1));
+  // lightning_option (module_lightning_driver.F; model.cpp checks the combinations)
+  o.lightning_option = int(cfg.get_int("phys.lightning_option", 0));
+  o.lightning_dt = cfg.get_double("phys.lightning_dt", 0.0);
+  o.lightning_start_seconds = cfg.get_double("phys.lightning_start_seconds", 0.0);
+  o.flashrate_factor = cfg.get_double("phys.flashrate_factor", 1.0);
+  o.iccg_method = int(cfg.get_int("phys.iccg_method", 0));
+  o.iccg_prescribed_num = cfg.get_double("phys.iccg_prescribed_num", 0.0);
+  o.iccg_prescribed_den = cfg.get_double("phys.iccg_prescribed_den", 1.0);
+  o.cellcount_method = int(cfg.get_int("phys.cellcount_method", 0));
+  o.cldtop_adjustment = cfg.get_double("phys.cldtop_adjustment", 0.0);
   o.gwd_opt = int(cfg.get_int("dyn.gwd_opt", 0));
   o.gwd_dx_factor = cfg.get_double("dyn.gwd_dx_factor", 2.0);
   o.gwd_if_nonhyd = cfg.get_bool("dyn.gwd_if_nonhyd", true);
@@ -864,6 +874,10 @@ void init_real_physics(const io::Config& cfg, Model& m) {
   }
   // CANWAT = 0 (lsminit / NoahmpInitMain; the slab's from wrfinput), the accumulations and fluxes stay zero
   su.init_radiation(m.xlat, m.xlong);
+  if (o.lightning_option != 0) {  // iccg_boccippio's XLAT / XLONG
+    put2(su.ltng_xlat, m.xlat);
+    put2(su.ltng_xlong, m.xlong);
+  }
   if (su.obs_) {  // fddaobs_init's inputs: wrfinput's base state, XLAT(1,1), XLONG(1,1) and projection
     auto& ip = su.obs_->in;
     ip.p00 = in.var("P00", 1)[0];

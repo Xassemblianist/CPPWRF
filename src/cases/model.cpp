@@ -616,6 +616,43 @@ Model Model::build(const io::Config& cfg) {
                                  " (Thompson) is not ported: calc_refl10cm's lowest-level reflectivity between "
                                  "history steps (ke_diag = kms)");
     }
+    // lightning_option (module_lightning_driver.F): lightning_init's checks, and what is proven against WRF -r8 /
+    // -r8d8 (suite cases LTN1, LTN2, LTN3, LTN11): one patch, fixed time step, FP64
+    if (const int lo = int(cfg.get_int("phys.lightning_option", 0)); lo != 0) {
+      const int mp = int(cfg.get_int("phys.mp_physics", 0));
+      if (lo != 1 && lo != 2 && lo != 3 && lo != 11)
+        throw std::runtime_error("phys.lightning_option = " + std::to_string(lo) + ": WRF's options are 1, 2, 3 and "
+                                 "11 (lightning_init: invalid lightning_option)");
+      if (std::is_same_v<real, float>)
+        throw std::runtime_error("phys.lightning_option is supported in FP64 only (no real*4 reference)");
+      if (!m.suite)
+        throw std::runtime_error("phys.lightning_option without the column physics is not supported");
+      if (m.adapt)
+        throw std::runtime_error("phys.lightning_option with the adaptive time step is not supported (not proven)");
+      if (tile::options(cfg.get_string("run.tiles", "1")).on() || !cfg.get_string("run.ranks", "").empty())
+        throw std::runtime_error("phys.lightning_option with run.tiles or run.ranks is not supported (the CRM options "
+                                 "count cells and take maxima over WRF's patch; not proven)");
+      if ((lo == 1 || lo == 2) && (cfg.get_int("phys.do_radar_ref", 0) == 0 || mp == 0))
+        throw std::runtime_error("phys.lightning_option = " + std::to_string(lo) + " requires microphysics and "
+                                 "do_radar_ref = 1 (lightning_init)");
+      if (lo == 11 && m.suite->options().cu_physics != 5)
+        throw std::runtime_error("phys.lightning_option = 11 is ported with the Grell-3D cumulus (cu_physics = 5) "
+                                 "only (WRF also allows GD 93 and GF 3: not ported / not proven)");
+      if (lo == 3 && (m.st->P_QG < 0 || m.st->P_QI < 0 || m.st->P_QS < 0 || m.st->P_QR < 0 || m.st->P_QC < 0))
+        throw std::runtime_error("phys.lightning_option = 3 (LPI) needs microphysics with graupel (lightning_driver: "
+                                 "'LPI option needs Microphysics Option with Graupel'): qc, qr, qi, qs, qg");
+      const int iccg = int(cfg.get_int("phys.iccg_method", 0));
+      if (lo != 3 && iccg != 0 && iccg != 1 && iccg != 2)
+        throw std::runtime_error("phys.iccg_method = " + std::to_string(iccg) + " is not ported (0, 1 and 2 are; 3 = "
+                                 "Price and Rind 1993, 4 = iccg_in_num / iccg_in_den input: not proven)");
+      const double num = cfg.get_double("phys.iccg_prescribed_num", 0.0), den = cfg.get_double("phys.iccg_prescribed_den", 1.0);
+      if (real(den) == real(0.) && real(num) == real(0.))
+        throw std::runtime_error("lightning_init: iccg_prescribed cannot be 0.0/0.0");
+      if (real(den) != real(0.) && real(num) / real(den) == real(-1.))
+        throw std::runtime_error("lightning_init: iccg_prescribed cannot be -1");
+      const int cc = int(cfg.get_int("phys.cellcount_method", 0));
+      if (cc < 0 || cc > 2) throw std::runtime_error("phys.cellcount_method: 0, 1 or 2");
+    }
     if (m.bc) m.rk->set_lateral_bc(m.bc.get());
     if (dc.on()) {
       m.diff = std::make_unique<dyn::DiffusionDriver>(g, dc);

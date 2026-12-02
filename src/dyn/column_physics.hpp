@@ -33,6 +33,9 @@ class ColumnPhysics {
   // microphysics, null without: REFL_10CM, and moist_physics_prep_em's rho and p8w over its box)
   virtual void nwp_helicity(const State&, const BaseState&, const DiffusionDriver*) {}
   virtual void nwp_diagnostics(const State&, const BaseState&, const PhysicsCoupling*) {}
+  // lightning_option /= 0: lightning_driver, the first package of the diagnostics driver at the end of the step
+  // (mp: the microphysics, null without: REFL_10CM and moist_physics_prep_em's z, th_phy, pi_phy, dz8w over its box)
+  virtual void lightning(const State&, const BaseState&, const PhysicsCoupling*) {}
   // Advective forcing for cumulus schemes that need it (WRF RTHFTEN / RQVFTEN, set_tend in
   // rk_tendency and rk_scalar_tend: theta / qv advection tendency * msfty, every RK stage).
   // nullptr: not wanted.

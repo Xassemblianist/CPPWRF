@@ -1447,6 +1447,55 @@ class WrfTranslator:
                   "reference).")
         sections["phys"]["do_radar_ref"] = 1
 
+    def translate_lightning(self, sections, has_physics_suite: bool):
+        """lightning_option 1, 2, 3, 11 (module_lightning_driver.F, the first package of diagnostics_driver): [phys]
+        lightning_option and its &physics settings (domain 1's; WRF's Registry defaults are left out). IC_FLASHCOUNT,
+        CG_FLASHCOUNT (history), LPI (option 3). Proven on one domain of one patch in FP64 with the fixed time step;
+        option 11 with the Grell-3D cumulus only, iccg_method 0, 1 and 2."""
+        opts = self.get_opt_list("physics", "lightning_option")[:max(1, self._max_dom)]
+        lo = opts[0] if opts else 0
+        if not any(opts):
+            return
+        if self._max_dom > 1:
+            self.error("WRF lightning_option with nests is not supported by CPPWRF (proven on one domain only).")
+            return
+        if lo not in (1, 2, 3, 11):
+            self.error(f"WRF lightning_option = {lo} is not valid (WRF: 1, 2, 3, 11; lightning_init stops).")
+            return
+        if not has_physics_suite:
+            self.error("WRF lightning_option needs the column physics in CPPWRF.")
+            return
+        mp = self.get_opt("physics", "mp_physics", 0)
+        if lo in (1, 2) and (mp == 0 or self.get_opt("physics", "do_radar_ref", 0) != 1):
+            self.error(f"WRF lightning_option = {lo} requires microphysics and do_radar_ref = 1 (lightning_init stops).")
+            return
+        if lo == 11 and self.get_opt("physics", "cu_physics", 0) != 5:
+            self.error("WRF lightning_option = 11 is supported by CPPWRF with the Grell-3D cumulus (cu_physics = 5) "
+                       "only (GD 93 is not ported, GF 3 is not proven).")
+            return
+        if self.get_opt("domains", "use_adaptive_time_step", False):
+            self.error("WRF lightning_option with use_adaptive_time_step is not supported by CPPWRF (not proven).")
+            return
+        iccg = self.get_opt("physics", "iccg_method", 0)
+        if lo != 3 and iccg not in (0, 1, 2):
+            self.error(f"WRF iccg_method = {iccg} is not supported by CPPWRF (0, 1 and 2 are).")
+            return
+        num = float(self.get_opt("physics", "iccg_prescribed_num", 0.0))
+        den = float(self.get_opt("physics", "iccg_prescribed_den", 1.0))
+        if num == 0.0 and den == 0.0:
+            self.error("WRF iccg_prescribed_num / iccg_prescribed_den = 0 / 0: lightning_init stops.")
+            return
+        ph = sections["phys"]
+        ph["lightning_option"] = lo
+        for key, default in (("lightning_dt", 0.0), ("lightning_start_seconds", 0.0), ("flashrate_factor", 1.0),
+                             ("iccg_method", 0), ("iccg_prescribed_num", 0.0), ("iccg_prescribed_den", 1.0),
+                             ("cellcount_method", 0), ("cldtop_adjustment", 0.0)):
+            v = self.get_opt("physics", key, default)
+            if not _same_value(v, default):
+                ph[key] = v
+        self.warn("WRF lightning_option: CPPWRF matches WRF in FP64 only (the FP32 build refuses it: no real*4 "
+                  "reference); one domain, run.tiles / run.ranks are refused.")
+
     def translate_output_diagnostics(self, sections, dt: float, has_physics_suite: bool):
         """output_diagnostics = 1: [phys] output_diagnostics and d01's auxhist3_interval (the nests' entries: [d0N]
         phys_auxhist3_interval), [output] auxhist3 with io_form_auxhist3 = 2 (the model takes auxhist3_outname and
@@ -3544,6 +3593,7 @@ class WrfTranslator:
 
         # 12. Output Section [output]
         self.translate_nwp_diagnostics(sections, has_physics_suite)
+        self.translate_lightning(sections, has_physics_suite)
         sections["output"] = {}
         # maybe_remove_colons (share/module_io_domain.F:468): ':' -> '_' in the wrfout / wrfrst file names
         if self.get_opt("time_control", "nocolons", False):
