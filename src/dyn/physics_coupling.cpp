@@ -603,7 +603,8 @@ void PhysicsCoupling::step(State& s, const BaseState& b, real dt) {
         dt, mp_cols, g.nz, tp_->view(), p_.microp_re ? re_cloud.view() : View3<real>{},
         p_.microp_re ? re_ice.view() : View3<real>{}, p_.microp_re ? re_snow.view() : View3<real>{},
         p_.mp_physics == 28 ? &aero : nullptr, radar_ && diagflag ? refl_10cm.view() : View3<real>{},
-        radar_ ? radar_->get() : nullptr);
+        radar_ ? radar_->get() : nullptr,
+        diag_full ? g.nz : 1);  // solve_em's ke_diag: kms, or min(k_end, kde-1) at a history step
     vmdump::dump("vm_mp_out", 1, {&th_phy, &qv, &s.q_2[s.P_QC], &s.q_2[s.P_QR], &s.q_2[s.P_QI], &s.q_2[s.P_QS],
                                   &s.q_2[s.P_QG], &s.q_2[s.P_QNI], &s.q_2[s.P_QNR]},
                  {&rainnc, &rainncv, &snownc, &snowncv, &graupelnc, &graupelncv, &sr});

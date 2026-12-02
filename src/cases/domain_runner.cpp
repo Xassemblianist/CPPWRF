@@ -520,6 +520,11 @@ void DomainRunner::save_restart_file(const std::string& path, long step, double 
   if (m_.suite) {  // column physics state (soil, surface, PBL, lagged t_1)
     for (auto& [name, f] : m_.suite->carried2()) add_field2(name, *f);
     for (auto& [name, f] : m_.suite->carried3()) add_field3(name, *f);
+    // P_HYD / P_HYD_W (Registry irh / r): start_em's pld / zld of a resumed run read them
+    if (!auxh_.empty()) {
+      add_field3("sfc_p_hyd", m_.suite->prep.p_hyd);
+      add_field3("sfc_p_hyd_w", m_.suite->prep.p_hyd_w);
+    }
     for (auto& [name, f] : m_.suite->carried_int(true)) {  // integers stored as reals (exact)
       std::vector<int> hi;
       const Layout L = tile::download_any(*f, hi);
@@ -699,6 +704,10 @@ void DomainRunner::load_restart_file(const std::string& path) {
   if (m_.suite) {
     for (auto& [name, f] : m_.suite->carried2()) reg_field2(name, *f);
     for (auto& [name, f] : m_.suite->carried3()) reg_field3(name, *f);
+    if (!auxh_.empty()) {  // start_em's pld / zld of this resumed run (save_restart_file)
+      reg_field3("sfc_p_hyd", m_.suite->prep.p_hyd);
+      reg_field3("sfc_p_hyd_w", m_.suite->prep.p_hyd_w);
+    }
     for (auto& [name, f] : m_.suite->carried_int(!wrf_file)) {
       std::vector<int> hi;
       const Layout L = tile::local_whole(*f, hi);
@@ -1057,6 +1066,7 @@ void DomainRunner::prepare_output() {
     // output.wrf_dir: the directory of the WRF files (wrfout, wrfrst, auxhist; default: the domain's output directory)
     wrfout_ = std::make_unique<WrfHistory>(cfg_, m_, cfg_.get_string("output.wrf_dir", out_dir_), domain_tag_,
                                            start_date_, f2, f3);
+    if (!plz_start_state_.empty()) wrfout_->plz_start_state(std::move(plz_start_state_));
     if (m_.rk) m_.rk->on_first_rk_prep = [this] { wrfout_->first_rk_prep(); };
   }
 #endif
@@ -1109,20 +1119,22 @@ bool DomainRunner::start() {
       throw std::runtime_error(k + "_interval must be > 0 and a multiple of time.dt (minutes)");
     if (!write_wrfout_) throw std::runtime_error(k + " needs output.format = wrfout or both");
     if (m_.adapt) throw std::runtime_error(k + " with time.adaptive is not supported");
-    if (domain_tag_ != "d01" || cfg_.get_int("domains.max_dom", 1) > 1)
-      throw std::runtime_error(k + " in a nested run is not supported");
+    const bool nested = domain_tag_ != "d01" || cfg_.get_int("domains.max_dom", 1) > 1;
+    if (nested && (cfg_.get_int("domains.num_moves", 0) != 0 || cfg_.get_bool("domains.vortex_following", false)))
+      throw std::runtime_error(k + " with moving nests is not supported");
+    // a parent's start_domain after the nest's initial feedback runs start_em's pld / zld again (t_2 of the fed-back
+    // state): its values reach a frame only when the stream writes the first step (an interval of one time step)
+    if (nested && std::lround(st) == 1)
+      throw std::runtime_error(k + "_interval of one time step in a nested run is not supported");
+    // a decomposed run: the workers' collective calls diverge in the stream's computation (not ported)
     if (tile::tiled() || tile::count() > 1) throw std::runtime_error(k + " with run.tiles or run.ranks is not supported");
     if (!m_.suite) throw std::runtime_error(k + " needs the column physics (phy_prep's p_hyd, p_hyd_w)");
-    auxh_.push_back({s, std::lround(st)});
+    auxh_.push_back({s, std::lround(st), 0});
   }
   if ((cfg_.get_int("diags.p_lev_diags", 0) == 1) != std::any_of(auxh_.begin(), auxh_.end(), [](const AuxHist& a) { return a.stream == 23; }))
     throw std::runtime_error("diags.p_lev_diags = 1 goes with output.auxhist23 (WRF: auxhist23_interval and io_form_auxhist23)");
   if ((cfg_.get_int("diags.z_lev_diags", 0) == 1) != std::any_of(auxh_.begin(), auxh_.end(), [](const AuxHist& a) { return a.stream == 22; }))
     throw std::runtime_error("diags.z_lev_diags = 1 goes with output.auxhist22 (WRF: auxhist22_interval and io_form_auxhist22)");
-  // proven against WRF -r8 only (suite cases PL1, PL2, ZL1, ZL2); no real*4 reference
-  if (std::is_same_v<real, float> &&
-      (cfg_.get_int("diags.p_lev_diags", 0) != 0 || cfg_.get_int("diags.z_lev_diags", 0) != 0))
-    throw std::runtime_error("diags.p_lev_diags / diags.z_lev_diags are supported in FP64 only (no real*4 reference)");
 
   if (g.clock_dt() <= 0.0) throw std::runtime_error("time.dt must be > 0 (got " + std::to_string(g.clock_dt()) + ")");
   if (g.nx <= 0) throw std::runtime_error("grid.nx must be > 0 (got " + std::to_string(g.nx) + ")");
@@ -1210,10 +1222,35 @@ bool DomainRunner::start() {
   native_rst_prev_ = -1.0;
   native_rst_iv_same_ = true;
 #ifdef CPPWRF_HAVE_NETCDF
-  if (!restart_file.empty() && !auxh_.empty())
-    throw std::runtime_error("output.auxhist22 / auxhist23 (z_lev_diags, p_lev_diags) in a resumed run are not supported");
+  if (!restart_file.empty() && !auxh_.empty() && (domain_tag_ != "d01" || cfg_.get_int("domains.max_dom", 1) > 1))
+    throw std::runtime_error("output.auxhist22 / auxhist23 (z_lev_diags, p_lev_diags) in a resumed nested run are not "
+                             "supported");
   if (!restart_file.empty()) {
     load_restart_file(restart_file);
+    // z_lev_diags / p_lev_diags resumed at a time of their streams' frames (and of their computations: curr_secs2
+    // counts from the restart time): the restart step a multiple of each interval; a WRF file's alarm (AUXHISTN_ALARM
+    // = N + 1) must ring next one interval later (input_wrf makes its seconds to the next ring the interval)
+    for (AuxHist& a : auxh_) {
+      if (start_step % a.iv != 0)
+        throw std::runtime_error("output.auxhist" + std::to_string(a.stream) + " (z_lev_diags, p_lev_diags) resumed at "
+                                 "step " + std::to_string(start_step) + ", not a multiple of its interval (" +
+                                 std::to_string(a.iv) + " steps), is not supported");
+      if (is_wrfrst(restart_file)) {
+        const auto [ring, secs] = wrf_alarm(restart_file, a.stream + 1);
+        if (secs >= 0 && std::abs(double(secs) - double(a.iv) * g.dt) > 1e-6)
+          throw std::runtime_error(restart_file + ": WRF_ALARM_SECS_TIL_NEXT_RING_" + std::to_string(a.stream + 1) +
+                                   " = " + std::to_string(secs) + " s differs from output.auxhist" +
+                                   std::to_string(a.stream) + "_interval: not supported");
+        a.ring_at_start = ring == 1 ? 1 : 0;
+      }
+    }
+    if (wrfout_ && !auxh_.empty()) wrfout_->plz_start(true);  // start_em's pld / zld of the restart's fields
+    if (wrfout_)
+      for (const AuxHist& a : auxh_)  // med_before_solve_io: the stream whose alarm the restart file left ringing
+        if (a.ring_at_start == 1) {
+          wrfout_->set_exact_time(elapsed(start_step), false);
+          wrfout_->write_auxhist(a.stream, start_step, time_s(start_step));
+        }
     if (wrfout_)
       // the start of this run (a wrfrst resume), or of the run that wrote CPPWRF's own file (START_DATE, alarm 55)
       wrfout_->set_restart_time(m_.adapt ? wrf_time::real_time<double>(m_.sim_offset) : double(run_start_step_) * g.clock_dt());
@@ -1392,8 +1429,40 @@ void DomainRunner::sample_time_series(long n) {
               double(wrf_time::minutes<real>(elapsed(n))));
 }
 
+void DomainRunner::keep_plz_start_state() {
+  if (cfg_.get_int("diags.p_lev_diags", 0) != 1 && cfg_.get_int("diags.z_lev_diags", 0) != 1) return;
+  const dyn::State& s = *m_.st;
+  const int nx = m_.g.nx, ny = m_.g.ny, nz = m_.g.nz;
+  auto keep = [&](const char* name, const Field3& f, int ni, int nj, int nk) {
+    std::vector<real> h;
+    f.download(h);
+    const Layout& L = f.layout();
+    std::vector<double>& o = plz_start_state_[name];
+    o.resize(std::size_t(ni) * std::size_t(nj) * std::size_t(nk));
+    for (int k = 0; k < nk; ++k)
+      for (int j = 0; j < nj; ++j)
+        for (int i = 0; i < ni; ++i)
+          o[(std::size_t(k) * std::size_t(nj) + std::size_t(j)) * std::size_t(ni) + std::size_t(i)] = double(h[L.index(i, j, k)]);
+  };
+  keep("U", s.u_2, nx + 1, ny, nz);
+  keep("V", s.v_2, nx, ny + 1, nz);
+  keep("THM", s.t_2, nx, ny, nz);
+  keep("QVAPOR", s.q_2[std::size_t(s.P_QV)], nx, ny, nz);
+  keep("PH", s.ph_2, nx, ny, nz + 1);
+#ifdef CPPWRF_HAVE_NETCDF
+  // a nest's history writer may exist already (the initial feedback builds it before start()): hand them over now
+  if (wrfout_) {
+    wrfout_->plz_start_state(std::move(plz_start_state_));
+    plz_start_state_.clear();
+  }
+#endif
+}
+
 void DomainRunner::after_solve(long n) {
   sample_time_series(n);
+#ifdef CPPWRF_HAVE_NETCDF
+  if (write_wrfout_ && wrfout_ && !auxh_.empty()) wrfout_->plz_after_solve(n, start_step);  // diagnostics_driver
+#endif
 #ifdef CPPWRF_HAVE_NETCDF
   if (write_wrfout_ && wrfout_ && (hist_due(n) || n == m_.nsteps || rst_due(n) || restart_files_due(n) || aux_due(n)))
     wrfout_->after_solve(n);
@@ -1547,6 +1616,10 @@ bool DomainRunner::after_step(long n) {
   step_time += std::chrono::duration<double>(std::chrono::steady_clock::now() - step_start_).count();
   if (m_.adapt) m_.advance_clock();
   sample_time_series(n);
+#ifdef CPPWRF_HAVE_NETCDF
+  // diagnostics_driver's pld / zld at the end of the solve (a nest run: after_solve, before the nests' feedback)
+  if (write_wrfout_ && wrfout_ && !auxh_.empty()) wrfout_->plz_after_solve(n, start_step);
+#endif
   if (wrf_timing_) {  // integrate: "main: time <current time> on domain <I3>" after the solve
     char what[96];
     std::snprintf(what, sizeof what, "main: time %s on domain %3d",

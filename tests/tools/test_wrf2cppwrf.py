@@ -2496,7 +2496,7 @@ class TestWrfNamelistSemantics(unittest.TestCase):
         t, sec = run(tc23, p_ok)
         self.assertEqual(t.errors, [])
         self.assertEqual(sec["diags"], {"p_lev_diags": 1, "press_levels": "85000,50000,20000"})
-        self.assertTrue(any("p_lev_diags = 1" in w and "FP64 only" in w for w in t.warnings), t.warnings)
+        self.assertFalse(any("p_lev_diags = 1" in w and "FP64 only" in w for w in t.warnings), t.warnings)
         self.assertEqual((sec["output"]["auxhist23"], sec["output"]["auxhist23_interval"]), (True, 10))
         t, sec = run(tc23, p_ok + ", use_tot_or_hyd_p = 1, extrap_below_grnd = 2, p_lev_missing = -888.")
         self.assertEqual(t.errors, [])
@@ -2507,7 +2507,7 @@ class TestWrfNamelistSemantics(unittest.TestCase):
                      z_ok)
         self.assertEqual(t.errors, [])
         self.assertEqual(sec["diags"], {"z_lev_diags": 1, "z_levels": "-10,1500", "z_lev_missing": -777.0})
-        self.assertTrue(any("z_lev_diags = 1" in w and "FP64 only" in w for w in t.warnings), t.warnings)
+        self.assertFalse(any("z_lev_diags = 1" in w and "FP64 only" in w for w in t.warnings), t.warnings)
         self.assertEqual(sec["output"]["auxhist22_interval"], 30)
         for tc, diags, err in (
                 ("io_form_auxhist23 = 2", p_ok, "requires auxhist23 file information"),
@@ -2536,10 +2536,20 @@ class TestWrfNamelistSemantics(unittest.TestCase):
         self.assertTrue(any("needs --format wrfout" in e for e in t.errors), t.errors)
         t, _ = run(tc23, p_ok, text=one.replace("sf_sfclay_physics = 1, sf_surface_physics = 2, bl_pbl_physics = 1", ""))
         self.assertTrue(any("needs the column physics" in e for e in t.errors), t.errors)
-        t, _ = run("auxhist23_interval = 2*10, io_form_auxhist23 = 2", p_ok,
-                   text=self.NEST.replace("&time_control input_from_file = .true., .true. /\n", "") + "&physics mp_physics = 2*6, sf_sfclay_physics = 2*1, sf_surface_physics = 2*2, "
-                   "bl_pbl_physics = 2*1 /\n")
-        self.assertTrue(any("nested run" in e for e in t.errors), t.errors)
+        # nests: each domain's interval ([d0N] output.auxhist23_interval when it differs from d01's); one time step of
+        # a nested run and moving nests are refused
+        nest = (self.NEST.replace("&time_control input_from_file = .true., .true. /\n", "")
+                + "&physics mp_physics = 2*6, sf_sfclay_physics = 2*1, sf_surface_physics = 2*2, bl_pbl_physics = 2*1 /\n")
+        t, sec = run("auxhist23_interval = 2*10, io_form_auxhist23 = 2, input_from_file = 2*.true.", p_ok, text=nest)
+        self.assertEqual(t.errors, [])
+        self.assertNotIn("output.auxhist23_interval", sec["d02"])
+        t, sec = run("auxhist23_interval = 10, 20, io_form_auxhist23 = 2, input_from_file = 2*.true.", p_ok, text=nest)
+        self.assertEqual(t.errors, [])
+        self.assertEqual(sec["d02"]["output.auxhist23_interval"], 20)
+        t, _ = run("auxhist22_interval = 2*10, io_form_auxhist22 = 2, input_from_file = 2*.true.", z_ok, text=nest)
+        self.assertEqual(t.errors, [])
+        t, _ = run("auxhist23_interval = 10, io_form_auxhist23 = 2, input_from_file = 2*.true.", p_ok, text=nest)
+        self.assertTrue(any("d02" in e and "auxhist23_interval" in e for e in t.errors), t.errors)
 
     def test_output_and_nwp_diagnostics(self):
         # output_diagnostics = 1 (clwrf_output_calc): every domain's auxhist3_interval (minutes; a domain without one

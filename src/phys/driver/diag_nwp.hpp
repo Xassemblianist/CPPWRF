@@ -294,13 +294,14 @@ struct KHeliSmooth {
   }
 };
 
-// up_heli_max of the west column / south row from their neighbour (cal_helicity's boundary copies)
+// up_heli_max of the west column / south row from their neighbour (cal_helicity's boundary copies), launched over
+// tile::edge_rows / edge_cols: (0, j) of the west column, (i, 0) of the south row
 struct KHeliEdge {
   View2<real> up;
   bool west;
-  CPPWRF_HD void operator()(int a, int, int) const {
-    if (west) up(0, a) = up(1, a);
-    else up(a, 0) = up(a, 1);
+  CPPWRF_HD void operator()(int i, int j) const {
+    if (west) up(0, j) = up(1, j);
+    else up(i, 0) = up(i, 1);
   }
 };
 
@@ -348,12 +349,16 @@ inline void helicity_coefs(KHelicity& k, double dnw_top, double dn_top, int nz) 
   k.cft1 = real(1.0) - k.cft2;
   k.nz = nz;
 }
-inline void helicity_launch(const KHelicity& k, View2<real> up, int nx, int ny) {
+// A decomposed run (tiles, MPI ranks): the caller exchanges the halos of KHelicity's inputs first (WRF's
+// HALO_EM_HELICITY); uh / ok of the patch are exchanged here before the smoothing (WRF computes them from its-2 to
+// ite+2 itself), and each patch copies the edge points it owns.
+template <class F2>
+inline void helicity_launch(const KHelicity& k, View2<real> up, int nx, int ny, const F2& uh, const F2& ok) {
   column_for(Range2D{1, nx, 1, ny}, k);
+  tile::exchange(uh, ok);
   column_for(Range2D{1, nx - 1, 1, ny - 1}, KHeliSmooth{View2<const real>{k.uh.p, k.uh.sj}, View2<const real>{k.ok.p, k.ok.sj}, up});
-  const tile::Whole whole;
-  parallel_for(Range3D{0, ny, 0, 1, 0, 1}, KHeliEdge{up, true});
-  parallel_for(Range3D{0, nx, 0, 1, 0, 1}, KHeliEdge{up, false});
+  column_for_whole(tile::edge_rows(tile::Edge::West, 0, ny), KHeliEdge{up, true});
+  column_for_whole(tile::edge_cols(tile::Edge::South, 0, nx), KHeliEdge{up, false});
 }
 
 }  // namespace cppwrf::phys::driver::nwp

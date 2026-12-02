@@ -61,6 +61,16 @@ class WrfHistory {
   void first_rk_prep();
   // after the solve of step n, before nest feedback changes the state: WRF's T (th_phy_m_t0) of the frame
   void after_solve(long n);
+  // p_lev_diags / z_lev_diags (WRF grid%p_pl ... / z_zl ..., kept between their computations and written by the
+  // auxhist23 / auxhist22 frames): plz_start is start_em's pld / zld (t_2; p_hyd = p + pb and p_hyd_w from the
+  // terrain, or, resumed, the restart file's P_HYD / P_HYD_W); plz_after_solve(n, s0) is diagnostics_driver's at the
+  // end of step n of a run that started at step s0 (before the nests' steps and their feedback), where
+  // MOD(NINT(curr_secs2 + dt), NINT(auxhistN_interval * 60)) = 0. Collective in a decomposed run.
+  void plz_start(bool resumed);
+  // a nest's state before its first med_nest_force (DomainRunner::keep_plz_start_state): start_em's inputs
+  void plz_start_state(std::map<std::string, std::vector<double>> v) { plz_start_in_ = std::move(v); }
+  void plz_after_solve(long n, long s0);
+  bool plz_on() const { return plz_.p_lev_diags == 1 || plz_.z_lev_diags == 1; }
   // med_nest_feedback for the history fields the model does not carry (Registry u= functions)
   // med_feedback_domain for the column-physics state: every field of the parent's physics suite with a Registry
   // feedback function (copy_fcn / copy_fcnm / copy_fcni) takes the child's values inside the nest
@@ -195,11 +205,15 @@ class WrfHistory {
     double iv_s = 0, ref_s = 0;
   };
   std::map<int, AuxStream> aux_;
-  // p_lev_diags / z_lev_diags (cases/plz_diags.hpp): the fields of the frame's step, computed at its first read
+  // p_lev_diags / z_lev_diags (cases/plz_diags.hpp): the fields as last computed (plz_start, plz_after_solve)
   PlzOptions plz_;
-  long plz_step_ = -2;
+  bool plz_started_ = false;
+  long plz_done_ = -1;  // the step plz_after_solve last ran for
+  double plz_p_iv_s_ = 0, plz_z_iv_s_ = 0;  // p_lev_interval / z_lev_interval (s)
   std::map<std::string, std::vector<double>> plz_out_;
+  std::map<std::string, std::vector<double>> plz_start_in_;
   bool plz_value(const std::string& name, std::size_t n, std::vector<double>& out);
+  void plz_compute(bool start, bool resumed, bool do_p, bool do_z);
   int jrep_ = 1;  // output rows per model row: 2 for ideal x-z runs (ny = 1)
   double auxinput4_interval_s_ = 0;  // sst_update: the AUXINPUT4 alarm
   int rst_ringing_ = 1;  // set_restart_ringing

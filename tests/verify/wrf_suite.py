@@ -429,6 +429,11 @@ def _exact_case(refs, out, t, sets, after, ignore_atts, cfg, required_times, spl
             pre = aux_prefix(os.path.dirname(w), s, d)
             ref_aux = sorted(glob.glob(os.path.join(os.path.dirname(w), pre + "*")))
             mine_aux = sorted(glob.glob(os.path.join(first, pre + "*")) + glob.glob(os.path.join(first, d, pre + "*")))
+            if resumed:  # a restarted case: the resumed run's files after the restart (WRF's straight run's frames)
+                cut = os.path.basename(mine_aux[-1])[len(pre):] if mine_aux else ""
+                mine_aux += sorted(f for f in glob.glob(os.path.join(resumed[0], pre + "*"))
+                                   + glob.glob(os.path.join(resumed[0], d, pre + "*"))
+                                   if os.path.basename(f)[len(pre):] > cut)
             if not ref_aux:
                 bad.append(f"{d}.auxhist{s}: no WRF reference files {pre}*")
                 continue

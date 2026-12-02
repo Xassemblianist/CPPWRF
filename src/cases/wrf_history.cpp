@@ -284,6 +284,9 @@ WrfHistory::WrfHistory(const io::Config& cfg, const Model& m, std::string out_di
     plz_.z_levels = cfg.get_double_list("diags.z_levels");
     plz_.z_lev_missing = cfg.get_double("diags.z_lev_missing", -999.);
   }
+  // check_a_mundo: p_lev_interval / z_lev_interval = auxhist23_interval / auxhist22_interval * 60 of this domain
+  if (plz_.p_lev_diags == 1) plz_p_iv_s_ = double(cfg.get_int("output.auxhist23_interval", 0)) * 60.0;
+  if (plz_.z_lev_diags == 1) plz_z_iv_s_ = double(cfg.get_int("output.auxhist22_interval", 0)) * 60.0;
   // the stream's variables (P_PL ... and their level dimension) are the namelist's: the two must agree
   if (plz_.p_lev_diags != wc_->integer("p_lev_diags") ||
       (plz_.p_lev_diags == 1 && int(plz_.press_levels.size()) != wc_->integer("num_press_levels")))
@@ -1610,11 +1613,10 @@ void WrfHistory::set_auxhist_alarm(int stream, double interval_s, double ref_s) 
   aux_[stream].ref_s = ref_s;
 }
 
-// p_lev_diags / z_lev_diags: the fields of the frame's step. Step 0: start_em's pld / zld (t = t_2, p_hyd = p + pb,
-// p_hyd_w of start_em from the terrain); later: diagnostics_driver's at the end of the step (t = th_phy_m_t0, the
-// step's phy_prep p_hyd / p_hyd_w). The model computes a frame's fields where they are written (an auxhist interval
-// that is a multiple of the time step from the start of a single-domain run: diagnostics_driver computes them at
-// that step's end, MOD(NINT(curr_secs2 + dt), NINT(interval)) = 0)
+// p_lev_diags / z_lev_diags: the values of WRF's P_PL ... / Z_ZL ... fields, which only pld / zld set: start_em's
+// call (plz_start; also at the first frame of a run that did not call it) and diagnostics_driver's at the end of
+// the steps where MOD(NINT(curr_secs2 + dt), NINT(interval)) = 0 (plz_after_solve). A frame writes the values the
+// last computation left.
 bool WrfHistory::plz_value(const std::string& name, std::size_t n, std::vector<double>& out) {
   static const std::vector<std::string> pl = {"P_PL", "U_PL", "V_PL", "T_PL", "RH_PL", "GHT_PL", "S_PL", "TD_PL", "Q_PL"};
   static const std::vector<std::string> zl = {"Z_ZL", "U_ZL", "V_ZL", "T_ZL", "RH_ZL", "GHT_ZL", "S_ZL", "TD_ZL", "Q_ZL",
@@ -1622,59 +1624,101 @@ bool WrfHistory::plz_value(const std::string& name, std::size_t n, std::vector<d
   const bool is_pl = plz_.p_lev_diags == 1 && std::find(pl.begin(), pl.end(), name) != pl.end();
   const bool is_zl = plz_.z_lev_diags == 1 && std::find(zl.begin(), zl.end(), name) != zl.end();
   if (!is_pl && !is_zl) return false;
-  if (plz_step_ != step_) {
-    const Grid& g = m_.g;
-    const std::size_t nx = std::size_t(g.nx), ny = std::size_t(g.ny), nz = std::size_t(g.nz);
-    PlzInput in;
-    in.nx = g.nx; in.ny = g.ny; in.nz = g.nz;
-    auto get = [&](const char* nm, const char* var, std::vector<std::size_t> dims, std::vector<double>& v) {
-      if (!value(nm, var, dims, v)) throw std::runtime_error(std::string("p_lev_diags / z_lev_diags: no ") + nm);
-    };
-    get("U", "u_2", {nz, ny, nx + 1}, in.u);
-    get("V", "v_2", {nz, ny + 1, nx}, in.v);
-    if (step_ == 0) get("THM", "t_2", {nz, ny, nx}, in.t);  // start_em passes grid%t_2
-    else get("T", "th_phy_m_t0", {nz, ny, nx}, in.t);
-    get("QVAPOR", "qv", {nz, ny, nx}, in.qv);
-    get("PH", "ph_2", {nz + 1, ny, nx}, in.zp);
-    get("PHB", "phb", {nz + 1, ny, nx}, in.zb);
-    get("P", "p", {nz, ny, nx}, in.pp);
-    get("PB", "pb", {nz, ny, nx}, in.pb);
-    get("P_HYD", "p_hyd", {nz, ny, nx}, in.p);
-    get("HGT", "ht", {ny, nx}, in.ht);
-    if (step_ == 0) {  // start_em.F:861-871 (a real-data run): p_hyd_w from p_surf of the terrain
-      std::vector<double> t00v, p00v, av;
-      if (!from_wrfinput("T00", 1, t00v) || !from_wrfinput("P00", 1, p00v) || !from_wrfinput("TLP", 1, av))
-        throw std::runtime_error("p_lev_diags / z_lev_diags: the wrfinput's T00, P00, TLP are needed");
-      const dyn::BaseState& b = *m_.base;
-      const real t00 = real(t00v[0]), p00 = real(p00v[0]), a = real(av[0]), p_top = real(b.p_top);
-      const real gr = real(cst::g), r_d = real(cst::r_d);
-      in.pw.assign((nz + 1) * ny * nx, 0.0);
-      for (std::size_t j = 0; j < ny; ++j)
-        for (std::size_t i = 0; i < nx; ++i) {
-          const real ht = real(in.ht[j * nx + i]);
-          const real p_surf = p00 * libm::exp(-t00 / a + libm::pow((t00 / a) * (t00 / a) - real(2.) * gr * ht / a / r_d,
-                                                                   real(0.5)));
-          real w = real(in.pp[j * nx + i]) + real(b.c3f[0]) * (p_surf - p_top) + real(b.c4f[0]) + p_top;
-          in.pw[j * nx + i] = double(w);
-          for (std::size_t k = 1; k <= nz; ++k) {
-            const std::size_t m = ((k - 1) * ny + j) * nx + i;
-            w = real(2.) * (real(in.pp[m]) + real(in.pb[m])) - w;
-            in.pw[(k * ny + j) * nx + i] = double(w);
-          }
-        }
-    } else {
-      if (!m_.suite || !copy_field(m_.suite->prep.p_hyd_w, {nz + 1, ny, nx}, in.pw))
-        throw std::runtime_error("p_lev_diags / z_lev_diags need the column physics (phy_prep's p_hyd_w)");
-    }
-    plz_out_.clear();
-    if (plz_.p_lev_diags == 1) pld(in, plz_, plz_out_);
-    if (plz_.z_lev_diags == 1) zld(in, plz_, plz_out_);
-    plz_step_ = step_;
+  if (!plz_started_) {  // (inside the writer's scope already: compute here)
+    plz_compute(true, false, true, true);
+    plz_started_ = true;
   }
   auto it = plz_out_.find(name);
   if (it == plz_out_.end() || it->second.size() != n) return false;
   out = it->second;
   return true;
+}
+
+void WrfHistory::plz_start(bool resumed) {
+  if (!plz_on() || plz_started_) return;
+  // a decomposed run: the writer's code; the other workers answer its requests for the fields (tile::Service)
+  const tile::Service svc;
+  plz_started_ = true;
+  if (svc.served()) return;
+  plz_compute(true, resumed, true, true);
+}
+
+void WrfHistory::plz_after_solve(long n, long s0) {
+  if (!plz_on() || plz_done_ == n) return;
+  plz_done_ = n;
+  // NINT(curr_secs2 + grid%dt): curr_secs2 = the time of the step's start since this run's start (REAL)
+  const real cs2 = real(double(n - 1 - s0) * m_.g.dt);
+  const long t = std::lround(cs2 + real(m_.g.dt));
+  auto due = [&](double iv) { const long v = std::lround(iv); return v > 0 && t % v == 0; };
+  const bool do_p = plz_.p_lev_diags == 1 && due(plz_p_iv_s_), do_z = plz_.z_lev_diags == 1 && due(plz_z_iv_s_);
+  if (!do_p && !do_z) return;
+  const tile::Service svc;
+  plz_started_ = true;
+  if (svc.served()) return;
+  plz_compute(false, false, do_p, do_z);
+}
+
+// start: start_em's inputs (t = t_2; p_hyd = p + pb and p_hyd_w from p_surf of the terrain, start_em.F:855-871, or
+// a resumed run's P_HYD / P_HYD_W of the restart file); else diagnostics_driver's at the end of the step (t =
+// th_phy_m_t0, the step's phy_prep p_hyd / p_hyd_w). Reads the current state.
+void WrfHistory::plz_compute(bool start, bool resumed, bool do_p, bool do_z) {
+  const Grid& g = m_.g;
+  const std::size_t nx = std::size_t(g.nx), ny = std::size_t(g.ny), nz = std::size_t(g.nz);
+  const long saved = step_;
+  step_ = -1;  // no snapshot lookup: the current state
+  PlzInput in;
+  in.nx = g.nx; in.ny = g.ny; in.nz = g.nz;
+  auto get = [&](const char* nm, const char* var, std::vector<std::size_t> dims, std::vector<double>& v) {
+    if (start) {  // a nest: the state before its first med_nest_force's couple / uncouple round trip
+      auto it = plz_start_in_.find(nm);
+      if (it != plz_start_in_.end()) {
+        v = it->second;
+        return;
+      }
+    }
+    if (!value(nm, var, dims, v)) throw std::runtime_error(std::string("p_lev_diags / z_lev_diags: no ") + nm);
+  };
+  get("U", "u_2", {nz, ny, nx + 1}, in.u);
+  get("V", "v_2", {nz, ny + 1, nx}, in.v);
+  if (start) get("THM", "t_2", {nz, ny, nx}, in.t);  // start_em passes grid%t_2
+  else get("T", "th_phy_m_t0", {nz, ny, nx}, in.t);
+  get("QVAPOR", "qv", {nz, ny, nx}, in.qv);
+  get("PH", "ph_2", {nz + 1, ny, nx}, in.zp);
+  get("PHB", "phb", {nz + 1, ny, nx}, in.zb);
+  get("P", "p", {nz, ny, nx}, in.pp);
+  get("PB", "pb", {nz, ny, nx}, in.pb);
+  get("HGT", "ht", {ny, nx}, in.ht);
+  step_ = saved;
+  if (start && !resumed) {  // start_em.F:855-871 (a real-data run): p_hyd = p + pb, p_hyd_w from p_surf of the terrain
+    std::vector<double> t00v, p00v, av;
+    if (!from_wrfinput("T00", 1, t00v) || !from_wrfinput("P00", 1, p00v) || !from_wrfinput("TLP", 1, av))
+      throw std::runtime_error("p_lev_diags / z_lev_diags: the wrfinput's T00, P00, TLP are needed");
+    const dyn::BaseState& b = *m_.base;
+    const real t00 = real(t00v[0]), p00 = real(p00v[0]), a = real(av[0]), p_top = real(b.p_top);
+    const real gr = real(cst::g), r_d = real(cst::r_d);
+    in.p.resize(nz * ny * nx);
+    for (std::size_t m = 0; m < in.p.size(); ++m) in.p[m] = double(real(in.pp[m]) + real(in.pb[m]));
+    in.pw.assign((nz + 1) * ny * nx, 0.0);
+    for (std::size_t j = 0; j < ny; ++j)
+      for (std::size_t i = 0; i < nx; ++i) {
+        const real ht = real(in.ht[j * nx + i]);
+        const real p_surf = p00 * libm::exp(-t00 / a + libm::pow((t00 / a) * (t00 / a) - real(2.) * gr * ht / a / r_d,
+                                                                 real(0.5)));
+        real w = real(in.pp[j * nx + i]) + real(b.c3f[0]) * (p_surf - p_top) + real(b.c4f[0]) + p_top;
+        in.pw[j * nx + i] = double(w);
+        for (std::size_t k = 1; k <= nz; ++k) {
+          const std::size_t m = ((k - 1) * ny + j) * nx + i;
+          w = real(2.) * (real(in.pp[m]) + real(in.pb[m])) - w;
+          in.pw[(k * ny + j) * nx + i] = double(w);
+        }
+      }
+  } else {  // phy_prep's p_hyd / p_hyd_w (of the restart file at a resumed start)
+    if (!m_.suite || !copy_field(m_.suite->prep.p_hyd, {nz, ny, nx}, in.p) ||
+        !copy_field(m_.suite->prep.p_hyd_w, {nz + 1, ny, nx}, in.pw))
+      throw std::runtime_error("p_lev_diags / z_lev_diags need the column physics (phy_prep's p_hyd, p_hyd_w)");
+  }
+  if (do_p && plz_.p_lev_diags == 1) pld(in, plz_, plz_out_);
+  if (do_z && plz_.z_lev_diags == 1) zld(in, plz_, plz_out_);
 }
 
 // output_wrf treats the auxiliary history streams as the history (global attributes of history_only) except

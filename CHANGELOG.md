@@ -55,6 +55,20 @@ resumes across versions from WRF's wrfrst files.
   pblles_data.tar), CUDA FP64 twins, PLK2N3 and PLN3 in FP32 against WRF real\*4. Refused (model and translator): another nest value than
   domain 1's or 0, 0 under MYNN / EEPS (wrf.exe stops), 0 with MYJSFC (sf_sfclay_physics 2 reads TKE_PBL, which WRF
   does not allocate without the MYJ / BouLac PBL), an LES moving nest.
+- nwp_diagnostics = 1 with the Thompson microphysics (mp_physics 8 / 28): calc_refl10cm computes the lowest level only
+  between the history steps (solve_em's ke_diag = kms), as WRF's REFD_MAX reads it (suite case NWPT, restarted at
+  30 min: NWPTR).
+- nwp_diagnostics = 1 in decomposed runs (run.tiles, run.ranks): cal_helicity exchanges HALO_EM_HELICITY's fields
+  and the patches' UH before the smoothing; each patch copies the edge points it owns.
+- p_lev_diags / z_lev_diags: WRF's P_PL ... / Z_ZL ... fields are kept between their computations (start_em's pld /
+  zld, diagnostics_driver's at the end of the solve every interval) and written by the auxhist23 / auxhist22 frames.
+  Now on two-way nests (each domain's auxhistN_interval, the parent's fields before the nest's feedback, a nest's
+  t = 0 frame from its state before the first med_nest_force; not on moving nests, not with an interval of one time
+  step) and in resumed single-domain runs at a multiple of the interval (wrfrst / restart files carry P_HYD /
+  P_HYD_W). Suite cases PLZ, PLZR (restarted at 30 min), DGN3 / DGN3Z (N3 with nwp_diagnostics and p_lev_diags /
+  also z_lev_diags on both domains).
+- FP32: p_lev_diags / z_lev_diags against WRF real*4 (PLZ FP32). nwp_diagnostics stays FP64 only (REFL_10CM /
+  REFD_MAX differ from WRF real*4 in the last bits).
 
 ### Fixed
 - A nest started from its own wrfinput file now blends and adjusts from the base state WRF's start_domain recomputes
