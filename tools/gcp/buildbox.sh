@@ -216,7 +216,7 @@ EOF
     Tvm=$(now); say "VM $name ($mach, $zone) $([ $reused = 1 ] && echo reused || echo ready) after $((Tvm - Tslot)) s"
     local nj=${jobs:-$(gssh "$name" "$zone" nproc 2> /dev/null)}
     # ---- upload, build (detached on the VM), follow, download
-    if ! gssh "$name" "$zone" "bash -c 'mkdir -p ~/bb/$job && zstd -dc | tar -xf - -C ~/bb/$job && echo JOBS=${nj:-$vcpus} >> ~/bb/$job/job.env && chmod +x ~/bb/$job/buildbox_vm.sh'" < "$tmp/up.tar.zst"; then
+    if ! gssh "$name" "$zone" "bash -c 'mkdir -p ~/bb/$job && zstd -dc | tar -xf - -C ~/bb/$job && echo JOBS=${nj:-$vcpus} >> ~/bb/$job/job.env && chmod +x ~/bb/$job/buildbox_vm.sh && sudo install -m 755 ~/bb/$job/buildbox_vm.sh /usr/local/bin/buildbox_vm'" < "$tmp/up.tar.zst"; then
       say "upload failed"; preempted "$name" "$zone" "$mach" && continue; break
     fi
     Tup=$(now)
@@ -291,8 +291,13 @@ cmd_bake() {
 }
 
 cmd_status() {
-  local s
+  local s n z m
   for s in $(seq 0 $((SLOTS - 1))); do
+    # a kept VM the idle timer (or a preemption / the run limit) deleted: log it, free the slot record
+    if [ -f "$STATE/slot$s.vm" ] && read -r n z m _ < "$STATE/slot$s.vm" && [ -z "$(vm_status "$n" "$z")" ] \
+       && (exec 8> "$STATE/slot$s.lock"; flock -n 8); then
+      logev gone "$n" "$m" "$z" "deleted by itself (idle timer) or by preemption / run limit"; rm -f "$STATE/slot$s.vm"
+    fi
     printf 'slot %s: %s, %s\n' "$s" "$( (exec 8> "$STATE/slot$s.lock"; flock -n 8 && echo free || echo BUSY) )" \
       "$(cat "$STATE/slot$s.vm" 2> /dev/null || echo 'no VM')"
   done

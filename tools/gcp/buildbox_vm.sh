@@ -13,7 +13,7 @@
 #   buildbox_vm.sh send JOB           (stdout: zstd tar) the products of every config (see products())
 set -uo pipefail
 cmd=${1:-}; shift || true
-BB=$HOME/bb
+BB=${HOME:-/root}/bb
 STAMP=/var/lib/buildbox/last
 
 products() {  # build dir -> the file list shipped back: binaries, shared libraries (static ones with WITH_LIBS=1),
