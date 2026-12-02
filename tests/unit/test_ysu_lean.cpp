@@ -175,6 +175,11 @@ std::vector<std::vector<unsigned char>> run(const Config& cf, const Inputs& in, 
 }  // namespace
 
 int main() {
+#if defined(CPPWRF_USE_GPU) && !defined(CPPWRF_LOCAL_ROUNDING)
+  // the fast FP32 GPU build contracts FMAs per kernel and runs YSURunner only (no lean path in the model)
+  std::printf("skipped: the fast FP32 GPU build does not use the lean YSU kernel\n");
+  return 0;
+#endif
   static const char* names[] = {"utnp", "vtnp", "ttnp", "qvtnp", "qctnp", "qitnp", "exch_h", "exch_m", "hpbl",
                                 "kpbl", "wstar", "delta", "dusfc", "dvsfc", "dtsfc", "dqsfc", "u10", "v10"};
   const Config cfgs[] = {{44, true, true, false, false}, {44, true, true, true, true}, {44, false, true, true, false},
