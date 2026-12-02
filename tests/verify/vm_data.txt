@@ -224,6 +224,8 @@ v17fp32s_data.tar
 # FP32 against WRF real*4 for the lake model and the single-layer UCM (LK1, U4, LKN3, LKN3R, LKN3M, UCN3:
 # run_<CASE>_r4, wrfref flavor r4, tag v17fp32lu; feat/V17FP32LU)
 v17fp32lu_data.tar
+# FIS3: N3 with the nest through input stream 2 (fine_input_stream = 2), WRF r8 and r4 (feat/FIS)
+fis_data.tar
 # M (239 x 179 x 44, 4 x P4: WPS 4.6.0 + WRF r8 real.exe on GFS 2026-10-12, P4's physics) with WRF r8's 10 min
 # reference, and the inputs of the large domain L (359 x 269 x 44, timed only; feat/MGPU3)
 mgpu3_bench_data.tar
