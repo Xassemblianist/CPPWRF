@@ -104,7 +104,7 @@ references. See [STATUS.md](STATUS.md) for FP64 and [FP32_ACCURACY.md](FP32_ACCU
 | `dropin_au2dt_fp32_cpu` | Adaptive time step via the drop-in launcher | WRF real*4, 3 min | history | CPU suite case |
 
 The five two-way physics variants LINN3, D6N3, D5N3, TAN3 and NMPN3 above have unreleased CPU results.
-The branch defines 107 cases per identity backend. The [1.6.2 release proof](RELEASE_NOTES.md#162-verification)
+The branch defines 110 cases per identity backend. The [1.6.2 release proof](RELEASE_NOTES.md#162-verification)
 completed 63 CUDA FP32 identity checks.
 
 The P4 references are WRF real*4 runs made on a local Linux host, as run_P1/steps (both in fp32id_data.tar), and so
@@ -285,7 +285,7 @@ C3 1.61 / 1.71, C4 3.32 / 3.80. The identity build is the default from 1.3.0.
   (MYNNX1 / MYNNX2, SPP), WDM6 with hail_opt 1, the other microphysics, cumulus, PBL, surface and radiation schemes,
   nests other than N1 / N3 / MON3 / MV1 / VX1 and the N3 physics variants above (more than two domains, vertical
   refinement), restarts other than those of LINN3R / D6N3R / TAN3R / NMPN3R / RUCN3R / NSN3R / P3N3R / LKN3R / RUC4 / N18 /
-  P3MP / LK1 (the UCM has no restart); P3 with mp_physics 51 and NSSL with mp_physics 17 (column tests only). Each needs
+  P3MP / LK1 / U4R / UCN3R; P3 with mp_physics 51 and NSSL with mp_physics 17 (column tests only). Each needs
   the same work: its WRF real*4 reference, the dumps, its vectorised loops, its REAL constants.
 - The lake model and the UCM in FP32: the cases above run at night (00-01 UTC, no shortwave on any lake or urban
   point) over unfrozen lakes without snow, with the Noah LSM and the UCM's URBPARM.TBL. The UCM's daytime shortwave
