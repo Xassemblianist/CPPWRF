@@ -65,7 +65,7 @@ class FakeRelease:
 
 class PlanTest(unittest.TestCase):
     def test_rounds_alternate_and_diagnostics_first(self):
-        runs, comps = perf.plan_runs(["mpi", "single", "nest", "day", "io"], ["dp", "id"], 3)
+        runs, comps, _ = perf.plan_runs(["mpi", "single", "nest", "day", "io"], ["dp", "id"], 3)
         self.assertEqual(len({r["id"] for r in runs}), len(runs))
         self.assertEqual([r["order"] for r in runs], list(range(len(runs))))
         groups = {}
@@ -99,14 +99,14 @@ class PlanTest(unittest.TestCase):
         self.assertIn("d02.out_interval=1000000", n3["sets"])
 
     def test_default_session_fits_four_hours(self):
-        runs, _ = perf.plan_runs(["mpi", "single", "nest", "day", "io"], ["dp", "id"], 3)
+        runs, _, _ = perf.plan_runs(["mpi", "single", "nest", "day", "io"], ["dp", "id"], 3)
         tars = perf.tar_specs(FakeRelease(), {r["case"] for r in runs})
         est = perf.session_estimate(runs, ["dp", "id"], tars, 30)
         self.assertLess(est["total_s"], 4 * 3600)
         self.assertGreater(est["total_s"], 2 * 3600)
 
     def test_big_block(self):
-        runs, comps = perf.plan_runs(["big"], ["dp", "id"], 3)
+        runs, comps, _ = perf.plan_runs(["big"], ["dp", "id"], 3)
         self.assertEqual({r["group"] for r in runs},
                          {f"big/{c}/{b}" for c in ("M", "L", "P4") for b in ("dp", "id")})
         timed = [r for r in runs if r["group"] == "big/M/dp" and r["kind"] == "timed"]
@@ -120,7 +120,7 @@ class PlanTest(unittest.TestCase):
                       {(c["measure"], c["group"], c["base"], c["new"]) for c in comps})
 
     def test_ab_block(self):
-        runs, comps = perf.plan_runs(["ab"], ["dp", "id"], 3)
+        runs, comps, _ = perf.plan_runs(["ab"], ["dp", "id"], 3)
         self.assertEqual({r["group"] for r in runs},
                          {f"ab/{c}/{b}" for c in ("P4", "M", "L", "D0") for b in ("dp", "id")})
         timed = [r for r in runs if r["group"] == "ab/P4/id" and r["kind"] == "timed"]
@@ -141,6 +141,46 @@ class PlanTest(unittest.TestCase):
         self.assertEqual({r["variant"] for r in diag}, {"1x2 old halo-stats", "1x2 new halo-stats"})
         self.assertIn(("M10", "ab/L/dp", "1x2 old", "1x2 new"),
                       {(c["measure"], c["group"], c["base"], c["new"]) for c in comps})
+
+    def test_ab5_block(self):
+        runs, comps, ident = perf.plan_runs(["ab5"], ["dp", "id"], 3)
+        self.assertEqual({r["group"] for r in runs},
+                         {f"ab5/{c}/{b}" for c in ("P4", "M", "L", "D0") for b in ("dp", "id")} |
+                         {f"ab5id/{c}/{b}" for c in ("P4", "P8", "D0", "M") for b in ("dp", "id")})
+        timed = [r for r in runs if r["group"] == "ab5/P4/id" and r["kind"] == "timed"]
+        self.assertEqual(len(timed), 12)
+        switches = ("CPPWRF_NOAH_RC_DEV", "CPPWRF_HALO_SKIP", "CPPWRF_HALO_OVERLAP_UV")
+        for r in runs:
+            self.assertEqual(r["env"]["CPPWRF_HALO_MERGE"], "1")
+            self.assertEqual(r["env"]["CPPWRF_FATAL_DEFER"], "0")
+            want = "0" if r["variant"].endswith(" old") else "1"
+            self.assertEqual({r["env"][k] for k in switches}, {want})
+        idr = [r for r in runs if r["group"] == "ab5id/P8/dp"]
+        self.assertEqual(len(idr), 6)
+        self.assertTrue(all(r["kind"] == "diag" for r in idr))
+        self.assertIn("restart.interval=3600", idr[0]["sets"])
+        self.assertIn("output.out_interval=60", idr[0]["sets"])
+        self.assertIn({"group": "ab5id/P8/dp", "base": "plain old"}, ident)
+        self.assertIn(("M11", "ab5/L/dp", "2x1 old", "2x1 new"),
+                      {(c["measure"], c["group"], c["base"], c["new"]) for c in comps})
+
+    def test_identity(self):
+        job = {"identity": [{"group": "g", "base": "plain old"}],
+               "runs": [{"group": "g", "variant": v} for v in ("plain old", "1x2 new", "2x1 new", "2x1 old")]}
+        rec = lambda v, o, ex=0: {"group": "g", "variant": v, "kind": "diag", "exit": ex, "rep": None,  # noqa: E731
+                                  "outputs": o}
+        recs = [rec("plain old", {"wrfout": "a", "wrfrst": "b"}), rec("1x2 new", {"wrfout": "a", "wrfrst": "b"}),
+                rec("2x1 new", {"wrfout": "a", "wrfrst": "c"}), rec("2x1 old", {"wrfout": "a"}, 1)]
+        res = {r["variant"]: r for r in body.identity(job, recs)}
+        self.assertEqual(res["1x2 new"]["verdict"], "SAME")
+        self.assertEqual(res["1x2 new"]["files"], 2)
+        self.assertEqual(res["2x1 new"]["verdict"], "DIFF")
+        self.assertEqual(res["2x1 new"]["differ"], ["wrfrst"])
+        self.assertTrue(res["2x1 old"]["verdict"].startswith("no data"))
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, "wrfout_d01_x").write_bytes(b"abc")
+            Path(d, "log.txt").write_text("x")
+            self.assertEqual(body.output_hashes(d), {"wrfout_d01_x": hashlib.sha256(b"abc").hexdigest()})
 
     def test_inputs_only(self):
         tars = perf.tar_specs(FakeRelease(), {"P4", "N3"})
@@ -288,7 +328,7 @@ class RunLoopTest(unittest.TestCase):
             (src / "configs/real_p4_r8.ini").write_text("[run]\n")
             out = t / "out"
             (out / "logs").mkdir(parents=True)
-            runs, _ = perf.plan_runs(["single"], ["dp"], 1)
+            runs, _, _ = perf.plan_runs(["single"], ["dp"], 1)
             spec = next(r for r in runs if r["case"] == "P4" and r["kind"] == "timed")
             ctx = {"job": {"pause": 0, "cool_delta": 5, "cool_max": 0}, "work": t, "src": src, "bins": {"dp": fake},
                    "out": out, "mca": [], "runs_dir": t / "data", "fields": [], "idle": [],

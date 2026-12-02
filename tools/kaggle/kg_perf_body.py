@@ -13,10 +13,13 @@ each, nvidia-smi sampling of each GPU (tools/bench/telemetry.py), the log parsed
 the parsers below (CPPWRF_HALO_STATS, CPPWRF_GRAPHS=stats, CPPWRF_KTIME, CPPWRF_MEMINFO, CPPWRF_IO_TIMING). Runs whose
 estimate does not fit the time left are recorded as skipped. One JSON line per run goes to OUT/records.jsonl at once;
 OUT/results.json and OUT/results.md (medians, ranges, paired ratios per round) are written at the end and can be
-rebuilt from the records (`report`). Nothing here compares model output: the bits are the suite's and the proof's job.
+rebuilt from the records (`report`). Model output is compared only by its bytes: every run records the SHA-256 of
+each output file (wrfout, wrfrst, auxhist), and the job's `identity` entries compare a group's runs with its base run
+file by file (the values against WRF are the suite's and the proof's job).
 """
 
 import gzip
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -189,7 +192,7 @@ def aggregate(job, records):
                       "meminfo": p.get("meminfo"), "halo": p.get("halo"), "graphs": p.get("graphs"), "io": p.get("io")})
     done = [r for r in records if r.get("kind") in ("timed", "diag")]
     return {"commit": job.get("commit"), "plan_id": job.get("id"), "rows": rows, "comparisons": comps,
-            "diagnostics": diags,
+            "diagnostics": diags, "identity": identity(job, records),
             "counts": {"planned": len(job.get("runs", [])), "recorded": len(done),
                        "ok": sum(1 for r in done if r.get("exit") == 0),
                        "failed": sum(1 for r in done if r.get("exit") not in (0, None)),
@@ -215,6 +218,13 @@ def markdown(agg, job, probe=None):
     measures = job.get("measures", {})
     if probe:
         out += ["## M8 probe", "", "```", probe.strip()[:6000], "```", ""]
+    if agg.get("identity"):
+        out += ["## Byte identity (SHA-256 of every output file against the base run)", "",
+                "| Group | base | variant | files | verdict | differing files |", "|---|---|---|---|---|---|"]
+        for r in agg["identity"]:
+            out.append(f"| {r['group']} | {r['base']} | {r['variant']} | {r['files']} | {r['verdict']} | "
+                       f"{', '.join(r['differ'][:6]) or '-'} |")
+        out.append("")
     out += ["## Comparisons", "", "| Measure | Group | base -> new | metric | base | new | ratio | verdict |",
             "|---|---|---|---|---|---|---|---|"]
     for c in agg["comparisons"]:
@@ -521,6 +531,45 @@ def probes(work, out, binaries):
     (d / "probe.txt").write_text("\n".join(lines) + "\n")
 
 
+def output_hashes(rundir):
+    """{file name: SHA-256} of the run's output files (wrfout*, wrfrst*, auxhist*) under rundir."""
+    out = {}
+    for f in sorted(Path(rundir).rglob("*")):
+        if f.is_file() and re.match(r"(wrfout|wrfrst|auxhist)", f.name):
+            h = hashlib.sha256()
+            with f.open("rb") as fh:
+                for chunk in iter(lambda: fh.read(1 << 22), b""):
+                    h.update(chunk)
+            out[str(f.relative_to(rundir))] = h.hexdigest()
+    return out
+
+
+def identity(job, records):
+    """Per `identity` entry of the job: each run of the group (exit 0) against the base run, file by file: SAME (the
+    same file names, every hash equal), DIFF (the files that differ or are missing on one side) or no data."""
+    res = []
+    for e in job.get("identity", []):
+        runs = {r["variant"]: r for r in records if r.get("group") == e["group"] and r.get("kind") in ("diag", "timed")
+                and r.get("exit") == 0 and r.get("outputs") is not None and r.get("rep") in (None, 0)}
+        base = runs.get(e["base"])
+        for v in sorted(runs):
+            if v == e["base"]:
+                continue
+            row = {"group": e["group"], "base": e["base"], "variant": v}
+            if not base or not base["outputs"]:
+                row.update(verdict="no data", files=0, differ=[])
+            else:
+                a, b = base["outputs"], runs[v]["outputs"]
+                differ = sorted(k for k in set(a) | set(b) if a.get(k) != b.get(k))
+                row.update(verdict="SAME" if not differ else "DIFF", files=len(a), differ=differ)
+            res.append(row)
+        planned = {r["variant"] for r in job.get("runs", []) if r.get("group") == e["group"]}
+        for v in sorted(planned - set(runs)):
+            res.append({"group": e["group"], "base": e["base"], "variant": v, "verdict": "no data (failed or skipped)",
+                        "files": 0, "differ": []})
+    return res
+
+
 def run_one(spec, ctx):
     import telemetry  # tools/bench/telemetry.py, bundled next to this file
 
@@ -564,7 +613,7 @@ def run_one(spec, ctx):
     rec = {k: spec[k] for k in ("id", "block", "group", "variant", "kind", "case", "build", "layout", "rep", "order",
                                 "measures", "estimate")}
     rec.update(exit=rc, wall=round(wall, 3), t0=t0, t1=t1, env=env_add, cool=cool, telemetry=tel,
-               parsed=parse_log(text, wall, overlap_rule(spec)))
+               parsed=parse_log(text, wall, overlap_rule(spec)), outputs=output_hashes(rundir))
     shutil.rmtree(rundir, ignore_errors=True)
     return rec
 

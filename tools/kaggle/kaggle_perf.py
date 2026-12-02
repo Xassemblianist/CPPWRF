@@ -3,7 +3,7 @@
 """Plan, stage, submit and collect one CPPWRF performance session on Kaggle (2 x Tesla T4).
 
   kaggle_perf.sh --out DIR --metadata-dir DIR [--plan | --dry-run | --no-wait] [--rev REV] [--owner USER]
-                 [--hours 4] [--reps 3] [--builds dp,id[,sp]] [--blocks mpi,big,single,nest,day,io,ab] [--mbps 30]
+                 [--hours 4] [--reps 3] [--builds dp,id[,sp]] [--blocks mpi,big,single,nest,day,io,ab,ab5] [--mbps 30]
   kaggle_perf.sh collect --out DIR [--owner USER]
 
 The session measures what docs/PERF.md and docs/MPI.md leave "not measured yet" and a 2 x T4 node can measure with
@@ -116,6 +116,11 @@ MEASURES = {
            "(CPPWRF_HALO_MERGE=0 CPPWRF_FATAL_DEFER=0) against the new ones (=1, =0; 1x2 also with =1, =1), in plain, 1x2 and 2x1, FP64 and FP32 "
            "identity, on P4, M, L and D0, history off; CPPWRF_HALO_STATS of 1x2 old and new (exchanges and "
            "collectives per step).",
+    "M11": "MGPU5 (Noah RC carry on the device, halo passes without work skipped, the u_2, v_2 fill overlapping "
+           "KMuTDiv's interior): the same binary with the three switches off (CPPWRF_NOAH_RC_DEV=0 CPPWRF_HALO_SKIP=0 "
+           "CPPWRF_HALO_OVERLAP_UV=0) against on, in plain, 1x2 and 2x1, FP64 and FP32 identity, history off, on P4, "
+           "M, L and D0 (step_s); identity runs (a history frame every 60 steps and a restart file at 1 h) on P4, P8 (Noah land ice), D0 and "
+           "M: every output file's SHA-256 against plain with the switches off.",
     "M8": "Node and binary probe (no model run): nvidia-smi topo (PHB expected), P2P access, pinned H2D / D2H and "
           "peer-copy bandwidths, both GPUs' copies at once, Open MPI's CUDA support, nsys / ncu presence, cuobjdump "
           "resource usage and the byte loads (.U8) of the RRTMG kernels (the tables are #pragma pack(1): "
@@ -151,7 +156,7 @@ def case_sets(case, history=None):
 
 class Planner:
     def __init__(self):
-        self.runs, self.comparisons = [], []
+        self.runs, self.comparisons, self.identity = [], [], []
 
     def group(self, block, measures, case, group, variants, diags, reps, history=None, comparisons=()):
         """variants / diags: (name, build, layout, env, extra sets); diagnostic runs first, then `reps` rounds of
@@ -230,6 +235,29 @@ def plan_runs(blocks, builds, reps, single_cases=("P1", "P4", "P8", "MORR", "D0"
                 c.append(("M10", "1x2 new", "1x2 defer", "step_s"))
                 c += [("M10", f"plain {t}", f"{lay} {t}", "step_s") for t in ("old", "new") for lay in ("1x2", "2x1")]
                 p.group("ab", ["M10"], case, f"ab/{case}/{build}", v, d, min(reps, 2), comparisons=c)
+    if "ab5" in blocks:
+        # MGPU5's switches, every one set explicitly (the MGPU4 ones at their defaults); old: all three off
+        base = {"CPPWRF_HALO_MERGE": "1", "CPPWRF_FATAL_DEFER": "0"}
+        old = dict(base, CPPWRF_NOAH_RC_DEV="0", CPPWRF_HALO_SKIP="0", CPPWRF_HALO_OVERLAP_UV="0")
+        new = dict(base, CPPWRF_NOAH_RC_DEV="1", CPPWRF_HALO_SKIP="1", CPPWRF_HALO_OVERLAP_UV="1")
+        lays = ("plain", "1x2", "2x1")
+        for case in ("P4", "P8", "D0", "M"):  # byte identity: history and a restart file at the end (1 h)
+            for build in builds:
+                if build not in ("dp", "id"):
+                    continue
+                d = [(f"{lay} {tag}", build, lay, env, ("restart.interval=3600",)) for lay in lays
+                     for tag, env in (("old", old), ("new", new))]
+                g = f"ab5id/{case}/{build}"
+                p.group("ab5", ["M11"], case, g, [], d, 0, history=60)
+                p.identity.append({"group": g, "base": "plain old"})
+        for case in ("P4", "M", "L", "D0"):
+            for build in builds:
+                if build not in ("dp", "id"):
+                    continue
+                v = [(f"{lay} {tag}", build, lay, env, ()) for lay in lays for tag, env in (("old", old), ("new", new))]
+                c = [("M11", f"{lay} old", f"{lay} new", "step_s") for lay in lays]
+                c += [("M11", f"plain {t}", f"{lay} {t}", "step_s") for t in ("old", "new") for lay in ("1x2", "2x1")]
+                p.group("ab5", ["M11"], case, f"ab5/{case}/{build}", v, [], min(reps, 2), comparisons=c)
     if "single" in blocks:
         for case in single_cases:
             v = [(b, b, "plain", {}, ()) for b in builds]
@@ -261,7 +289,7 @@ def plan_runs(blocks, builds, reps, single_cases=("P1", "P4", "P8", "MORR", "D0"
                     comparisons=c)
     for i, r in enumerate(p.runs):
         r["order"] = i
-    return p.runs, p.comparisons
+    return p.runs, p.comparisons, p.identity
 
 
 def tar_specs(release, cases):
@@ -299,9 +327,9 @@ def make_job(args, src, commit, release):
     blocks = [b for b in args.blocks.split(",") if b]
     if not builds or any(b not in BUILDS for b in builds) or len(set(builds)) != len(builds):
         raise ValueError("--builds: a comma list of dp, id, sp")
-    if any(b not in ("mpi", "big", "single", "nest", "day", "io", "ab") for b in blocks):
-        raise ValueError("--blocks: a comma list of mpi, big, single, nest, day, io, ab")
-    runs, comps = plan_runs(blocks, builds, args.reps)
+    if any(b not in ("mpi", "big", "single", "nest", "day", "io", "ab", "ab5") for b in blocks):
+        raise ValueError("--blocks: a comma list of mpi, big, single, nest, day, io, ab, ab5")
+    runs, comps, ident = plan_runs(blocks, builds, args.reps)
     if not runs:
         raise ValueError("the selection plans no run")
     cases = {r["case"] for r in runs}
@@ -314,7 +342,7 @@ def make_job(args, src, commit, release):
     job = {"commit": commit, "limit": limit, "margin": 900, "data_url": proof.DATA_URL,
            "asset_limit": proof.ASSET_LIMIT, "reserve": 16 * GIB, "disk": sum(t["disk"] for t in tars.values()),
            "pause": 3, "cool_delta": 5, "cool_max": 60, "builds": {b: BUILDS[b] for b in builds}, "tars": tars,
-           "runs": runs, "comparisons": comps, "measures": MEASURES, "estimate": est,
+           "runs": runs, "comparisons": comps, "identity": ident, "measures": MEASURES, "estimate": est,
            "guesses": sorted(c for c in cases if CASES[c].get("guess"))}
     return job
 
