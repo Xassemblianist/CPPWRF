@@ -369,8 +369,8 @@ CPPWRF_HD inline void ResistanceAboveCanopyChen97(NoahmpType& noahmp, int Iterat
       PSHZ = PSPHU(XT);
       SIMH = PSPHU(XLT) - PSHZ + RLOGT;
     } else {
-      ZETALU = CPPWRF_STD_MIN(ZTMAX, ZETALU);
-      ZETALT = CPPWRF_STD_MIN(ZTMAX, ZETALT);
+      ZETALU = CPPWRF_STD_MIN(ZTMAX, ZETALU);  // varmax: F90 ResistanceAboveCanopyChen97Mod:144
+      ZETALT = CPPWRF_STD_MIN(ZTMAX, ZETALT);  // varmax: F90 ResistanceAboveCanopyChen97Mod:145
       ZETAU = CPPWRF_STD_MIN(ZETAU, ZTMAX / (ZSLU / ZU));
       ZETAT = CPPWRF_STD_MIN(ZETAT, ZTMAX / (ZSLT / ZT));
       PSMZ = PSPMS(ZETAU);
@@ -597,7 +597,7 @@ CPPWRF_HD inline void ResistanceBareGroundChen97(NoahmpType& noahmp, int IndIter
       energy.state.FrictionVelVertBare = real(0.0);
     }
     energy.state.FrictionVelBare =
-        CPPWRF_STD_MAX(std::sqrt(energy.state.ExchCoeffMomBare * std::sqrt(DU2 + energy.state.FrictionVelVertBare)),
+        CPPWRF_STD_MAX(std::sqrt(energy.state.ExchCoeffMomBare * std::sqrt(DU2 + energy.state.FrictionVelVertBare)),  // varmax: F90 ResistanceBareGroundChen97Mod:115
                  EPSUST);
     energy.state.MoStabParaBare =
         ELFC * energy.state.ExchCoeffShBare * DTHV / cppwrf::powi(energy.state.FrictionVelBare, 3);
@@ -661,7 +661,7 @@ CPPWRF_HD inline void ResistanceBareGroundChen97(NoahmpType& noahmp, int IndIter
   }
 
   energy.state.FrictionVelBare =
-      CPPWRF_STD_MAX(EPSUST,
+      CPPWRF_STD_MAX(EPSUST,  // varmax: F90 ResistanceBareGroundChen97Mod:173
                std::sqrt(energy.state.ExchCoeffMomBare * std::sqrt(DU2 + energy.state.FrictionVelVertBare)));
 
   ZT = CPPWRF_STD_MAX(real(1.0e-6),

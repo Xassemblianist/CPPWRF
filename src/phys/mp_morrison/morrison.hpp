@@ -528,7 +528,7 @@ struct MorrisonKernel {
           NS3D = c_max(NS3D, Real(0.));
           NC3D = c_max(NC3D, Real(0.));
           NR3D = c_max(NR3D, Real(0.));
-          NG3D = c_max(Real(0.), NG3D);
+          NG3D = c_max(Real(0.), NG3D);  // varmax: F90 1498
           if (QR3D >= QSMALL) rain();
           if (QC3D >= QSMALL) droplets();
           if (QNI3D >= QSMALL) snow();
@@ -714,7 +714,7 @@ struct MorrisonKernel {
         NS3D = c_max(NS3D, Real(0.));
         NC3D = c_max(NC3D, Real(0.));
         NR3D = c_max(NR3D, Real(0.));
-        NG3D = c_max(Real(0.), NG3D);
+        NG3D = c_max(Real(0.), NG3D);  // varmax: F90 2089
         if (QI3D >= QSMALL) {
           lami[k] = libm::pow(c.cons12 * NI3D / QI3D, Real(1.) / c.di);
           N0I = NI3D * lami[k];
@@ -1486,7 +1486,7 @@ struct MorrisonKernel {
           NS3D = c_max(NS3D, Real(0.));
           nc3d[k] = c_max(nc3d[k], Real(0.));
           NR3D = c_max(NR3D, Real(0.));
-          NG3D = c_max(NG3D, Real(0.));
+          NG3D = c_max(NG3D, Real(0.));  // varmax: F90 3817
           // the numbers within the slope limits (the droplet number is reset below: iinum = 1)
           if (QI3D >= QSMALL) {
             Real LAMI = libm::pow(c.cons12 * NI3D / QI3D, Real(1.) / c.di);

@@ -219,12 +219,17 @@ CPPWRF_HD inline void wdm_slope_rain(const P& c, Real qr, Real nr, Real den, Rea
   if (nr <= Real(0.0)) vtn = Real(0.0);
 }
 
-// slope_snow: n0sfac from t (its own t0c = 273.15)
+// the snow of slope_wdm6 (snow_routine false) and slope_snow (true): n0sfac from t (its own t0c = 273.15). WRF's
+// objects return the other operand of min(exp(alpha*supcol), n0smax/n0s) on a tie or a NaN in the two routines
 template <typename Real, class P>
 CPPWRF_HD inline void wdm_slope_snow(const P& c, Real qs, Real den, Real denfac, Real t, Real& rs, Real& rb, Real& r2,
-                                     Real& r3, Real& vt) {
+                                     Real& r3, Real& vt, bool snow_routine = false) {
   const Real supcol = Real(273.15) - t;
-  const Real n0sfac = c_max(c_min(Real(c.n0smax / c.n0s), libm::exp(Real(c.alpha) * supcol)), Real(1.));
+  Real n0sfac;
+  if (snow_routine)
+    n0sfac = c_max(c_min(libm::exp(Real(c.alpha) * supcol), Real(c.n0smax / c.n0s)), Real(1.));  // varmax: F90 2366
+  else
+    n0sfac = c_max(c_min(Real(c.n0smax / c.n0s), libm::exp(Real(c.alpha) * supcol)), Real(1.));  // varmax: F90 2243
   if (qs <= Real(c.qcrmin)) {
     rs = c.rslopesmax;
     rb = c.rslopesbmax;
@@ -322,7 +327,7 @@ CPPWRF_HD inline void wdm_nislfv(const P& c, int km, const Real* den, const Real
       for (int k = 0; k < km; ++k) {
         const Real qr = qa[k] / den[k], qr2 = qa2[k] / den[k];
         Real rs, rb, r2, r3, w1, w2;
-        wdm_slope_snow(c, qr, den[k], denfac[k], tk[k], rs, rb, r2, r3, w1);
+        wdm_slope_snow(c, qr, den[k], denfac[k], tk[k], rs, rb, r2, r3, w1, true);
         wdm_slope_graup(c, qr2, den[k], denfac[k], rs, rb, r2, r3, w2);
         const Real tmp = c_max((qr + qr2), Real(1.E-15));
         if (tmp > Real(1.e-15)) {
@@ -612,7 +617,7 @@ struct Wdm6Kernel {
         const WdmSlope<Real> s = wdm6_slope(c, qrs1[k], qrs2[k], qrs3[k], ncr3[k], dn[k], denfac[k], t[k]);
         rsl31[k] = s.r3[0];
         const Real supcol = c.t0c - t[k];
-        const Real n0sfac = c_max(c_min(Real(c.n0smax / c.n0s), libm::exp(Real(c.alpha) * supcol)), Real(1.));
+        const Real n0sfac = c_max(c_min(Real(c.n0smax / c.n0s), libm::exp(Real(c.alpha) * supcol)), Real(1.));  // varmax: F90 892
         if (t[k] > c.t0c) {
           // psmlt: melting of snow [HL A33] [RH83 A25]
           const Real xlf = c.xlf0;
@@ -850,7 +855,7 @@ struct Wdm6Kernel {
         // ---- cold rain processes (the revised ice microphysics of HDC) ----
         {
           const Real supcol = c.t0c - t[k];
-          const Real n0sfac = c_max(c_min(libm::exp(Real(c.alpha) * supcol), Real(c.n0smax / c.n0s)), Real(1.));
+          const Real n0sfac = c_max(c_min(libm::exp(Real(c.alpha) * supcol), Real(c.n0smax / c.n0s)), Real(1.));  // varmax: F90 1270
           const Real supsat = c_max(qv[k], c.qmin) - qs2[k];
           const Real satdt = supsat / dtcld;
           int ifsat = 0;
@@ -1393,7 +1398,7 @@ struct WdmEffRadKernel {
     }
     if (!(rqs <= R1)) {
       const Real supcol = t0c - t;
-      const Real n0sfac = c_max(c_min(libm::exp(alpha * supcol), n0smax / n0s), Real(1.));
+      const Real n0sfac = c_max(c_min(libm::exp(alpha * supcol), n0smax / n0s), Real(1.));  // varmax: F90 3221
       const Real lamdas = std::sqrt(std::sqrt(pidn0s * n0sfac / rqs));
       rs = c_max(c_min(Real(0.5) * (Real(1.) / lamdas), Real(999.e-6)), Real(25.e-6));
     }

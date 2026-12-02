@@ -112,7 +112,7 @@ CPPWRF_HD inline r8 stability_func2(r8 zeta) {
 CPPWRF_HD inline void monin_obuk_ini(r8 ur, r8 thv, r8 dthv, r8 zldis, r8 z0m, r8& um, r8& obu) {
   const r8 wc = 0.5;
   if (dthv >= 0.) {
-    um = c_max(ur, 0.1);
+    um = c_max(ur, 0.1);  // varmax: F90 4399
   } else {
     um = std::sqrt(ur * ur + wc * wc);
   }
@@ -425,7 +425,7 @@ CPPWRF_HD inline void shal_lake_fluxes(r8 forc_t, r8 forc_pbot, r8 forc_psrf, r8
     r8 zeta = zldis * vkc * grav * thvstar / (ustar * ustar * thv);
     if (zeta >= 0.) {
       zeta = c_min(2., c_max(zeta, 0.01));
-      um = c_max(0.1, ur);
+      um = c_max(0.1, ur);  // varmax: F90 980
     } else {
       zeta = c_max(-100., c_min(zeta, -0.01));
       const r8 wc = beta1 * libm::pow(-grav * ustar * thvstar * zii / thv, 0.333);

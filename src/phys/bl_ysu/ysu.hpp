@@ -431,7 +431,7 @@ struct YSUKernel {
     if (sfcflg) {
       phim = libm::pow(real(1.0) - aphi16 * hol1, real(-1.0 / 4.0));
       phih = libm::pow(real(1.0) - aphi16 * hol1, real(-1.0 / 2.0));
-      real bfx0 = c_max(real(0.0), sflux);
+      real bfx0 = c_max(real(0.0), sflux);  // varmax: F90 663
       wstar3 = govrth * bfx0 * hpbl(i, j);
       wstar(i, j) = libm::pow(wstar3, h1);
     } else {
@@ -576,7 +576,7 @@ struct YSUKernel {
       real wm3 = wstar3 + real(5.0) * ust3;
       wm2 = libm::pow(wm3, h2);
       bfxpbl = real(-0.15) * thvx[0] / g * wm3 / hpbl(i, j);
-      dthvx = c_max_r4first(thvx[k + 1] - thvx[k], tmin);
+      dthvx = c_max_r4first(thvx[k + 1] - thvx[k], tmin);  // varmax: F90 837
       we = c_max(bfxpbl / dthvx, -sqrt(wm2));
 
       if ((qcxl[k] + qixl[k]) > real(0.01e-3) && ysu_topdown_pblmix) {
@@ -608,7 +608,7 @@ struct YSUKernel {
           wm3 = (govrth * bfx0 * hpbl(i, j)) + real(5.0) * ust3;
           wm2 = libm::pow(wm3, h2);
           bfxpbl = real(-0.15) * thvx[0] / g * wm3 / hpbl(i, j);
-          dthvx = c_max_r4first(thvx[k + 1] - thvx[k], tmin);
+          dthvx = c_max_r4first(thvx[k + 1] - thvx[k], tmin);  // varmax: F90 837
           we = c_max(bfxpbl / dthvx, -sqrt(wm2));
 
           bfx0 = c_max(radsum / rhox2[k] / cp, real(0.0));
@@ -761,7 +761,7 @@ struct YSUKernel {
         xkzm[k] = xkzm[k] + xkzminm;
         xkzh[k] = xkzh[k] + xkzminh;
         xkzm[k] = c_min(xkzm[k], xkzmax);
-        xkzh[k] = c_min(xkzmax, xkzh[k]);
+        xkzh[k] = c_min(xkzh[k], xkzmax);  // varmax: F90 1024
         xkzml[k] = xkzm[k];
         xkzhl[k] = xkzh[k];
       }
@@ -795,7 +795,7 @@ struct YSUKernel {
         xkzh[k] = -we * dza[kpbl] * libm::exp(-entfac[k]);
         xkzh[k] = sqrt(xkzh[k] * xkzhl[k]);
         xkzh[k] = c_max(xkzh[k], xkzminh);
-        xkzh[k] = c_min(xkzmax, xkzh[k]);
+        xkzh[k] = c_min(xkzh[k], xkzmax);  // varmax: F90 1062
         f1[k + 1] = thx[k + 1] - real(300.0);
       } else {
         f1[k + 1] = thx[k + 1] - real(300.0);

@@ -1518,7 +1518,7 @@ struct GodKernel {
           bin_factor = fmin_(Real(1.30), bin_factor);
           ftnw = Real(1.) / pow(bin_factor, Real(3.35));
           const Real ftnwmin = r00 * qr_ / Real(P.draimax);
-          if (qr_ <= Real(0.001)) ftnw = fmax_(ftnwmin / tnw, ftnw);
+          if (qr_ <= Real(0.001)) ftnw = fmax_(ftnwmin / tnw, ftnw);  // varmax: F90 3947
           y4 = r00 * qr_;
           y1 = sqrt(y4);
           y2 = sqrt(y1);
@@ -1638,7 +1638,7 @@ struct GodKernel {
           bin_factor = fmin_(Real(1.30), bin_factor);
           ftnw = Real(1.) / pow(bin_factor, Real(3.50));
           const Real ftnwmin = r00 * qr_ / Real(P.draimax);
-          if (qr_ <= Real(0.001)) ftnw = fmax_(ftnwmin / tnw, ftnw);
+          if (qr_ <= Real(0.001)) ftnw = fmax_(ftnwmin / tnw, ftnw);  // varmax: F90 4112
         }
         const Real a_11 = Real(P.ucor) * pow(fmax_(Real(0.), a_1), Real(1.75)) / pow(ftnw, Real(0.75));
         ftns = pow(ftns0, Real(0.75));

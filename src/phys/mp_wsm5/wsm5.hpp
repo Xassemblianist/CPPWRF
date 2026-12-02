@@ -177,7 +177,7 @@ CPPWRF_HD inline void wsm5_nislfv(const P& c, int km, const Real* den, const Rea
             wa[k] = c.pvtr * rslopeb * denfac[k];
           } else {
             const Real supcol = Real(273.15) - tk[k];
-            const Real n0sfac = c_max(c_min(Real(c.n0smax / c.n0s), libm::exp(Real(c.alpha) * supcol)), Real(1.));
+            const Real n0sfac = c_max(c_min(libm::exp(Real(c.alpha) * supcol), Real(c.n0smax / c.n0s)), Real(1.));  // varmax: F90 module_mp_wsm3:1015
             if (qr[k] <= Real(c.qcrmin)) {
               rslopeb = c.rslopesbmax;
             } else {
@@ -188,7 +188,7 @@ CPPWRF_HD inline void wsm5_nislfv(const P& c, int km, const Real* den, const Rea
           }
         } else {  // slope_snow
           const Real supcol = Real(273.15) - tk[k];
-          const Real n0sfac = c_max(c_min(Real(c.n0smax / c.n0s), libm::exp(Real(c.alpha) * supcol)), Real(1.));
+          const Real n0sfac = c_max(c_min(libm::exp(Real(c.alpha) * supcol), Real(c.n0smax / c.n0s)), Real(1.));  // varmax: F90 1327
           if (qr[k] <= Real(c.qcrmin)) {
             rslopeb = c.rslopesbmax;
           } else {
@@ -402,7 +402,7 @@ struct Wsm5Kernel {
       // melting of snow
       for (int k = kte - 1; k >= 0; --k) {
         const Real supcol = c.t0c - t[k];
-        n0sfac[k] = c_max(c_min(Real(c.n0smax / c.n0s), libm::exp(Real(c.alpha) * supcol)), Real(1.));
+        n0sfac[k] = c_max(c_min(Real(c.n0smax / c.n0s), libm::exp(Real(c.alpha) * supcol)), Real(1.));  // varmax: F90 623
         if (t[k] > c.t0c && qrs2[k] > Real(0.)) {
           const Real xlf = c.xlf0;
           const Real tk = t[k], tsq = tk * sqrt(tk);
@@ -524,7 +524,7 @@ struct Wsm5Kernel {
       const Real rdtcld = Real(1.) / dtcld;
       for (int k = 0; k < kte; ++k) {
         const Real supcol = c.t0c - t[k];
-        n0sfac[k] = c_max(c_min(libm::exp(Real(c.alpha) * supcol), Real(c.n0smax / c.n0s)), Real(1.));
+        n0sfac[k] = c_max(c_min(Real(c.n0smax / c.n0s), libm::exp(Real(c.alpha) * supcol)), Real(1.));  // varmax: F90 869
         const Real supsat = c_max(qv[k], c.qmin) - qs2[k];
         const Real satdt = supsat / dtcld;
         int ifsat = 0;
@@ -712,7 +712,7 @@ struct Wsm5Kernel {
                        const Real* t, int km) const {
     for (int k = 0; k < km; ++k) {
       const Real supcol = Real(273.15) - t[k];
-      const Real n0sfac = c_max(c_min(libm::exp(Real(c.alpha) * supcol), Real(c.n0smax / c.n0s)), Real(1.));
+      const Real n0sfac = c_max(c_min(Real(c.n0smax / c.n0s), libm::exp(Real(c.alpha) * supcol)), Real(1.));  // varmax: F90 1223
       if (q1[k] <= Real(c.qcrmin)) {
         rs1[k] = c.rslopermax;
         rb1[k] = c.rsloperbmax;

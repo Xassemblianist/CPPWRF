@@ -53,6 +53,17 @@ resumes across versions from WRF's wrfrst files.
   with the operand order the oracles decide (the shallow and deep passes of the shared parcel step each with their
   own). Finite non-tie values are unchanged. Unit test test_ntiedtke_minmax (cuadjtqn with NaN and signed-zero
   inputs, double and float, host and device).
+- MIN / MAX tie side, review of the two entries above: c_max_r4first / c_min_r4first follow the build's precision,
+  not the operands' type (a DOUBLE PRECISION operand of the real*4 WRF is a double in the FP32 build; unit test
+  test_minmax_r4first); NSSL and P3 are checked against the r8d8 oracles their references come from; tools/varmax.py
+  no longer matches a C++ call to an alike Fortran call by a loose name (qcw for qcw1), a kind suffix
+  (0.04_kind_phys), a shared loop index, an alike call without a MIN / MAX node, or a neighbour that does not bound it
+  on both sides; NSSL's calls are matched within the statement their `// <line>` tag names, and
+  `varmax: F90 [<file>:]<line>` pins the Fortran statement of a C++ path read by eye. About 90 calls take the
+  corrected operand (NSSL, YSU, MYNN surface layer, WSM5 / WSM3 / WDM5 / WDM6 / WSM6 n0sfac, Thompson tables, Noah-MP
+  and others; WDM's shared snow slope takes slope_snow's or slope_wdm6's operand by caller); values change only on a
+  signed-zero tie or a NaN. test_ntiedtke_minmax compares host and device bit for bit where the operands pass
+  through.
 
 ## 1.7.0 (2026-12-01)
 

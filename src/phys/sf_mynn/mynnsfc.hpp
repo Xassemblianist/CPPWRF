@@ -29,9 +29,9 @@ struct MynnSfcKernel {
     if (itimestep == 1) {  // .not. restart .or. .not. cycling: always at the first step
       if (ust(i, j) <= real(1e-4) || ust(i, j) > real(4.0)) {
         const real u_1 = u3d(i, j, 0), v_1 = v3d(i, j, 0);
-        ust(i, j) = c_max(real(0.001), real(0.04) * std::sqrt(u_1 * u_1 + v_1 * v_1));
+        ust(i, j) = c_max(real(0.04) * std::sqrt(u_1 * u_1 + v_1 * v_1), real(0.001));
       }
-      pblh(i, j) = c_max(ten, real(700.) * ust(i, j));
+      pblh(i, j) = c_max(real(700.) * ust(i, j), ten);
       qfx(i, j) = zero;
       hfx(i, j) = zero;
       mol(i, j) = zero;

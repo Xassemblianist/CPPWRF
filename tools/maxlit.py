@@ -191,13 +191,22 @@ SOURCES = {
 }
 
 
+# a numeric literal with its exponent and its kind / type suffix (1.5e-7_kind_phys, 2.0e0f): no identifiers in it
+NUMLIT = re.compile(r'(?<![\w.])(?:\d+\.?\d*|\.\d+)(?:[eEdDqQ][-+]?\d+)?(?:_[A-Za-z]\w*|[fFlL]\b)?')
+
+
+def kind_of(fn):
+    """'max' or 'min': the reduction a helper computes (sel_gt(a, b) = a > b ? a : b is a MAX)."""
+    return 'max' if 'max' in fn.lower() or fn in ('sel_gt', 'sel_ge') else 'min'
+
+
 def cxx_ids(arg):
-    ids = set(w.lower() for w in re.findall(r'[A-Za-z_]\w*', arg)) - NOISE
+    ids = set(w.lower() for w in re.findall(r'[A-Za-z_]\w*', NUMLIT.sub(' ', arg))) - NOISE
     return {i for i in ids if not re.match(r'^[a-z]$', i)}
 
 
 def match(fn, arg, calls, d=None):
-    kind = 'max' if 'max' in fn.lower() else 'min'
+    kind = kind_of(fn)
     ids = cxx_ids(arg)
     if not ids:
         return None

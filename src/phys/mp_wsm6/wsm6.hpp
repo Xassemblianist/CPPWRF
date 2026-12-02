@@ -276,7 +276,7 @@ struct Wsm6Params {
                                     Real rslope3[][3], Real vt[][3]) const {
         for (int k = 0; k < km; ++k) {
             Real supcol = t0c - t[k];
-            Real n0sfac = CPPWRF_STD_MAX(static_cast<Real>(1.0), CPPWRF_STD_MIN(libm::exp(alpha * supcol), n0smax / n0s));
+            Real n0sfac = CPPWRF_STD_MAX(static_cast<Real>(1.0), CPPWRF_STD_MIN(libm::exp(alpha * supcol), n0smax / n0s));  // varmax: F90 mp_wsm6:1559
 
             // Rain
             if (qr[k] <= qcrmin) {
@@ -626,7 +626,7 @@ struct Wsm6Params {
                     Real qr_k = qa[k] / den[k];
                     Real qr2_k = qa2[k] / den[k];
                     Real supcol = t0c - t[k];
-                    Real n0sfac = CPPWRF_STD_MAX(static_cast<Real>(1.0), CPPWRF_STD_MIN(libm::exp(alpha * supcol), n0smax / n0s));
+                    Real n0sfac = CPPWRF_STD_MAX(static_cast<Real>(1.0), CPPWRF_STD_MIN(n0smax / n0s, libm::exp(alpha * supcol)));  // varmax: F90 mp_wsm6:1682
                     Real rslope_s, rslopeb_s;
                     if (qr_k <= qcrmin) {
                         rslope_s = rslopesmax;
@@ -917,7 +917,7 @@ struct Wsm6Params {
 
             for (int k = nz - 1; k >= 0; --k) {
                 Real supcol = t0c - t[k];
-                Real n0sfac_val = CPPWRF_STD_MAX(static_cast<Real>(1.0), CPPWRF_STD_MIN(libm::exp(alpha * supcol), n0smax / n0s));
+                Real n0sfac_val = CPPWRF_STD_MAX(static_cast<Real>(1.0), CPPWRF_STD_MIN(libm::exp(alpha * supcol), n0smax / n0s));  // varmax: F90 mp_wsm6:667
                 if (t[k] > t0c) {
                     Real xlf = xlf0;
                     Real work2_val = venfac(p[k], t[k], den[k]);
@@ -1461,7 +1461,7 @@ struct Wsm6Params {
                                       Real rslope[3], Real rslopeb[3], Real rslope2[3], Real rslope3[3],
                                       Real vt[3]) const {
         Real supcol = t0c - t;
-        Real n0sfac = CPPWRF_STD_MAX(static_cast<Real>(1.0), CPPWRF_STD_MIN(libm::exp(alpha * supcol), n0smax / n0s));
+        Real n0sfac = CPPWRF_STD_MAX(static_cast<Real>(1.0), CPPWRF_STD_MIN(libm::exp(alpha * supcol), n0smax / n0s));  // varmax: F90 mp_wsm6:1559
 
         // Rain
         if (qr <= qcrmin) {
@@ -1593,7 +1593,7 @@ struct Wsm6Params {
         slope_level(qr, qs, qg, den, denfac, t, rslope, rslopeb, rslope2, rslope3, vt);
         {
             Real supcol = t0c - t;
-            Real n0sfac_val = CPPWRF_STD_MAX(static_cast<Real>(1.0), CPPWRF_STD_MIN(libm::exp(alpha * supcol), n0smax / n0s));
+            Real n0sfac_val = CPPWRF_STD_MAX(static_cast<Real>(1.0), CPPWRF_STD_MIN(libm::exp(alpha * supcol), n0smax / n0s));  // varmax: F90 mp_wsm6:667
             if (t > t0c) {
                 Real xlf = xlf0;
                 Real work2_val = venfac(p, t, den);
@@ -2593,7 +2593,7 @@ struct Wsm6EffRadKernel {
         }
         if (rqs > R1) {
             const Real supcol = t0c - t;
-            const Real n0sfac = CPPWRF_STD_MAX(Real(1.), CPPWRF_STD_MIN(libm::exp(alpha * supcol), n0smax / n0s));
+            const Real n0sfac = CPPWRF_STD_MAX(Real(1.), CPPWRF_STD_MIN(n0smax / n0s, libm::exp(alpha * supcol)));  // varmax: F90 mp_wsm6_effectRad:174
             const Real lamdas = std::sqrt(std::sqrt(pidn0s * n0sfac / rqs));
             rs = CPPWRF_STD_MAX(Real(25.E-6), CPPWRF_STD_MIN(re_qs_max, Real(0.5) * (Real(1.) / lamdas)));
         }

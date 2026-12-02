@@ -1028,7 +1028,7 @@ CPPWRF_HD inline void condensation_level(int k, int k_tropo, A_dz dz, A_zw zw, r
     const real eq1 = rrp * libm::exp(real(-0.5) * q1k * q1k);
     const real qll = c_max(cldfra_bl1[k] * q1k + eq1, zero);
     const real ql = alp * sgm[k] * qll;
-    const real liq_frac = c_min(one, c_max(zero, (t - real(240.0)) / real(29.0)));
+    const real liq_frac = c_min(c_max(zero, (t - real(240.0)) / real(29.0)), one);  // varmax: F90 3612
     qc_bl1[k] = liq_frac * ql;
     qi_bl1[k] = (one - liq_frac) * ql;
     const real q2p = xlvcp / exner[k];

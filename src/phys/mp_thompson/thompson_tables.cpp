@@ -746,7 +746,7 @@ void init_thompson_tables(ThompsonHostTables<Real>& tables, const std::string& w
                 }
                 size_t idx = view.idx_racg(i, j, n3, k, m);
                 tables.tcg_racg[idx] = double(t1);
-                tables.tmr_racg[idx] = double(std::min(z1, d(tables.r_r[m])));
+                tables.tmr_racg[idx] = double(std::min(d(tables.r_r[m]), z1));
                 tables.tcr_gacr[idx] = double(t2);
                 tables.tnr_racg[idx] = double(y1);
                 tables.tnr_gacr[idx] = double(y2);
@@ -867,7 +867,7 @@ void init_thompson_tables(ThompsonHostTables<Real>& tables, const std::string& w
                 }
                 size_t idx = view.idx_racs(i, j, k, m);
                 tables.tcs_racs1[idx] = double(t1);
-                tables.tmr_racs1[idx] = double(std::min(z1, d(tables.r_r[m])));
+                tables.tmr_racs1[idx] = double(std::min(d(tables.r_r[m]), z1));
                 tables.tcs_racs2[idx] = double(t3);
                 tables.tmr_racs2[idx] = double(z3);
                 tables.tcr_sacr1[idx] = double(t2);

@@ -240,7 +240,7 @@ CPPWRF_HD inline void SnowAlbedoClass(NoahmpType& noahmp) {
 
   if (water.flux.SnowfallGround > real(0.0)) {
     SnowAlbedoTmp = SnowAlbedoTmp +
-                    CPPWRF_STD_MIN(water.flux.SnowfallGround, water.param.SnowMassFullCoverOld / domain.MainTimeStep) *
+                    CPPWRF_STD_MIN(water.param.SnowMassFullCoverOld / domain.MainTimeStep, water.flux.SnowfallGround) *
                         (energy.param.SnowAlbFreshClass - SnowAlbedoTmp) /
                         (water.param.SnowMassFullCoverOld / domain.MainTimeStep);
   }

@@ -428,16 +428,23 @@ CPPWRF_HD inline T c_max(T a, T b) {
 }
 // MIN / MAX whose tie side differs between WRF's real*8 and real*4 builds (gfortran's register allocation puts the
 // operands of maxsd / minsd in another order; tools/varmax.py reads it from the final RTL of each build): b on a tie
-// (or a NaN) in FP64, a in FP32
+// (or a NaN) in the FP64 build, a in the FP32 build. The build decides, not the operands' type: a DOUBLE PRECISION
+// operand of the real*4 WRF (a double in the FP32 build) follows that build's object code too.
 template <class T>
 CPPWRF_HD inline T c_min_r4first(T a, T b) {
-  if constexpr (sizeof(T) == sizeof(float)) return c_min(b, a);
-  else return c_min(a, b);
+#if defined(CPPWRF_DOUBLE)
+  return c_min(a, b);
+#else
+  return c_min(b, a);
+#endif
 }
 template <class T>
 CPPWRF_HD inline T c_max_r4first(T a, T b) {
-  if constexpr (sizeof(T) == sizeof(float)) return c_max(b, a);
-  else return c_max(a, b);
+#if defined(CPPWRF_DOUBLE)
+  return c_max(a, b);
+#else
+  return c_max(b, a);
+#endif
 }
 
 // ---- WRF's vectorised libm ----

@@ -52,7 +52,9 @@ constant) holds at most sites, not at all (tests/tools/varmax_probe/probe_const_
       maps every C++ MIN / MAX with a literal operand to the oracle's call (kind, the constant's value, the variable
       operand's identifiers, ties broken by the statement's identifiers, the Fortran file and the source order) and
       compares the operand that wins a tie: 'ok', 'swap', 'mixed', 'ambiguous', 'nomatch', 'keep' (a line with
-      `varmax: keep (reason)`; `varmax: F90 <line>` on the line picks that Fortran line among identical candidates).
+      `varmax: keep (reason)`; `varmax: F90 [<file>:]<line>` on the call's line picks that Fortran statement, read
+      by eye, for the literal and the two-variable checks alike; in LINE_TAGGED files (NSSL) the statement's
+      `// <line>` tag limits the candidates to that statement).
       r4 applies to the FP32 build (not to FP64-only code), r8 / r8d8 to the FP64 build of
       each scheme. --fix rewrites the swaps: operand order, c_m*_r4first(a, b) where the r4 and r8 builds differ.
 """
@@ -1437,9 +1439,12 @@ SOURCES.update({
 TIE2 = maxlit.SECOND | maxlit.LIBM  # helpers that return the second operand on a tie (glibc fmax(x, y): y)
 
 
-# the schemes whose FP64 references come from WRF's -r8 -fdefault-double-8 build (tests/phys/*/run_test.sh
-# `wrf_need r8d8`, docs/PHYSICS_SUITE.md); the others from -r8. FP32: the real*4 build.
-R8D8_DIRS = {'phys/bl_mynn', 'phys/sf_mynn', 'phys/mp_thompson', 'phys/mp_radar', 'phys/cu_ntiedtke', 'phys/cu_gfl'}
+# the schemes whose FP64 references come from WRF's -r8 -fdefault-double-8 build (tests/phys/<dir>/run_test.sh
+# `wrf_need r8d8` / `run_kind r8d8`, docs/PHYSICS_SUITE.md; tests/tools/test_varmax.py keeps the two in step); the
+# others from -r8. FP32: the real*4 build. (diag_nwp's column test is r8d8 too: phys/driver/diag_nwp.hpp, whose r8
+# and r8d8 oracles agree, stays with phys/driver.)
+R8D8_DIRS = {'phys/bl_mynn', 'phys/sf_mynn', 'phys/mp_thompson', 'phys/mp_radar', 'phys/cu_ntiedtke', 'phys/cu_gfl',
+             'phys/mp_nssl', 'phys/mp_p3'}
 # c_max_r4first(a, b) / c_min_r4first: b on a tie in FP64, a in FP32 (sites whose WRF r8 and r4 builds differ)
 SPLIT = {'c_max_r4first', 'c_min_r4first'}
 
@@ -1491,18 +1496,61 @@ def fortran_pool(recs, d):
     return [r for r in recs if ok(r)]
 
 
-def match_site(fn, args, pool):
-    """The oracle call a C++ call ports: the same kind, the C++ operands' identifiers against the Fortran arguments'.
-    Returns (score, rec, i0, i1): the Fortran arguments the C++ operands port."""
-    kind = 'max' if 'max' in fn.lower() else 'min'
-    c0, c1 = ids_of(args[0]), ids_of(args[1])
+# C++ files whose statements end in `// <line>`: the line before the Fortran statement they port in the preprocessed
+# .f90 the oracles read (the translator's numbering); the call is looked for in that statement only (its first
+# LINE_TAG_SPAN lines: continuation lines)
+LINE_TAGGED = {'phys/mp_nssl/nssl_kernel.hpp'}
+LINE_TAG_SPAN = 12
+LINE_TAG = re.compile(r'//\s*(\d+)\s*$')
+
+
+def line_window(rel, src, st):
+    """The Fortran lines (lo, hi, file) the call at offset st ports, or None: `varmax: F90 [<file>:]<line>` on the
+    call's line names it (a C++ path that ports one of several alike Fortran statements, read by eye; <file>: the
+    Fortran file's name without its suffix, for a call that ports another scheme's file), the `// <line>` tag of a
+    LINE_TAGGED file's statement gives its statement."""
+    ls = src.rfind('\n', 0, st) + 1
+    le = src.find('\n', st)
+    pin = re.search(r'varmax: F90 (?:([\w.]+):)?(\d+)', src[ls:le if le >= 0 else len(src)])
+    if pin:
+        return int(pin.group(2)), int(pin.group(2)), pin.group(1)
+    if rel not in LINE_TAGGED:
+        return None
+    se = src.find(';', st)
+    le = src.find('\n', se if se >= 0 else st)
+    for l in reversed(src[ls:le if le >= 0 else len(src)].split('\n')):
+        m = LINE_TAG.search(l)
+        if m:
+            return int(m.group(1)), int(m.group(1)) + LINE_TAG_SPAN, None
+    return None
+
+
+def pin_pool(recs, win):
+    """The oracle calls of the Fortran file a pin names (None: no file named)."""
+    if not win or not win[2]:
+        return None
+    return [r for r in recs if os.path.splitext(os.path.basename(r['file']))[0] == win[2]]
+
+
+# pieces of numeric literals the oracle's identifier sets hold (0.5_kind_phys, 1.d0, 2.e6): no names
+LITJUNK = re.compile(r'^(?:_\w+|[ed]\d+)$')
+
+
+def match_site(fn, args, pool, tag=None):
+    """The oracle call a C++ call ports: the same kind, the C++ operands' identifiers against the Fortran arguments'
+    (tag: only the Fortran statement a LINE_TAGGED line names). Returns (score, rec, i0, i1, ambiguous, tied): the
+    Fortran arguments the C++ operands port."""
+    kind = maxlit.kind_of(fn)
+    c0, c1 = ids_of(args[0]) - IDX, ids_of(args[1]) - IDX  # loop indices name no operand
     if not c0 or not c1:
         return None
     best, cands = None, []
     for r in pool:
         if r['kind'] != kind or not r['args']:
             continue
-        ids = [set(i) for i in r['ids']]
+        if tag is not None and not tag[0] <= r['line'] <= tag[1]:
+            continue
+        ids = [set(t for t in i if not LITJUNK.match(t) and t not in IDX) for i in r['ids']]
         for i0 in range(len(ids)):
             for i1 in range(len(ids)):
                 if i0 == i1 or not ids[i0] or not ids[i1]:
@@ -1519,8 +1567,14 @@ def match_site(fn, args, pool):
         return None
     # the calls that match as well: when they disagree about the operand that wins a tie, the site is ambiguous
     tied = [c for c in cands if abs(c[0] - best[0]) < 1e-9]
-    tie = {(c[1]['winner'] == c[3], c[1]['mixed']) for c in tied}
+    tie = {var_side(c) for c in tied}
     return best + (len(tie) > 1, tied)
+
+
+def var_side(c):
+    """What a candidate (score, rec, i0, i1) decides: the operand that wins a tie, mixed, no node (no MIN / MAX left in
+    the object: its tie side is not known, so it never agrees with a call that has one)."""
+    return (c[1]['winner'] == c[3], c[1]['mixed'], bool(c[1].get('no_node')))
 
 
 def compare(root, recs, dirs=None, threshold=0.5, flavor=None):
@@ -1540,7 +1594,9 @@ def compare(root, recs, dirs=None, threshold=0.5, flavor=None):
         text = src[ls:le if le >= 0 else len(src)]
         keep = re.search(r'varmax: keep(?: \(([^)]*)\))?', text) or re.search(r'varmax: keep(?: \(([^)]*)\))?',
                                                                               src[src.rfind('\n', 0, ls - 1) + 1:ls])
-        m = match_site(fn, args, pools[d]) if pools[d] else None
+        win = line_window(rel, src, st)
+        pool = pin_pool(recs, win) or pools[d]
+        m = match_site(fn, args, pool, win) if pool else None
         want = None
         if m is None or m[0] < threshold:
             v, r = 'nomatch', (m[1] if m else None)
@@ -1563,23 +1619,35 @@ def compare(root, recs, dirs=None, threshold=0.5, flavor=None):
         out.append({'file': rel, 'line': line, 'fn': fn, 'args': args, 'verdict': v, 'start': st, 'ae': ae,
                     'end': end, 'score': round(m[0], 2) if m else 0, 'want': want, 'keep': bool(keep),
                     'rec': r if m and m[0] >= threshold else None, 'tied': m[5] if m and v == 'ambiguous' else [],
+                    'uniq': bool(m) and len({(c[1]['file'], c[1]['line']) for c in m[5]}) == 1,
                     'fortran': f"{r['file']}:{r['line']} {r['stmt'][:120]}" if r else '',
                     'wrf_nodes': r['nodes'] if r else None})
     var_order_resolve(out, flavor)
     return out
 
 
+def order_between(r, prev, nxt):
+    """Whether the Fortran call r lies between the nearest anchors (index, file, line) before and after a C++ call
+    that port the same Fortran file (both needed, in order)."""
+    lo = next((a[2] for a in reversed(prev) if a[1] == r['file']), None)
+    hi = next((a[2] for a in nxt if a[1] == r['file']), None)
+    return lo is not None and hi is not None and lo <= r['line'] <= hi
+
+
 def var_order_resolve(out, flavor):
     """Ambiguous calls (textually alike Fortran calls with different winners) between two matched calls of the same
     C++ file: the candidates whose Fortran line lies between the lines those neighbours port (the ports keep the source
-    order within a routine); resolved when the remaining candidates agree."""
+    order within a routine); resolved when the remaining candidates agree. The neighbours are calls matched to one
+    Fortran line (not one of several alike lines that happen to agree), and the call needs one on each side in the
+    same Fortran file, in order: a C++ routine placed before the routine it calls (slope_snow ahead of the kernel; its
+    Fortran is after) has none before it."""
     byfile = {}
     for x in out:
         byfile.setdefault(x['file'], []).append(x)
     for xs in byfile.values():
         xs.sort(key=lambda y: y['start'])
         anchors = [(i, y['rec']['file'], y['rec']['line']) for i, y in enumerate(xs)
-                   if y['verdict'] in ('ok', 'swap', 'mixed', 'keep') and y['rec']]
+                   if y['verdict'] in ('ok', 'swap', 'mixed', 'keep') and y['rec'] and y.get('uniq')]
         for i, x in enumerate(xs):
             if x['verdict'] != 'ambiguous':
                 continue
@@ -1587,14 +1655,9 @@ def var_order_resolve(out, flavor):
             nxt = [a for a in anchors if a[0] > i]
             keep = []
             for c in x['tied']:
-                r = c[1]
-                lo = next((a[2] for a in reversed(prev) if a[1] == r['file']), None)
-                hi = next((a[2] for a in nxt if a[1] == r['file']), None)
-                if lo is None and hi is None:
-                    continue
-                if (lo is None or r['line'] >= lo) and (hi is None or r['line'] <= hi):
+                if order_between(c[1], prev, nxt):
                     keep.append(c)
-            if not keep or len({(c[1]['winner'] == c[3], c[1]['mixed'], bool(c[1].get('no_node'))) for c in keep}) != 1:
+            if not keep or len({var_side(c) for c in keep}) != 1:
                 continue
             _, r, i0, i1 = keep[0][:4]
             x['rec'], x['how'] = r, 'order'
@@ -1682,7 +1745,7 @@ def var_fix(root, results):
             else:  # c_m*_r4first(a, b): b in FP64, a in FP32
                 if fn not in maxlit.SECOND | maxlit.FIRST or 'x86' in fn or fn.startswith(('fm', 'sel_')):
                     print(f'{rel}:{x["line"]}: {fn}: r8 and r4 differ; left for a hand fix'); continue
-                newfn = ('c_max_r4first' if 'max' in fn.lower() else 'c_min_r4first')
+                newfn = 'c_' + maxlit.kind_of(fn) + '_r4first'
                 sw = (w64 == 0)
             a0, a1 = (args[1], args[0]) if sw else (args[0], args[1])
             newbody = body[:i0] + a0 + body[i0 + len(args[0]):i1] + a1 + body[i1 + len(args[1]):]
@@ -1724,7 +1787,7 @@ def cxx_lit_tie(fn, li, flavor):
 IDX = {'ii', 'jj', 'kk', 'll', 'ke', 'kk1', 'kts', 'kte', 'its', 'ite', 'jts', 'jte', 'ims', 'ime', 'jms', 'jme', 'kms',
        'kme', 'ids', 'ide', 'jds', 'jde', 'kds', 'kde', 'iz', 'ix', 'jx', 'kx', 'ks', 'is', 'js', 'iv', 'kp', 'km', 'k1',
        'k2', 'i1', 'j1', 'nk', 'in', 'col', 'domain', 'grid', 'self', 'st', 'loc', 'g', 'w', 'a', 'v', 'p', 's', 'm',
-       'nz', 'kz', 'lev', 'idx', 'k0', 'kl', 'lp', 'lm', 'jj1', 'kz1'}
+       'nz', 'kz', 'lev', 'idx', 'k0', 'kl', 'lp', 'lm', 'jj1', 'kz1', 'mgs'}  # mgs: NSSL's gathered-point index
 
 
 def _toks(ids):
@@ -1745,40 +1808,47 @@ def _fuzzy(a, b):
     return False
 
 
-def tok_score(c, u):
+def tok_score(c, u, exact=False):
     """Identifier overlap of a C++ operand and the Fortran arguments, names matched loosely (exch1D / exch,
-    tkem_f / ztkem_f)."""
+    tkem_f / ztkem_f); exact: names matched as they are (qcw is not qcw1), the tie-break among loose matches."""
     c, u = _toks(c), _toks(u)
     if not c or not u:
         return 0.0
-    mc = sum(1 for x in c if any(_fuzzy(x, y) for y in u))
-    mu = sum(1 for y in u if any(_fuzzy(x, y) for x in c))
+    same = (lambda a, b: _norm(a) == _norm(b)) if exact else _fuzzy
+    mc = sum(1 for x in c if any(same(x, y) for y in u))
+    mu = sum(1 for y in u if any(same(x, y) for x in c))
     return (mc + mu) / (len(c) + len(u))
 
 
 def _arg_toks(arg):
     """Identifiers of a Fortran argument, and qrs(i,k,2) as qrs2 (the ports name the slices)."""
-    out = set(w.lower() for w in re.findall(r'[A-Za-z_]\w*', arg)) - FINTR
+    out = set(w.lower() for w in re.findall(r'[A-Za-z_]\w*', maxlit.NUMLIT.sub(' ', arg))) - FINTR
     for m in re.finditer(r'([A-Za-z_]\w*)\s*\([^()]*?,\s*(\d+)\s*\)', arg):
         out.add((m.group(1) + m.group(2)).lower())
     return out
 
 
-def const_match(fn, var, val, pool, affinity=None, ctx=None):
+def same_value(x, v):
+    """A Fortran constant and a C++ literal alike: relatively close (a real*4 constant against the C++ double
+    literal), so 0, 1e-15 and 1e-25 are three values."""
+    return abs(x - v) <= 1e-6 * max(abs(x), abs(v))
+
+
+def const_match(fn, var, val, pool, affinity=None, ctx=None, line_tag=None):
     """The oracle call a C++ literal call ports: the same kind, the variable operand's identifiers against the Fortran
     arguments the variable side holds, the literal's value against the Fortran constant (a PARAMETER: any value).
     Equal scores are broken by the statement's other identifiers (ctx against the Fortran statement), then by the
     Fortran file the C++ file's other calls port (affinity). Returns (score, rec, ambiguous, how, candidates) or None;
     how is 'ids' or 'value' (no identifier match: every call of the kind and the constant's value in the scheme's
     Fortran agrees)."""
-    kind = 'max' if 'max' in fn.lower() else 'min'
+    kind = maxlit.kind_of(fn)
     c = ids_of(var)
     cands, byval = [], []
     for r in pool:
         if r['kind'] != kind or not r['args'] or not r['vset'] or re.match(r'^\s*(write|print)\b', r['stmt'], re.I):
             continue
         cv = [x for x in r.get('cval', []) if x is not None]
-        if cv and val is not None and not any(abs(x - val) <= 1e-12 * max(1.0, abs(val)) for x in cv):
+        if cv and val is not None and not any(same_value(x, val) for x in cv):
             continue
         if cv:
             byval.append(r)
@@ -1788,23 +1858,34 @@ def const_match(fn, var, val, pool, affinity=None, ctx=None):
         sc = tok_score(c, u)
         if sc == 0:
             continue
-        cands.append((sc - (0.0 if cv else 0.05), r))
+        cands.append((sc - (0.0 if cv else 0.05), r, tok_score(c, u, True)))
     if not cands:
+        if line_tag is not None:
+            byval = [r for r in byval if line_tag[0] <= r['line'] <= line_tag[1]]
         if byval and val is not None and val not in (0.0, 1.0) and len({(r['cw'], r['mixed']) for r in byval}) == 1:
             return 0.5, byval[0], False, 'value', [byval[0]]
         return None
+    if line_tag is not None:  # the Fortran statement the C++ line names (a port that tags its lines)
+        cands = [x for x in cands if line_tag[0] <= x[1]['line'] <= line_tag[1]]
+        if not cands:
+            return None
     top = max(x[0] for x in cands)
     best = [x for x in cands if abs(x[0] - top) < 1e-9]
+    ex = max(x[2] for x in best)  # loose matches alike: the exact names decide (qcw against qcw1)
+    best = [x for x in best if abs(x[2] - ex) < 1e-9]
     if ctx and len({(x[1]['cw'], x[1]['mixed']) for x in best}) > 1:
-        cs = [(tok_score(ctx, _arg_toks(x[1]['stmt'])), x) for x in best]
+        cs = [((tok_score(ctx, _arg_toks(x[1]['stmt'])), tok_score(ctx, _arg_toks(x[1]['stmt']), True)), x)
+              for x in best]
         ct = max(y[0] for y in cs)
-        best = [x for y, x in cs if abs(y - ct) < 1e-9]
+        best = [x for y, x in cs if y == ct]
     if affinity and len({(x[1]['cw'], x[1]['mixed']) for x in best}) > 1:
         aff = max(affinity.get(x[1]['file'], 0) for x in best)
         if aff > 0:
             best = [x for x in best if affinity.get(x[1]['file'], 0) == aff]
+    if line_tag is not None:
+        best.sort(key=lambda x: x[1]['line'])
     tie = {(x[1]['cw'], x[1]['mixed']) for x in best}
-    return top, best[0][1], len(tie) > 1, 'ids', [x[1] for x in best]
+    return top, best[0][1], len(tie) > 1, 'line' if line_tag is not None else 'ids', [x[1] for x in best]
 
 
 # FP64-only code (the FP32 build refuses it: no real*4 reference): the real*4 oracle does not apply
@@ -1845,13 +1926,10 @@ def const_compare(root, recs, dirs=None, threshold=0.5, flavor=None, affinity=No
         ss = max(src.rfind(';', 0, st), src.rfind('{', 0, st), src.rfind('}', 0, st)) + 1
         se = src.find(';', end)
         ctx = maxlit.cxx_ids(src[ss:se if se >= 0 else len(src)]) - FINTR
-        m = const_match(fn, args[1 - li], val, pools[d], affinity.get(rel) if affinity else None, ctx) \
-            if pools[d] else None
-        pin = re.search(r'varmax: F90 (\d+)', text)  # the Fortran line among identical candidates (a shared C++ path)
-        if pin and m:
-            pr = [r for r in m[4] if r['line'] == int(pin.group(1))]
-            if pr:
-                m = (m[0], pr[0], False, 'pin', pr)
+        win = line_window(rel, src, st)
+        pool = pin_pool(crecs, win) or pools[d]
+        m = const_match(fn, args[1 - li], val, pool, affinity.get(rel) if affinity else None, ctx, win) \
+            if pool else None
         want = None
         if m is None or m[0] < threshold:
             v, r = 'nomatch', (m[1] if m else None)
@@ -1879,14 +1957,15 @@ def const_compare(root, recs, dirs=None, threshold=0.5, flavor=None, affinity=No
 def order_resolve(out, flavor):
     """Ambiguous calls between two matched calls of the same C++ file: the candidates whose Fortran line lies between
     the lines those neighbours port (the ports keep the source order within a routine); resolved when the remaining
-    candidates agree ('order')."""
+    candidates agree ('order'). Neighbours and bounds as in var_order_resolve."""
     byfile = {}
     for x in out:
         byfile.setdefault(x['file'], []).append(x)
     for xs in byfile.values():
         xs.sort(key=lambda y: y['start'])
         anchors = [(i, y['rec']['file'], y['rec']['line']) for i, y in enumerate(xs)
-                   if y['verdict'] in ('ok', 'swap', 'mixed') and y['how'] == 'ids' and y['rec']]
+                   if y['verdict'] in ('ok', 'swap', 'mixed') and y['how'] in ('ids', 'line', 'pin') and y['rec']
+                   and len({(r['file'], r['line']) for r in y['cands']}) == 1]
         for i, x in enumerate(xs):
             if x['verdict'] != 'ambiguous':
                 continue
@@ -1894,11 +1973,7 @@ def order_resolve(out, flavor):
             nxt = [a for a in anchors if a[0] > i]
             keep = []
             for r in x['cands']:
-                lo = next((a[2] for a in reversed(prev) if a[1] == r['file']), None)
-                hi = next((a[2] for a in nxt if a[1] == r['file']), None)
-                if lo is None and hi is None:
-                    continue
-                if (lo is None or r['line'] >= lo) and (hi is None or r['line'] <= hi):
+                if order_between(r, prev, nxt):
                     keep.append(r)
             if not keep or len({(r['cw'], r['mixed']) for r in keep}) != 1:
                 continue
@@ -1954,7 +2029,7 @@ def const_fix(root, results):
             else:  # c_m*_r4first(a, b): b in FP64, a in FP32
                 if fn in LIBM_LIKE or fn not in maxlit.SECOND | maxlit.FIRST or 'x86' in fn or fn.startswith('fm'):
                     print(f'{rel}:{x["line"]}: {fn}: r8 and r4 differ; left for a hand fix'); continue
-                newfn = ('c_max_r4first' if 'max' in fn.lower() else 'c_min_r4first')
+                newfn = 'c_' + maxlit.kind_of(fn) + '_r4first'
                 sw = (w64 == 0)
             a0, a1 = (args[1], args[0]) if sw else (args[0], args[1])
             newbody = body[:i0] + a0 + body[i0 + len(args[0]):i1] + a1 + body[i1 + len(args[1]):]

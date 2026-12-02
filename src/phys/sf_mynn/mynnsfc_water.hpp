@@ -33,7 +33,7 @@ CPPWRF_HD inline void coare30_znt(real& z_0, real ustar, real wsp10, real visc, 
 
 CPPWRF_HD inline void davis_etal_2008(real& z_0, real ustar) {
   constexpr real ozo = real(1.59e-5);
-  const real zw = c_min(libm::pow(ustar / real(1.06), real(0.3)), one);
+  const real zw = c_min(one, libm::pow(ustar / real(1.06), real(0.3)));
   const real zn1 = real(0.011) * ustar * ustar * g_inv + ozo;
   const real zn2 = ten * libm::exp(-(real(9.5) * libm::pow(ustar, -p333))) +
                    real(0.11) * real(1.5e-5) / c_max(real(0.01), ustar);
@@ -73,7 +73,7 @@ CPPWRF_HD inline void fairall_etal_2003(real& zt, real& zq, real ren) {
 }
 
 CPPWRF_HD inline void fairall_etal_2014(real& zt, real& zq, real ren) {
-  zt = c_min(real(1.6e-4), real(5.8e-5) / libm::pow(ren, real(0.72)));
+  zt = c_min(real(5.8e-5) / libm::pow(ren, real(0.72)), real(1.6e-4));
   zq = zt;
   zt = c_min(zt, real(1.0e-4));
   zt = c_max(zt, real(2.0e-9));
@@ -116,7 +116,7 @@ CPPWRF_HD inline void mynnsfc_water(const SfcIn& in, real lakemask, SfcPoint& o,
   o.wstar = vconvc * libm::pow(grav / tsk * in.pblh * fluxc, p333);
   const real vsgd = c_min(p5, p25 * libm::pow(c_max(in.dx / real(5000.) - one, zero), p333));
   o.wspd = std::sqrt(o.wspd * o.wspd + o.wstar * o.wstar + vsgd * vsgd);
-  o.wspd = c_max(o.wspd, wmin);
+  o.wspd = c_max(o.wspd, wmin);  // varmax: F90 module_sf_mynnsfc_water:365
   o.rb = govrth * za * dthvdz / (o.wspd * o.wspd);
   o.rb = c_max(o.rb, real(-2.0));
   o.rb = c_min(o.rb, two);

@@ -812,7 +812,7 @@ CPPWRF_HD inline void SnowpackCompaction(NoahmpType& noahmp) {
       CompactionSnowTot(LoopInd) = CPPWRF_STD_MAX(real(-0.5), CompactionSnowTot(LoopInd));
 
       ThicknessSnowSoilLayer(LoopInd) = ThicknessSnowSoilLayer(LoopInd) * (real(1.0) + CompactionSnowTot(LoopInd));
-      ThicknessSnowSoilLayer(LoopInd) = CPPWRF_STD_MAX(SnowIce(LoopInd) / ConstDensityIce + SnowLiqWater(LoopInd) / ConstDensityWater,
+      ThicknessSnowSoilLayer(LoopInd) = CPPWRF_STD_MAX(SnowIce(LoopInd) / ConstDensityIce + SnowLiqWater(LoopInd) / ConstDensityWater,  // varmax: F90 SnowpackCompactionMod:108
                                                  ThicknessSnowSoilLayer(LoopInd));
 
       ThicknessSnowSoilLayer(LoopInd) = CPPWRF_STD_MIN(CPPWRF_STD_MAX((SnowIce(LoopInd) + SnowLiqWater(LoopInd)) / real(500.0),
@@ -919,7 +919,7 @@ CPPWRF_HD inline void SnowpackCompactionAR24(NoahmpType& noahmp) {
       CompactionSnowTot(LoopInd) = CPPWRF_STD_MAX(real(-0.5), CompactionSnowTot(LoopInd));
 
       ThicknessSnowSoilLayer(LoopInd) = ThicknessSnowSoilLayer(LoopInd) * (real(1.0) + CompactionSnowTot(LoopInd));
-      ThicknessSnowSoilLayer(LoopInd) = CPPWRF_STD_MAX(SnowIce(LoopInd) / ConstDensityIce + SnowLiqWater(LoopInd) / ConstDensityWater,
+      ThicknessSnowSoilLayer(LoopInd) = CPPWRF_STD_MAX(SnowIce(LoopInd) / ConstDensityIce + SnowLiqWater(LoopInd) / ConstDensityWater,  // varmax: F90 SnowpackCompactionAR24Mod:132
                                                  ThicknessSnowSoilLayer(LoopInd));
 
       ThicknessSnowSoilLayer(LoopInd) = CPPWRF_STD_MIN(CPPWRF_STD_MAX((SnowIce(LoopInd) + SnowLiqWater(LoopInd)) / real(500.0),
@@ -1431,7 +1431,7 @@ CPPWRF_HD inline void SoilDiffusivityConductivityOpt2(NoahmpType& noahmp,
   const auto& SoilWatConductivitySat = noahmp.water.param.SoilWatConductivitySat;
 
   real SoilPreFac1 = real(0.05) / SoilMoistureSat(IndLayer);
-  real SoilPreFac2 = CPPWRF_STD_MAX(real(0.01), SoilMoisture / SoilMoistureSat(IndLayer));
+  real SoilPreFac2 = c_max_r4first(SoilMoisture / SoilMoistureSat(IndLayer), real(0.01));
   SoilPreFac1      = CPPWRF_STD_MIN(SoilPreFac2, SoilPreFac1);
 
   real SoilExpTmp = SoilExpCoeffB(IndLayer) + real(2.0);

@@ -190,7 +190,7 @@ struct Wdm5Kernel {
         const wdm6::WdmSlope<Real> s = wdm5_slope(c, qrs1[k], qrs2[k], ncr3[k], dn[k], denfac[k], t[k]);
         rsl31[k] = s.r3[0];
         const Real supcol = c.t0c - t[k];
-        const Real n0sfac = c_max(c_min(Real(c.n0smax / c.n0s), libm::exp(Real(c.alpha) * supcol)), Real(1.));
+        const Real n0sfac = c_max(c_min(Real(c.n0smax / c.n0s), libm::exp(Real(c.alpha) * supcol)), Real(1.));  // varmax: F90 740
         if (t[k] > c.t0c && qrs2[k] > Real(0.)) {
           const Real xlf = c.xlf0;
           const Real visc = wdm6::wdm_viscos(t[k], dn[k]);
@@ -408,7 +408,7 @@ struct Wdm5Kernel {
         // ---- cold rain processes (the revised ice microphysics of HDC) ----
         {
           const Real supcol = c.t0c - t[k];
-          const Real n0sfac = c_max(c_min(libm::exp(Real(c.alpha) * supcol), Real(c.n0smax / c.n0s)), Real(1.));
+          const Real n0sfac = c_max(c_min(Real(c.n0smax / c.n0s), libm::exp(Real(c.alpha) * supcol)), Real(1.));  // varmax: F90 1111
           const Real supsat = c_max(qv[k], c.qmin) - qs2[k];
           const Real satdt = supsat / dtcld;
           int ifsat = 0;

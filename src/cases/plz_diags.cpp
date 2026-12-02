@@ -67,7 +67,7 @@ void pld(const PlzInput& in, const PlzOptions& o, std::map<std::string, std::vec
             const real zu = real(0.5) * (G.m(in.zp, i, ke, j) + G.m(in.zb, i, ke, j) + G.m(in.zp, i, ke + 1, j) +
                                          G.m(in.zb, i, ke + 1, j)) / g;
             const real tu = (G.m(in.t, i, ke, j) + t0) * pow(pd / p1000mb, rcp);
-            const real qu = std::max(G.m(in.qv, i, ke, j), real(0.));
+            const real qu = std::max(G.m(in.qv, i, ke, j), real(0.));  // varmax: F90 134
             const real tvu = tu * (real(1.) + real(0.608) * qu);
             real gammas;
             if (zu > K::zshul) {
@@ -89,7 +89,7 @@ void pld(const PlzInput& in, const PlzOptions& o, std::map<std::string, std::vec
             v_pl[at] = real(0.5) * (G.v(i, ke, j) + G.v(i, ke, j + 1));
             real es = s4 * exp(s5 * (real(1.0) / real(273.0) - real(1.0) / tu));
             real qs = eps * es / (pd - es);
-            rh_pl[at] = std::max(G.m(in.qv, i, ke, j), real(0.)) / qs * real(100.);
+            rh_pl[at] = std::max(G.m(in.qv, i, ke, j), real(0.)) / qs * real(100.);  // varmax: F90 134 (175 stores 134's MAX)
             es = s4 * exp(s5 * (real(1.0) / real(273.0) - real(1.0) / t_pl[at]));
             qs = eps * es / (pm - es);
             q_pl[at] = rh_pl[at] * qs / real(100.);

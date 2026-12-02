@@ -251,7 +251,7 @@ CPPWRF_HD void YSUKernel::compute_lean(int i, int j) const {
   if (sfcflg) {
     phim = libm::pow(real(1.0) - aphi16 * hol1, real(-1.0 / 4.0));
     phih = libm::pow(real(1.0) - aphi16 * hol1, real(-1.0 / 2.0));
-    real bfx0 = c_max(real(0.0), sflux);
+    real bfx0 = c_max(real(0.0), sflux);  // varmax: F90 663
     wstar3 = govrth * bfx0 * hpbl_l;
     wstar_l = libm::pow(wstar3, h1);
   } else {
@@ -389,7 +389,7 @@ CPPWRF_HD void YSUKernel::compute_lean(int i, int j) const {
     real wm3 = wstar3 + real(5.0) * ust3;
     wm2 = libm::pow(wm3, h2);
     bfxpbl = real(-0.15) * thvx[0] / g * wm3 / hpbl_l;
-    dthvx = c_max_r4first(thvx[k + 1] - thvx[k], tmin);
+    dthvx = c_max_r4first(thvx[k + 1] - thvx[k], tmin);  // varmax: F90 837
     we = c_max(bfxpbl / dthvx, -sqrt(wm2));
 
     if ((qcxl(k) + qixl(k)) > real(0.01e-3) && ysu_topdown_pblmix) {
@@ -420,7 +420,7 @@ CPPWRF_HD void YSUKernel::compute_lean(int i, int j) const {
         wm3 = (govrth * bfx0 * hpbl_l) + real(5.0) * ust3;
         wm2 = libm::pow(wm3, h2);
         bfxpbl = real(-0.15) * thvx[0] / g * wm3 / hpbl_l;
-        dthvx = c_max_r4first(thvx[k + 1] - thvx[k], tmin);
+        dthvx = c_max_r4first(thvx[k + 1] - thvx[k], tmin);  // varmax: F90 837
         we = c_max(bfxpbl / dthvx, -sqrt(wm2));
 
         // compute()'s rhox2[k]
@@ -571,7 +571,7 @@ CPPWRF_HD void YSUKernel::compute_lean(int i, int j) const {
       xkzm[k] = xkzm[k] + xkzminm;
       xkzh[k] = xkzh[k] + xkzminh;
       xkzm[k] = c_min(xkzm[k], xkzmax);
-      xkzh[k] = c_min(xkzmax, xkzh[k]);
+      xkzh[k] = c_min(xkzh[k], xkzmax);  // varmax: F90 1024
     }
   }
 
@@ -608,7 +608,7 @@ CPPWRF_HD void YSUKernel::compute_lean(int i, int j) const {
           real x = -we * dza_kpbl * libm::exp(-ef);
           x = sqrt(x * xkzhl);
           x = c_max(x, xkzminh);
-          xkzh[k] = c_min(xkzmax, x);
+          xkzh[k] = c_min(x, xkzmax);  // varmax: F90 1062
         }
         f1[k + 1] = thx[k + 1] - real(300.0);
       } else {

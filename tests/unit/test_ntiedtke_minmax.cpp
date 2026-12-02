@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // New Tiedtke's MIN / MAX on a NaN and on a signed zero as WRF's gfortran object code (tools/data/varmaxc_*.json.gz:
 // the operand maxsd / minsd returns, site by site), not glibc's NaN-ignoring fmin / fmax: cuadjtqn (cu_ntiedtke.F90
-// 3330-3395) on one level, in double and float, on the host and (GPU builds) on the device, bit for bit.
+// 3330-3395) on one level, in double and float, on the host and (GPU builds) on the device (the operands passed
+// through bit for bit against the host).
 //   kcall 1, psp NaN, pq 0.9: zqsat = min(0.5, zqsat) returns the NaN zqsat (F90 3334: the variable is minsd's source),
 //     the condensation test fails and pt, pq stay as they were (glibc's fmin gave 0.5, zcond > 0 and an adjustment).
 //   kcall 2 and 0, psp NaN: zqsat = min(0.5, zqsat) returns 0.5 there (F90 3364, 3372, 3385, 3392): pt, pq finite.
@@ -87,7 +88,9 @@ int run(const char* type) {
   cppwrf::copy_to_host(dev, dout, sizeof dev);
   cppwrf::dev_free(dout);
   fails += check("device", type, dev);
-  for (int i = 0; i < 2 * kCases; ++i)
+  // device against host bit for bit where the results are operands passed through (cases 0 and 3); cases 1 and 2
+  // compute (libm exp, a * b + c that a fast build contracts into an FMA): finite on both, checked above
+  for (int i : {0, 1, 6, 7})
     if (!same_bits(dev[i], host[i])) {
       std::printf("device %s value %d differs from the host: %.17g vs %.17g\n", type, i, double(dev[i]),
                   double(host[i]));

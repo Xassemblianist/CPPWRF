@@ -55,7 +55,7 @@ Interval calc_dt(real max_cfl, real max_increase_factor, const Interval& last_dt
 
 void AdaptTimeStep::start_em(long itimestep, double dx, double dy, real max_msftx, real max_msfty, bool restart) {
   if (last_step_updated != itimestep) {
-    const real dmin = std::min(real(dx), real(dy));
+    const real dmin = std::min(real(dy), real(dx));
     if (o_.starting_time_step == -1) o_.starting_time_step = int(nint(real(4) * dmin / real(1000)));
     if (o_.max_time_step == -1) o_.max_time_step = int(nint(real(8) * dmin / real(1000)));
     if (o_.min_time_step == -1) o_.min_time_step = int(nint(real(3) * dmin / real(1000)));

@@ -72,7 +72,7 @@ CPPWRF_HD inline void mynnsfc_ice(const SfcIn& in, SfcPoint& o, const PsiTables&
   o.wstar = vconvc * libm::pow(grav / tsk * c_min(real(1.5) * in.pblh, real(4000.)) * fluxc, p333);
   const real vsgd = c_min(real(0.32) * libm::pow(c_max(in.dx / real(5000.) - one, zero), p333), p5);
   o.wspd = std::sqrt(o.wspd * o.wspd + o.wstar * o.wstar + vsgd * vsgd);
-  o.wspd = c_max(o.wspd, wmin);
+  o.wspd = c_max(wmin, o.wspd);  // varmax: F90 module_sf_mynnsfc_ice:375
   o.rb = govrth * za * dthvdz / (o.wspd * o.wspd);
   o.rb = c_max(o.rb, real(-2.0));
   o.rb = c_min(o.rb, two);
