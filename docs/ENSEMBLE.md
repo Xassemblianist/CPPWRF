@@ -14,7 +14,7 @@ members = 3
 member1 =                                    ; empty: the configuration as it is
 member2 = phys.mp_physics=6 | moist.species=qv,qc,qr,qi,qs,qg
 member3 = real.dir=/data/run_perturbed_b | output.out_interval=30
-mode = threads                               ; threads (default) | sequential
+mode = threads                               ; threads (default) | sequential | batched (section 7)
 ```
 
 - `memberI` lists `section.key=value` overrides separated by `|` (`#` and `;` start comments in the file). They
@@ -37,7 +37,8 @@ mode = threads                               ; threads (default) | sequential
   (to repeat one member, or to check it).
 - `mode = threads`: every member on its own host thread, with its own CUDA stream, CUDA graphs and fields on the
   current GPU, and `OMP_NUM_THREADS / N` OpenMP threads (CPU builds). `mode = sequential`: one member after the other
-  in the main thread.
+  in the main thread. `mode = batched` (CUDA FP64 and CUDA FP32 identity builds): the members step together and each
+  kernel is launched once for all of them (section 7).
 - Exit status: the largest member status (3: a member stopped on non-finite values; the others run on). An error
   in a member (a WRF fatal stop, a configuration error, a CUDA error) stops every member at its next step and is
   reported as the error of the run; the log names the member that failed first.
@@ -223,3 +224,55 @@ ensemble of the two 11.5 s against 8.5 + 8.1 s in sequence (each member with hal
 - A G4 measurement: P4 and D0 FP32 / FP64 with N = 1, 2, 4, 8 members against N sequential runs (throughput,
   peak memory), and the same under MPS with N processes, to place (2) against the 5x / 3x bound.
 - (3) for many small members, if the G4 numbers show the launch count as the limit.
+
+## 7. Batched mode (`mode = batched`, first milestone)
+
+`mode = batched` is option (3) of section 3 in a form that keeps every kernel as it is. The members run as in
+`mode = threads` (one host thread each, their host work one member at a time), but:
+
+- All members launch on one CUDA stream and step without CUDA graphs.
+- Inside a time step a member hands each `parallel_for` / `column_for` launch to a rendezvous
+  (src/core/ensemble_batch.hpp) and waits. When every member inside the step has handed one, the last to arrive
+  launches them as one kernel (`k3d_batch` / `k2d_batch`, src/core/backend.hpp): blocks with `blockIdx.z / nk = m`
+  run member m's own functor (a copy in device memory with member m's own field pointers), over the range and with
+  the thread mapping of the single launch. Then all members go on. A member's other device work (copies,
+  reductions, the RRTMG batch kernels, `LaunchBatch` / `parallel_fused`) goes to the shared stream directly, in the
+  member's order.
+- Nothing is reduced or shared across members. Each member keeps its own fields, column work buffer and fatal slot.
+  The batched kernel stores the member's slot in the block's shared memory, and `raise_fatal` reads it there when
+  the launch's dynamic shared memory size has the batch value (1028 bytes, above every slot). A member's functor
+  computes the same operations on the same values as in its own launch. The builds that allow the mode compile every
+  operation rounded on its own (`--fmad=false`), so the code around a functor cannot change a value. The fast CUDA
+  FP32 build, HIP and the CPU builds refuse the mode.
+- The steps start together: a member waits at the start of a step for every member that has not ended. If the
+  members' launches differ within a step (a scheme one member calls and another does not), the different launches
+  run as separate kernels in the same round, each member's launches staying in its own order, and the members meet
+  again at the next step. A member that waits longer than 2 s launches what has been handed so far: a safety net
+  against a member blocked elsewhere. Results never depend on how the launches were grouped. The run's log counts
+  the kernels, the member launches in them, the rounds that split and the timeouts
+  (`cppwrf: ensemble batched: ...`).
+
+What milestone 1 covers, and refuses at start-up with a message:
+
+- One grid, one physics configuration, one fixed time step. A member's overrides may set only its inputs
+  (`real.dir`, `real.wrfinput`, `real.wrfbdy`, `real.wrflowinp`, `real.wrffdda`, `case.*`), its output (`output.*`)
+  and the dynamics coefficients `dyn.khdif`, `kvdif`, `dampcoef`, `zdamp`, `epssm`, `smdiv`, `emdiv`, `c_s`, `c_k`,
+  `diff_6th_factor`. Any other key that differs between members is refused (use `mode = threads`). After the members'
+  models are built, their grids, time steps, step counts and acoustic step counts must agree.
+- Refused: the adaptive time step (`time.adaptive`), `CPPWRF_KTIME`, and, as in every mode, nests, tiles and MPI
+  ranks. CPPWRF has no stochastic perturbation schemes, so there is no random number state to keep per member.
+- The layout is a table of functors. Each member keeps its own
+  allocations, and the kernel reads member m's functor (its field pointers) from a device copy. The member-outer
+  `[m][k][j][i]` layout (one allocation per field for all members, shared read-only state) is a later step. It would
+  save the per-member copies of the base state and tables, and the functor copy per launch.
+
+Proof: ctest `test_ensemble_batch`. It checks the rendezvous (lockstep, differing launches, members that leave, a
+late member, launch errors) in every build. In CUDA FP64 / FP32 identity builds, 4 member threads launch 3-D and column
+kernels (with column work arrays) over their own arrays, and every array is byte-identical to the single launches. A
+fatal stop raised by one member reaches that member only. ctest `ensemble` (CUDA FP64 / FP32 identity builds)
+compares squall2d as a batched ensemble of 3 members (other initial bubbles) with the single runs, with and without
+the writer thread. It also checks the refusals: other physics, another grid, the adaptive step. CPU builds refuse
+the mode. Suite cases `real_p4_r8_fp64_cuda_1h_ens4`, `real_d0_r8_fp64_cuda_1h_ens4` and
+`real_p4_fp32_cuda_id_1h_ens4` (tests/verify/cases/86_ensemble.py) run P4 / D0 for 1 h as 4 batched members: the
+case as it is, and three members from its wrfinput with perturbed temperatures. Every file of every member must be
+byte-identical to that member's single run, and member 1 must match WRF at tolerance 0.

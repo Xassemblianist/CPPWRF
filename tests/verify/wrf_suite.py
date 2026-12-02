@@ -1100,6 +1100,85 @@ def restart_chain(b, cfg, sets, refs, t, mid, iv, out, native_only=False, wrf=No
     return bad, what
 
 
+def ensemble_at(sets):
+    """An ensemble case (suite.ensemble=MODE,B in its --set list: ensemble_case): (mode, members), or None."""
+    v = next((x.split("=", 1)[1] for x in sets if x.startswith("suite.ensemble=")), None)
+    if v is None:
+        return None
+    mode, b = v.split(",")
+    return mode, int(b)
+
+
+def perturbed_real_dir(src, dst, seed):
+    """dst: the real-data directory src with every entry linked but wrfinput_d01, a copy whose T (perturbation
+    potential temperature) has a deterministic perturbation of at most 0.1 K added (seed: the member); the other
+    inputs (wrfbdy, namelist.input, ...) are src's. An ensemble member of other initial conditions on the same grid."""
+    import netCDF4
+    import numpy as np
+    shutil.rmtree(dst, ignore_errors=True)
+    os.makedirs(dst)
+    for f in os.listdir(src):
+        if f != "wrfinput_d01":
+            os.symlink(os.path.join(src, f), os.path.join(dst, f))
+    shutil.copyfile(os.path.join(src, "wrfinput_d01"), os.path.join(dst, "wrfinput_d01"))
+    with netCDF4.Dataset(os.path.join(dst, "wrfinput_d01"), "a") as ds:
+        v = ds.variables["T"]
+        v.set_auto_maskandscale(False)
+        a = np.asarray(v[:])
+        idx = np.arange(a.size, dtype=np.float64).reshape(a.shape)
+        v[:] = (a.astype(np.float64) + 0.1 * np.sin(0.7 * idx + 1.3 * seed)).astype(a.dtype)
+
+
+def ensemble_case(b, cfg, sets, refs, t, mode, nmem, out, exact):
+    """An ensemble of nmem members in one process (ensemble.mode = mode; batched: one kernel per launch for all
+    members) against the nmem single runs, file by file and byte for byte (diag.csv without its wall-time column,
+    run.json without its output directories: tests/verify/ensemble_test.same_file): member 1 is the case as it is,
+    member k > 1 the case from a copy of its real.dir with perturbed initial temperatures (perturbed_real_dir).
+    Member 1 is also compared with the case's WRF reference (exact_case at tolerance 0, else by relative L2 as
+    the case's own). Returns (bad, what)."""
+    from ensemble_test import files_of, same_file
+    rd = next((x.split("=", 1)[1] for x in sets if x.startswith("real.dir=")), None)
+    if rd is None:
+        return ["suite.ensemble needs real.dir in the case's --set list"], ""
+    shutil.rmtree(out, ignore_errors=True)
+    os.makedirs(out)
+    members = [[]]
+    for k in range(2, nmem + 1):
+        d = os.path.join(out, "inputs", f"member{k}")
+        perturbed_real_dir(rd, d, k)
+        members.append([f"real.dir={d}"])
+    ens = os.path.join(out, "ens")
+    es = [f"ensemble.members={nmem}", f"ensemble.mode={mode}"] + [
+        f"ensemble.member{k}={' | '.join(m)}" for k, m in enumerate(members, 1) if m]
+    rc, log = run(b, cfg, sets + es, ens)
+    if rc != 0:
+        return [f"ensemble run failed: {log[-300:]}"], ""
+    stat = next((ln for ln in log.splitlines() if ln.startswith("cppwrf: ensemble batched:")), "")
+    bad, nfiles = [], 0
+    for k, m in enumerate(members, 1):
+        single = os.path.join(out, f"single{k}")
+        rc, slog = run(b, cfg, sets + m, single)
+        if rc != 0:
+            bad.append(f"single run of member {k} failed: {slog[-200:]}")
+            continue
+        md = os.path.join(ens, f"member{k}")
+        fa, fb = files_of(md), files_of(single)
+        if fa != fb or not fa:
+            bad.append(f"member {k}: files {fa} against its single run's {fb}")
+            continue
+        diff = [n for n in fa if not same_file(os.path.join(md, n), os.path.join(single, n))]
+        nfiles += len(fa)
+        if diff:
+            bad.append(f"member {k}: {diff} differ from its single run")
+    what = f"{nmem} members ({mode}) byte-identical to their single runs ({nfiles} files)"
+    if stat:
+        what += f"; {stat[len('cppwrf: ensemble batched: '):]}"
+    if exact:
+        b2, w2 = exact_case(refs, os.path.join(ens, "member1"), t, sets, cfg=cfg)
+        bad, what = bad + b2, f"{what}; member 1 {w2}"
+    return bad, what
+
+
 def layout_restart_at(sets):
     """A decomposition restart case (suite.layout_restart=LAYOUT,INTERVAL in its --set list: layout_restart),
     (LAYOUT, INTERVAL [s]), or None."""
@@ -1835,6 +1914,7 @@ def main():
         rst_waive = rst_waived(sets)
         chain = chain_at(sets)
         lrst = layout_restart_at(sets)
+        ens = ensemble_at(sets)
         tile_env = tile_check_env(sets)
         if tile_env and (mid or chain or lrst):
             return False, f"FAIL  {name:22s} suite.tile_check is for straight runs (no restart, chain or layout_restart)"
@@ -1859,6 +1939,11 @@ def main():
             sets = sets + ["output.format=wrfout"] + ([f"output.wrf_namelist={nl}"] if os.path.exists(nl) else [])
         if exact and mid:
             bad, what = restarted_case(b, cfg, sets, refs, t, mid, out, native, rst_waive)
+            done(out, not bad)
+            return not bad, (f"{'PASS' if not bad else 'FAIL'}  {name:22s} t={t:g}s exact: {what}"
+                             + (f"  [{'; '.join(x[:300] for x in bad[:6])}{' ...' if len(bad) > 6 else ''}]" if bad else ""))
+        if ens:  # an ensemble in one process against its members' single runs (ensemble_case)
+            bad, what = ensemble_case(b, cfg, sets, refs, t, ens[0], ens[1], out, exact)
             done(out, not bad)
             return not bad, (f"{'PASS' if not bad else 'FAIL'}  {name:22s} t={t:g}s exact: {what}"
                              + (f"  [{'; '.join(x[:300] for x in bad[:6])}{' ...' if len(bad) > 6 else ''}]" if bad else ""))

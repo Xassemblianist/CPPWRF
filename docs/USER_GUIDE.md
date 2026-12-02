@@ -630,7 +630,7 @@ members = 3
 member1 =                                    ; the configuration as it is
 member2 = phys.mp_physics=6 | moist.species=qv,qc,qr,qi,qs,qg
 member3 = real.dir=/data/run_perturbed_b
-mode = threads                               ; threads (default) | sequential
+mode = threads                               ; threads (default) | sequential | batched
 ```
 
 `memberI` lists `section.key=value` overrides separated by `|`, applied after the command line's `--set`. Member I
@@ -638,8 +638,10 @@ writes to `<output.dir>/memberI` unless its overrides set `output.dir`. With `mo
 its own host thread, with its own CUDA stream, CUDA graphs and fields on the one GPU (one stack reserve and one copy
 of the shared tables for all); the members' host work (input, output, boundaries) runs one member at a time, their
 time steps at the same time. Every member's files are byte-identical to the member run alone
-(`cppwrf ens.ini --set ensemble.member=I` runs member I alone into the same directory). Not yet: nested members,
-tiles or MPI ranks in an ensemble.
+(`cppwrf ens.ini --set ensemble.member=I` runs member I alone into the same directory). `mode = batched` (CUDA FP64
+and CUDA FP32 identity builds) steps the members together and launches each kernel once for all of them; its members
+share the grid, the physics and the time step and differ in their inputs (ENSEMBLE.md section 7). Not yet: nested
+members, tiles or MPI ranks in an ensemble.
 
 ---
 

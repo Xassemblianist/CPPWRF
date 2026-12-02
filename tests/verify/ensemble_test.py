@@ -15,7 +15,10 @@ unknown ensemble key, a member above ensemble.members, two members with one outp
 differently: dir/x/../dir; also with output.format = wrfout, whose run.json, diag.csv and restart files go there),
 two members with one output.wrf_dir, one member's output.dir as another's WRF directory, a history_outname
 directory below one member's WRF directory as another's WRF directory, a date tag in a stream name's directory,
-an unknown mode, CPPWRF_G3_DUMP.
+an unknown mode, CPPWRF_G3_DUMP. mode = batched (CUDA FP64 / FP32 identity builds: one kernel per launch for all
+members): 3 members of one grid and physics (the configuration, a warmer bubble in shear, a cooler bubble) against
+their single runs, with and without the writer thread; refused there: members with other physics, another grid, the
+adaptive time step; refused in the other builds.
 
 --cumulus (data: ${CPPWRF_WRF_RUNS}/run_P8_r8/steps; exit 77 without it): P8 (Grell-Freitas, cu_physics = 3) and P8
 with cu_physics = 0, both writing a restart file after 3 steps, in sequential and threads mode, against their
@@ -38,6 +41,8 @@ MEMBERS = [
     ["phys.mp_physics=6", "moist.species=qv,qc,qr,qi,qs,qg"],
     ["case.dtheta=3", "case.u_shear=5"],
 ]
+# mode = batched (CUDA FP64 / FP32 identity builds): members of one grid, physics and time step (other inputs)
+BATCHED_MEMBERS = [[], ["case.dtheta=3", "case.u_shear=5"], ["case.dtheta=1"]]
 P8_MEMBERS = [[], ["phys.cu_physics=0"]]
 
 
@@ -170,6 +175,34 @@ def main():
             for i in range(1, 4):
                 same_dirs(os.path.join(d, f"member{i}"), singles[i - 1],
                           f"{mode} write_queue_mb={q} member {i} against its single run", expect)
+    # mode = batched: one kernel per launch for all members (CUDA FP64 / FP32 identity builds); elsewhere refused
+    bens = ensemble_ini("configs/squall2d.ini", BATCHED_MEMBERS, "bens.ini")
+    rc, log = run("batched_probe", bens, BASE + [f"output.dir={work}/batched_probe", "ensemble.mode=batched"], fail=True)
+    if rc != 0 and "needs a CUDA FP64 or CUDA FP32 identity build" in log:
+        note(True, "mode = batched: refused in this build (not a CUDA FP64 / FP32 identity build)")
+    elif rc != 0:
+        note(False, f"mode = batched: exit {rc}: {log.strip().splitlines()[-3:]}")
+    else:
+        d3 = os.path.join(work, "bsingle3")
+        run("bsingle3", "configs/squall2d.ini", BASE + BATCHED_MEMBERS[2] + [f"output.dir={d3}"])
+        bsingles = [singles[0], singles[2], d3]
+        for q in queues:
+            d = os.path.join(work, f"batched_q{q}")
+            out = run(f"batched_q{q}", bens, BASE + [f"output.dir={d}", "ensemble.mode=batched", f"output.write_queue_mb={q}"])
+            note("batched (one kernel per launch" in out and "ensemble batched:" in out,
+                 f"batched write_queue_mb={q}: the ensemble's log lines")
+            for i in range(1, 4):
+                same_dirs(os.path.join(d, f"member{i}"), bsingles[i - 1],
+                          f"batched write_queue_mb={q} member {i} against its single run", expect)
+        # members with other physics, another grid or the adaptive time step: refused (milestone 1)
+        for name, sets, msg in (
+                ("batched_physics", [], "moist.species differs from member 1's"),
+                ("batched_grid", ["ensemble.member2=domain.nx=30"], "domain.nx differs from member 1's"),
+                ("batched_adaptive", ["time.adaptive=true"], "the adaptive time step")):
+            rc, log = run(name, ens if name == "batched_physics" else bens,
+                          BASE + [f"output.dir={work}/{name}", "ensemble.mode=batched"] + sets, fail=True)
+            note(rc != 0 and msg in log, f"{name}: refused with '{msg}'" if rc != 0 and msg in log
+                 else f"{name}: exit {rc}, no '{msg}' in {log.strip().splitlines()[-2:]}")
     for i in range(1, 4):
         d = os.path.join(work, f"one{i}")
         run(f"one{i}", ens, BASE + [f"output.dir={d}", f"ensemble.member={i}"])
@@ -182,7 +215,7 @@ def main():
         ("same_dir", [f"ensemble.member3=output.dir={work}/same_dir/member1"], "write to the same output.dir"),
         ("same_dir_alias", [f"ensemble.member3=output.dir={work}/same_dir_alias/x/../member1"],
          "write to the same output.dir"),
-        ("bad_mode", ["ensemble.mode=batch"], "ensemble.mode: threads or sequential"),
+        ("bad_mode", ["ensemble.mode=batch"], "ensemble.mode: threads, sequential or batched"),
         ("g3_dump", [], "CPPWRF_G3_DUMP: its files have one name for every member", {"CPPWRF_G3_DUMP": f"{work}/g3.bin"}),
     ]
     if netcdf == "ON":
