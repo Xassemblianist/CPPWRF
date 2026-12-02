@@ -1032,12 +1032,22 @@ struct YSUKernel {
 
     kpbl1d(i, j) = kpbl + 1;  // Fortran 1-based index
   }
+
+  // compute() with fewer column arrays (ysu_lean.hpp): the same operations on the same values in the same order
+  template <int MaxLevels = kMaxLevels>
+  CPPWRF_HD void compute_lean(int i, int j) const;
 };
 
 template <int MaxLevels>
 struct YSURunner {
   YSUKernel k;
   CPPWRF_HD void operator()(int i, int j) const { k.template compute<MaxLevels>(i, j); }
+};
+
+template <int MaxLevels>
+struct YSULeanRunner {
+  YSUKernel k;
+  CPPWRF_HD void operator()(int i, int j) const { k.template compute_lean<MaxLevels>(i, j); }
 };
 
 void run_ysu(
@@ -1103,3 +1113,5 @@ void run_ysu(
     real rv = real(cst::r_v));
 
 }  // namespace cppwrf::phys::ysu
+
+#include "phys/bl_ysu/ysu_lean.hpp"

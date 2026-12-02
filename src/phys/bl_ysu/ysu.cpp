@@ -2,6 +2,9 @@
 #include "phys/bl_ysu/ysu.hpp"
 #include "core/limits.hpp"
 
+#include <cstdlib>
+#include <cstring>
+
 namespace cppwrf::phys::ysu {
 
 void run_ysu(
@@ -76,6 +79,22 @@ void run_ysu(
       dt, nz, f_qc, f_qi, ysu_topdown_pblmix, have_surface_diag,
       cp, g, rovcp, rd, rovg, ep1, ep2, karman, xlv, rv};
 
+#if defined(CPPWRF_USE_GPU) && defined(CPPWRF_LOCAL_ROUNDING)
+  // GPU builds with every operation rounded on its own (FP64, FP32 identity): compute_lean, the same values with
+  // fewer column arrays (local memory); CPPWRF_YSU_LEAN=0 runs compute() (A/B of the two)
+  static const bool lean = [] {
+    const char* e = std::getenv("CPPWRF_YSU_LEAN");
+    return !(e && std::strcmp(e, "0") == 0);
+  }();
+  if (lean) {
+    if (nz <= 48) {
+      column_for(range, YSULeanRunner<48>{kernel});
+    } else {
+      column_for(range, YSULeanRunner<kMaxLevels>{kernel});
+    }
+    return;
+  }
+#endif
   if (nz <= 48) {
     column_for(range, YSURunner<48>{kernel});
   } else {
