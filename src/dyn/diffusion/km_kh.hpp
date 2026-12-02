@@ -432,9 +432,11 @@ struct KSmagKm {
     real pr  = prandtl;
     real arg = def2 - bn2(i, j, k) / pr;
     // tmp**0.5 in smag_km's vectorised i loops: gfortran turns it into sqrtpd for the iteration
-    // pairs and keeps pow for an odd remainder iteration (module_diffusion_em.o)
+    // pairs and keeps pow for an odd remainder iteration (module_diffusion_em.o of WRF -r8); WRF real*4: sqrtps for
+    // the groups of 4 iterations, powf for the n mod 4 remaining ones (module_diffusion_em.o of WRF real*4)
     const real tmp0 = CPPWRF_SEL_GT(arg, real(0.0));
-    real tmp = cppwrf::vm::lane(lane_i, ni) ? std::sqrt(tmp0) : rpow(tmp0, real(0.5));
+    const bool vec = std::is_same_v<real, float> ? cppwrf::vm::lane4(lane_i, ni) : cppwrf::vm::lane(lane_i, ni);
+    real tmp = vec ? std::sqrt(tmp0) : rpow(tmp0, real(0.5));
 
     if (isotropic == 0) {
       real mlen_h  = std::sqrt(dx / msftx(i, j) * dy / msfty(i, j));

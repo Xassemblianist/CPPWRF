@@ -227,4 +227,7 @@ v17fp32lu_data.tar
 # M (239 x 179 x 44, 4 x P4: WPS 4.6.0 + WRF r8 real.exe on GFS 2026-10-12, P4's physics) with WRF r8's 10 min
 # reference, and the inputs of the large domain L (359 x 269 x 44, timed only; feat/MGPU3)
 mgpu3_bench_data.tar
+# PBL parent / LES nests (PLN3, PLK2N3, PLT3, PLT3B and the restarted variants: WRF r8 runs from N3's / N3T's inputs,
+# PLN3 / PLK2N3 also WRF real*4 from run_N3_cpu_sp's inputs (base_PLR4); wrfrst at 30 min; feat/PBLLES)
+pblles_data.tar
 # not here: the slow cases' data (gcp_run.sh --slow --data ...,long_data.tar,long72_data.tar,long72n3_data.tar)

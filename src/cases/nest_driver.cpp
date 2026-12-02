@@ -1282,19 +1282,35 @@ int run_nested(const io::Config& root_cfg, const std::string& out_dir) {
   }
   // module_configure.F / module_check_a_mundo.F: every domain runs one mp_physics (WRF takes the innermost
   // domain's), sf_surface_physics, sf_sfclay_physics, ra_lw_physics and ra_sw_physics; a nest's cu_physics and
-  // bl_pbl_physics are domain 1's or 0 (CPPWRF: bl_pbl_physics domain 1's only). The nest functions pair the
+  // bl_pbl_physics are domain 1's or 0. The nest functions pair the
   // fields of the same packages on both domains (nest_scalar_pairs, WrfHistory::feedback_physics).
   for (const NestDomainSpec& sp : specs) {
     const io::Config& c1 = specs[0].cfg;
     // sf_urban_physics: check_a_mundo (module_check_a_mundo.F:1063-1077) resets every domain to the innermost's
     for (const char* k : {"phys.mp_physics", "phys.sf_surface_physics", "phys.sf_sfclay_physics", "phys.ra_lw_physics",
-                          "phys.ra_sw_physics", "phys.bl_pbl_physics", "phys.sf_urban_physics"})
+                          "phys.ra_sw_physics", "phys.sf_urban_physics"})
       if (sp.cfg.get_int(k, 0) != c1.get_int(k, 0))
         throw std::runtime_error(sp.tag + ": " + k + " = " + std::to_string(sp.cfg.get_int(k, 0)) + " differs from d01's " +
                                  std::to_string(c1.get_int(k, 0)) + " (WRF runs one value on every domain)");
     const long cu = sp.cfg.get_int("phys.cu_physics", 0);
     if (cu != 0 && cu != c1.get_int("phys.cu_physics", 0))
       throw std::runtime_error(sp.tag + ": phys.cu_physics must be d01's or 0 (check_a_mundo)");
+    // bl_pbl_physics: d01's or 0 (check_a_mundo, module_check_a_mundo.F:897-910); a domain with 0 is an LES domain
+    // under a PBL parent (WRF's test/em_real/namelist.input.pbl-les): its vertical mixing is diff_opt / km_opt's
+    // (vertical_diffusion_2 with diff_opt 2), no PBL tendencies; no PBL field crosses the nest boundary (Registry:
+    // RUBLTEN ... PBLH, TKE_PBL, EL_PBL have no nest flags), the packaged ones exist on the PBL domains only
+    const long bl = sp.cfg.get_int("phys.bl_pbl_physics", 0), bl1 = c1.get_int("phys.bl_pbl_physics", 0);
+    if (bl != bl1 && bl != 0)
+      throw std::runtime_error(sp.tag + ": phys.bl_pbl_physics = " + std::to_string(bl) + " differs from d01's " +
+                               std::to_string(bl1) + " (check_a_mundo: d01's or 0)");
+    if (bl == 0 && (bl1 == 5 || bl1 == 16))  // module_check_a_mundo.F:407-431 (fatal)
+      throw std::runtime_error(sp.tag + ": phys.bl_pbl_physics = 0 under d01's bl_pbl_physics = " + std::to_string(bl1) +
+                               ": WRF stops (LES PBL on fine grid does not work with a CG PBL with packaged scalars)");
+    // MYJSFC reads TKE_PBL, which WRF allocates on a domain with a PBL scheme that carries it only (package
+    // myjpblscheme, ...): a domain without PBL under MYJSFC reads an unallocated array in WRF
+    if (bl == 0 && bl1 != 0 && sp.cfg.get_int("phys.sf_sfclay_physics", 0) == 2)
+      throw std::runtime_error(sp.tag + ": phys.bl_pbl_physics = 0 with sf_sfclay_physics = 2 (MYJSFC) is not supported "
+                               "(WRF's MYJSFC reads TKE_PBL, unallocated without the MYJ / BouLac PBL)");
     // check_a_mundo (module_check_a_mundo.F:1390-1398): MSKF on any domain sets the single icloud to 1, also for a
     // nest without cumulus (real_physics forces it only where the domain itself runs cu_physics 11)
     if (c1.get_int("phys.cu_physics", 0) == 11 && sp.cfg.get_int("phys.icloud", 1) != 1)
@@ -1355,6 +1371,11 @@ int run_nested(const io::Config& root_cfg, const std::string& out_dir) {
                                  "own (move_id)");
       if (doms[0].children.size() > 1)
         throw std::runtime_error("moving nests with sibling nests are not supported");
+      // an LES moving nest (bl_pbl_physics 0 under a PBL parent): the moved strip's phy_init and the move with a
+      // domain-dependent PBL are not proven
+      if (d.spec.cfg.get_int("phys.bl_pbl_physics", 0) != doms[0].spec.cfg.get_int("phys.bl_pbl_physics", 0))
+        throw std::runtime_error(d.spec.tag + ": a moving nest with bl_pbl_physics differing from domain 1's is not "
+                                 "supported (not proven)");
     }
     // a resumed run: WRF dmpar's wrfrst holds the moved nest (I/J_PARENT_START read back by input_wrf.F:887-903 and
     // the moved arrays); CPPWRF's restart reading does not restore a moved nest's position and history fields

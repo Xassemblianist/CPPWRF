@@ -57,6 +57,18 @@ start_domain(nest), start_domain(parent) again. Details: [NEST_NUMERICS.md](NEST
 - Verification: WRF runs N1 (one-way) and N2 (two-way), real*8. CPPWRF on the CPU in FP64 is
   bit-identical to WRF on both domains (N2 for 1 h); see [NEST_NUMERICS.md](NEST_NUMERICS.md) section 8.
 
+## PBL parent, LES nests (bl_pbl_physics per domain)
+check_a_mundo allows a nest's bl_pbl_physics to be domain 1's or 0, as in WRF's test/em_real/namelist.input.pbl-les
+(`bl_pbl_physics = 1, 0, 0`, `diff_opt = 2, 2, 2`, `km_opt = 4, 3, 3`). A domain with 0 runs no PBL scheme: the
+PBL tendencies stay zero and diff_opt 2's vertical_diffusion_2 mixes vertically with the domain's km_opt (3-D
+Smagorinsky 3 or 1.5-order TKE 2), the surface layer's fluxes at the bottom. No PBL field has nest flags in the
+Registry (RUBLTEN ... RQIBLTEN, PBLH, EXCH_H, TKE_PBL, EL_PBL): nothing PBL-specific is interpolated or fed back,
+and the packaged fields (TKE_PBL / EL_PBL of MYJ, QNSE, BouLac) exist on the PBL domains only. Translator and model
+refuse: a nest value other than domain 1's or 0; 0 under MYNN / EEPS (wrf.exe stops: packaged scalars); 0 with
+MYJSFC (sf_sfclay_physics 2, which reads TKE_PBL that WRF does not allocate without the MYJ / BouLac PBL); a moving
+nest with another value than domain 1's. Suite cases PLN3, PLK2N3 (two domains), PLT3, PLT3B (three domains) and
+their restarted variants (tests/verify/cases/64_pblles.py).
+
 ## Moving nests (prescribed moves)
 
 WRF 4.8.0 dmpar (one MPI rank) built with "preset moves" (configure nesting 2: `-DMOVE_NESTS`) runs

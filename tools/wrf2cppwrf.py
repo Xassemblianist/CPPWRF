@@ -3819,6 +3819,23 @@ class WrfTranslator:
                         elif pk == "cu_physics" and v_d != v_0 and v_d != 0:
                             self.error(f"Domain {tag}: WRF cu_physics = {v_d} differs from domain 1's {v_0}: wrf.exe "
                                        "stops (\"cu_physics must be equal for all domains (or = zero)\", check_a_mundo).")
+                        elif pk == "bl_pbl_physics" and v_d != v_0 and v_d != 0:
+                            self.error(f"Domain {tag}: WRF bl_pbl_physics = {v_d} differs from domain 1's {v_0}: wrf.exe "
+                                       "stops (\"bl_pbl_physics must be equal for all domains (or = zero)\", "
+                                       "check_a_mundo).")
+                        elif pk == "bl_pbl_physics" and v_d != v_0:
+                            # a nest without a PBL scheme (LES nest, e.g. WRF's test/em_real/namelist.input.pbl-les):
+                            # its vertical mixing comes from diff_opt / km_opt (vertical_diffusion_2 with diff_opt 2)
+                            if v_0 in (5, 16):
+                                self.error(f"Domain {tag}: WRF bl_pbl_physics = 0 under domain 1's bl_pbl_physics = "
+                                           f"{v_0}: wrf.exe stops (\"LES PBL on fine grid does not work with CG PBL "
+                                           "option\", check_a_mundo: the packaged scalars of MYNN / EEPS).")
+                            elif self.get_dom_opt("physics", "sf_sfclay_physics", d, 0) == 2:
+                                self.error(f"Domain {tag}: WRF bl_pbl_physics = 0 with sf_sfclay_physics = 2 (MYJSFC) is "
+                                           "not supported: MYJSFC reads TKE_PBL, which WRF allocates only with a PBL "
+                                           "scheme that carries it (package myjpblscheme, ...).")
+                            else:
+                                phys_over[pk] = v_d  # [d0N] phys_bl_pbl_physics = 0
                         elif v_d != v_0 and pk in PER_DOMAIN_PHYS:
                             phys_over[pk] = v_d  # [d0N] phys_<key>
                         elif v_d != v_0:
@@ -4054,6 +4071,9 @@ class WrfTranslator:
                 bad.append(f"gwd_opt = {eff('dyn', 'gwd_opt')}")
             if eff("fdda", "grid_fdda") not in (0, None):
                 bad.append(f"grid_fdda = {eff('fdda', 'grid_fdda')}")
+            if (eff("phys", "bl_pbl_physics") or 0) != (phys.get("bl_pbl_physics", 0) or 0):
+                self.error(f"WRF moving nest {tag} with bl_pbl_physics = {eff('phys', 'bl_pbl_physics')} differing from "
+                           "domain 1's is not supported by CPPWRF (an LES moving nest is not proven).")
             if bad:
                 self.error(f"WRF moving nest {tag} with {', '.join(bad)} is not supported by CPPWRF: phy_init of a "
                            "moved nest is ported for mp_physics 0 / 6, cu_physics 0 / 1, bl_pbl_physics 0 / 1, "
