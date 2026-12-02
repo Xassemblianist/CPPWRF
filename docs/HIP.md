@@ -162,6 +162,7 @@ the first run on AMD hardware, which checks it (the test or step named).
 | Float division and square root | `CMakeLists.txt` | Correctly rounded (`-fhip-fp32-correctly-rounded-divide-sqrt`, explicit); an option that turns it off is refused. | fixed; AMD run: `test_device_ieee` |
 | Double square root | `CMakeLists.txt` | Correctly rounded from LLVM 17 on (an `rsq` + Newton sequence); CMake refuses an older compiler. | fixed (ROCm >= 6.0) |
 | `fmax` / `fmin` | `src/core/backend.hpp` (`fmax_x86`, `fmin_x86`), `src/nest/nest_interp.hpp` | x86-64 computes `maxsd` / `minsd` with the first operand as the destination: glibc 2.41's `fmax(x, y)` (what the CPU build calls) is `x > y ? x : y`, so two zeros of opposite sign give `y`; a quiet NaN gives the other operand, a signaling NaN `x + y`. WRF's gfortran `MAX(x, 0.)` / `MIN(0., x)` keep the constant on a tie, and g++ passes a constant second to glibc whatever the source order: `fmax_x86_k` / `fmin_x86_k` keep a zero constant written first on HIP. (New Tiedtke, their former user, now has `c_max` / `c_min` with the operand WRF's object code returns on a tie or a NaN second, site by site.) CPU and CUDA builds: `fmax_x86` is a macro for v1.5.0's `std::fmax` (the same tokens; the CPU objects and CUDA SASS of the files that use it are identical to v1.5.0's). ROCm's `fmax` is `v_max_f64` and clang's host pass inlines `std::fmax` as a `maxsd` of its own order: HIP builds, host pass and device, write glibc's comparisons out (`detail::fmax_glibc`; equal to glibc's exported `fmax` / `fmin` / `fmaxf` / `fminf` on every pair of the edge values, signaling NaNs included). The CUDA device keeps PTX `max` / `min` (+0 / -0 for opposite zeros; unchanged, a CUDA-CPU difference no suite case reaches). Two-variable calls with opposite zeros: the CPU build's operand order is g++'s choice (it may swap two variables), not provable from the source. | fixed; `test_device_ieee` (oracle on host and device); AMD run |
+| Min / max selections | `src/core/backend.hpp` (`sel_lt`, `sel_gt`, `sel_ge`, `sel_le`, `sel_if`, `c_min` / `c_max`, `std_min` / `std_max`, `CPPWRF_STD_MIN` / `CPPWRF_STD_MAX`, `CPPWRF_SEL_LT` / `CPPWRF_SEL_GT`) and the sites in the dynamics, nests, Lin, Goddard, Morrison, Noah, Noah sea ice, RUC, Grell-3 and observation nudging that use them | `a < b ? a : b` as the CPU computes it: `b` on a tie (`+0` against `-0`) and for a NaN on either side, the selected operand's bits unchanged (a NaN's sign and payload). The CUDA device compares and selects in the integer domain in inline PTX (nvcc and ptxas fold a floating-point compare and select into `min` / `max`). The HIP device (`CPPWRF_SEL_DEVICE`: `__CUDA_ARCH__` or `__HIP_DEVICE_COMPILE__`) does the same in C++ without inline assembly: each operand's bits become a signed key (`+0` = `-0`, NaN: the comparison is false), an integer compare picks the operand's bits; `sel_if` selects the bits with a mask. LLVM keeps these as integer compares and `v_cndmask`, so no `v_min` / `v_max` (whose zero order and NaN result differ) can come from them. The CUDA and CPU preprocessed sources are unchanged (checked with `g++ -E` and the device pass's `-D__CUDA_ARCH__` preprocessing of the affected sources). | fixed; `test_device_minmax` (bit for bit against an oracle, NaN payloads included); AMD run |
 | `lround_x86` below `-2^63` | `src/core/backend.hpp` | An AMD GPU has no 64-bit float to integer conversion (LLVM expands it; out of range is undefined): the HIP device returns `LONG_MIN` there as x86 does. | fixed; AMD run: `test_lround_x86` (device part now on HIP too) |
 | Float to int conversion out of range | kernels | `v_cvt_i32_f64` saturates (NaN to 0) as CUDA does; x86 gives `INT_MIN`. The code converts in range (or through `lround_x86`), as for CUDA. | as CUDA |
 | 128-bit integer division (`glibc::tgamma`'s `x87_div`) | `src/core/glibc_math.hpp` | Expanded inline by LLVM (no `__udivti3` call). | compiled; AMD run: math proof (`tgamma`) |
@@ -232,3 +233,43 @@ lines, `--redo data` every fetched tar). `--cases NAME,...` runs some checks onl
 cuda_dp` names them): every name must be a check of the selected flavours, and the flavours without one are left
 out. `--flavours dp` builds one flavour, `--compile-only --arch gfx942` builds without a GPU. Multi-GPU MPI and tiled
 runs (`tools/kaggle/kg_body.sh`'s layouts) and HIP graphs / wave64 tuning (phase 2) come after this run.
+
+## Unattended proof on a rented GPU
+
+`tools/amd/run_hip_proof.sh` runs the steps above on one rented AMD GPU machine (one MI300X, gfx942) without
+supervision and stops when a time budget is spent, for machines billed by the hour. It drives `amd_run.sh` in phases;
+every phase is resumable, and every check's PASS / FAIL line is kept as soon as the check ends, so a phase stopped by
+the budget loses only the check that was running.
+
+```bash
+git clone https://github.com/Xassemblianist/CPPWRF && cd CPPWRF && git checkout <commit>
+nohup tools/amd/run_hip_proof.sh --hours 30 [--cuda-hashes cuda_dp_hashes.tsv.gz] > hip_proof.out 2>&1 &
+```
+
+1. **smoke**: dependencies, the HIP FP64 and HIP FP32 identity builds for the GPU's architecture, ctest of both
+   (`test_device_ieee`, `test_device_minmax`, `test_fatal`, `test_lround_x86`, the math tests; the tests that read
+   WRF runs are skipped in this phase), the device math proofs, and a subset of the suite: P4, D0, N3, MORR, MYNN and
+   NMP in FP64, P4, N3, MORR, MYNN and NMP in FP32 identity (1 h each, against WRF at tolerance 0). A flavour that
+   passes less than half of its smoke checks is not run further (`--keep-going` runs it anyway): a systematic
+   difference is triaged before the rest of the budget is spent.
+2. **data**: the data of every check of both flavours (about 240 GB, `amd_run.sh --data-all`: one data step for all
+   later phases) and ctest again with the WRF runs in place.
+3. **dp-fast**, **id-fast**, **dp-slow**, **id-slow**: the remaining FP64 and FP32 identity checks, the quick ones of
+   both flavours before the slow ones (those `wrf_suite.py` marks `suite.slow`). A check that already has a
+   result is not run again.
+
+The machine needs Ubuntu 22.04 or 24.04 with ROCm 6.0 or later under `/opt/rocm` (`--install-rocm VER` installs it
+when only the driver is there), sudo or root for the apt packages of `amd_run.sh`, and about 300 GB of free disk
+(the work directory defaults to the file system with the most free space among `$HOME`, `/mnt/*`, `/scratch*` and
+`/data*`; `--work DIR` chooses). The fast FP32 build (not bit-identical by design) is left out; the CPU FP64 build
+(for triage with `CPPWRF_VM_DUMP`) only with `--with-cpu`. Without `--cuda-hashes` (the CUDA FP64 build's output
+hashes: `wrf_suite.py --cuda-dp ... --hash-out FILE` on an NVIDIA GPU with the same device code) the HIP FP64 outputs
+are compared with WRF only, not with CUDA's directly (the summary says so).
+
+Results: `proof/progress.txt` under the work directory (rewritten every 5 minutes and after each phase: PASS / FAIL /
+not run per flavour, the failed checks, the time used), `proof/phase_<name>.txt` (each phase's `amd_run.sh`
+summary), `proof/run_hip_proof.log`, and at the end `proof/hip_proof_results.tgz` (the logs, step results and
+hashes; no builds, data or model outputs). The last line of `progress.txt` is `HIP PROOF DONE ...` or
+`HIP PROOF STOPPED ...` (budget spent). Copy the tarball off the machine, then delete the machine: a stopped machine
+is usually still billed. Running the command again with the same work directory continues where it stopped (with a
+new budget).

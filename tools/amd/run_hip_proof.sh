@@ -9,12 +9,12 @@
 # It drives tools/amd/amd_run.sh (which does every step: dependencies, builds, data, ctest, device math proofs, the
 # suite at tolerance 0, the comparison with CUDA) in phases, each resumable, and stops when the budget is spent:
 #   1 smoke   HIP FP64 and HIP FP32 identity builds for the GPU, ctest of both (the device IEEE, min / max, fatal-slot
-#             and math tests; the tests that read WRF runs are skipped here), the device math proofs, and a 1-2 h
-#             subset: P4, D0, N3, MORR, MYNN and NMP (FP64), P4, N3, MORR, MYNN and NMP (FP32 identity)
+#             and math tests; the tests that read WRF runs are skipped here), the device math proofs, and a
+#             subset of the suite: P4, D0, N3, MORR, MYNN and NMP (FP64), P4, N3, MORR, MYNN and NMP (FP32 identity)
 #   2 data    the data of every check of both flavours (about 240 GB from cppwrf-data's public releases), ctest
 #             again with the WRF runs in place
 #   3 dp      every other FP64 check that is not slow, then 4 id (the same for FP32 identity), then 5 dp-slow and
-#             6 id-slow (the slow ones: 5 h - 7 h simulations, nest stacks, tiled layouts)
+#             6 id-slow (the checks wrf_suite.py marks suite.slow)
 # A flavour whose smoke checks pass less than half the time is not run further (a systematic failure: triage it
 # first; --keep-going runs it anyway). The fast FP32 build (not bit-identical by design) and the CPU build (triage)
 # are left out (--with-cpu builds the CPU FP64 too).
