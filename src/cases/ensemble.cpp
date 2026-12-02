@@ -9,6 +9,9 @@
 #include <atomic>
 #include <cctype>
 #include <chrono>
+#include <cmath>
+#include <cstring>
+#include <memory>
 #include <cstdlib>
 #include <cstdio>
 #include <exception>
@@ -21,6 +24,7 @@
 #include "cases/model.hpp"
 #include "cases/nest_driver.hpp"
 #include "core/backend.hpp"
+#include "core/ensemble_batch.hpp"
 #include "core/tiles.hpp"
 #include "io/option_tiers.hpp"
 #ifdef CPPWRF_HAVE_NETCDF
@@ -213,7 +217,7 @@ class HostLock {
 };
 
 // one member's run: main's time loop of a single domain, the host work under the members' lock
-int run_member(const io::Config& cfg, const std::string& dir, Shared& sh, int i) {
+int run_member(const io::Config& cfg, const std::string& dir, Shared& sh, int i, ebatch::Rendezvous* rv) {
 #ifdef CPPWRF_HAVE_NETCDF
   // the member's WRF records: its own writer errors (named with the file and the member) and its own drain at the end
   const std::string label = "ensemble member " + std::to_string(i + 1);
@@ -224,6 +228,12 @@ int run_member(const io::Config& cfg, const std::string& dir, Shared& sh, int i)
   HostLock lk(sh);  // declared first: the runner and the model are destroyed under it
   lk.lock();
   Model m = Model::build(cfg);
+  // mode = batched: the members step in lockstep, one kernel per launch for all of them: one grid and one time step
+  if (rv && !rv->same_shape({m.g.nx, m.g.ny, m.g.nz, std::llround(m.g.dt * 1e6), m.nsteps, m.n_sound}))
+    throw io::ConfigError("ensemble member " + std::to_string(i + 1) + ": ensemble.mode = batched: grid " +
+                          std::to_string(m.g.nx) + " x " + std::to_string(m.g.ny) + " x " + std::to_string(m.g.nz) +
+                          ", dt, steps or acoustic steps differ from another member's (the members of a batched "
+                          "ensemble share one grid and one time step; use mode = threads)");
   DomainRunner r(cfg, m, dir, "d01");
   try {
     int rc = 0;
@@ -240,7 +250,10 @@ int run_member(const io::Config& cfg, const std::string& dir, Shared& sh, int i)
         }
         r.before_step(n);
         lk.unlock();
-        m.rk->step(*m.st, *m.tend, *m.base);
+        {
+          const ebatch::StepGuard together(rv, i);  // mode = batched: the step's launches with the other members'
+          m.rk->step(*m.st, *m.tend, *m.base);
+        }
         // the step's own wait before the lock: a member that reads its fields does not hold the others' host work
         if (!overlap || n == m.nsteps || r.reads_state(n)) dev_sync();
         lk.lock();
@@ -260,6 +273,55 @@ int run_member(const io::Config& cfg, const std::string& dir, Shared& sh, int i)
     discard_pending_checks();
     throw;
   }
+}
+
+// ensemble.mode = batched (milestone 1): every member runs the same kernels on the same grid with the same time step,
+// so the members' configurations may differ only in their inputs and output (and in coefficients of the dynamics
+// that change values, not kernels or shapes); the adaptive time step (a step per member) is refused
+bool batched_may_differ(const std::string& k) {
+  for (const char* p : {"output.", "case."})
+    if (k.rfind(p, 0) == 0) return true;
+  for (const char* x : {"real.dir", "real.wrfinput", "real.wrfbdy", "real.wrflowinp", "real.wrffdda", "dyn.khdif",
+                        "dyn.kvdif", "dyn.dampcoef", "dyn.zdamp", "dyn.epssm", "dyn.smdiv", "dyn.emdiv", "dyn.c_s",
+                        "dyn.c_k", "dyn.diff_6th_factor"})
+    if (k == x) return true;
+  return false;
+}
+void check_batched(const std::vector<io::Config>& cfgs) {
+#if !defined(CPPWRF_ENSEMBLE_BATCHED)
+  (void)cfgs;
+  throw io::ConfigError(std::string("ensemble.mode = batched needs a CUDA FP64 or CUDA FP32 identity build (this build: ") +
+                        backend_name() +
+#if defined(CPPWRF_USE_CUDA)
+                        ", fast FP32" +
+#endif
+                        "); use mode = threads or sequential");
+#else
+  const io::Config& a = cfgs.front();
+  for (std::size_t i = 0; i < cfgs.size(); ++i) {
+    const io::Config& b = cfgs[i];
+    const std::string who = "ensemble member " + std::to_string(i + 1) + ": ensemble.mode = batched: ";
+    if (b.get_bool("time.adaptive", false))
+      throw io::ConfigError(who + "the adaptive time step (time.adaptive) is not supported (use mode = threads)");
+    if (const char* v = std::getenv("CPPWRF_KTIME"); v && *v && *v != '0')
+      throw io::ConfigError("ensemble.mode = batched: CPPWRF_KTIME times kernels of one run (use mode = threads)");
+    if (i == 0) continue;
+    // every key of either configuration: equal, or one the members may set apart
+    for (const auto* pair : {&a, &b}) {
+      const io::Config& o = pair == &a ? b : a;
+      for (const auto& [k, v] : pair->entries()) {
+        if (batched_may_differ(k)) continue;
+        if (!o.has(k) || o.get_string(k) != v)
+          throw io::ConfigError(who + k + " differs from member 1's (" + (a.has(k) ? a.get_string(k) : "unset") +
+                                " / " + (b.has(k) ? b.get_string(k) : "unset") +
+                                "): the members of a batched ensemble differ only in their inputs (real.dir, "
+                                "real.wrfinput, real.wrfbdy, real.wrflowinp, real.wrffdda, case.*), their output "
+                                "(output.*) and the coefficients dyn.khdif, kvdif, dampcoef, zdamp, epssm, smdiv, "
+                                "emdiv, c_s, c_k, diff_6th_factor (other options: use mode = threads)");
+      }
+    }
+  }
+#endif
 }
 
 // debugging dumps write fixed file names: one member's run only
@@ -314,9 +376,10 @@ int run_ensemble(const std::string& path, const std::vector<std::string>& ov, co
   const int n = member_count(cfg);
   check_ensemble_keys(cfg, n);
   const std::string mode = cfg.get_string("ensemble.mode", "threads");
-  if (mode != "threads" && mode != "sequential")
-    throw io::ConfigError("ensemble.mode: threads or sequential, not '" + mode + "'");
-  const bool threads = mode == "threads" && n > 1;
+  if (mode != "threads" && mode != "sequential" && mode != "batched")
+    throw io::ConfigError("ensemble.mode: threads, sequential or batched, not '" + mode + "'");
+  const bool batched = mode == "batched";
+  const bool threads = (mode == "threads" && n > 1) || batched;
 
   std::vector<io::Config> cfgs;
   std::vector<std::string> dirs;
@@ -344,11 +407,15 @@ int run_ensemble(const std::string& path, const std::vector<std::string>& ov, co
           }
   }
   check_no_dumps(n);
+  if (batched) check_batched(cfgs);
   int per = 1;
 #if defined(_OPENMP)
   per = std::max(1, omp_get_max_threads() / (threads ? n : 1));
 #endif
-  std::printf("cppwrf: ensemble of %d members, %s%s\n", n, threads ? "one host thread each" : "one after the other",
+  std::printf("cppwrf: ensemble of %d members, %s%s\n", n,
+              batched   ? "one host thread each, batched (one kernel per launch for all members)"
+              : threads ? "one host thread each"
+                        : "one after the other",
               threads ? (", " + std::to_string(per) + " OpenMP threads each").c_str() : "");
   for (int i = 1; i <= n; ++i) std::printf("cppwrf: ensemble member %d: %s\n", i, dirs[std::size_t(i - 1)].c_str());
   std::fflush(stdout);
@@ -360,11 +427,22 @@ int run_ensemble(const std::string& path, const std::vector<std::string>& ov, co
   std::vector<std::exception_ptr> err(static_cast<std::size_t>(n));
   const auto t0 = std::chrono::steady_clock::now();
   const int dev = current_device();
+  // mode = batched: the members' rendezvous and their one stream (core/ensemble_batch.hpp)
+  std::unique_ptr<ebatch::Rendezvous> rv;
+  if (batched) rv = std::make_unique<ebatch::Rendezvous>(n);
+#if defined(CPPWRF_ENSEMBLE_BATCHED)
+  struct SharedStream {
+    void* s = nullptr;
+    ~SharedStream() { gpu_stream_destroy(s); }
+  } shared_stream;
+  if (batched) shared_stream.s = gpu_stream_create();
+#endif
   auto body = [&](int i) {
     const auto t = std::chrono::steady_clock::now();
     started[std::size_t(i)] = 1;
     try {
-      rc[std::size_t(i)] = run_member(cfgs[std::size_t(i)], dirs[std::size_t(i)], sh, i);
+      const ebatch::MemberGuard part(rv.get(), i);  // leaves the rendezvous when the member ends, on every way out
+      rc[std::size_t(i)] = run_member(cfgs[std::size_t(i)], dirs[std::size_t(i)], sh, i, rv.get());
     } catch (...) {
       err[std::size_t(i)] = std::current_exception();
       sh.fail(i);
@@ -384,8 +462,15 @@ int run_ensemble(const std::string& path, const std::vector<std::string>& ov, co
             started[std::size_t(i)] = 1;
             err[std::size_t(i)] = std::make_exception_ptr(std::runtime_error("ensemble: gpuSetDevice failed"));
             sh.fail(i);
+            if (rv) rv->leave(i);
             return;
           }
+#if defined(CPPWRF_ENSEMBLE_BATCHED)
+          if (batched) {  // the members' one stream, without graphs (the batched launches are made by the leader)
+            set_thread_stream(shared_stream.s);
+            set_thread_graphs(false);
+          }
+#endif
 #else
           (void)dev;
 #endif
@@ -410,6 +495,9 @@ int run_ensemble(const std::string& path, const std::vector<std::string>& ov, co
         sh.fail(i);
       }
     }
+    // members whose thread was never started (another member failed first): out of the rendezvous
+    if (rv)
+      for (int i = int(w.th.size()); i < n; ++i) rv->leave(i);
   }  // (the threads joined, the work share back to 1)
   const double total = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
   int worst = 0;
@@ -421,6 +509,12 @@ int run_ensemble(const std::string& path, const std::vector<std::string>& ov, co
                                                   : "done";
     std::printf("cppwrf: ensemble member %d: %s, %.2f s\n", i + 1, what, wall[std::size_t(i)]);
     worst = std::max(worst, rc[std::size_t(i)]);
+  }
+  if (rv) {
+    const ebatch::Stats st = rv->stats();
+    std::printf("cppwrf: ensemble batched: %ld kernels for %ld member launches (%ld with all members, %ld rounds, "
+                "%ld rounds split, %ld timeouts)\n",
+                st.launches, st.entries, st.full, st.rounds, st.split, st.timeouts);
   }
   std::printf("cppwrf: ensemble wall time %.2f s\n", total);
   std::fflush(stdout);

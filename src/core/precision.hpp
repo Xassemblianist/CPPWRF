@@ -34,3 +34,10 @@ static_assert(__FLT_EVAL_METHOD__ == 0, "CPPWRF needs float and double arithmeti
 #if defined(CPPWRF_DOUBLE) || (defined(CPPWRF_USE_CUDA) && defined(CPPWRF_FP32_IDENTITY))
 #define CPPWRF_SPLIT_PATHS 1
 #endif
+
+// CPPWRF_ENSEMBLE_BATCHED: ensemble.mode = batched (cases/ensemble.cpp, core/ensemble_batch.hpp): the CUDA builds whose
+// operations are each rounded on their own (FP64, FP32 identity: --fmad=false), where a functor run from a batched
+// kernel computes what it computes in its own launch. The fast CUDA FP32 build, HIP and the CPU builds refuse the mode.
+#if defined(CPPWRF_USE_CUDA) && defined(CPPWRF_SPLIT_PATHS) && !defined(CPPWRF_NO_ENSEMBLE_BATCHED)
+#define CPPWRF_ENSEMBLE_BATCHED 1
+#endif

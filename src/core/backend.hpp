@@ -18,6 +18,11 @@
 
 #include "core/gpu_runtime.hpp"
 #include "core/precision.hpp"  // CPPWRF_SPLIT_PATHS (kFuseMulAdd below, the column-work and stage gates)
+#if defined(CPPWRF_ENSEMBLE_BATCHED)
+#include <algorithm>
+#include <cstring>
+#include "core/ensemble_batch.hpp"  // ensemble.mode = batched: the launches of the members in one kernel
+#endif
 
 #if defined(CPPWRF_GPUCC)
 #define CPPWRF_HD __host__ __device__
@@ -821,6 +826,20 @@ inline unsigned fatal_launch_smem() {
   return 0u;
 #endif
 }
+#if defined(CPPWRF_ENSEMBLE_BATCHED)
+// A batched ensemble launch (k3d_batch, k2d_batch: the blocks of several members, each member its own slot) asks for
+// kEbatchSmem bytes of dynamic shared memory, more than any slot: every thread of a block stores its member's slot in
+// the first word (ebatch_slot_smem) before it runs the member's functor, and raise_fatal reads it back from there.
+// Every thread of the block stores the same value and then reads its own store or another thread's equal one (no
+// barrier needed). The launches of a single run are unchanged.
+inline constexpr unsigned kEbatchSmem = 1028;
+static_assert(kEbatchSmem >= unsigned(kFatalSlots) && kEbatchSmem >= sizeof(int));
+#if defined(CPPWRF_GPUCC)
+extern __shared__ int ebatch_slot_smem[];
+#endif
+// a part of the batched launches' staging ring (core/backend.cpp): pinned host bytes and their device copy
+void* ebatch_stage(std::size_t bytes, void** dev);
+#endif
 // HIP: a launch carries its slot as a last kernel argument, which every thread of the kernel stores into a word of
 // the block's shared memory (fatal_slot_lds) before it runs the kernel's body; raise_fatal reads it back. (A HIP
 // kernel cannot read the size of its dynamic shared memory, which carries the slot on CUDA.) The stores and the load
@@ -879,6 +898,15 @@ void host_section_end_running();
 // waits for the thread's own stream only, so the other members' work runs on. Off (the default): the whole device.
 // CPU build: no effect.
 void set_thread_stream_sync(bool on);
+#if defined(CPPWRF_ENSEMBLE_BATCHED)
+// ensemble.mode = batched (cases/ensemble.cpp, core/ensemble_batch.hpp): the members' threads launch on one stream
+// (gpu_stream_create; set_thread_stream before the thread's first device call, the stream not destroyed at the thread's
+// end) and step without CUDA graphs (set_thread_graphs(false); back on at release_thread_device)
+void* gpu_stream_create();
+void gpu_stream_destroy(void* s) noexcept;
+void set_thread_stream(void* s);
+void set_thread_graphs(bool on);
+#endif
 // The fatal checks of the calling thread's launched segments are dropped unread and an open capture is ended (an
 // error is already being reported: the destructors that free device memory then wait for nothing that could raise)
 void discard_pending_checks() noexcept;
@@ -1005,6 +1033,90 @@ template <class K> __global__ void k2d(K k, Range2D r CPPWRF_KSLOT_PARAM) {
     kl(i, j);
   }
 }
+#if defined(CPPWRF_ENSEMBLE_BATCHED)
+// ensemble.mode = batched: the same launch of n members as one kernel. Member m (blockIdx.z / nk) runs its own functor
+// ks[m] (a copy in device memory: its own fields) with its own fatal slot, over the range and with the thread
+// mapping of its single launch (k3d / k2d): the same cells, the same values.
+template <class K> __global__ void k3d_batch(const K* ks, const int* slots, Range3D r, int nk) {
+  const int m = int(blockIdx.z) / nk;
+  *static_cast<volatile int*>(ebatch_slot_smem) = slots[m];
+  int i = r.i0 + blockIdx.x * blockDim.x + threadIdx.x;
+  int j = r.j0 + blockIdx.y * blockDim.y + threadIdx.y;
+  int kk = r.k0 + int(blockIdx.z) - m * nk;
+  if (i < r.i1 && j < r.j1) {
+    K& kl = const_cast<K&>(ks[m]);
+    kl(i, j, kk);
+  }
+}
+template <class K> __global__ void k2d_batch(const K* ks, const int* slots, Range2D r) {
+  const int m = int(blockIdx.z);
+  *static_cast<volatile int*>(ebatch_slot_smem) = slots[m];
+  int i = r.i0 + blockIdx.x * blockDim.x + threadIdx.x;
+  int j = r.j0 + blockIdx.y * blockDim.y + threadIdx.y;
+  if (i < r.i1 && j < r.j1) {
+    K& kl = const_cast<K&>(ks[m]);
+    kl(i, j);
+  }
+}
+// the leader's launch of n members' entries (same functor type, kind and range; core/ensemble_batch.hpp): their
+// functors and slots copied to the device on the launch stream, then one kernel (several when n * nk > 65535)
+template <class K, bool D3> void ebatch_fire(const ebatch::Entry* const* es, int n) {
+  const int* q = es[0]->r;
+  dim3 b, g;
+  int nk = 1;
+  Range3D r3{q[0], q[1], q[2], q[3], q[4], q[5]};
+  Range2D r2{q[0], q[1], q[2], q[3]};
+  if constexpr (D3) {
+    const unsigned int by = (r3.j1 - r3.j0 == 1) ? 1u : 2u;
+    b = dim3(64, by, 1);
+    g = dim3((r3.i1 - r3.i0 + 63) / 64, (r3.j1 - r3.j0 + by - 1) / by, 1);
+    nk = r3.k1 - r3.k0;
+    static thread_local const bool reserved = (reserve_local_memory(reinterpret_cast<const void*>(&k3d_batch<K>), typeid(K).name()), true);
+    (void)reserved;
+  } else {
+    static const ColumnBlock cb = column_block();
+    b = dim3(cb.x, cb.y, 1);
+    g = dim3((r2.i1 - r2.i0 + cb.x - 1) / cb.x, (r2.j1 - r2.j0 + cb.y - 1) / cb.y, 1);
+    static thread_local const bool reserved = (reserve_local_memory(reinterpret_cast<const void*>(&k2d_batch<K>), typeid(K).name()), true);
+    (void)reserved;
+  }
+  const int per = std::max(1, 65535 / nk);
+  for (int m0 = 0; m0 < n; m0 += per) {
+    const int c = std::min(per, n - m0);
+    const std::size_t fb = (std::size_t(c) * sizeof(K) + 255) / 256 * 256;
+    const std::size_t bytes = fb + std::size_t(c) * sizeof(int);
+    void* dev = nullptr;
+    char* h = static_cast<char*>(ebatch_stage(bytes, &dev));
+    for (int m = 0; m < c; ++m) {
+      std::memcpy(h + std::size_t(m) * sizeof(K), es[m0 + m]->functor, sizeof(K));
+      const int sl = es[m0 + m]->slot;
+      std::memcpy(h + fb + std::size_t(m) * sizeof(int), &sl, sizeof(int));
+    }
+    copy_to_dev_async(dev, h, bytes);
+    const K* dk = static_cast<const K*>(dev);
+    const int* ds = reinterpret_cast<const int*>(static_cast<char*>(dev) + fb);
+    g.z = unsigned(c * nk);
+    if constexpr (D3) {
+      k3d_batch<K><<<g, b, kEbatchSmem, gpu_launch_stream()>>>(dk, ds, r3, nk);
+      gpu_check_launch("parallel_for (ensemble batch)");
+    } else {
+      k2d_batch<K><<<g, b, kEbatchSmem, gpu_launch_stream()>>>(dk, ds, r2);
+      gpu_check_launch("column_for (ensemble batch)");
+    }
+  }
+}
+// a member thread inside a batched step: its launch handed to the rendezvous (returns once launched)
+template <class K, bool D3> void ebatch_submit(const int* r, const K& k) {
+  ebatch::Entry e;
+  if constexpr (D3) e.key = reinterpret_cast<const void*>(&k3d_batch<K>);
+  else e.key = reinterpret_cast<const void*>(&k2d_batch<K>);
+  e.fire = &ebatch_fire<K, D3>;
+  e.functor = &k;
+  e.slot = fatal_slot;
+  for (int q = 0; q < (D3 ? 6 : 4); ++q) e.r[q] = r[q];
+  ebatch::submit(e);
+}
+#endif
 // One block per k plane; fixed-order tree => deterministic.
 template <class F, bool MAX> __global__ void kred(F f, Range3D r, double* part CPPWRF_KSLOT_PARAM) {
   CPPWRF_KSLOT_SET();
@@ -1088,6 +1200,13 @@ template <class K> void parallel_for(const Range3D& r0, const K& k) {
   const unsigned int by = (r.j1 - r.j0 == 1) ? 1u : 2u;
   dim3 b(64, by, 1);
   dim3 g((r.i1 - r.i0 + 63) / 64, (r.j1 - r.j0 + by - 1) / by, r.k1 - r.k0);
+#if defined(CPPWRF_ENSEMBLE_BATCHED)
+  if (ebatch::active()) {  // a member of a batched ensemble inside its step: one kernel with the other members
+    const int rr[6] = {r.i0, r.i1, r.j0, r.j1, r.k0, r.k1};
+    detail::ebatch_submit<K, true>(rr, k);
+    return;
+  }
+#endif
 #if !defined(CPPWRF_HIP_KSLOT)
   static thread_local const bool reserved = (detail::reserve_local_memory(reinterpret_cast<const void*>(&detail::k3d<K>), typeid(K).name()), true);
   (void)reserved;
@@ -1119,6 +1238,13 @@ template <class K> void column_for(const Range2D& r0, const K& k) {
   static const ColumnBlock cb = column_block();
   dim3 b(cb.x, cb.y, 1);
   dim3 g((r.i1 - r.i0 + cb.x - 1) / cb.x, (r.j1 - r.j0 + cb.y - 1) / cb.y, 1);
+#if defined(CPPWRF_ENSEMBLE_BATCHED)
+  if (ebatch::active()) {  // a member of a batched ensemble inside its step: one kernel with the other members
+    const int rr[6] = {r.i0, r.i1, r.j0, r.j1, 0, 0};
+    detail::ebatch_submit<K, false>(rr, k);
+    return;
+  }
+#endif
 #if !defined(CPPWRF_HIP_KSLOT)
   static thread_local const bool reserved = (detail::reserve_local_memory(reinterpret_cast<const void*>(&detail::k2d<K>), typeid(K).name()), true);
   (void)reserved;
@@ -1441,6 +1567,9 @@ CPPWRF_HD inline void raise_fatal(int code) {
 #if defined(CPPWRF_USE_CUDA) || (defined(__CUDACC__) && !defined(__HIP__))
   unsigned slot;
   asm("mov.u32 %0, %%dynamic_smem_size;" : "=r"(slot));
+#if defined(CPPWRF_ENSEMBLE_BATCHED)
+  if (slot == detail::kEbatchSmem) slot = unsigned(*static_cast<volatile int*>(detail::ebatch_slot_smem));
+#endif
   if (slot >= unsigned(kFatalSlots)) slot = 0;
 #elif defined(CPPWRF_HIP_KSLOT)
   // HIP: the launch's kernel argument, stored in the block's shared memory (CPPWRF_KSLOT_SET)

@@ -80,6 +80,8 @@ void gpu_check_launch(const char* where) {
 // member's thread destroys its own at its end (release_thread_device)
 namespace {
 thread_local gpuStream_t t_stream = nullptr;
+thread_local bool t_stream_shared = false;  // set_thread_stream: not this thread's to destroy
+thread_local bool t_graphs_off = false;     // set_thread_graphs(false)
 }
 void* gpu_stream_raw() {
   if (!t_stream) ck(gpuStreamCreate(&t_stream), "gpuStreamCreate");  // blocking: orders with any work on the legacy stream 0
@@ -95,6 +97,7 @@ int graphs_mode() {  // 0 off, 1 on, 2 on with the counts at exit
   // hipMemcpyFromSymbolAsync) is deferred until verified on AMD hardware.
   return 0;
 #else
+  if (t_graphs_off) return 0;  // an ensemble member of mode = batched (set_thread_graphs)
   static const int m = [] {
 #if defined(CPPWRF_CUDA_SYNC_CHECK) || defined(CPPWRF_GPU_SYNC_CHECK)
     return 0;  // a device synchronisation after every launch cannot be captured
@@ -374,9 +377,11 @@ void release_thread_device() noexcept {
     t_graphs = nullptr;
   }
   if (t_stream) {
-    (void)gpuStreamDestroy(t_stream);
+    if (!t_stream_shared) (void)gpuStreamDestroy(t_stream);
     t_stream = nullptr;
+    t_stream_shared = false;
   }
+  t_graphs_off = false;
   (void)gpuGetLastError();
 }
 namespace detail {
@@ -513,6 +518,61 @@ namespace {
 thread_local bool stream_sync_only = false;  // set_thread_stream_sync
 }  // namespace
 void set_thread_stream_sync(bool on) { stream_sync_only = on; }
+#if defined(CPPWRF_ENSEMBLE_BATCHED)
+void* gpu_stream_create() {
+  gpuStream_t s = nullptr;
+  ck(gpuStreamCreate(&s), "gpuStreamCreate");  // blocking: orders with any work on the legacy stream 0
+  return s;
+}
+void gpu_stream_destroy(void* s) noexcept {
+  if (!s) return;
+  (void)gpuStreamSynchronize(static_cast<gpuStream_t>(s));
+  (void)gpuStreamDestroy(static_cast<gpuStream_t>(s));
+}
+void set_thread_stream(void* s) {
+  if (t_stream && !t_stream_shared) throw std::logic_error("set_thread_stream: the thread has a stream of its own");
+  t_stream = static_cast<gpuStream_t>(s);
+  t_stream_shared = s != nullptr;
+}
+void set_thread_graphs(bool on) { t_graphs_off = !on; }
+namespace detail {
+namespace {
+// the functors and slots of the batched launches (pinned) and their device copy: a ring, each launch's part copied on
+// the launch stream before the launch; a part is reused only after the stream has run every copy (the wait at the
+// wrap). Used by the leader of a round only (under the rendezvous's lock): one at a time.
+struct EbatchRing {
+  char* h = nullptr;
+  char* d = nullptr;
+  std::size_t cap = 0, used = 0;
+};
+EbatchRing ebatch_ring;
+}  // namespace
+void* ebatch_stage(std::size_t bytes, void** dev) {
+  EbatchRing& g = ebatch_ring;
+  bytes = (bytes + 255) / 256 * 256;
+  if (g.used + bytes > g.cap) {
+    if (g.cap) ck(gpuStreamSynchronize(stream()), "ensemble batch staging");
+    if (bytes > g.cap) {
+      if (g.h) (void)gpuFreeHost(g.h);
+      if (g.d) dev_free(g.d);
+      g.h = nullptr;
+      g.d = nullptr;
+      const std::size_t cap = std::max<std::size_t>(std::size_t(16) << 20, 2 * bytes);
+      void* h = nullptr;
+      ck(gpuHostAlloc(&h, cap, gpuHostAllocDefault), "ensemble batch staging");
+      g.h = static_cast<char*>(h);
+      g.d = static_cast<char*>(dev_alloc(cap));
+      g.cap = cap;
+    }
+    g.used = 0;
+  }
+  void* hp = g.h + g.used;
+  *dev = g.d + g.used;
+  g.used += bytes;
+  return hp;
+}
+}  // namespace detail
+#endif
 void dev_sync() {
   sync_begin();
   if (stream_sync_only) ck(gpuStreamSynchronize(stream()), "sync");
