@@ -302,6 +302,7 @@ WrfHistory::WrfHistory(const io::Config& cfg, const Model& m, std::string out_di
      // ones of mp_physics_dfi read from the file and written again); the DFI run's fields (dfi.cpp restart_fields)
     const long dopt = cfg.get_int("dfi.opt", 0);
     const bool restart = !cfg.get_string("run.restart_file", "").empty();
+    if (dopt != 0) wc_->set("dfi_opt_namelist", std::to_string(dopt));  // the DFI_OPT global attribute
     wc_->set("dfi_opt", std::to_string(restart ? 0 : dopt));
     wc_->set("mp_physics_dfi", dopt != 0 ? wc_->get("mp_physics") : "-1");
     wc_->set("bl_pbl_physics_dfi", dopt != 0 ? wc_->get("bl_pbl_physics") : "-1");
