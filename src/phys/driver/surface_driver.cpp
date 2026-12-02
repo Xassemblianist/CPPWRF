@@ -1111,6 +1111,66 @@ struct KLake {
   }
 };
 
+// sf_ocean_physics = 1 (module_surface_driver.F:4486-4508, after the land surface models, before the lake model):
+// ocean_driver's OML1D (module_sf_ocean_driver.F:114-132, module_sf_oml.F:8-165) at the water points (XLAND > 1.5):
+// the mixed layer's temperature TML, depth HML and transports HUML / HVML from the surface fluxes HFX, LH, GSW, GLW
+// and the stress of UST (halved) along the lowest level's wind; TSK = TML. Forward-backward Coriolis (F), the
+// deepening from the energy balance (Pollard, Rhines and Thompson 1973), relaxation to the initial state when
+// oml_relaxation_time > 0. Expressions in the Fortran's order and precision (REAL)
+struct KOml {
+  C3 u_phy, v_phy;
+  C2 xland, hfx, lh, gsw, glw, emiss, ust, t0ml, h0ml, tmoml;
+  BView2<const real> f;
+  V2 tml, hml, huml, hvml, tsk;
+  real gam, relax, dt;
+  CPPWRF_HD void operator()(int i, int j) const {
+    if (!(xland(i, j) > real(1.5))) return;
+    const real g = wrfc::g, stbolt = wrfc::stbolt;
+    const real rhoair = real(1.), rhowater = real(1000.), cwater = real(4200.);
+    const real uair = u_phy(i, j, 0), vair = v_phy(i, j, 0);
+    real t = tml(i, j), h = hml(i, j);
+    const real hu1 = huml(i, j), hv1 = hvml(i, j);
+    const real t0 = t0ml(i, j), h0 = h0ml(i, j), tmo = tmoml(i, j), fc = f(i, j);
+    const real alp = c_max((t - real(273.15)) * real(1.e-5), real(1.e-6));
+    const real bv2 = alp * g * gam;
+    const real thp = t0 - gam * (h - h0);
+    const real a1 = (t - thp) * h - real(0.5) * gam * h * h;
+    const real q = (-hfx(i, j) - lh(i, j) + gsw(i, j) + glw(i, j) * emiss(i, j) -
+                    stbolt * emiss(i, j) * t * t * t * t) / (rhowater * cwater);
+    real wspd = std::sqrt(uair * uair + vair * vair);
+    if (wspd < real(1.e-10)) wspd = real(1.e-10);
+    const real ust2 = real(0.5) * ust(i, j);
+    const real tauxair = ust2 * ust2 * uair / wspd;
+    const real taux = rhoair / rhowater * tauxair;
+    const real tauyair = ust2 * ust2 * vair / wspd;
+    const real tauy = rhoair / rhowater * tauyair;
+    const real hu2 = hu1 + dt * (fc * hv1 + taux);
+    const real hv2 = hv1 + dt * (-fc * hu2 + tauy);
+    const real a2 = a1 + q * dt;
+    real hu = hu2, hv = hv2;
+    const real hold = h;
+    const real b2 = hu2 * hu2 + hv2 * hv2;
+    const real hsqrd = -a2 / gam + std::sqrt(a2 * a2 / (gam * gam) + real(2.) * b2 / bv2);
+    h = std::sqrt(c_max(hsqrd, real(0.0)));
+    if (h < hold) h = hold;
+    if (t >= tmo && h != real(0.))
+      t = c_max(t0 - gam * (h - h0) + real(0.5) * gam * h + a2 / h, tmo);
+    else
+      t = t0;
+    if (relax > real(0.)) {
+      t = t - (t - t0) * dt / relax;
+      h = h - (h - h0) * dt / relax;
+      hu = hu - hu * dt / relax;
+      hv = hv - hv * dt / relax;
+    }
+    tml(i, j) = t;
+    hml(i, j) = h;
+    huml(i, j) = hu;
+    hvml(i, j) = hv;
+    tsk(i, j) = t;
+  }
+};
+
 // end of surface_driver: RAINBL reset, Q2 limited over land
 struct KSfcEnd {
   V2 rainbl, q2;
@@ -2224,6 +2284,13 @@ void PhysicsSuite::surface_driver(const dyn::State& s, const dyn::BaseState& b) 
       for (int n = 0; n < 11; ++n) nd.lcz[n] = lcz_arr[n];
       column_for(cols, nd);
     }
+  }
+  if (oml_) {  // sf_ocean_physics = OMLSCHEME: ocean_driver's OML1D
+    OceanFields& om = *oml_;
+    column_for(cols, KOml{prep.u_phy.cview(), prep.v_phy.cview(), xland.cview(), hfx.cview(), lh.cview(), gsw.cview(),
+                          glw.cview(), emiss.cview(), ust.cview(), om.t0ml.cview(), om.h0ml.cview(), om.tmoml.cview(),
+                          b.f.view(), om.tml.view(), om.hml.view(), om.huml.view(), om.hvml.view(), tsk.view(),
+                          real(o_.oml_gamma), real(o_.oml_relaxation_time), dtbl});
   }
   if (lake_) {  // LakeModel == 1
     LakeFields& l = *lake_;

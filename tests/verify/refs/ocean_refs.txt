@@ -1,0 +1,25 @@
+# WRF v4.8.0 reference runs of the 1-D ocean mixed layer (sf_ocean_physics = 1, phys/module_sf_oml.F;
+# tests/verify/cases/52_ocean.py), for the cppwrf-data wrfref workflow (lines NAME BASE_RUN FLAVOR section.key=value
+# ...; tools/gcp/wrf_ref_run.py) with the prep script tests/verify/refs/ocean_prep.sh (base_OML*: the suite runs'
+# inputs with SF_OCEAN_PHYSICS = 1). Each reference: run_NAME (1 h, history every 10 min) and run_NAME/steps (3 steps,
+# history every step).
+# Dispatch 1 (flavors r8 r4, data suite_data.tar,v05_suite_refs.tar,fp32id_data.tar, restart_refs OML1_r8):
+# OML1: P4 (WSM6, KF, RRTMG, YSU, sfclayrev, Noah) with the OML at its defaults (oml_hml0 50 m, oml_gamma 0.14,
+# no relaxation), wrfrst every 30 min; rst_OML1_r8 / rsm_OML1_r8 for restart_oml1
+OML1_r8 base_OMLP4 r8 physics.sf_ocean_physics=1 time_control.run_seconds=3600 time_control.history_interval_s=600 time_control.restart_interval=30
+# OML2: isftcflx 1, oml_hml0 20 m, oml_gamma 0.2, oml_relaxation_time 1 h
+OML2_r8 base_OMLP4 r8 physics.sf_ocean_physics=1 physics.isftcflx=1 physics.oml_hml0=20. physics.oml_gamma=0.2 physics.oml_relaxation_time=3600. time_control.run_seconds=3600 time_control.history_interval_s=600
+# OML3: oml_hml0 0 (HML = H0ML of the input: none, so 0 m, the zero-depth branch of OML1D)
+OML3_r8 base_OMLP4 r8 physics.sf_ocean_physics=1 physics.oml_hml0=0. time_control.run_seconds=3600 time_control.history_interval_s=600
+# OML4: oml_hml0 -1 (HML = H0ML, TMOML of the input: none, so 0), isftcflx 2
+OML4_r8 base_OMLP4 r8 physics.sf_ocean_physics=1 physics.oml_hml0=-1. physics.isftcflx=2 time_control.run_seconds=3600 time_control.history_interval_s=600
+# OML1 in real*4 (run_P4_cpu_sp's inputs), wrfrst every 30 min
+OML1_r4 base_OMLR4 r4 physics.sf_ocean_physics=1 time_control.run_seconds=3600 time_control.history_interval_s=600 time_control.restart_interval=30
+# Dispatch 2 (flavor r8, data suite_data.tar,n3_data.tar,v05_suite_refs.tar,v05_files_links.tar, restart_refs none):
+# OMLV: V1 (Bay of Bengal, Mercator, 15 km, P4 physics) with the OML and isftcflx 1 (the tropical-cyclone recipe of
+# test/em_real/examples.namelist)
+OMLV_r8 base_OMLV1 r8 physics.sf_ocean_physics=1 physics.isftcflx=1 time_control.run_seconds=3600 time_control.history_interval_s=600
+# OMLNM: NMP1 (Noah-MP) with the OML
+OMLNM_r8 base_OMLNMP r8 physics.sf_ocean_physics=1 time_control.run_seconds=3600 time_control.history_interval_s=600
+# OMLN3: the two-way nest N3 with the OML on both domains
+OMLN3_r8 base_OMLN3 r8 physics.sf_ocean_physics=1 time_control.run_seconds=3600 time_control.history_interval_s=600,600

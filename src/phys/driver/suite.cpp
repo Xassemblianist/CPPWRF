@@ -465,6 +465,21 @@ PhysicsSuite::PhysicsSuite(const Grid& g, const SuiteOptions& o)
     if (o.use_lakedepth != 0 && o.use_lakedepth != 1)
       throw std::runtime_error("PhysicsSuite: use_lakedepth must be 0 or 1");
   }
+  // the 1-D ocean mixed layer (module_sf_oml.F) at the water points after the land surface model: proven with the
+  // revised MM5 surface layer and Noah / Noah-MP; not with the lake model, the SST update or the skin SST (they set
+  // TSK at water points too). The 3-D PWP ocean (sf_ocean_physics = 2, module_sf_3dpwp.F) is not ported.
+  if (o.sf_ocean_physics != 0 && o.sf_ocean_physics != 1)
+    throw std::runtime_error("PhysicsSuite: sf_ocean_physics = " + std::to_string(o.sf_ocean_physics) +
+                             " is not supported (0 or 1: the 1-D ocean mixed layer; 2, the 3-D PWP ocean, is not "
+                             "ported)");
+  if (o.sf_ocean_physics == 1) {
+    if (o.sf_sfclay_physics != 1 || (o.sf_surface_physics != 2 && o.sf_surface_physics != 4))
+      throw std::runtime_error("PhysicsSuite: sf_ocean_physics = 1 is supported with sf_sfclay_physics = 1 and Noah "
+                               "(sf_surface_physics = 2) or Noah-MP (4) only");
+    if (o.sf_lake_physics != 0 || o.sst_update != 0 || o.sst_skin != 0)
+      throw std::runtime_error("PhysicsSuite: sf_ocean_physics = 1 with sf_lake_physics, sst_update or sst_skin is "
+                               "not supported (not proven against a WRF run)");
+  }
   if (o.use_wudapt_lcz != 0 && o.use_wudapt_lcz != 1)
     throw std::runtime_error("PhysicsSuite: use_wudapt_lcz must be 0 or 1");
   if (o.cu_physics == 1 && o.kfeta_trigger != 1 && o.kfeta_trigger != 3)
@@ -895,6 +910,7 @@ PhysicsSuite::PhysicsSuite(const Grid& g, const SuiteOptions& o)
     for (std::size_t k = 0; k < clwrf_.size(); ++k) *clwrf_[k] = Field2(g, Stagger::M, names[k]);
   }
   if (o.sf_lake_physics == 1) lake_ = std::make_unique<LakeFields>(g);
+  if (o.sf_ocean_physics == 1) oml_ = std::make_unique<OceanFields>(g);
   if (o.nwp_diagnostics == 1) {  // Registry package nwp_output, REFD_MAX (radar_refl), UH and the per-step sums
     static const char* const names[] = {"wspd10max", "w_up_max", "w_dn_max", "up_heli_max", "w_mean", "grpl_max",
                                         "hail_maxk1", "hail_max2d", "refd_max", "uh"};
@@ -911,6 +927,13 @@ PhysicsSuite::PhysicsSuite(const Grid& g, const SuiteOptions& o)
     nwp_zy0_ = Field3(gp, Stagger::V, "nwp_zy0");
     nwp_rdzw0_ = Field3(g, Stagger::M, "nwp_rdzw0");  // also the zero REFL_10CM of a run without one
   }
+}
+
+PhysicsSuite::OceanFields::OceanFields(const Grid& g) {
+  for (auto [f, n] : std::initializer_list<std::pair<Field2*, const char*>>{
+           {&tml, "tml"}, {&t0ml, "t0ml"}, {&hml, "hml"}, {&h0ml, "h0ml"}, {&huml, "huml"}, {&hvml, "hvml"},
+           {&tmoml, "tmoml"}})
+    *f = Field2(g, Stagger::M, n);
 }
 
 PhysicsSuite::LakeFields::LakeFields(const Grid& g) {
@@ -1208,6 +1231,46 @@ void PhysicsSuite::init_lake(const std::vector<double>& ht, const std::vector<do
   for (int f = 0; f < 7; ++f) restore(*keep3[f], prior3[f]);
 }
 
+// omlinit (module_sf_oml.F:168-243) with start_of_simulation, at the patch's mass points (its..itf, jts..jtf); the
+// other points keep their values
+void PhysicsSuite::init_ocean() {
+  if (!oml_) return;
+  OceanFields& om = *oml_;
+  std::vector<real> htsk, ttml, tt0ml, thml, th0ml, thuml, thvml, ttmoml;
+  tsk.download(htsk);
+  om.tml.download(ttml); om.t0ml.download(tt0ml); om.hml.download(thml); om.h0ml.download(th0ml);
+  om.huml.download(thuml); om.hvml.download(thvml); om.tmoml.download(ttmoml);
+  const Layout& L = tsk.layout();
+  const Layout& LO = om.tml.layout();
+  const real hml0 = real(o_.oml_hml0);
+  for (int j = L.j0(); j < L.j1(); ++j)
+    for (int i = L.i0(); i < L.i1(); ++i) {
+      const std::size_t q = L.index(i, j, 0), p = LO.index(i, j, 0);
+      ttml[p] = htsk[q];
+      tt0ml[p] = htsk[q];
+      if (hml0 > real(0.)) {
+        thml[p] = hml0;
+        th0ml[p] = thml[p];
+        thuml[p] = real(0.);
+        thvml[p] = real(0.);
+        ttmoml[p] = htsk[q] - real(5.);
+      } else if (hml0 == real(0.)) {
+        thml[p] = th0ml[p];
+        thuml[p] = real(0.);
+        thvml[p] = real(0.);
+        ttmoml[p] = htsk[q] - real(5.);
+      } else {
+        thml[p] = th0ml[p];
+        // 200 K: the ocean pre-processing's missing value near the coast
+        if (ttmoml[p] > real(200.) && ttmoml[p] <= real(201.)) ttmoml[p] = htsk[q];
+      }
+    }
+  const std::pair<Field2*, std::vector<real>*> out[] = {{&om.tml, &ttml},   {&om.t0ml, &tt0ml}, {&om.hml, &thml},
+                                                        {&om.h0ml, &th0ml}, {&om.huml, &thuml}, {&om.hvml, &thvml},
+                                                        {&om.tmoml, &ttmoml}};
+  for (const auto& [f, h] : out) copy_to_dev(f->data() - f->layout().offset, h->data(), f->bytes());
+}
+
 void PhysicsSuite::init_urban(const std::vector<double>& frc_in, const std::vector<double>& hgt_urb) {
   if (!urb_) return;
   UrbanFields& u = *urb_;
@@ -1465,6 +1528,9 @@ std::vector<std::pair<std::string, Field2*>> PhysicsSuite::carried2() {
   if (lake_)  // package simple_lake (Registry i012rhd)
     for (Field2* f : {&lake_->lakedepth2d, &lake_->savedtke12d, &lake_->snowdp2d, &lake_->h2osno2d, &lake_->snl2d,
                       &lake_->t_grnd2d})
+      v.emplace_back("sfc_" + f->name(), f);
+  if (oml_)  // package omlscheme (Registry rhd, H0ML / TMOML i012rhd)
+    for (Field2* f : {&oml_->tml, &oml_->t0ml, &oml_->hml, &oml_->h0ml, &oml_->huml, &oml_->hvml, &oml_->tmoml})
       v.emplace_back("sfc_" + f->name(), f);
   return v;
 }
@@ -1863,6 +1929,10 @@ std::vector<const Field2*> PhysicsSuite::fields2() const {
   if (lake_) {
     const LakeFields& l = *lake_;
     v.insert(v.end(), {&l.lakedepth2d, &l.savedtke12d, &l.snowdp2d, &l.h2osno2d, &l.snl2d, &l.t_grnd2d});
+  }
+  if (oml_) {
+    const OceanFields& om = *oml_;
+    v.insert(v.end(), {&om.tml, &om.t0ml, &om.hml, &om.h0ml, &om.huml, &om.hvml, &om.tmoml});
   }
   return v;
 }

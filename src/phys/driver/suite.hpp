@@ -171,6 +171,11 @@ struct SuiteOptions {
   // LAKEFLAG / LAKE_DEPTH_FLAG (wrfinput scalars)
   int sf_lake_physics = 0, use_lakedepth = 1;
   double lakedepth_default = 50., lake_min_elev = 5.;
+  // the 1-D ocean mixed layer (module_sf_oml.F, sf_ocean_physics = 1): omlinit's initial depth (> 0: that depth
+  // everywhere, 0: H0ML of the input, < 0: H0ML and TMOML of the input), OML1D's deep water lapse rate (K m-1) and
+  // relaxation time (s, <= 0: none); Registry defaults
+  int sf_ocean_physics = 0;
+  double oml_hml0 = 50., oml_gamma = 0.14, oml_relaxation_time = 0.;
   int seaice_albedo_opt = 0;
   double seaice_albedo_default = 0.65;
   int seaice_thickness_opt = 0;
@@ -391,6 +396,16 @@ class PhysicsSuite : public dyn::ColumnPhysics {
     Field3 zi3d;                                                                                        // 16
   };
   std::unique_ptr<LakeFields> lake_;
+  // sf_ocean_physics = 1 (allocated then): the Registry package omlscheme (TML, T0ML, HML, H0ML, HUML, HVML, TMOML;
+  // grid% names)
+  struct OceanFields {
+    OceanFields(const Grid& g);
+    Field2 tml, t0ml, hml, h0ml, huml, hvml, tmoml;
+  };
+  std::unique_ptr<OceanFields> oml_;
+  // bl_init's omlinit (module_sf_oml.F:168-243, start of the simulation only; not on restarts): call with TSK as the
+  // land surface model's init left it and H0ML / TMOML holding the input's values (zero when the input has none)
+  void init_ocean();
   // bl_init's lakeini (module_sf_lake.F:4886-5397; not on restarts): call after the LSM's init with XLAT, TSK, SNOW,
   // XICE, XLAND, IVGTYP, ISLTYP and LAKEMASK of the input in place; ht, lake_depth: wrfinput HGT and LAKE_DEPTH
   // (i + nx*j); lakeflag, lake_depth_flag: wrfinput LAKEFLAG, LAKE_DEPTH_FLAG. Changes IVGTYP, XLAND, XICE at lake

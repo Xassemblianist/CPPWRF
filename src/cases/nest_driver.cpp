@@ -1256,6 +1256,23 @@ int run_nested(const io::Config& root_cfg, const std::string& out_dir) {
         throw std::runtime_error(sp.tag + ": the lake options (sf_lake_physics, use_lakedepth, lakedepth_default, "
                                  "lake_min_elev) with nests are supported the same on every domain only");
     }
+    // the ocean mixed layer (sf_ocean_physics = 1) on nests: omlinit with oml_hml0 > 0 sets every field on the nest
+    // and again on the parent after the initial feedback (phy_init), the run feeds TML, T0ML, HML, H0ML, HUML, HVML,
+    // TMOML back (copy_fcnm); proven in FP64 against WRF -r8 with the option on every domain. oml_hml0 <= 0 (HML from
+    // H0ML, which med_interp_domain gives the nest with interp_mask_field) is not ported on nests
+    {
+      const io::Config& c0 = specs[0].cfg;
+      const long oc = sp.cfg.get_int("phys.sf_ocean_physics", 0), oc0 = c0.get_int("phys.sf_ocean_physics", 0);
+      if (oc != 0 || oc0 != 0) {
+        if (oc != oc0)
+          throw std::runtime_error(sp.tag + ": sf_ocean_physics with nests is supported the same on every domain only");
+        if (sp.cfg.get_double("phys.oml_hml0", 50.) <= 0.)
+          throw std::runtime_error(sp.tag + ": sf_ocean_physics = 1 with nests is supported with oml_hml0 > 0 only");
+        if (std::is_same_v<real, float>)
+          throw std::runtime_error(sp.tag + ": sf_ocean_physics = 1 with nests is supported in FP64 only (no real*4 "
+                                   "reference)");
+      }
+    }
     // the single-layer UCM on nests: proven with the old URBPARM.TBL classes, FP64 against WRF -r8 and FP32 against
     // WRF real*4 (suite case UCN3); the LCZ classes are not (the nest's FRC_URB2D is the parent cell's, interp_fcnm,
     // which urban_var_init keeps where nonzero)

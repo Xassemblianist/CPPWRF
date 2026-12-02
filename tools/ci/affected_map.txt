@@ -98,7 +98,7 @@ data/rrtmg/**                        ra_lw_physics=4 ra_sw_physics=4
 src/phys/driver/radiation.*          core each:ra_lw_physics each:ra_sw_physics
 src/phys/driver/cumulus_driver.*     core each:cu_physics
 src/phys/driver/pbl_driver.*         core each:bl_pbl_physics each:dyn.gwd_opt each:grav_settling
-src/phys/driver/surface_driver.*     core each:sf_sfclay_physics each:sf_surface_physics each:sf_urban_physics
+src/phys/driver/surface_driver.*     core each:sf_sfclay_physics each:sf_surface_physics each:sf_urban_physics each:sf_ocean_physics
 src/phys/driver/landuse_tables.*     core each:sf_surface_physics
 src/phys/driver/noah_ice.hpp         core each:sf_surface_physics
 src/phys/fdda/**                     cases:^real_sn[45]

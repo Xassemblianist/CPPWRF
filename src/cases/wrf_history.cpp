@@ -208,6 +208,9 @@ WrfHistory::WrfHistory(const io::Config& cfg, const Model& m, std::string out_di
     c.set("sf_urban_physics", std::to_string(o.sf_urban_physics));  // the UCM fields (feedback), SF_URBAN_PHYSICS
     c.set("use_wudapt_lcz", std::to_string(o.use_wudapt_lcz));
     c.set("sf_lake_physics", std::to_string(o.sf_lake_physics));  // package simple_lake, SF_LAKE_PHYSICS
+    c.set("sf_ocean_physics", std::to_string(o.sf_ocean_physics));  // package omlscheme, SF_OCEAN_PHYSICS
+    c.set("oml_hml0", str(o.oml_hml0)); c.set("oml_gamma", str(o.oml_gamma));
+    c.set("oml_relaxation_time", str(o.oml_relaxation_time));
     c.set("use_lakedepth", std::to_string(o.use_lakedepth));
     c.set("lakedepth_default", str(o.lakedepth_default)); c.set("lake_min_elev", str(o.lake_min_elev));
     c.set("ishallow", std::to_string(o.ishallow)); c.set("isfflx", std::to_string(o.isfflx));
