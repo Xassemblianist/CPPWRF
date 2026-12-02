@@ -731,11 +731,15 @@ const char* fatal_message(int code) {
     case kFatalUrbanZa:
       return "ZDC + Z0C + 2m is larger than the 1st WRF level - Stop in subroutine urban - change ZDC and Z0C";
     case kFatalUrbanSurface:
-      return "sf_urban_physics = 1: an urban land-use point that is water or sea ice is not supported (WRF's surface "
-             "driver gives it the undefined U10_URB2D, PSIM_URB2D, ... of a point lsm skips)";
+      return "sf_urban_physics = 1 or 2: an urban land-use point that is water or sea ice is not supported (WRF's "
+             "surface driver gives it the undefined U10_URB2D, PSIM_URB2D, ... of a point lsm skips; BEP blends it "
+             "with lsm's undefined rural values)";
     case kFatalUrbanInput:
-      return "sf_urban_physics = 1: urban morphology input (HGT_URB2D > 0, NUDAPT: the UCM reads an undefined U10 and "
-             "SW then) is not supported";
+      return "sf_urban_physics = 1 or 2: urban morphology input (HGT_URB2D > 0, NUDAPT: the UCM reads an undefined U10 "
+             "and SW then; BEP's NUDAPT branch is not ported) is not supported";
+    case kFatalBepGaussj: return "singular matrix in gaussj";
+    case kFatalBepTemperature:
+      return "in upward_rad: a roof, wall or road layer temperature below 100 K (module_sf_bep.F stops)";
     case kFatalRucVilka: return " crash in surface energy budget ";
     case kFatalObsRegime: return "fddaobs_driver: compute_VIH STOP (Unknown regime type)";
     case kFatalObsKpblObs:

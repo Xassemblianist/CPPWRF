@@ -53,3 +53,20 @@ _FP32 = [
 ]
 CASES += _FP32
 DATA.update({c[0]: 'v17fp32lu_data.tar' for c in _FP32})
+
+# BP4: P4 with the multi-layer urban canopy model BEP (sf_urban_physics = 2 with Noah and YSU, module_sf_bep.F) against
+# WRF v4.8.0 real*8 and real*4 (wrfref tag bep-20261202T2251Z: run_U4_r8's / run_U4_r4's inputs with the wrfinput
+# attribute SF_URBAN_PHYSICS = 2, base_BP4 / base_BP4R4; data bep_data.tar): 3 steps (history every step) and 1 h,
+# FP64 (cpu_dp and its cuda_dp twin) and FP32 (cpu_sp, each also a cuda_sp_id case). Restarts with BEP are not ported.
+_BP = []
+for _k, _kind, _w in (("r8_fp64_cpu", "cpu_dp", "r8"), ("r8_fp64_cuda", "cuda_dp", "r8"), ("fp32_cpu", "cpu_sp", "r4")):
+    _run = f"{WR}/run_BP4_{_w}"
+    _BP += [
+        (f"real_bp4_{_k}", _kind, "configs/real_bp4_r8.ini", ["real.dir=" + f"{_run}/steps"],
+         f"{_run}/steps/wrfout_d01_{_D}", 180, _T),
+        (f"real_bp4_{_k}_1h", _kind, "configs/real_bp4_r8.ini", ["real.dir=" + _run] + _1H, f"{_run}/wrfout_d01_{_D}",
+         3600, _T),
+    ]
+CASES += _BP
+DATA.update({c[0]: 'bep_data.tar' for c in _BP})
+STATUS += [('BP4', 'P4 with the multi-layer urban canopy model BEP (sf_urban_physics 2, URBPARM.TBL)', '1 h')]

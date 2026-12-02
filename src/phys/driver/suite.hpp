@@ -4,7 +4,8 @@
 // phy_prep_part2 for
 //   sf_sfclay_physics = 1 (sfclayrev), sf_surface_physics = 2 (Noah, 4 soil layers),
 //   bl_pbl_physics = 1 (YSU), mp/cu/ra = 0, isfflx = 1, fractional_seaice = 0, use_theta_m = 1,
-//   real data (specified boundaries), sf_urban_physics = 0 or 1 (single-layer UCM with Noah), sf_lake_physics = 0 or 1,
+//   real data (specified boundaries), sf_urban_physics = 0, 1 (single-layer UCM with Noah) or 2 (BEP with Noah and
+//   YSU), sf_lake_physics = 0 or 1,
 //   no SST update.
 // Statement-by-statement port of the WRF driver path (call map: docs/PHYSICS_SUITE.md); the
 // column schemes are the verified ports in src/phys/{sf_sfclayrev,lsm_noah,bl_ysu}.
@@ -31,6 +32,7 @@
 #include "phys/cu_bmj/bmj.hpp"
 #include "phys/cu_kf/kf.hpp"
 #include "phys/cu_kf/kf_tables.hpp"
+#include "phys/sf_urban/bep.hpp"
 #include "phys/sf_urban/urban.hpp"
 #include "phys/driver/obs_nudging.hpp"
 #include "phys/driver/phy_prep.hpp"
@@ -380,6 +382,21 @@ class PhysicsSuite : public dyn::ColumnPhysics {
     IntField2 is_urb;  // lsm ran the UCM at the point this step
   };
   std::unique_ptr<UrbanFields> urb_;
+  // sf_urban_physics = 2 (allocated then, with urb_): BEP's state (Registry names TRB_URB4D, TW1_URB4D, TW2_URB4D,
+  // TGB_URB4D, SFW1_URB3D, SFW2_URB3D, SFR_URB3D, SFG_URB3D on the collapsed urban levels as BEP indexes them;
+  // TSK_RURAL), the source terms BEP gives the PBL (grid% a_u_bep ... vl_bep: state without I/O; sf_bep on the w
+  // levels) and the locals of lsm's BEP block (EMISS_URB, RL_UP_URB, RS_ABS_URB, GRDFLX_URB)
+  struct BepFields {
+    explicit BepFields(const Grid& g);
+    Field3 trb_urb4d, tw1_urb4d, tw2_urb4d, tgb_urb4d, sfw1_urb3d, sfw2_urb3d, sfr_urb3d, sfg_urb3d;
+    Field2 tsk_rural;
+    Field3 a_u_bep, a_v_bep, a_t_bep, a_q_bep, a_e_bep, b_u_bep, b_v_bep, b_t_bep, b_q_bep, b_e_bep, dlg_bep,
+        dl_u_bep, sf_bep, vl_bep;
+    Field2 rl_up_urb, rs_abs_urb, emiss_urb, grdflx_urb;
+  };
+  std::unique_ptr<BepFields> bep_;
+  std::vector<bep::BepClass> bep_classes_;    // init_para / icBEP / param / icBEP_XY per urban class (host)
+  bep::BepClass* d_bep_classes_ = nullptr;     // device copy
   // sf_lake_physics = 1 (allocated then): the Registry package simple_lake (lake2d aside: no I/O, not read by Lake),
   // grid% names; levels 1..10 (lake_sll), -4..10 (lake_ssl: k = level + 4), -5..10 (lake_intl: k = level + 5); XLAT
   // (Lake's XLAT_URB2D)

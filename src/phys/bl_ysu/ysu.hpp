@@ -229,6 +229,12 @@ struct YSUKernel {
   real xlv;
   real rv;
 
+  // BEP's source terms (module_pbl_driver.F flag_bep, sf_urban_physics = 2): bl_ysu_run's bepswitch = 1 with the
+  // implicit (a_*) and explicit (b_*) terms, the face (sfk) and volume (vlk) fractions and the urban fraction
+  bool bep = false;
+  View3<const real> a_u, a_v, a_t, a_q, b_u, b_v, b_t, b_q, sfk, vlk;
+  View2<const real> frcurb;
+
   CPPWRF_HD void operator()(int i, int j) const { compute<kMaxLevels>(i, j); }
 
   template <int MaxLevels = kMaxLevels>
@@ -778,11 +784,19 @@ struct YSUKernel {
     }
 
     ad[0] = real(1.0);
-    f1[0] = thx[0] - real(300.0) + hfx(i, j) / cont / del[0] * dt2;
+    if (bep) {  // (1.0-bepswitch)*hfx(i)/cont/del(i,1)*dt2 with bepswitch = 1: BEP's b_t carries the surface flux
+      f1[0] = thx[0] - real(300.0) + (real(1.0) - real(1.0)) * hfx(i, j) / cont / del[0] * dt2;
+    } else {
+      f1[0] = thx[0] - real(300.0) + hfx(i, j) / cont / del[0] * dt2;
+    }
 
     for (int k = 0; k < nz - 1; ++k) {
       real dtodsd = dt2 / del[k];
       real dtodsu = dt2 / del[k + 1];
+      if (bep) {  // sfk2d(i,k)*dt2/del(i,k), sfk2d(i,k)*dt2/del(i,k+1)
+        dtodsd = sfk(i, j, k) * dt2 / del[k];
+        dtodsu = sfk(i, j, k) * dt2 / del[k + 1];
+      }
       real dsig = p2d(i, j, k) - p2d(i, j, k + 1);
       real rdz = real(1.0) / dza[k + 1];
       real tem1 = dsig * xkzh[k] * rdz;
@@ -805,9 +819,20 @@ struct YSUKernel {
       real dsdz2 = tem1 * rdz;
       au[k] = -dtodsd * dsdz2;
       al[k] = -dtodsu * dsdz2;
+      if (bep) {  // -dtodsd*dsdz2/vlk2d(i,k)
+        au[k] = au[k] / vlk(i, j, k);
+        al[k] = al[k] / vlk(i, j, k);
+      }
       ad[k] = ad[k] - au[k];
       ad[k + 1] = real(1.0) - al[k];
       exch_hx(i, j, k + 1) = xkzh[k];
+    }
+
+    if (bep) {  // the BEP forcing for heat
+      for (int k = 0; k < nz; ++k) {
+        ad[k] = ad[k] - a_t(i, j, k) * dt2;
+        f1[k] = f1[k] + b_t(i, j, k) * dt2;
+      }
     }
 
     for (int k = 0; k < nz; ++k) {
@@ -843,11 +868,19 @@ struct YSUKernel {
     }
 
     ad[0] = real(1.0);
-    f1[0] = qvx(i, j, 0) + qfx(i, j) * g / del[0] * dt2;
+    if (bep) {  // (1.0-bepswitch)*qfx(i)*g/del(i,1)*dt2
+      f1[0] = qvx(i, j, 0) + (real(1.0) - real(1.0)) * qfx(i, j) * g / del[0] * dt2;
+    } else {
+      f1[0] = qvx(i, j, 0) + qfx(i, j) * g / del[0] * dt2;
+    }
 
     for (int k = 0; k < nz - 1; ++k) {
       real dtodsd = dt2 / del[k];
       real dtodsu = dt2 / del[k + 1];
+      if (bep) {
+        dtodsd = sfk(i, j, k) * dt2 / del[k];
+        dtodsu = sfk(i, j, k) * dt2 / del[k + 1];
+      }
       real dsig = p2d(i, j, k) - p2d(i, j, k + 1);
       real rdz = real(1.0) / dza[k + 1];
       real tem1 = dsig * xkzq[k] * rdz;
@@ -870,12 +903,20 @@ struct YSUKernel {
       real dsdz2 = tem1 * rdz;
       au[k] = -dtodsd * dsdz2;
       al[k] = -dtodsu * dsdz2;
+      if (bep) {
+        au[k] = au[k] / vlk(i, j, k);
+        al[k] = al[k] / vlk(i, j, k);
+      }
       ad[k] = ad[k] - au[k];
       ad[k + 1] = real(1.0) - al[k];
     }
 
     for (int k = 0; k < nz; ++k) {
-      ad1[k] = ad[k];
+      ad1[k] = ad[k];  // adv
+      if (bep) {  // the BEP forcing for water vapour: adv = ad - a_q2d*dt2, f1 = f1 + b_q2d*dt2
+        ad1[k] = ad[k] - a_q(i, j, k) * dt2;
+        f1[k] = f1[k] + b_q(i, j, k) * dt2;
+      }
       cu[k] = au[k];
       r1[k] = f1[k];
     }
@@ -968,6 +1009,8 @@ struct YSUKernel {
     real vconvnew = real(0.9) * vconvfx + real(1.5) * (c_max(real(0.0), (pblh_ysu - real(500.0)) / real(1000.0)));
     real vconvlim = c_min(vconvnew, real(1.0));
     ad[0] = real(1.0) + fric * vconvlim + ctopo(i, j) * fric * (real(1.0) - vconvlim);
+    if (bep)  // ad(i,1) - bepswitch*frc_urb1d(i)*(fric*vconvlim+ctopo*fric*(1-vconvlim))
+      ad[0] = ad[0] - real(1.0) * frcurb(i, j) * (fric * vconvlim + ctopo(i, j) * fric * (real(1.0) - vconvlim));
 
     f1[0] = ux(i, j, 0) + uoxl * (ust(i, j) * ust(i, j)) * rhox * g / del[0] * dt2 / wspd1 * (wspd_ratio * wspd_ratio);
     f2[0] = vx(i, j, 0) + voxl * (ust(i, j) * ust(i, j)) * rhox * g / del[0] * dt2 / wspd1 * (wspd_ratio * wspd_ratio);
@@ -975,6 +1018,10 @@ struct YSUKernel {
     for (int k = 0; k < nz - 1; ++k) {
       real dtodsd = dt2 / del[k];
       real dtodsu = dt2 / del[k + 1];
+      if (bep) {
+        dtodsd = sfk(i, j, k) * dt2 / del[k];
+        dtodsu = sfk(i, j, k) * dt2 / del[k + 1];
+      }
       real dsig = p2d(i, j, k) - p2d(i, j, k + 1);
       real rdz = real(1.0) / dza[k + 1];
       real tem1 = dsig * xkzm[k] * rdz;
@@ -1002,6 +1049,10 @@ struct YSUKernel {
       real dsdz2 = tem1 * rdz;
       au[k] = -dtodsd * dsdz2;
       al[k] = -dtodsu * dsdz2;
+      if (bep) {
+        au[k] = au[k] / vlk(i, j, k);
+        al[k] = al[k] / vlk(i, j, k);
+      }
       ad[k] = ad[k] - au[k];
       ad[k + 1] = real(1.0) - al[k];
       exch_mx(i, j, k + 1) = xkzm[k];
@@ -1009,6 +1060,12 @@ struct YSUKernel {
 
     for (int k = 0; k < nz; ++k) {
       ad1[k] = ad[k];
+      if (bep) {  // the BEP forcing for momentum
+        ad[k] = ad[k] - a_u(i, j, k) * dt2;
+        ad1[k] = ad1[k] - a_v(i, j, k) * dt2;
+        f1[k] = f1[k] + b_u(i, j, k) * dt2;
+        f2[k] = f2[k] + b_v(i, j, k) * dt2;
+      }
       cu[k] = au[k];
       r1[k] = f1[k];
       r2[k] = f2[k];
@@ -1048,6 +1105,12 @@ template <int MaxLevels>
 struct YSULeanRunner {
   YSUKernel k;
   CPPWRF_HD void operator()(int i, int j) const { k.template compute_lean<MaxLevels>(i, j); }
+};
+
+// BEP's source terms for YSU (sf_urban_physics = 2): the grid% a_*_bep / b_*_bep, sf_bep, vl_bep and FRC_URB2D
+struct YsuBep {
+  View3<const real> a_u, a_v, a_t, a_q, b_u, b_v, b_t, b_q, sf, vl;
+  View2<const real> frc;
 };
 
 void run_ysu(
@@ -1110,7 +1173,8 @@ void run_ysu(
     real ep2 = real(cst::ep_2),
     real karman = real(cst::karman),
     real xlv = real(cst::xlv),
-    real rv = real(cst::r_v));
+    real rv = real(cst::r_v),
+    const YsuBep* bep = nullptr);
 
 }  // namespace cppwrf::phys::ysu
 

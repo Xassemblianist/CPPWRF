@@ -1407,6 +1407,8 @@ enum FatalCode : int {
   kFatalUrbanZa = 18,                // SLUCM: ZDC + Z0C + 2 m >= the first level height (WRF stops)
   kFatalUrbanSurface = 19,           // SLUCM: an urban category point that is water or sea ice (not a WRF stop)
   kFatalUrbanInput = 20,             // SLUCM: NUDAPT morphology (HGT_URB2D > 0)
+  kFatalBepGaussj = 21,              // BEP gaussj: singular matrix (WRF stops)
+  kFatalBepTemperature = 22,         // BEP upward_rad: a roof, wall or road layer below 100 K (WRF stops)
   kFatalRucVilka = 30,               // RUC LSM VILKA: the saturation table index leaves 1..5000
   kFatalObsRegime = 31,              // obs nudging compute_VIH: a REGIME other than 1 ... 4 (WRF stops)
   kFatalObsKpblObs = 32,             // obs nudging nudob: kpbl_obs read (never set in WRF's serial build)

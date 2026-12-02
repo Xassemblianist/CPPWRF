@@ -1262,6 +1262,9 @@ int run_nested(const io::Config& root_cfg, const std::string& out_dir) {
     if (sp.cfg.get_int("phys.sf_urban_physics", 0) != 0 && sp.cfg.get_int("phys.use_wudapt_lcz", 0) != 0)
       throw std::runtime_error(sp.tag + ": phys.sf_urban_physics with nests is supported without use_wudapt_lcz "
                                "only");
+    // BEP on nests (the nest's BEP state, TSK_RURAL and the feedback) is not proven
+    if (sp.cfg.get_int("phys.sf_urban_physics", 0) == 2)
+      throw std::runtime_error(sp.tag + ": phys.sf_urban_physics = 2 (BEP) with nests is not supported");
     // terrain options on nests: proven in FP64 with the same values on every domain (suite cases TWN3, TW2N3, SRN3,
     // TSN3: start_em's arrays on the nest's blended and the parent's fed-back terrain, toposhad's nested branches)
     {

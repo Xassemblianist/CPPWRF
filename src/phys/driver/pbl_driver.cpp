@@ -362,6 +362,13 @@ void PhysicsSuite::pbl_driver(dyn::State& s, const dyn::BaseState& b) {
                             flag_qi || o_.bl_pbl_physics == 2});
   if (o_.bl_pbl_physics == 1) {
     using namespace wrfc;
+    ysu::YsuBep ysu_bep{};  // flag_bep (sf_urban_physics = 2): BEP's source terms of this step's lsm
+    if (bep_) {
+      const BepFields& bf = *bep_;
+      ysu_bep = {bf.a_u_bep.cview(), bf.a_v_bep.cview(), bf.a_t_bep.cview(), bf.a_q_bep.cview(), bf.b_u_bep.cview(),
+                 bf.b_v_bep.cview(), bf.b_t_bep.cview(), bf.b_q_bep.cview(), bf.sf_bep.cview(), bf.vl_bep.cview(),
+                 urb_->frc_urb2d.cview()};
+    }
     // YSU: U3D=u_phytmp, T3D=t_phy, P3D=p_phy (grid%p_hyd), P3DI=p8w (grid%p_hyd_w), PI3D=pi_phy,
     // PSIM=fm, PSIH=fhh, DT=dtbl
     ysu::run_ysu(u_phytmp.cview(), v_phytmp.cview(), prep.t_phy.cview(), s.q_2[s.P_QV].cview(),
@@ -374,7 +381,7 @@ void PhysicsSuite::pbl_driver(dyn::State& s, const dyn::BaseState& b) {
                  exch_m.view(), pblh.view(), kpbl.view(), wstar.view(), delta.view(), hol.view(), hol.view(),
                  hol.view(), hol.view(), dtbl, cols, g_.nz, flag_qc, flag_qi, o_.ysu_topdown_pblmix == 1,
                  /*have_surface_diag=*/false, cp, g, rcp, r_d, rovg, ep_1, ep_2, karman,
-                 xlv, r_v);
+                 xlv, r_v, bep_ ? &ysu_bep : nullptr);
   } else if (o_.bl_pbl_physics == 2) {
     // MYJPBL (module_pbl_driver.F:1447-1466: DT=dt, STEPBL=stepbl, PMID=p_phy, PINT=p8w, QCI=qi_curr always PRESENT)
     const C2 ht_v = b.ht.uniform() ? slice0(zero3_) : C2{b.ht.data(), int(b.ht.layout().sj)};

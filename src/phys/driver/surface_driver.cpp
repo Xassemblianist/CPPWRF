@@ -197,8 +197,9 @@ struct KLsmPre {
   int lcz[11];
   bool myj, frpcpn, rdlai2d;
   real dt, xice_threshold;
-  // sf_urban_physics = 1: FRC_URB2D, TS_URB2D; the NATURAL category of VEGPARM.TBL and its SHDTBL
-  C2 frc_urb, ts_urb;
+  // sf_urban_physics = 1, 2: FRC_URB2D, TS_URB2D; the NATURAL category of VEGPARM.TBL and its SHDTBL; 2 (BEP):
+  // TSK_RURAL
+  C2 frc_urb, ts_urb, tsk_rural;
   int natural;
   real shdtbl_natural;
   CPPWRF_HD void operator()(int i, int j) const {
@@ -312,12 +313,13 @@ struct KLsmPre {
       swc(i, j, ns) = sh2o(i, j, ns);
     }
     if ((sneq != real(0.) && snwh == real(0.)) || (snwh <= sneq)) snwh = real(5.) * sneq;
-    // sf_urban_physics = 0: urban (and LCZ) points use the urban vegetation category; 1 (UCM): the natural surface
-    // of the urban point is VEGPARM.TBL's NATURAL category, SFLX sees the rural skin temperature
+    // sf_urban_physics = 0: urban (and LCZ) points use the urban vegetation category; 1 (UCM), 2 (BEP): the natural
+    // surface of the urban point is VEGPARM.TBL's NATURAL category, SFLX sees the rural skin temperature (BEP: the
+    // TSK_RURAL lsm kept from the point's last SFLX)
     bool urb = vtyp == isurban;
     for (int n = 0; n < 11; ++n) urb = urb || vtyp == lcz[n];
     if (sf_urban_physics == 0 && urb) vtyp = isurban;
-    if (sf_urban_physics == 1 && urb) {
+    if ((sf_urban_physics == 1 || sf_urban_physics == 2) && urb) {
       vtyp = natural;
       shdf = shdtbl_natural;
       albbrd(i, j) = real(0.2);
@@ -325,7 +327,10 @@ struct KLsmPre {
       lwdn(i, j) = glw(i, j) * emissi(i, j);
       solnet(i, j) = sold * (real(1.0) - real(0.2));  // SOLDN * (1.0 - ALBEDOK), ALBEDOK = 0.2
       if (frc_urb(i, j) < real(0.99)) {
-        t1(i, j) = (tsk(i, j) - frc_urb(i, j) * ts_urb(i, j)) / (real(1) - frc_urb(i, j));
+        if (sf_urban_physics == 1)
+          t1(i, j) = (tsk(i, j) - frc_urb(i, j) * ts_urb(i, j)) / (real(1) - frc_urb(i, j));
+        else
+          t1(i, j) = tsk_rural(i, j);
       } else {
         t1(i, j) = tsk(i, j);
       }
@@ -564,6 +569,197 @@ struct KUrbanDiag {
   }
 };
 
+// lsm's BEP block (module_sf_noahdrv.F:1641-1813, sf_urban_physics = 2) after every point's SFLX and post-processing:
+// TSK_RURAL of the land points (lsm sets it right after SFLX, 1269-1273), SUBROUTINE BEP (module_sf_bep.F:62-585) at
+// the points with FRC_URB2D > 0, then at every point the source terms weighted by the urban fraction with the rural
+// surface fluxes at level 1, and at the urban points the grid-cell fluxes, skin temperature, emissivity, albedo and
+// UST of the urban and the rural surface. The rural values are the point's after lsm (TSK, HFX, QFX, EMISS, ALBEDO,
+// GRDFLX of the land point's SFLX, the unchanged ones of a water point). A sea-ice point's rural values are undefined
+// in WRF (lsm skips it): its level-1 b_t_bep / b_q_bep are seaice_noah's (KSeaiceNoah) and an urban point there is
+// refused, as on water.
+struct KLsmBep {
+  CI2 ice, utype;
+  C2 xland, t1, frc, swdown, glw, coszen, hrang;
+  C3 dz8w, u_phy, v_phy, th_phy, rho, p_phy;
+  V3 trb, tw1, tw2, tgb, sfw1, sfw2, sfr, sfg;
+  V3 a_u, a_v, a_t, a_q, a_e, b_u, b_v, b_t, b_q, b_e, dlg, dl_u, sf, vl;
+  V2 tsk_rural, emiss, tsk, albedo, grdflx, qfx, lh, hfx, ust, ts_u, sh_u, lh_u, g_u, rn_u;
+  const bep::BepClass* cls;
+  int nz;
+  real dt, declin;
+  CPPWRF_HD void operator()(int i, int j) const {
+    using wrfc::cp;
+    const bool water = (xland(i, j) - real(1.5)) >= real(0.);
+    if (!water && ice(i, j) != 1) tsk_rural(i, j) = t1(i, j);  // TSK_RURAL_BEP(I,J) = T1
+    const real f = frc(i, j);
+    if (f > real(0.) && (water || ice(i, j) == 1)) {
+      raise_fatal(kFatalUrbanSurface);
+      return;
+    }
+    // the rural values of lsm's point (its locals HFX_RURAL, QFX_RURAL, EMISS_RURAL, TSK_RURAL, ALB_RURAL, GRDFLX_RURAL)
+    const real hfx_r = hfx(i, j), qfx_r = qfx(i, j), emiss_r = emiss(i, j), tsk_r = tsk(i, j), alb_r = albedo(i, j),
+               grd_r = grdflx(i, j);
+    real emiss_u = real(0.), rl_up_u = real(0.), rs_abs_u = real(0.), grdflx_u = real(0.);
+    for (int k = 0; k < nz; ++k) b_q(i, j, k) = real(0.);
+    if (f > real(0.)) {
+      const bep::BepClass& c = cls[utype(i, j) - 1];
+      bep::BepState st;
+      for (int id = 0; id < bep::kNdm; ++id) {
+        for (int iz = 0; iz < bep::kNz; ++iz)
+          for (int iw = 0; iw < bep::kNwr; ++iw) {
+            const int m = bep::ind_zwd(iz, iw, id);
+            st.tw[2 * id][iz][iw] = tw1(i, j, m);
+            st.tw[2 * id + 1][iz][iw] = tw2(i, j, m);
+            st.tr[id][iz][iw] = trb(i, j, m);
+          }
+        for (int ig = 0; ig < bep::kNg; ++ig) st.tg[id][ig] = tgb(i, j, bep::ind_gd(ig, id));
+        for (int iz = 0; iz < bep::kNz; ++iz) {
+          st.sfw[2 * id][iz] = sfw1(i, j, bep::ind_zd(iz, id));
+          st.sfw[2 * id + 1][iz] = sfw2(i, j, bep::ind_zd(iz, id));
+          st.sfr[id][iz] = sfr(i, j, bep::ind_zd(iz, id));
+        }
+        st.sfg[id] = sfg(i, j, id);
+      }
+      real z[bep::kMaxLev + 1], ua[bep::kMaxLev], va[bep::kMaxLev], pt[bep::kMaxLev], da[bep::kMaxLev],
+          pr[bep::kMaxLev];
+      z[0] = real(0.);
+      for (int k = 1; k <= nz; ++k) z[k] = z[k - 1] + dz8w(i, j, k - 1);
+      for (int k = 0; k < nz; ++k) {
+        ua[k] = u_phy(i, j, k);
+        va[k] = v_phy(i, j, k);
+        pt[k] = th_phy(i, j, k);
+        da[k] = rho(i, j, k);
+        pr[k] = p_phy(i, j, k);
+      }
+      bep::BepOut o;
+      // zr1D = ACOS(COSZ_URB2D), deltar1D = DECLIN_URB, ah1D = OMG_URB2D
+      const int stop = bep::bep1d(c, nz, z, dt, ua, va, pt, da, pr, libm::acos(coszen(i, j)), declin, hrang(i, j),
+                                  swdown(i, j), glw(i, j), st, o);
+      if (stop != 0) {
+        raise_fatal(stop);
+        return;
+      }
+      for (int id = 0; id < bep::kNdm; ++id) {
+        for (int iz = 0; iz < bep::kNz; ++iz) {
+          sfw1(i, j, bep::ind_zd(iz, id)) = st.sfw[2 * id][iz];
+          sfw2(i, j, bep::ind_zd(iz, id)) = st.sfw[2 * id + 1][iz];
+          sfr(i, j, bep::ind_zd(iz, id)) = st.sfr[id][iz];
+        }
+        sfg(i, j, id) = st.sfg[id];
+        for (int iz = 0; iz < bep::kNz; ++iz)
+          for (int iw = 0; iw < bep::kNwr; ++iw) {
+            const int m = bep::ind_zwd(iz, iw, id);
+            tw1(i, j, m) = st.tw[2 * id][iz][iw];
+            tw2(i, j, m) = st.tw[2 * id + 1][iz][iw];
+            trb(i, j, m) = st.tr[id][iz][iw];
+          }
+        for (int ig = 0; ig < bep::kNg; ++ig) tgb(i, j, bep::ind_gd(ig, id)) = st.tg[id][ig];
+      }
+      for (int k = 0; k < nz; ++k) {
+        sf(i, j, k) = o.sf[k];
+        vl(i, j, k) = o.vl[k];
+        a_u(i, j, k) = o.a_u[k];
+        a_v(i, j, k) = o.a_v[k];
+        a_t(i, j, k) = o.a_t[k];
+        a_e(i, j, k) = o.a_e[k];
+        b_u(i, j, k) = o.b_u[k];
+        b_v(i, j, k) = o.b_v[k];
+        b_t(i, j, k) = o.b_t[k];
+        b_e(i, j, k) = o.b_e[k];
+        dlg(i, j, k) = o.dlg[k];
+        dl_u(i, j, k) = o.dl_u[k];
+      }
+      sf(i, j, nz) = o.sf[nz];
+      rl_up_u = o.rl_up;
+      rs_abs_u = o.rs_abs;
+      emiss_u = o.emiss;
+      grdflx_u = o.grdflx_urb;
+    }
+    // the source terms of the grid cell (module_sf_noahdrv.F:1717-1757)
+    real umom_u = real(0.), vmom_u = real(0.), hfx_u = real(0.), qfx_u = real(0.);
+    for (int k = 0; k < nz; ++k) {
+      a_u(i, j, k) = a_u(i, j, k) * f;
+      a_v(i, j, k) = a_v(i, j, k) * f;
+      a_t(i, j, k) = a_t(i, j, k) * f;
+      a_q(i, j, k) = real(0.);
+      a_e(i, j, k) = real(0.);
+      b_u(i, j, k) = b_u(i, j, k) * f;
+      b_v(i, j, k) = b_v(i, j, k) * f;
+      b_t(i, j, k) = b_t(i, j, k) * f;
+      b_q(i, j, k) = b_q(i, j, k) * f;
+      b_e(i, j, k) = b_e(i, j, k) * f;
+      hfx_u = hfx_u + b_t(i, j, k) * rho(i, j, k) * cp * dz8w(i, j, k) * vl(i, j, k);
+      qfx_u = qfx_u + b_q(i, j, k) * dz8w(i, j, k) * vl(i, j, k);
+      umom_u = umom_u + (a_u(i, j, k) * u_phy(i, j, k) + b_u(i, j, k)) * dz8w(i, j, k) * vl(i, j, k);
+      vmom_u = vmom_u + (a_v(i, j, k) * v_phy(i, j, k) + b_v(i, j, k)) * dz8w(i, j, k) * vl(i, j, k);
+      vl(i, j, k) = (real(1.) - f) + vl(i, j, k) * f;
+      sf(i, j, k) = (real(1.) - f) + sf(i, j, k) * f;
+    }
+    const real u1 = u_phy(i, j, 0), v1 = v_phy(i, j, 0), us = ust(i, j);
+    const real spd = libm::pow(u1 * u1 + v1 * v1, real(.5));  // (u_phy**2 + v_phy**2.)**.5
+    a_u(i, j, 0) = (real(1.) - f) * (-(us * us)) / dz8w(i, j, 0) / spd + a_u(i, j, 0);
+    a_v(i, j, 0) = (real(1.) - f) * (-(us * us)) / dz8w(i, j, 0) / spd + a_v(i, j, 0);
+    b_t(i, j, 0) = (real(1.) - f) * hfx_r / dz8w(i, j, 0) / rho(i, j, 0) / cp + b_t(i, j, 0);
+    b_q(i, j, 0) = (real(1.) - f) * qfx_r / dz8w(i, j, 0) / rho(i, j, 0) + b_q(i, j, 0);
+    const real umom = (real(1.) - f) * us * us * u1 / spd + umom_u;
+    const real vmom = (real(1.) - f) * us * us * v1 / spd + vmom_u;
+    sf(i, j, 0) = real(1.);
+    if (f > real(0.)) {
+      const real sigma_sb = real(5.67e-08);
+      const real rl_up_rural = -(emiss_r * sigma_sb * libm::pow(tsk_r, real(4.))) - (real(1.) - emiss_r) * glw(i, j);
+      const real rl_up_tot = (real(1.) - f) * rl_up_rural + f * rl_up_u;
+      const real em = (real(1.) - f) * emiss_r + f * emiss_u;
+      emiss(i, j) = em;
+      ts_u(i, j) = libm::pow(
+          c_max(real(0.), (-rl_up_u - (real(1.) - emiss_u) * glw(i, j)) / emiss_u / sigma_sb), real(0.25));
+      tsk(i, j) = libm::pow(c_max(real(0.), (real(-1.) * rl_up_tot - (real(1.) - em) * glw(i, j)) / em / sigma_sb),
+                            real(.25));
+      const real rs_abs_tot = (real(1.) - f) * swdown(i, j) * (real(1.) - alb_r) + f * rs_abs_u;
+      if (swdown(i, j) > real(0.)) {
+        albedo(i, j) = real(1.) - rs_abs_tot / swdown(i, j);
+      } else {
+        albedo(i, j) = alb_r;
+      }
+      grdflx(i, j) = (real(1.) - f) * grd_r + f * grdflx_u;
+      const real q = (real(1.) - f) * qfx_r + qfx_u;
+      qfx(i, j) = q;
+      lh(i, j) = q * wrfc::xlv;
+      hfx(i, j) = hfx_u + (real(1) - f) * hfx_r;
+      sh_u(i, j) = hfx_u / f;
+      lh_u(i, j) = qfx_u * wrfc::xlv;
+      g_u(i, j) = grdflx_u;
+      rn_u(i, j) = rs_abs_u + emiss_u * glw(i, j) - rl_up_u;
+      ust(i, j) = libm::pow(umom * umom + vmom * vmom, real(.25));
+    } else {
+      sh_u(i, j) = real(0.);
+      lh_u(i, j) = real(0.);
+      g_u(i, j) = real(0.);
+      rn_u(i, j) = real(0.);
+    }
+  }
+};
+
+// surface_driver after SFCDIAGS with BEP (module_surface_driver.F:3111-3127): the urban category points take the
+// lowest level's values as 2 m and 10 m values
+struct KBepDiag {
+  CI2 ivgtyp;
+  C3 th_phy, qv, u_phy, v_phy;
+  C2 psfc;
+  V2 t2, th2, q2, u10, v10;
+  int isurban;
+  int lcz[11];
+  CPPWRF_HD void operator()(int i, int j) const {
+    bool urb = ivgtyp(i, j) == isurban;
+    for (int n = 0; n < 11; ++n) urb = urb || ivgtyp(i, j) == lcz[n];
+    if (!urb) return;
+    t2(i, j) = th_phy(i, j, 0) / (rpow(real(1.E5) / psfc(i, j), wrfc::rcp));
+    th2(i, j) = th_phy(i, j, 0);
+    q2(i, j) = qv(i, j, 0);
+    u10(i, j) = u_phy(i, j, 0);
+    v10(i, j) = v_phy(i, j, 0);
+  }
+};
+
 // module_sf_noah_seaice_drv.F seaice_noah
 struct KSeaiceNoah {
   C3 t3d, qv3d, p8w3d, dz8w;
@@ -577,6 +773,10 @@ struct KSeaiceNoah {
   real dt, xice_threshold;
   int nsoil;
   bool frpcpn;
+  // sf_urban_physics = 2: the level-1 b_t_bep / b_q_bep of the sea-ice point (module_sf_noah_seaice_drv.F:484-492)
+  bool bep;
+  V3 b_t_bep, b_q_bep;
+  C3 rho;
   CPPWRF_HD void operator()(int i, int j) const {
     using C = LsmConst;
     const real fdtliw = dt / C::rowliw;
@@ -654,6 +854,10 @@ struct KSeaiceNoah {
     sfcrunoff(i, j) = sfcrunoff(i, j) + o.runoff1 * dt * real(1000.0);
     noahres(i, j) = (solnet + lwdn) - o.sheat + o.ssoil - o.eta - (emissi * wrfc::stbolt * ((t1 * t1) * (t1 * t1))) -
                     o.flx1 - o.flx2 - o.flx3;
+    if (bep) {
+      b_t_bep(i, j, 0) = hfx(i, j) / dz8w(i, j, 0) / rho(i, j, 0) / wrfc::cp;
+      b_q_bep(i, j, 0) = qfx(i, j) / dz8w(i, j, 0) / rho(i, j, 0);
+    }
     (void)thickness_opt;
   }
 };
@@ -1618,6 +1822,10 @@ void PhysicsSuite::surface_driver(const dyn::State& s, const dyn::BaseState& b) 
       si.op.snowdepth_min = real(o_.seaice_snowdepth_min);
       si.thickness_opt = o_.seaice_thickness_opt; si.thickness_default = real(o_.seaice_thickness_default);
       si.dt = dt; si.xice_threshold = xice_threshold; si.nsoil = nsoil; si.frpcpn = true;
+      si.bep = bep_ != nullptr;
+      if (bep_) {
+        si.b_t_bep = bep_->b_t_bep.view(); si.b_q_bep = bep_->b_q_bep.view(); si.rho = prep.rho.cview();
+      }
       column_for(cols, si);
       fatal_check();
     };
@@ -1753,6 +1961,7 @@ void PhysicsSuite::surface_driver(const dyn::State& s, const dyn::BaseState& b) 
         pre.frc_urb = urb_->frc_urb2d.cview(); pre.ts_urb = urb_->ts_urb2d.cview();
         pre.natural = noah_tables_.natural;
         pre.shdtbl_natural = noah_tables_.shdtbl[noah_tables_.natural - 1];
+        if (bep_) pre.tsk_rural = bep_->tsk_rural.cview();
       }
       pre.myj = (o_.sf_sfclay_physics == 2 || o_.sf_sfclay_physics == 4); pre.frpcpn = true;  // SR is passed by first_rk_step_part1
       pre.rdlai2d = o_.rdlai2d; pre.dt = dtbl; pre.xice_threshold = xice_threshold;
@@ -1965,7 +2174,34 @@ void PhysicsSuite::surface_driver(const dyn::State& s, const dyn::BaseState& b) 
       post.smois = smois.view(); post.tslb = tslb.view(); post.sh2o = sh2o.view(); post.smcrel = smcrel.view();
       post.dt = dtbl; post.nsoil = nsoil;
       column_for(cols, post);
-      if (urb_) {  // lsm's UCM call block (sf_urban_physics = 1)
+      if (bep_) {  // lsm's BEP block (sf_urban_physics = 2)
+        UrbanFields& u = *urb_;
+        BepFields& bf = *bep_;
+        KLsmBep kb{};
+        kb.ice = n_ice.cview(); kb.utype = u.utype_urb2d.cview();
+        kb.xland = xland.cview(); kb.t1 = n_t1.cview(); kb.frc = u.frc_urb2d.cview(); kb.swdown = swdown.cview();
+        kb.glw = glw.cview(); kb.coszen = coszen.cview(); kb.hrang = hrang.cview();
+        kb.dz8w = prep.dz8w.cview(); kb.u_phy = prep.u_phy.cview(); kb.v_phy = prep.v_phy.cview();
+        kb.th_phy = prep.th_phy.cview(); kb.rho = prep.rho.cview(); kb.p_phy = prep.p_hyd.cview();  // P_PHY=grid%p_hyd
+        kb.trb = bf.trb_urb4d.view(); kb.tw1 = bf.tw1_urb4d.view(); kb.tw2 = bf.tw2_urb4d.view();
+        kb.tgb = bf.tgb_urb4d.view(); kb.sfw1 = bf.sfw1_urb3d.view(); kb.sfw2 = bf.sfw2_urb3d.view();
+        kb.sfr = bf.sfr_urb3d.view(); kb.sfg = bf.sfg_urb3d.view();
+        kb.a_u = bf.a_u_bep.view(); kb.a_v = bf.a_v_bep.view(); kb.a_t = bf.a_t_bep.view(); kb.a_q = bf.a_q_bep.view();
+        kb.a_e = bf.a_e_bep.view(); kb.b_u = bf.b_u_bep.view(); kb.b_v = bf.b_v_bep.view(); kb.b_t = bf.b_t_bep.view();
+        kb.b_q = bf.b_q_bep.view(); kb.b_e = bf.b_e_bep.view(); kb.dlg = bf.dlg_bep.view();
+        kb.dl_u = bf.dl_u_bep.view(); kb.sf = bf.sf_bep.view(); kb.vl = bf.vl_bep.view();
+        kb.tsk_rural = bf.tsk_rural.view(); kb.emiss = emiss.view(); kb.tsk = tsk.view(); kb.albedo = albedo.view();
+        kb.grdflx = grdflx.view(); kb.qfx = qfx.view(); kb.lh = lh.view(); kb.hfx = hfx.view(); kb.ust = ust.view();
+        kb.ts_u = u.ts_urb2d.view(); kb.sh_u = u.sh_urb2d.view(); kb.lh_u = u.lh_urb2d.view();
+        kb.g_u = u.g_urb2d.view(); kb.rn_u = u.rn_urb2d.view();
+        kb.cls = d_bep_classes_;
+        kb.nz = g_.nz;
+        kb.dt = dtbl;
+        kb.declin = real(rad_ ? rad_->declin() : 0.0);  // DECLIN_URB: grid%declin of the last radiation call
+        column_for(cols, kb);
+        fatal_check();
+      }
+      if (urb_ && !bep_) {  // lsm's UCM call block (sf_urban_physics = 1)
         UrbanFields& u = *urb_;
         KLsmUrban ku{};
         ku.ivgtyp = ivgtyp.cview(); ku.ice = n_ice.cview(); ku.xland = xland.cview(); ku.sfctmp = n_sfctmp.cview();
@@ -2005,7 +2241,12 @@ void PhysicsSuite::surface_driver(const dyn::State& s, const dyn::BaseState& b) 
                                 qsfc.cview(), chs2.cview(), cqs2.cview(), psfc.cview(), prep.t_phy.cview(),
                                 s.q_2[s.P_QV].cview(), sfcevp.view(), sfcexc.view(), achfx.view(), aclhf.view(),
                                 acgrdflx.view(), q2.view(), t2.view(), th2.view(), dtbl, dt});
-      if (urb_) {
+      if (bep_) {
+        KBepDiag kd{ivgtyp.cview(), prep.th_phy.cview(), s.q_2[s.P_QV].cview(), prep.u_phy.cview(), prep.v_phy.cview(),
+                    psfc.cview(), t2.view(), th2.view(), q2.view(), u10.view(), v10.view(), o_.isurban, {}};
+        for (int n = 0; n < 11; ++n) kd.lcz[n] = noah_tables_.lcz[n];
+        column_for(cols, kd);
+      } else if (urb_) {
         const UrbanFields& u = *urb_;
         column_for(cols, KUrbanDiag{u.is_urb.cview(), u.u10_urb.cview(), u.v10_urb.cview(), u.psim_urb.cview(),
                                     u.psih_urb.cview(), u.gz1oz0_urb.cview(), u.akms_urb.cview(), chs.cview(),

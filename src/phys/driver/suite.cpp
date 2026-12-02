@@ -438,17 +438,23 @@ PhysicsSuite::PhysicsSuite(const Grid& g, const SuiteOptions& o)
     throw std::runtime_error("PhysicsSuite: nz exceeds the New Tiedtke column limit");
   if (o.opt_thcnd != 1 && o.opt_thcnd != 2)
     throw std::runtime_error("PhysicsSuite: opt_thcnd must be 1 or 2");
-  // urban canopy: the single-layer UCM with Noah (module_sf_noahdrv.F); BEP (2) and BEP+BEM (3), the UCM under
-  // Noah-MP (noahmp_urban) and the other land-surface models are not ported
-  if (o.sf_urban_physics != 0 && o.sf_urban_physics != 1)
+  // urban canopy with Noah (module_sf_noahdrv.F): the single-layer UCM (1) and the multi-layer BEP (2) with the YSU
+  // PBL; BEP+BEM (3), BEP with MYJ (myjurb) or BouLac, the UCM under Noah-MP (noahmp_urban) and the other
+  // land-surface models are not ported
+  if (o.sf_urban_physics != 0 && o.sf_urban_physics != 1 && o.sf_urban_physics != 2)
     throw std::runtime_error("PhysicsSuite: sf_urban_physics = " + std::to_string(o.sf_urban_physics) +
-                             " is not supported (0 or 1: the single-layer urban canopy model)");
-  if (o.sf_urban_physics == 1 && o.sf_surface_physics != 2)
-    throw std::runtime_error("PhysicsSuite: sf_urban_physics = 1 is supported with the Noah LSM "
-                             "(sf_surface_physics = 2) only");
-  if (o.sf_urban_physics == 1 && o.num_soil_layers != 4)
-    throw std::runtime_error("PhysicsSuite: sf_urban_physics = 1 needs num_soil_layers = 4 (the 4 roof, wall and "
-                             "road layers of URBPARM.TBL)");
+                             " is not supported (0, 1: the single-layer urban canopy model, 2: BEP)");
+  if (o.sf_urban_physics != 0 && o.sf_surface_physics != 2)
+    throw std::runtime_error("PhysicsSuite: sf_urban_physics = " + std::to_string(o.sf_urban_physics) +
+                             " is supported with the Noah LSM (sf_surface_physics = 2) only");
+  if (o.sf_urban_physics != 0 && o.num_soil_layers != 4)
+    throw std::runtime_error("PhysicsSuite: sf_urban_physics = " + std::to_string(o.sf_urban_physics) +
+                             " needs num_soil_layers = 4 (the 4 roof, wall and road layers of URBPARM.TBL)");
+  if (o.sf_urban_physics == 2 && o.bl_pbl_physics != 1)
+    throw std::runtime_error("PhysicsSuite: sf_urban_physics = 2 (BEP) is supported with the YSU PBL "
+                             "(bl_pbl_physics = 1) only (MYJ's myjurb and BouLac's BEP terms are not ported)");
+  if (o.sf_urban_physics == 2 && o.use_wudapt_lcz != 0)
+    throw std::runtime_error("PhysicsSuite: sf_urban_physics = 2 (BEP) with use_wudapt_lcz = 1 is not supported");
   // the lake model with the land surface models whose drivers leave the water points alone (Noah, Noah-MP; RUC
   // skips lake points in its own driver and the slab is not proven), no SST update / skin SST / fractional sea ice
   // (their lake branches in surface_driver are not ported)
@@ -691,6 +697,20 @@ PhysicsSuite::PhysicsSuite(const Grid& g, const SuiteOptions& o)
       urban::read_urban_table(path, o.num_soil_layers, 1, urban_tables_, uo);
       urban::check_urban_table_options(uo, path);
       urb_ = std::make_unique<UrbanFields>(g, gs_);
+    } else if (o.sf_urban_physics == 2) {  // urban_param_init (Z0R from the table) and BEP's class parameters
+      const std::string path = o.table_dir + "/URBPARM.TBL";
+      urban::UrbanTableOptions uo;
+      bep::BepTable bt;
+      urban::read_urban_table(path, o.num_soil_layers, 2, urban_tables_, uo, &bt);
+      // lsm stops at every land point with IRI_SCHEME = 1 under BEP (module_sf_noahdrv.F:1051); AOASIS stays 1.0
+      if (uo.iri_scheme == 1)
+        throw std::runtime_error("Urban irrigation option is for SF_URBAN_PHYSICS == 1 only (" + path +
+                                 ": IRI_SCHEME = 1; WRF stops)");
+      bep_classes_ = bep::bep_classes(urban_tables_, bt, 3);  // nurbm = 3 (use_wudapt_lcz = 0)
+      d_bep_classes_ = static_cast<bep::BepClass*>(dev_alloc(sizeof(bep::BepClass) * bep_classes_.size()));
+      copy_to_dev(d_bep_classes_, bep_classes_.data(), sizeof(bep::BepClass) * bep_classes_.size());
+      urb_ = std::make_unique<UrbanFields>(g, gs_);
+      bep_ = std::make_unique<BepFields>(g);
     }
   } else if (o.sf_surface_physics == 3) {
     soilt1 = Field2(g, Stagger::M, "soilt1"); tsnav = Field2(g, Stagger::M, "tsnav");
@@ -1113,6 +1133,49 @@ struct KUrbanInit {
     for (int k = 0; k < nsoil; ++k) tgl(i, j, k) = tslb(i, j, k) + real(0.);
   }
 };
+// urban_var_init's multi-layer part (module_sf_urban.F:3904-3920, 3966-3983; sf_urban_physics = 2, not a restart)
+struct KBepInit {
+  CI2 utype;
+  C3 tslb;
+  V3 trb, tw1, tw2, tgb, sfw1, sfw2, sfr, sfg, a_u, a_v, a_t, a_q, a_e, b_u, b_v, b_t, b_q, b_e, dlg, dl_u, sf, vl;
+  V2 tsk_rural;
+  real tblend[urban::kMaxUrbCat];
+  int nz;
+  CPPWRF_HD void operator()(int i, int j) const {
+    const int ut = utype(i, j);
+    const real t1 = tslb(i, j, 0);
+    const real tw = ut > 0 ? tblend[ut - 1] : t1;
+    for (int m = 0; m < bep::kMapZwd; ++m) {
+      trb(i, j, m) = tw;
+      tw1(i, j, m) = tw;
+      tw2(i, j, m) = tw;
+    }
+    for (int m = 0; m < bep::kMapGd; ++m) tgb(i, j, m) = t1;
+    for (int m = 0; m < bep::kMapZd; ++m) {
+      sfw1(i, j, m) = real(0.);
+      sfw2(i, j, m) = real(0.);
+      sfr(i, j, m) = real(0.);
+    }
+    for (int m = 0; m < bep::kNdm; ++m) sfg(i, j, m) = real(0.);
+    for (int k = 0; k <= nz; ++k) sf(i, j, k) = real(1.);
+    for (int k = 0; k < nz; ++k) {
+      vl(i, j, k) = real(1.);
+      a_u(i, j, k) = real(0.);
+      a_v(i, j, k) = real(0.);
+      a_t(i, j, k) = real(0.);
+      a_e(i, j, k) = real(0.);
+      a_q(i, j, k) = real(0.);
+      b_u(i, j, k) = real(0.);
+      b_v(i, j, k) = real(0.);
+      b_t(i, j, k) = real(0.);
+      b_e(i, j, k) = real(0.);
+      b_q(i, j, k) = real(0.);
+      dlg(i, j, k) = real(0.);
+      dl_u(i, j, k) = real(0.);
+    }
+    tsk_rural(i, j) = real(0.);  // grid%tsk_rural: not an input, 0 until lsm sets it (lsm reads it before)
+  }
+};
 }  // namespace
 
 void PhysicsSuite::init_lake(const std::vector<double>& ht, const std::vector<double>& lake_depth, int lakeflag,
@@ -1235,6 +1298,21 @@ void PhysicsSuite::init_urban(const std::vector<double>& frc_in, const std::vect
   column_for(g_.columns(), k);
   fatal_check();
   u.u10_urb.fill_host([](int, int, int) { return 0.0; });
+  if (bep_) {
+    BepFields& b = *bep_;
+    KBepInit kb{};
+    kb.utype = u.utype_urb2d.cview(); kb.tslb = tslb.cview();
+    kb.trb = b.trb_urb4d.view(); kb.tw1 = b.tw1_urb4d.view(); kb.tw2 = b.tw2_urb4d.view(); kb.tgb = b.tgb_urb4d.view();
+    kb.sfw1 = b.sfw1_urb3d.view(); kb.sfw2 = b.sfw2_urb3d.view(); kb.sfr = b.sfr_urb3d.view();
+    kb.sfg = b.sfg_urb3d.view();
+    kb.a_u = b.a_u_bep.view(); kb.a_v = b.a_v_bep.view(); kb.a_t = b.a_t_bep.view(); kb.a_q = b.a_q_bep.view();
+    kb.a_e = b.a_e_bep.view(); kb.b_u = b.b_u_bep.view(); kb.b_v = b.b_v_bep.view(); kb.b_t = b.b_t_bep.view();
+    kb.b_q = b.b_q_bep.view(); kb.b_e = b.b_e_bep.view(); kb.dlg = b.dlg_bep.view(); kb.dl_u = b.dl_u_bep.view();
+    kb.sf = b.sf_bep.view(); kb.vl = b.vl_bep.view(); kb.tsk_rural = b.tsk_rural.view();
+    for (int c = 0; c < urban::kMaxUrbCat; ++c) kb.tblend[c] = urban_tables_.tblend[c];
+    kb.nz = g_.nz;
+    column_for(g_.columns(), kb);
+  }
   // phy_init after urban_var_init (module_physics_init.F:3519-3532): MAXVAL(UTYPE_URB2D) over the domain; the LCZ
   // table with only the 3 old urban classes (or no urban point) and the old table with LCZ classes are fatal
   std::vector<int> ut;
@@ -1251,8 +1329,9 @@ void PhysicsSuite::init_urban(const std::vector<double>& frc_in, const std::vect
     throw std::runtime_error("urban: USING URBPARM_LCZ.TBL WITH OLD 3 URBAN CLASSES. SET USE_WUDAPT_LCZ=0 (WRF stops: "
                              "use_wudapt_lcz = 1 and no urban point of the domain has an LCZ class above 3)");
   if (max_utype > double(urban_tables_.icate))
-    throw std::runtime_error("sf_urban_physics = 1: an urban class beyond the categories of the URBPARM table is not "
-                             "supported (the UCM reads its parameters past the table)");
+    throw std::runtime_error("sf_urban_physics = " + std::to_string(o_.sf_urban_physics) +
+                             ": an urban class beyond the categories of the URBPARM table is not supported (the urban "
+                             "model reads its parameters past the table)");
 }
 
 void PhysicsSuite::init_noahmp(bool fndsnowh) {
@@ -1325,6 +1404,7 @@ void PhysicsSuite::init_noahmp(bool fndsnowh) {
 
 PhysicsSuite::~PhysicsSuite() {
   if (d_noah_tables_) dev_free(d_noah_tables_);
+  if (d_bep_classes_) dev_free(d_bep_classes_);
   if (d_noahmp_tables_) dev_free(d_noahmp_tables_);
   if (d_ruc_tables_) dev_free(d_ruc_tables_);
   if (d_px_tables_) dev_free(d_px_tables_);
@@ -1370,6 +1450,35 @@ PhysicsSuite::UrbanFields::UrbanFields(const Grid& g, const Grid& gs) {
     *f = Field3(gs, Stagger::M, n);
   utype_urb2d = IntField2(g, "utype_urb2d");
   is_urb = IntField2(g, "is_urb");
+}
+
+PhysicsSuite::BepFields::BepFields(const Grid& g) {
+  auto lev = [&g](int nz) {
+    Grid gl = g;
+    gl.nz = nz;
+    return gl;
+  };
+  const Grid gzwd = lev(bep::kMapZwd), ggd = lev(bep::kMapGd), gzd = lev(bep::kMapZd), gndm = lev(bep::kNdm);
+  trb_urb4d = Field3(gzwd, Stagger::M, "trb_urb4d");
+  tw1_urb4d = Field3(gzwd, Stagger::M, "tw1_urb4d");
+  tw2_urb4d = Field3(gzwd, Stagger::M, "tw2_urb4d");
+  tgb_urb4d = Field3(ggd, Stagger::M, "tgb_urb4d");
+  sfw1_urb3d = Field3(gzd, Stagger::M, "sfw1_urb3d");
+  sfw2_urb3d = Field3(gzd, Stagger::M, "sfw2_urb3d");
+  sfr_urb3d = Field3(gzd, Stagger::M, "sfr_urb3d");
+  sfg_urb3d = Field3(gndm, Stagger::M, "sfg_urb3d");
+  tsk_rural = Field2(g, Stagger::M, "tsk_rural");
+  for (auto [f, n] : std::initializer_list<std::pair<Field3*, const char*>>{
+           {&a_u_bep, "a_u_bep"}, {&a_v_bep, "a_v_bep"}, {&a_t_bep, "a_t_bep"}, {&a_q_bep, "a_q_bep"},
+           {&a_e_bep, "a_e_bep"}, {&b_u_bep, "b_u_bep"}, {&b_v_bep, "b_v_bep"}, {&b_t_bep, "b_t_bep"},
+           {&b_q_bep, "b_q_bep"}, {&b_e_bep, "b_e_bep"}, {&dlg_bep, "dlg_bep"}, {&dl_u_bep, "dl_u_bep"},
+           {&vl_bep, "vl_bep"}})
+    *f = Field3(g, Stagger::M, n);
+  sf_bep = Field3(g, Stagger::W, "sf_bep");
+  for (auto [f, n] : std::initializer_list<std::pair<Field2*, const char*>>{
+           {&rl_up_urb, "rl_up_urb"}, {&rs_abs_urb, "rs_abs_urb"}, {&emiss_urb, "emiss_urb"},
+           {&grdflx_urb, "grdflx_urb"}})
+    *f = Field2(g, Stagger::M, n);
 }
 
 std::vector<std::pair<std::string, Field2*>> PhysicsSuite::carried2() {

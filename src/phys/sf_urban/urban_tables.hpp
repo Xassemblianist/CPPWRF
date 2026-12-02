@@ -8,6 +8,10 @@
 
 #include "phys/sf_urban/urban.hpp"
 
+namespace cppwrf::phys::bep {
+struct BepTable;  // phys/sf_urban/bep.hpp
+}
+
 namespace cppwrf::phys::urban {
 
 struct UrbanTableOptions {  // the scalar switches of the table (module variables of module_sf_urban.F)
@@ -18,9 +22,10 @@ struct UrbanTableOptions {  // the scalar switches of the table (module variable
 };
 
 // path: the table file; num_soil_layers: the number of roof / wall / road layers (DDZR, DDZB, DDZG values)
-// sf_urban_physics: 1 (Z0R from SIGMA_ZED). Fills t (DZR / DZB / DZG in cm) and opt.
+// sf_urban_physics: 1 (Z0R from SIGMA_ZED), 2 / 3 (Z0R from the table). Fills t (DZR / DZB / DZG in cm) and opt;
+// bep (sf_urban_physics 2 / 3): the street directions / widths and the building height bins of every category
 void read_urban_table(const std::string& path, int num_soil_layers, int sf_urban_physics, UrbanTables& t,
-                      UrbanTableOptions& opt);
+                      UrbanTableOptions& opt, bep::BepTable* bep = nullptr);
 // The table options the port supports (urban.hpp); throws naming the entry otherwise
 void check_urban_table_options(const UrbanTableOptions& opt, const std::string& path);
 

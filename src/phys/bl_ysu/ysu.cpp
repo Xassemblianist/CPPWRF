@@ -67,7 +67,8 @@ void run_ysu(
     real ep2,
     real karman,
     real xlv,
-    real rv) {
+    real rv,
+    const YsuBep* bep) {
   check_limit("YSU", "nz", nz, kMaxLevels);
 
   YSUKernel kernel{
@@ -78,6 +79,12 @@ void run_ysu(
       hpbl, kpbl1d, wstar, delta, dusfc, dvsfc, dtsfc, dqsfc,
       dt, nz, f_qc, f_qi, ysu_topdown_pblmix, have_surface_diag,
       cp, g, rovcp, rd, rovg, ep1, ep2, karman, xlv, rv};
+  if (bep) {
+    kernel.bep = true;
+    kernel.a_u = bep->a_u; kernel.a_v = bep->a_v; kernel.a_t = bep->a_t; kernel.a_q = bep->a_q;
+    kernel.b_u = bep->b_u; kernel.b_v = bep->b_v; kernel.b_t = bep->b_t; kernel.b_q = bep->b_q;
+    kernel.sfk = bep->sf; kernel.vlk = bep->vl; kernel.frcurb = bep->frc;
+  }
 
 #if defined(CPPWRF_USE_GPU) && defined(CPPWRF_LOCAL_ROUNDING)
   // GPU builds with every operation rounded on its own (FP64, FP32 identity): compute_lean, the same values with
@@ -86,7 +93,7 @@ void run_ysu(
     const char* e = std::getenv("CPPWRF_YSU_LEAN");
     return !(e && std::strcmp(e, "0") == 0);
   }();
-  if (lean) {
+  if (lean && !bep) {  // compute_lean has no BEP terms
     if (nz <= 48) {
       column_for(range, YSULeanRunner<48>{kernel});
     } else {

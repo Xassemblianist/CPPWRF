@@ -2,7 +2,7 @@
 #pragma once
 // Bougeault-Lacarrere PBL scheme (bl_pbl_physics = 8): WRF v4.8.0 phys/module_bl_boulac.F (BOULAC -> pbl_height,
 // boulac1D -> dissip_bougeault, length_bougeault, cdtur_bougeault, tke_bougeault (shear, buoy), diff, invert) for one
-// column, without the BEP urban terms (flag_bep = .false.: CPPWRF has no multi-layer urban model) and with idiff = 0
+// column, without the BEP urban terms (flag_bep = .false.: BEP with BouLac is refused) and with idiff = 0
 // (module_pbl_driver.F sets it). Every statement follows the Fortran in order and parenthesisation (real*8: the literal
 // constants are doubles; x**2. = x*x as gfortran folds it, (u**2.+v**2.)**.5 and (...)**(1./3.) are libm pow calls).
 // The variances t2_1D / w2_1D of BOULAC (the only loop gfortran vectorises with libmvec's pow) and tstar / tstar_w

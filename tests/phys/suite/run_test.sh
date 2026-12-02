@@ -25,6 +25,14 @@ echo "== 1. inputs"
 python3 -I "$SCRIPT_DIR/generate_inputs.py" suite_input.bin
 cp "$SCRIPT_DIR/namelist.input" .
 for t in LANDUSE.TBL VEGPARM.TBL SOILPARM.TBL GENPARM.TBL; do cp -L "$W/run/$t" .; done
+# SUITE_URBAN=2: the same tile with BEP (sf_urban_physics = 2) on its urban category (13) points
+if [ -n "${SUITE_URBAN:-}" ]; then
+  sed -i "s/^ sf_urban_physics .*/ sf_urban_physics                    = ${SUITE_URBAN},/" namelist.input
+  cp -L "$W/run/URBPARM.TBL" .
+  export CPPWRF_SUITE_URBAN=${SUITE_URBAN}
+else
+  unset CPPWRF_SUITE_URBAN
+fi
 
 echo "== 2. WRF reference (fortran/suite_ref.F90 + unmodified WRF objects)"
 wrf_fortran "$B/suite_ref" "$SCRIPT_DIR/fortran/suite_ref.F90" "$W/main/module_wrf_top.o"

@@ -124,8 +124,8 @@ def restart_errors(nml: Namelist) -> List[str]:
         errs.append(f"WRF io_form_restart = {io_rst} with restart = .true. is not supported; CPPWRF reads NetCDF "
                     "wrfrst files (2).")
     if any(v not in (0, None) for v in nml.get("physics", {}).get("sf_urban_physics", [])):
-        errs.append("WRF restart = .true. with sf_urban_physics = 1 is not supported by CPPWRF (the UCM restart "
-                    "state is not ported).")
+        errs.append("WRF restart = .true. with sf_urban_physics = 1 or 2 is not supported by CPPWRF (the restart "
+                    "state of the urban models is not ported).")
     return errs
 
 
