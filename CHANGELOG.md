@@ -45,6 +45,16 @@ resumes across versions from WRF's wrfrst files.
   to WRF real*4's; ctest fp32_guard). wrfrst carries WRF's DFI restart fields (the forward stage's accumulations,
   the saved surface fields, DFI_RH; the DFI_Q* fields read back on a restart and written again). Suite cases DFI3,
   DFI2 (1 h, CPU and CUDA FP64 against WRF -r8) and DFI3R (restarted at 30 min); data dfi_data.tar.
+- bl_pbl_physics per domain: a nest's value is domain 1's or 0 (check_a_mundo), so a PBL parent runs LES nests
+  without a PBL scheme as WRF's test/em_real/namelist.input.pbl-les (bl_pbl_physics = 1, 0, 0, diff_opt 2, km_opt 4,
+  3, 3): the nest mixes vertically through diff_opt 2 with its own km_opt (3-D Smagorinsky or 1.5-order TKE). Suite
+  cases PLK2N3 (N3 with YSU on d01 and no PBL on d02, km_opt 4, 2; 3 parent steps, 1 h, restarted at 30 min), PLN3
+  (km_opt 4, 3; 3 parent steps: WRF blows up later on the 5 km nest), PLT3 (three domains, 1, 0, 0, km_opt 4, 2, 2;
+  3 parent steps, 1 h, restarted at 30 min), PLT3S (km_opt 4, 3, 3, WRF's layout) and PLT3B (1, 1, 0, km_opt 4, 4,
+  3), 3 parent steps (WRF blows up later with km_opt 3 on these nests), against WRF 4.8.0 -r8 (wrfref; data
+  pblles_data.tar), CUDA FP64 twins, PLK2N3 and PLN3 in FP32 against WRF real\*4. Refused (model and translator): another nest value than
+  domain 1's or 0, 0 under MYNN / EEPS (wrf.exe stops), 0 with MYJSFC (sf_sfclay_physics 2 reads TKE_PBL, which WRF
+  does not allocate without the MYJ / BouLac PBL), an LES moving nest.
 
 ### Fixed
 - A nest started from its own wrfinput file now blends and adjusts from the base state WRF's start_domain recomputes
@@ -55,6 +65,10 @@ resumes across versions from WRF's wrfrst files.
 - The translator accepts the inactive `&dfi_control` keys of dfi_opt = 0 (and on a restart) and the inactive
   `&diags` keys of p_lev_diags / z_lev_diags = 0 as notices: WRF's test/em_real namelist.input.jan00, ndown_1 and
   ndown_3 translate without errors.
+- km_opt 2: bound_tke as WRF's object code (maxps / maxss with the zero second: a -0 TKE becomes +0, then minps /
+  minss with tke_upper_bound); CPPWRF kept a -0 TKE (WRF real\*4's wrfrst TKE_2 of PLK2N3R had +0 at 2 points).
+- FP32 build, km_opt 3 (smag_km): the deformation's square root follows WRF real\*4's object code, sqrtps for the
+  groups of four i iterations and powf for the remaining ones (the predicate was the FP64 build's two-lane one).
 
 ## 1.7.1 (2026-12-02)
 

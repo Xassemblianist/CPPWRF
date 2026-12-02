@@ -237,4 +237,7 @@ ieva2_data.tar
 mgpu3_bench_data.tar
 # digital filter initialisation (feat/DFI): WRF r8 / r4 TDFI, DDFI and TDFI restarted, on P4
 dfi_data.tar
+# PBL parent / LES nests (PLN3, PLK2N3, PLT3, PLT3B and the restarted variants: WRF r8 runs from N3's / N3T's inputs,
+# PLN3 / PLK2N3 also WRF real*4 from run_N3_cpu_sp's inputs (base_PLR4); wrfrst at 30 min; feat/PBLLES)
+pblles_data.tar
 # not here: the slow cases' data (gcp_run.sh --slow --data ...,long_data.tar,long72_data.tar,long72n3_data.tar)

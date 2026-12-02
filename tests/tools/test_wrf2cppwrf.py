@@ -2198,6 +2198,41 @@ class TestWrfNamelistSemantics(unittest.TestCase):
         t, _ = self.translate(self.NEST + "&physics sf_sfclay_physics = 2*1, sf_surface_physics = 2*2, cu_physics = 1, 1 /\n")
         self.assertEqual(t.errors, [])
 
+    def test_bl_pbl_physics_on_a_nest(self):
+        # check_a_mundo: a nest's bl_pbl_physics is domain 1's or 0 (an LES nest, WRF's namelist.input.pbl-les); 0
+        # under MYNN / EEPS stops wrf.exe; MYJSFC without a PBL reads TKE_PBL, which WRF does not allocate there
+        sfc = "sf_sfclay_physics = 1, 1, sf_surface_physics = 2, 2, "
+        dyn = "&dynamics diff_opt = 2, 2, km_opt = 4, 3 /\n"
+        t, sec = self.translate(self.NEST + f"&physics {sfc}bl_pbl_physics = 1, 0 /\n" + dyn)
+        self.assertEqual(t.errors, [])
+        self.assertEqual(sec["phys"]["bl_pbl_physics"], 1)
+        self.assertEqual(sec["d02"]["phys_bl_pbl_physics"], 0)
+        self.assertEqual(sec["d02"]["km_opt"], 3)
+        t, _ = self.translate(self.NEST + f"&physics {sfc}bl_pbl_physics = 0, 1 /\n" + dyn)
+        self.assertTrue(any("bl_pbl_physics must be equal" in e for e in t.errors), t.errors)
+        t, _ = self.translate(self.NEST + f"&physics {sfc}bl_pbl_physics = 1, 7 /\n" + dyn)
+        self.assertTrue(any("bl_pbl_physics must be equal" in e for e in t.errors), t.errors)
+        t, _ = self.translate(self.NEST + "&physics sf_sfclay_physics = 5, 5, sf_surface_physics = 2, 2, mp_physics = 6, 6,"
+                              " bl_pbl_physics = 5, 0 /\n" + dyn)
+        self.assertTrue(any("LES PBL on fine grid" in e for e in t.errors), t.errors)
+        t, _ = self.translate(self.NEST + "&physics sf_sfclay_physics = 2, 2, sf_surface_physics = 2, 2,"
+                              " bl_pbl_physics = 2, 0 /\n" + dyn)
+        self.assertTrue(any("MYJSFC" in e for e in t.errors), t.errors)
+        # WRF's test/em_real/namelist.input.pbl-les: three domains, bl_pbl_physics = 1, 0, 0, km_opt = 4, 3, 3
+        les = ("&time_control input_from_file = .true., .true., .true. /\n"
+               "&domains time_step = 5, max_dom = 3, e_we = 225, 112, 94, e_sn = 202, 97, 91, e_vert = 35, 35, 35,"
+               " dx = 1000, dy = 1000, grid_id = 1, 2, 3, parent_id = 0, 1, 2, i_parent_start = 1, 31, 30,"
+               " j_parent_start = 1, 17, 30, parent_grid_ratio = 1, 3, 3, parent_time_step_ratio = 1, 3, 3,"
+               " feedback = 1, smooth_option = 0 /\n&bdy_control specified = .true. /\n"
+               "&physics mp_physics = 8, 8, 8, ra_lw_physics = 4, 4, 4, ra_sw_physics = 4, 4, 4, radt = 1, 1, 1,"
+               " sf_sfclay_physics = 1, 1, 1, sf_surface_physics = 2, 2, 2, bl_pbl_physics = 1, 0, 0,"
+               " cu_physics = 0, 0, 0 /\n&dynamics diff_opt = 2, 2, 2, km_opt = 4, 3, 3 /\n")
+        t, sec = self.translate(les)
+        self.assertEqual(t.errors, [])
+        self.assertEqual(sec["d02"]["phys_bl_pbl_physics"], 0)
+        self.assertEqual(sec["d03"]["phys_bl_pbl_physics"], 0)
+        self.assertEqual(sec["d03"]["km_opt"], 3)
+
     def test_options_wrf_needs(self):
         self.assertEqual(self.errors(self.FULL), [])
         for text, err in ((self.FULL.replace("time_step = 60, ", ""), "time_step is not set"),

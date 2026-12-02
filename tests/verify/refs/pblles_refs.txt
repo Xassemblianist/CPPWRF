@@ -1,0 +1,15 @@
+# WRF v4.8.0 reference runs of the PBL parent / LES nest cases (tests/verify/cases/64_pblles.py, data pblles_data.tar),
+# for the cppwrf-data wrfref workflow (lines NAME BASE_RUN FLAVOR section.key=value ...; tools/gcp/wrf_ref_run.py;
+# portable, restart_refs none), with the prep script tests/verify/refs/pblles_prep.sh (base_PLR4: run_N3_cpu_sp's
+# real*4 N3 inputs with the real*4 build's RRTMG tables). Data: n3_data.tar (run_N3h_r8), fp32id3_data.tar,
+# fp32id4_data.tar (run_N3_cpu_sp), nest3_data.tar (run_N3T_r8). Each: run_NAME (1 h, history every 10 min on every
+# domain, wrfrst at 30 and 60 min) and run_NAME/steps (3 parent steps, history every 60 s).
+# PLN3, PLT3S, PLT3B (km_opt 3 on the 5 km / 1.67 km nests): 3 minutes only; WRF segfaults within the hour there. One reference
+# per wrfref run (four N3T / N3 WRF runs at once exceed a runner's memory).
+PLK2N3_r8 run_N3h_r8 r8 time_control.run_seconds=3600 time_control.history_interval_s=600,600 time_control.restart_interval=30 physics.cu_physics=0,0 physics.bl_pbl_physics=1,0 dynamics.diff_opt=2,2 dynamics.km_opt=4,2
+PLN3_r8 run_N3h_r8 r8 time_control.run_seconds=180 time_control.history_interval_s=60,60 physics.cu_physics=0,0 physics.bl_pbl_physics=1,0 dynamics.diff_opt=2,2 dynamics.km_opt=4,3 run.steps=0
+PLK2N3_r4 base_PLR4 r4 time_control.run_seconds=3600 time_control.history_interval_s=600,600 time_control.restart_interval=30 physics.cu_physics=0,0 physics.bl_pbl_physics=1,0 dynamics.diff_opt=2,2 dynamics.km_opt=4,2
+PLN3_r4 base_PLR4 r4 time_control.run_seconds=180 time_control.history_interval_s=60,60 physics.cu_physics=0,0 physics.bl_pbl_physics=1,0 dynamics.diff_opt=2,2 dynamics.km_opt=4,3 run.steps=0
+PLT3_r8 run_N3T_r8 r8 time_control.run_seconds=3600 time_control.history_interval_s=600,600,600 time_control.restart_interval=30 dynamics.diff_opt=2,2,2 physics.cu_physics=1,0,0 physics.bl_pbl_physics=1,0,0 dynamics.km_opt=4,2,2
+PLT3S_r8 run_N3T_r8 r8 time_control.run_seconds=180 time_control.history_interval_s=60,60,60 dynamics.diff_opt=2,2,2 run.steps=0 physics.cu_physics=1,0,0 physics.bl_pbl_physics=1,0,0 dynamics.km_opt=4,3,3
+PLT3B_r8 run_N3T_r8 r8 time_control.run_seconds=180 time_control.history_interval_s=60,60,60 dynamics.diff_opt=2,2,2 run.steps=0 physics.cu_physics=1,1,0 physics.bl_pbl_physics=1,1,0 dynamics.km_opt=4,4,3
