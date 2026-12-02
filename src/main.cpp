@@ -2,6 +2,7 @@
 // cppwrf: ./cppwrf <config.ini> [--set section.key=value ...] | --version
 //         ./cppwrf run [WRF run directory | namelist.input] [cppwrf-run options] (also ./cppwrf .../namelist.input):
 //         the one-command run of a WRF case, by tools/cppwrf-run
+#include <algorithm>
 #include <climits>
 #include <cstdio>
 #include <cstdlib>
@@ -12,6 +13,7 @@
 
 #include <unistd.h>
 
+#include "cases/dfi.hpp"
 #include "cases/domain_runner.hpp"
 #include "cases/ensemble.hpp"
 #include "cases/model.hpp"
@@ -115,6 +117,15 @@ static int run(int argc, char** argv, bool mpi) {
 
   const tile::Options tiles = tile::options(cfg.get_string("run.tiles", "1"));
   const std::string ranks = cfg.get_string("run.ranks", "");  // the layout of an MPI run (a known key in every run)
+  // digital filter initialisation (src/cases/dfi.hpp): one domain in one patch
+  const int dfi = cases::dfi_opt(cfg);
+  if (dfi != 0 && (mpi || tiles.on() || cases::has_nests(cfg)))
+    throw std::runtime_error("dfi.opt (digital filter initialisation) is supported for one domain in one process "
+                             "without run.tiles / run.ranks");
+  // the FP32 build's filtered state differs from WRF real*4's (suite cases DFI2 / DFI3 against WRF -r8 only)
+  if (dfi != 0 && sizeof(real) == sizeof(float))
+    throw std::runtime_error("dfi.opt (digital filter initialisation) is supported in FP64 only (not identical to "
+                             "WRF real*4)");
   // an MPI run's halo transport: device buffers to a GPU-aware MPI, or pinned host buffers (docs/MPI.md)
   const std::string gpu_aware = cfg.get_string("run.gpu_aware_mpi", "auto");
 #ifdef CPPWRF_HAVE_NETCDF
@@ -137,7 +148,15 @@ static int run(int argc, char** argv, bool mpi) {
     return cases::run_nested(cfg, out_dir);
   }
 
-  cases::Model m = cases::Model::build(cfg);
+  // DFI: the forecast model of the filtered start (DFL: the forecast's diffusion options); the run's keys it read
+  const io::Config cfg_f = dfi != 0 ? cases::dfi_forecast_config(cfg) : io::Config{};
+  cases::Model m = cases::Model::build(dfi != 0 ? cfg_f : cfg);
+  if (dfi != 0) {
+    cases::run_dfi(cfg, cfg_f, m);
+    const std::vector<std::string> unread = cfg_f.unaccessed_keys();
+    for (const auto& [k, v] : cfg.entries())
+      if (std::find(unread.begin(), unread.end(), k) == unread.end()) cfg.mark_accessed(k);
+  }
   cases::DomainRunner r(cfg, m, out_dir, "d01");
   if (!r.start()) return 3;
 

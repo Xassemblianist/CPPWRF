@@ -59,6 +59,7 @@ DATA.update({_id_name(c[0]): DATA[c[0]] for c in CASES if c[1] == "cpu_sp" and c
 # another tag's case). tests/verify/selftest.py fails on a tag missing from both; wrf_suite.py --cuda-dp prints them.
 NO_GPU_TWIN = {
     "bl1": "BouLac restart check only (real_bl1_r8_fp64_cpu_1h_rst); BouLac runs on the GPU in BL4",
+    "dfi3r": "the restart after the digital filter initialisation (DFI3R); DFI3 has its cuda_dp case",
     "g9f2": "output metadata (global attributes) of A09's run; the A09 physics has its cuda_dp case",
     "g9f6c": "output metadata of N3 steps; N3 has its cuda_dp cases",
     "ievr": "IEVA restart check (IEVR against WRF restarted); IEV has its cuda_dp case",

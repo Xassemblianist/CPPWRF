@@ -89,6 +89,13 @@ inline void set_wrf_dt(const io::Config& cfg, Grid& g) {
 void init_real_case(const io::Config& cfg, Model& m);
 // mp_physics = 28: QNWFA2D / QNIFA2D from wrfinput, then thompson_init's aerosol profiles (real_case.cpp)
 void init_real_aerosols(const io::Config& cfg, Model& m);
+// start_em's state part again (the digital filter's start_domain calls): t_1, ph_1, mu_1 from the stage values, al,
+// p and alt from them and the base state (real_case.cpp)
+void start_em_state(Model& m);
+// phy_init again on the model's fields, as start_domain runs it at a digital-filter stage's start (not a restart, not
+// moved, start_of_simulation): the resets of phy_init, ra_init, bl_init (LSMINIT), cu_init and mp_init for the
+// physics check_phy_init_moved accepts; julday: the stage start's day of the year (landuse_init's season)
+void phy_init_dfi(const io::Config& cfg, Model& m, int julday);
 // Column physics (real data, P1 suite): true if any of phys.sf_sfclay_physics,
 // sf_surface_physics, bl_pbl_physics is set; init_real_physics builds the suite, fills the
 // initial surface state as WRF start_domain/phy_init and attaches it to m.rk (real_physics.cpp).

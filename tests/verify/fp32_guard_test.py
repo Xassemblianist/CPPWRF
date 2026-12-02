@@ -6,9 +6,10 @@ On P4 (configs/real_p4_r8.ini, one step): the time series (output.tslist; suite 
 height-level diagnostics (diags.p_lev_diags / z_lev_diags; PL1, PL2, ZL1, ZL2), nwp_diagnostics = 1 (NWP1), the
 Pleim-Xiu LSM (sf_surface_physics = 7; PX1, PX1M: the FP32 build stops before it reads P4's Noah input) and the
 Ferrier-Aligo microphysics (mp_physics = 5; FER1, FERN: the FP32 build stops before it reads the input), the Goddard
-4-ice microphysics (mp_physics = 7; GOD1, GODR: likewise). The
-FP32 build must stop with "... supported in FP64 only (no real*4 reference)"; the FP64 build must not print that
-refusal (a tslist run there writes the time series of the one station given).
+4-ice microphysics (mp_physics = 7; GOD1, GODR: likewise); digital filter initialisation (dfi.opt; DFI2, DFI3: the
+FP32 filtered state is not identical to WRF real*4's). The FP32 build must stop with "... supported in FP64 only (no
+real*4 reference)" (DFI: "... supported in FP64 only (not identical to WRF real*4)"); the FP64 build must not print
+that refusal (a tslist run there writes the time series of the one station given).
 
   fp32_guard_test.py CPPWRF_BINARY WORK_DIR   (from the repository root; exit 77 without
                                               ${CPPWRF_WRF_RUNS}/run_P4_r8/steps/wrfinput_d01 or without NetCDF)
@@ -19,6 +20,7 @@ import subprocess
 import sys
 
 REFUSAL = "supported in FP64 only (no real*4 reference)"
+REFUSAL_DFI = "supported in FP64 only (not identical to WRF real*4)"
 
 
 def main():
@@ -50,7 +52,7 @@ def main():
         if "require NetCDF" in out or "requires NetCDF" in out:
             print("skip: no NetCDF in this build")
             sys.exit(77)
-        refused = REFUSAL in out and option in out
+        refused = (REFUSAL in out or REFUSAL_DFI in out) and option in out
         ok = (r.returncode != 0 and refused) if fp32 else not refused
         tail = out.strip().splitlines()[-1:] if out.strip() else []
         print(f"{'ok  ' if ok else 'FAIL'} {name} ({'FP32' if fp32 else 'FP64'}): exit {r.returncode} {tail}")
@@ -67,6 +69,9 @@ def main():
                   "phys.num_soil_layers=2"], "sf_surface_physics=7")
     expect("fer", ["phys.mp_physics=5", "moist.species=qv,qc,qr,qi,qt"], "mp_physics=5")
     expect("god", ["phys.mp_physics=7", "moist.species=qv,qc,qr,qi,qs,qg,qh"], "mp_physics=7")
+    if fp32:  # the FP64 build would run the filtering (40 min of integration)
+        expect("dfi", ["dfi.opt=3", "dfi.bckstop=2026-10-11_23:40:00", "dfi.fwdstop=2026-10-12_00:10:00",
+                       "dfi.nfilter=7", "dfi.cutoff_seconds=3600"], "dfi.opt")
     return 1 if fails else 0
 
 

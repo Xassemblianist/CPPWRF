@@ -33,6 +33,18 @@ resumes across versions from WRF's wrfrst files.
   physics of WRF's namelist.input.IEVA.4km, dt 180 s on 15 km; restarted at 30 min: IEVR; the drop-in wrf.exe) and
   IEVK (P4 physics), CPU FP64 and FP32 (against WRF real\*4), CUDA FP64 twins; data ieva_data.tar, ieva2_data.tar. The
   translator passes zadvect_implicit on (WRF's "Time step too large" check with reasonable_time_step_ratio stays).
+- Digital filter initialisation (WRF's `&dfi_control`: dfi_opt = 2 DDFI, 3 TDFI; share/dfi.F, wrf_dfi,
+  set_timekeeping's stage clocks): the backward integration (adiabatic, qv only, a negative time step, boundaries
+  extrapolated back), the filtered forward integration with the physics, the filter weights of dfi_nfilter 0-7
+  (bit-identical to WRF's Fortran in FP64 and FP32: tests/unit/test_dfi_weights.cpp), dfi_array_reset (the surface
+  fields' restore) and each stage's start_domain (start_em's state, phy_init again), the forecast from the filtered
+  state. DFL (dfi_opt = 1) is refused (its forecast's late start with WRF's clock and output quirks is not ported).
+  One domain, one process, the
+  physics phy_init runs again for (mp_physics 0 / 6, cu_physics 0 / 1, bl_pbl_physics 0 / 1, sf_sfclay_physics 0 / 1,
+  sf_surface_physics 0 / 2, RRTMG), FP64 only (the FP32 build refuses dfi.opt: its filtered state is not identical
+  to WRF real*4's; ctest fp32_guard). wrfrst carries WRF's DFI restart fields (the forward stage's accumulations,
+  the saved surface fields, DFI_RH; the DFI_Q* fields read back on a restart and written again). Suite cases DFI3,
+  DFI2 (1 h, CPU and CUDA FP64 against WRF -r8) and DFI3R (restarted at 30 min); data dfi_data.tar.
 
 ### Fixed
 - A nest started from its own wrfinput file now blends and adjusts from the base state WRF's start_domain recomputes
@@ -40,6 +52,9 @@ resumes across versions from WRF's wrfrst files.
   Both agree when real.exe ran in the model's precision; with other inputs (N3T20's real*8 inputs rounded to float for
   the FP32 build) the file's values put THM, QVAPOR and P of the parent off WRF's from t = 0 inside the nest's
   footprint.
+- The translator accepts the inactive `&dfi_control` keys of dfi_opt = 0 (and on a restart) and the inactive
+  `&diags` keys of p_lev_diags / z_lev_diags = 0 as notices: WRF's test/em_real namelist.input.jan00, ndown_1 and
+  ndown_3 translate without errors.
 
 ## 1.7.1 (2026-12-02)
 

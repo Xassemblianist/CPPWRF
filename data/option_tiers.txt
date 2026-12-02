@@ -22,3 +22,4 @@
 # Example (a scheme ported with a column driver, not yet compared with a whole WRF run; WSM5 itself is verified):
 #   phys.mp_physics   physics.mp_physics   4   column_verified   WSM5 (tests/phys/mp_wsm35)
 
+dfi.nfilter       dfi_control.dfi_nfilter   0:6   column_verified   the sinc-window filters of the digital filter initialisation (src/cases/dfi_weights.cpp; tests/unit/test_dfi_weights.cpp: the weights bit for bit against the Fortran); the suite runs dfi_nfilter 7

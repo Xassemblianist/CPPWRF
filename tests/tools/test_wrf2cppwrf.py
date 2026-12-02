@@ -3015,15 +3015,75 @@ class TestWrfNamelistSemantics(unittest.TestCase):
 
     def test_non_max_domains_array_options_checked_beyond_index_0(self):
         # Non-max_domains array options (max_plevs, max_zlevs, max_ocean) must check every supplied element
-        for extra, key in (("&diags press_levels = 0, 85000, 50000 /\n", "press_levels"),
-                           ("&diags z_levels = 0, 500, 1000 /\n", "z_levels"),
-                           ("", "ocean_z")):
-            text = (self.FULL.replace("&domains ", "&domains ocean_z = -1, 10., 20., ") if key == "ocean_z"
-                    else self.FULL + extra)
-            t, _ = self.translate(text)
-            self.assertTrue(any(key in e and "is not supported" in e for e in t.errors), (key, t.errors))
+        t, _ = self.translate(self.FULL.replace("&domains ", "&domains ocean_z = -1, 10., 20., "))
+        self.assertTrue(any("ocean_z" in e and "is not supported" in e for e in t.errors), t.errors)
         t, _ = self.translate(self.FULL + "&diags z_levels = 0, 0, 0 /\n")
         self.assertEqual(t.errors, [])
+        # the levels of p_lev_diags / z_lev_diags = 0 are inactive (wrf.exe reads them only with the diagnostics on):
+        # notices, not errors (WRF's test/em_real namelists set them with the diagnostics off)
+        for extra, key in (("&diags press_levels = 0, 85000, 50000 /\n", "press_levels"),
+                           ("&diags z_levels = 0, 500, 1000 /\n", "z_levels")):
+            t, _ = self.translate(self.FULL + extra)
+            self.assertEqual(t.errors, [], key)
+            self.assertTrue(any(key in n and "inactive" in n for n in t.notices), (key, t.notices))
+
+    def test_digital_filter_initialisation(self):
+        # &dfi_control (wrf_dfi): dfi_opt = 0 leaves every other key and the *_dfi options inactive (WRF's
+        # test/em_real namelist.input.jan00 / ndown_*); 1 / 2 / 3 as [dfi] for one domain with the physics phy_init_dfi
+        # runs again
+        jan00 = ("&dfi_control dfi_opt = 0, dfi_nfilter = 7, dfi_write_filtered_input = .false., dfi_cutoff_seconds = "
+                 "3600, dfi_time_dim = 1000, dfi_bckstop_year = 2000, dfi_bckstop_month = 1, dfi_bckstop_day = 24, "
+                 "dfi_bckstop_hour = 11, dfi_fwdstop_year = 2000, dfi_fwdstop_month = 1, dfi_fwdstop_day = 24, "
+                 "dfi_fwdstop_hour = 12, dfi_fwdstop_minute = 30 /\n")
+        t, sec = self.translate(self.FULL.replace("time_step = 60", "time_step = 60, time_step_dfi = 30") + jan00)
+        self.assertEqual(t.errors, [])
+        self.assertNotIn("dfi", sec)
+        self.assertTrue(any("dfi_nfilter" in n and "inactive" in n for n in t.notices), t.notices)
+        self.assertTrue(any("time_step_dfi" in n and "inactive" in n for n in t.notices), t.notices)
+        start = "&time_control run_hours = 1, start_year = 2026, start_month = 10, start_day = 12, start_hour = 0 /\n"
+        p4 = ("&physics mp_physics = 6, cu_physics = 1, ra_lw_physics = 4, ra_sw_physics = 4, bl_pbl_physics = 1,"
+              " sf_sfclay_physics = 1, sf_surface_physics = 2, num_soil_layers = 4 /\n")
+        base = self.FULL.replace("&time_control /\n", start).replace("&physics mp_physics = 0, cu_physics = 0, "
+                                 "ra_lw_physics = 0, ra_sw_physics = 0, bl_pbl_physics = 0, sf_sfclay_physics = 0, "
+                                 "sf_surface_physics = 0 /\n", p4)
+
+        def dfi(opt, extra=""):
+            return (f"&dfi_control dfi_opt = {opt}, dfi_bckstop_year = 2026, dfi_bckstop_month = 10, dfi_bckstop_day "
+                    "= 11, dfi_bckstop_hour = 23, dfi_bckstop_minute = 40, dfi_fwdstop_year = 2026, dfi_fwdstop_month = "
+                    f"10, dfi_fwdstop_day = 12, dfi_fwdstop_hour = 0, dfi_fwdstop_minute = 20 {extra}/\n")
+        t, sec = self.translate(base + dfi(3))
+        self.assertEqual(t.errors, [])
+        self.assertEqual(sec["dfi"], {"opt": 3, "nfilter": 7, "cutoff_seconds": 3600,
+                                      "bckstop": "2026-10-11_23:40:00", "fwdstop": "2026-10-12_00:20:00"})
+        self.assertTrue(any("dfi_opt = 3" in w and "FP64 only" in w for w in t.warnings), t.warnings)
+        t, sec = self.translate(base + dfi(2, ", dfi_nfilter = 2, dfi_cutoff_seconds = 1800"))
+        self.assertEqual(t.errors, [])
+        self.assertEqual((sec["dfi"]["opt"], sec["dfi"]["nfilter"], sec["dfi"]["cutoff_seconds"]), (2, 2, 1800))
+        t, _ = self.translate(base.replace("diff_opt = 0,", "diff_opt = 0, moist_adv_dfi_opt = 1,") + dfi(2))
+        self.assertTrue(any("moist_adv_dfi_opt = 1" in e for e in t.errors), t.errors)
+        # DFL: its forecast's clock and output (half the forward window late) are not ported
+        t, _ = self.translate(base + dfi(1))
+        self.assertTrue(any("dfi_opt = 1 (DFL)" in e for e in t.errors), t.errors)
+        # a restart runs no DFI (check_a_mundo)
+        t, sec = self.translate(base.replace("start_hour = 0", "start_hour = 0, restart = .true.") + dfi(3))
+        self.assertEqual(sec["dfi"], {"opt": 3})  # mp_physics_dfi: the restart files' DFI_Q* fields
+        self.assertTrue(any("dfi_opt" in n and "restart" in n for n in t.notices), t.notices)
+        for text, err in ((base + dfi(4), "dfi_opt = 4"),
+                          (base + dfi(3, ", dfi_nfilter = 8"), "dfi_nfilter = 8"),
+                          (base + dfi(3, ", dfi_savehydmeteors = 1"), "dfi_savehydmeteors"),
+                          (base + dfi(3, ", dfi_write_dfi_history = .true."), "dfi_write_dfi_history"),
+                          (base.replace("mp_physics = 6", "mp_physics = 8") + dfi(3), "mp_physics = 8"),
+                          (base.replace("time_step = 60", "time_step = 60, time_step_dfi = 30") + dfi(3), "time_step_dfi"),
+                          (base + dfi(3).replace("dfi_bckstop_minute = 40", "dfi_bckstop_minute = 40, "
+                                                 "dfi_bckstop_second = 30"), "dfi_bckstop_*"),
+                          (base + dfi(3).replace("dfi_bckstop_hour = 23", "dfi_bckstop_day = 12, dfi_bckstop_hour = 1"),
+                           "dfi_bckstop_*"),
+                          (base.replace("km_opt = 1", "km_opt = 2") + dfi(3), "km_opt = 2")):
+            t, _ = self.translate(text)
+            self.assertTrue(any(err in e for e in t.errors), (err, t.errors))
+        t, _ = self.translate(self.NEST + "&physics mp_physics = 2*6, sf_sfclay_physics = 2*1, sf_surface_physics = "
+                              "2*2, bl_pbl_physics = 2*1 /\n" + dfi(3))
+        self.assertTrue(any("nested run" in e for e in t.errors), t.errors)
 
     def test_chem_adv_opt_ignored(self):
         # Registry default chem_adv_opt = 1; stock non-Chem wrf.exe ignores chem_adv_opt

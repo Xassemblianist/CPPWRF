@@ -154,7 +154,9 @@ void write_global_atts(NcOut& nc, const WrfConfig& c, const DomainAtts& d, Strea
         for (char& ch : n) ch = char(std::toupper(static_cast<unsigned char>(ch)));
         ci(n, o);
       }
-    ci("DFI_OPT", "dfi_opt");
+    // the namelist's dfi_opt (WrfHistory's dfi_opt_namelist), also where check_a_mundo turned it off (a restart: the
+    // package conditions see 0); WRF's reference histories of a restarted DFI run keep 3 (suite case DFI3R)
+    ci("DFI_OPT", c.get("dfi_opt_namelist").empty() ? "dfi_opt" : "dfi_opt_namelist");
     // serial run; the ideal build keeps the namelist's nproc_x = nproc_y = -1
     i("NTASKS_X", d.ideal ? -1 : 1); i("NTASKS_Y", d.ideal ? -1 : 1); i("NTASKS_TOTAL", 1);
   }

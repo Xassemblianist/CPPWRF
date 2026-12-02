@@ -985,8 +985,11 @@ void LargeStep::tendencies(const State& s, Tendencies& t, const BaseState& b, in
   const Range3D vr{0, g.nx, g.open_y() ? 0 : g.v_j0(), g.open_y() ? g.ny + 1 : g.v_j1(), 0, nz};
   const Range3D wr{0, g.nx, 0, g.ny, 1, nz + 1};
   const Range3D mr = g.mass_cells();
-  // even orders (6 / 4) = the same fluxes without the upwind dissipation term (WRF flux6/flux4)
-  const real hup = p_.h_adv_order == 5 ? real(1) : real(0), vup = p_.v_adv_order == 3 ? real(1) : real(0);
+  // even orders (6 / 4) = the same fluxes without the upwind dissipation term (WRF flux6/flux4); WRF's odd-order
+  // fluxes take sign(1,time_step) (module_advect_em.F flux5 / flux3): the dissipation turns round with a negative
+  // time step (the digital filter's backward integration)
+  const real tsg = g_.dt < 0 ? real(-1) : real(1);
+  const real hup = p_.h_adv_order == 5 ? tsg : real(0), vup = p_.v_adv_order == 3 ? tsg : real(0);
   const MapC m = MapC::from(b, b.mapped || b.coriolis);
   const kern::Spec sp = kern::Spec::of(g);
   // init_zero_tendency at stage 1 (with column physics the RK driver did it before part1)

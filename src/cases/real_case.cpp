@@ -600,6 +600,64 @@ void init_real_case(const io::Config& cfg, Model& m) {
   }
 }
 
+// start_em.F:655-891 and 1514-1567 again on the model's state (a first trip, not a restart, one domain), as
+// start_domain does at each stage of the digital filter initialisation (share/dfi.F dfi_*_init): W from the surface
+// condition (set_w_surface, fill), t_1 = t_2, ph_1 = ph_2, mu_1 = mu_2; the
+// base state (pb, alb, phb, mub) is the one init_real_case computed (start_em recomputes it from the terrain alone); al
+// from ph_1 and mu_1 (hypsometric_opt), p from al and t_1 (theta_m: qvf = 1), alt = al + alb. One patch.
+void start_em_state(Model& m) {
+  const Grid& g = m.g;
+  dyn::State& s = *m.st;
+  const dyn::BaseState& b = *m.base;
+  const int nz = g.nz, hypso = m.ap.hypsometric_opt;
+  fill_halos({&s.u_2, &s.v_2, &s.w_2, &s.t_2, &s.ph_2}, g);
+  fill_halo(s.mu_2, g);
+  s.t_1.copy_from(s.t_2);
+  s.ph_1.copy_from(s.ph_2);
+  s.mu_1.copy_from(s.mu_2);
+  std::vector<real> t, ph, mu, mub, alb, phb, pb, al, p, alt;
+  s.t_2.download(t); s.ph_2.download(ph); s.mu_2.download(mu);
+  b.mub.download(mub); b.alb.download(alb); b.phb.download(phb); b.pb.download(pb);
+  s.al.download(al); s.p.download(p); s.alt.download(alt);
+  const Layout &Lm = s.t_2.layout(), &Lw = s.ph_2.layout(), &L2 = s.mu_2.layout();
+  const Layout &Bm = b.alb.layout(), &Bw = b.phb.layout(), &B2 = b.mub.layout();
+  const real p_top = real(b.p_top);
+  for (int k = 0; k < nz; ++k)
+    for (int j = 0; j < g.ny; ++j)
+      for (int i = 0; i < g.nx; ++i) {
+        const std::size_t n = Lm.index(i, j, k);
+        const real mu1 = mu[L2.index(i, j, 0)], mb = mub[B2.index(i, j, 0)], albk = alb[Bm.index(i, j, k)];
+        const real dph = ph[Lw.index(i, j, k + 1)] - ph[Lw.index(i, j, k)];
+        real a;
+        if (hypso == 2) {
+          const real mt = mb + mu1;
+          const real pfu = b.c3f[k + 1] * mt + b.c4f[k + 1] + p_top, pfd = b.c3f[k] * mt + b.c4f[k] + p_top;
+          const real phm = b.c3h[k] * mt + b.c4h[k] + p_top;
+          a = (dph + phb[Bw.index(i, j, k + 1)] - phb[Bw.index(i, j, k)]) / phm / libm::log(pfd / pfu) - albk;
+        } else {  // start_em.F:812: (c1h mub + c2h) + c1h mu_1
+          a = real(-1) / ((b.c1h[k] * mb + b.c2h[k]) + b.c1h[k] * mu1) * (albk * (b.c1h[k] * mu1) + b.rdnw[k] * dph);
+        }
+        al[n] = a;
+        if constexpr (std::is_same_v<real, float>) {  // start_em in REAL (as init_real_case's FP32 branch)
+          constexpr float r_d = 287.f, cp = 7.f * r_d / 2.f, cpovcv = cp / (cp - r_d), p1000mb = 100000.f, t0 = 300.f;
+          p[n] = p1000mb * libm::pow((r_d * (t0 + t[n])) / (p1000mb * (a + albk)), cpovcv) - pb[Bm.index(i, j, k)];
+        } else {
+          p[n] = cst::p1000mb * libm::pow((cst::r_d * (cst::t0 + t[n])) / (cst::p1000mb * (a + albk)), cst::cpovcv) -
+                 pb[Bm.index(i, j, k)];
+        }
+        alt[n] = a + albk;
+      }
+  // start_em.F:1514-1567 (start_of_simulation, not a restart): without use_input_w, W is set again from the
+  // kinematic surface condition (set_w_surface with the znw^2 fill) whatever it holds; WRF's w_1 comes from u_1, which
+  // the next step's small_step_prep replaces, so w_1 = w_2 here
+  dyn::set_w_surface(s.w_2, s.u_2, s.v_2, b, g, true);
+  s.w_1.copy_from(s.w_2);
+  copy_to_dev(s.al.data() - Lm.offset, al.data(), s.al.bytes());
+  copy_to_dev(s.p.data() - Lm.offset, p.data(), s.p.bytes());
+  copy_to_dev(s.alt.data() - s.alt.layout().offset, alt.data(), s.alt.bytes());
+  fill_halos({&s.al, &s.p, &s.alt}, g);
+}
+
 void init_real_aerosols(const io::Config& cfg, Model& m) {
   dyn::PhysicsCoupling* pc = m.rk->physics();
   const Grid& g = m.g;

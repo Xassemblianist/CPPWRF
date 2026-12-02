@@ -297,6 +297,24 @@ WrfHistory::WrfHistory(const io::Config& cfg, const Model& m, std::string out_di
     if (!std::filesystem::exists(wrfinput_)) wrfinput_.clear();
   }
   if (!wrfinput_.empty() && nc_open(wrfinput_.c_str(), NC_NOWRITE, &wrfinput_id_) != NC_NOERR) wrfinput_id_ = -1;
+  {  // digital filter initialisation (dfi.cpp): set_derived_rconfigs' mp_physics_dfi / bl_pbl_physics_dfi of dfi_opt,
+     // then check_a_mundo's dfi_opt = 0 on a restart (the restart fields of package dfi_opt not written, the DFI_Q*
+     // ones of mp_physics_dfi read from the file and written again); the DFI run's fields (dfi.cpp restart_fields)
+    const long dopt = cfg.get_int("dfi.opt", 0);
+    const bool restart = !cfg.get_string("run.restart_file", "").empty();
+    if (dopt != 0) wc_->set("dfi_opt_namelist", std::to_string(dopt));  // the DFI_OPT global attribute
+    wc_->set("dfi_opt", std::to_string(restart ? 0 : dopt));
+    wc_->set("mp_physics_dfi", dopt != 0 ? wc_->get("mp_physics") : "-1");
+    wc_->set("bl_pbl_physics_dfi", dopt != 0 ? wc_->get("bl_pbl_physics") : "-1");
+    if (dopt != 0) {
+      for (const auto& [k, v] : m_.init_out)
+        if (k != "T_DFI" && (k.rfind("DFI_", 0) == 0 || (k.size() > 4 && k.compare(k.size() - 4, 4, "_DFI") == 0)))
+          phy_init_[k] = v;
+      const std::size_t n3 = std::size_t(g.nx) * g.ny * g.nz;
+      for (const char* q : {"QVAPOR", "QCLOUD", "QRAIN", "QICE", "QSNOW", "QGRAUP"})
+        phy_init_.try_emplace(std::string("DFI_") + q, n3, 0.0);  // a restart: wrfrst's (phy_init_from_restart)
+    }
+  }
   if (wrfinput_id_ >= 0) {  // MAPFAC_M/U/V are the x components of the projection (the model keeps those)
     auto same = [&](const char* a, const char* bname, std::size_t n) {
       std::vector<double> x, y;
@@ -559,6 +577,11 @@ bool WrfHistory::value(const std::string& name, const std::string& varname, cons
   if (name == "T") {  // th_phy_m_t0 as moist_physics_finish_em left it at the end of the step
     auto it = t_snap_.find(step_);
     if (it != t_snap_.end() && it->second.size() == n) { out = it->second; return true; }
+    if (step_ == 0) {  // after a digital filter initialisation: the last filtering step's th_phy_m_t0 (start_domain
+      // leaves it)
+      auto td = m_.init_out.find("T_DFI");
+      if (td != m_.init_out.end() && td->second.size() == n) { out = td->second; return true; }
+    }
     if (step_ == 0 && from_wrfinput("T", n, out)) return true;  // initial: the input's th_phy_m_t0
     if (step_ == 0 && wrfinput_id_ < 0) {  // ideal: the dry theta of the initialisation
       auto t0 = m_.init_out.find("T");
