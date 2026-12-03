@@ -13,7 +13,11 @@ first directory holding a file name gives it) with the same namelist, and both r
 S seconds, each resumed from the previous part's wrfrst files (WRF's own restart; for runs longer than a spot VM
 lasts), and merges each domain's history files into the first part's (each part but the last runs one history
 interval past its end, so that the history frames and wrfrst files at the part's end come from within the run as in
-an uninterrupted run: at a run's last step WRF's nest history differs); with the environment WRFREF_PARTS (a bucket
+an uninterrupted run: at a run's last step WRF's nest history differs); with the adaptive time step
+(use_adaptive_time_step) each part keeps its own history files instead, cut before the next part's first frame: WRF's
+resumed adaptive run is not its uninterrupted run (the CFL maxima are not in wrfrst), so the reference serves only a
+run restarted at the same time, whose resumed files carry the step and start of WRF's resumed files (DT, START_DATE);
+with the environment WRFREF_PARTS (a bucket
 prefix) the run directory goes there after each part and a new run continues after the last part found there.
 run.copy=SRC:DEST,... copies the repository files SRC (paths from the repository root, e.g. an
 observation file of tests/data/obs) into run_NAME and run_NAME/steps as DEST (a copy, so that the reference's data
@@ -122,6 +126,7 @@ def segmented(R, nl, seg, parts_prefix):
         if (tf - t0).total_seconds() % ri:
             os.remove(f)
     import netCDF4
+    adaptive = re.search(r"^\s*use_adaptive_time_step\s*=\s*\.true\.", nl, re.M | re.I) is not None
     for d in range(1, ndom + 1):  # one history file per domain, as an uninterrupted run with frames_per_outfile
         files = sorted(glob.glob(os.path.join(R, f"wrfout_d{d:02d}_*")))
         main = os.path.join(R, f"wrfout_d{d:02d}_{tag(t0)}")
@@ -129,6 +134,10 @@ def segmented(R, nl, seg, parts_prefix):
         for f in files:
             with netCDF4.Dataset(f) as b:
                 starts.append(b["Times"][0].tobytes())
+        if adaptive:  # each part's own files (wrf_suite.reference_stream follows them), the overlap cut off
+            for f, end in zip(files, starts[1:]):
+                trim(f, end)
+            continue
         with netCDF4.Dataset(main, "a") as a:
             a.set_auto_maskandscale(False)
             for i, f in enumerate(files):
@@ -146,6 +155,37 @@ def segmented(R, nl, seg, parts_prefix):
                 os.remove(f)
     open(os.path.join(R, "namelist.input"), "w").write(nl)  # the reference's namelist (suite configuration check)
     return None
+
+
+def trim(f, end):
+    """The history file f without its frames from the Times `end` on (a copy with every dimension, variable and
+    attribute in its order and type: NetCDF cannot shorten a record dimension in place)."""
+    import netCDF4
+    with netCDF4.Dataset(f) as b:
+        n = sum(1 for t in b["Times"][:] if t.tobytes() < end)
+        if n == len(b["Times"]):
+            return
+        b.set_auto_maskandscale(False)
+        with netCDF4.Dataset(f + ".trim", "w", format=b.data_model) as a:
+            a.set_auto_maskandscale(False)
+            a.setncatts({k: b.getncattr(k) for k in b.ncattrs()})
+            for name, dim in b.dimensions.items():
+                a.createDimension(name, None if dim.isunlimited() else len(dim))
+            for name, v in b.variables.items():
+                atts = {k: v.getncattr(k) for k in v.ncattrs()}
+                f4 = (v.filters() or {}) if b.data_model == "NETCDF4" else {}  # WRF's deflation and chunks
+                chunks = v.chunking() if f4 else None
+                x = a.createVariable(name, v.dtype, v.dimensions, fill_value=atts.pop("_FillValue", None),
+                                     zlib=bool(f4.get("zlib")), complevel=f4.get("complevel") or 4,
+                                     shuffle=bool(f4.get("shuffle")), fletcher32=bool(f4.get("fletcher32")),
+                                     chunksizes=None if chunks in (None, "contiguous") else chunks)
+                x.setncatts(atts)
+                if v.dimensions[:1] == ("Time",):
+                    if n:
+                        x[:n] = v[:n]
+                else:
+                    x[:] = v[:]
+    os.replace(f + ".trim", f)
 
 
 def prepare(R, nl, inputs=src):
