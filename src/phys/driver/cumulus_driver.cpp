@@ -555,7 +555,7 @@ bool PhysicsSuite::cu_side_ok() const {
   }();
   return env_on && o_.cu_physics == 1 && o_.bl_pbl_physics == 1 && o_.gwd_opt == 0 && o_.sf_sfclay_physics == 1 &&
          (o_.sf_surface_physics == 1 || o_.sf_surface_physics == 2) && o_.sf_urban_physics == 0 &&
-         o_.sf_lake_physics == 0 && tile::in_step && !tile::hooks.multi && !tile::hooks.first_code &&
+         o_.sf_lake_physics == 0 && !tile::hooks.multi && !tile::hooks.first_code &&
          !ktime::on() && !vmdump::on();
 }
 #endif
