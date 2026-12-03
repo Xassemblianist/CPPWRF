@@ -2269,6 +2269,30 @@ class TestWrfNamelistSemantics(unittest.TestCase):
         t, _ = self.translate(self.NEST + "&physics sf_sfclay_physics = 2*1, sf_surface_physics = 2*2, cu_physics = 5, 5, ra_sw_physics = 2*1, cu_rad_feedback = .true. /\n")
         self.assertTrue(any("Dudhia shortwave" in e for e in t.errors), t.errors)
 
+    def test_sms3dtke_km_opt_5(self):
+        """km_opt = 5 (SMS-3DTKE): diff_opt 2, bl_pbl_physics 0, sf_sfclay_physics 1 or 5 on one real-data domain;
+        check_a_mundo's fatal pairings and the unverified ones refused."""
+        real = "&domains time_step = 60 /\n&bdy_control specified = .true. /\n"
+        def tr(phys, dyn="diff_opt = 2, km_opt = 5"):
+            return self.translate(real + f"&physics sf_surface_physics = 2, {phys} /\n&dynamics {dyn} /\n")
+        for sfc in (1, 5):
+            t, sec = tr(f"bl_pbl_physics = 0, sf_sfclay_physics = {sfc}", "diff_opt = 2, km_opt = 5, c_k = 0.1")
+            self.assertEqual(t.errors, [], sfc)
+            self.assertEqual(sec["dyn"]["km_opt"], 5)
+            self.assertEqual(sec["dyn"]["diff_opt"], 2)
+            self.assertEqual(sec["dyn"]["c_k"], 0.1)
+        errs = lambda *a: " ".join(tr(*a)[0].errors)  # noqa: E731
+        self.assertIn("needs diff_opt = 2", errs("bl_pbl_physics = 0, sf_sfclay_physics = 1", "diff_opt = 1, km_opt = 5"))
+        self.assertIn("needs bl_pbl_physics = 0", errs("bl_pbl_physics = 1, sf_sfclay_physics = 1"))
+        self.assertIn("check_a_mundo: 0, 1, 5 or 91", errs("bl_pbl_physics = 0, sf_sfclay_physics = 2"))
+        self.assertIn("CPPWRF supports SMS-3DTKE with sf_sfclay_physics 1 and 5",
+                      errs("bl_pbl_physics = 0, sf_sfclay_physics = 91"))
+        self.assertIn("cu_physics = 11", errs("bl_pbl_physics = 0, sf_sfclay_physics = 1, cu_physics = 11"))
+        self.assertIn("isfflx = 1 only", errs("bl_pbl_physics = 0, sf_sfclay_physics = 1, isfflx = 0"))
+        t, _ = self.translate(self.NEST + "&physics bl_pbl_physics = 0, 0, sf_sfclay_physics = 1, 1, sf_surface_physics = 2, 2 /\n"
+                              "&dynamics diff_opt = 2, 2, km_opt = 5, 5 /\n")
+        self.assertIn("in a nested run is not supported", " ".join(t.errors))
+
     def test_values_wrf_runs_differently(self):
         """Values the translator accepted while wrf.exe runs (or stops) otherwise."""
         def errs(text):

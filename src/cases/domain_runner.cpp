@@ -521,6 +521,8 @@ void DomainRunner::save_restart_file(const std::string& path, long step, double 
     }
   }
 
+  if (m_.diff)  // SMS-3DTKE (km_opt 5): GAMU, GAMV (Registry r: the nonlocal momentum terms persist where not convective)
+    for (auto& [name, f] : m_.diff->restart_fields2()) add_field2(name, *f);
   if (m_.suite) {  // column physics state (soil, surface, PBL, lagged t_1)
     for (auto& [name, f] : m_.suite->carried2()) add_field2(name, *f);
     for (auto& [name, f] : m_.suite->carried3()) add_field3(name, *f);
@@ -706,6 +708,8 @@ void DomainRunner::load_restart_file(const std::string& path) {
   // HGT_URB2D (Registry ir, BUILD_HEIGHT) of a wrfrst file into the UCM's scratch field: urban_var_init's restart
   // path refuses NUDAPT morphology there as the initialisation does (PhysicsSuite::restarted)
   if (wrf_file && m_.suite && m_.suite->urb_) reg_field2("sfc_hgt_urb2d", m_.suite->urb_->u10_urb);
+  if (m_.diff)
+    for (auto& [name, f] : m_.diff->restart_fields2()) reg_field2(name, *f);
   if (m_.suite) {
     for (auto& [name, f] : m_.suite->carried2()) reg_field2(name, *f);
     for (auto& [name, f] : m_.suite->carried3()) reg_field3(name, *f);
@@ -1150,6 +1154,26 @@ bool DomainRunner::start() {
   if ((cfg_.get_int("diags.z_lev_diags", 0) == 1) != std::any_of(auxh_.begin(), auxh_.end(), [](const AuxHist& a) { return a.stream == 22; }))
     throw std::runtime_error("diags.z_lev_diags = 1 goes with output.auxhist22 (WRF: auxhist22_interval and io_form_auxhist22)");
 
+  // SMS-3DTKE (dyn.km_opt = 5): proven against WRF (-r8, -r8d8, real*4) on single real-data domains, one patch, with
+  // the revised MM5 (sf_sfclay_physics 1) and the MYNN (5) surface layers; check_a_mundo's pairings (diff_opt 2,
+  // bl_pbl_physics 0: DiffusionDriver; not cu_physics 11) are refused as in WRF
+  if (m_.km_opt == 5 && m_.diff_opt != 0) {
+    const std::string sms = "SMS-3DTKE (dyn.km_opt = 5)";
+    if (cfg_.get_int("phys.cu_physics", 0) == 11)
+      throw std::runtime_error("cu_physics = 11 cannot work with the 3DTKE scheme (dyn.km_opt = 5; WRF check_a_mundo)");
+    const long sfc = cfg_.get_int("phys.sf_sfclay_physics", 0);
+    if (sfc != 1 && sfc != 5)
+      throw std::runtime_error(sms + " is supported with phys.sf_sfclay_physics = 1 or 5 (WRF also allows 0 and 91: "
+                               "not verified)");
+    if (cfg_.get_string("run.case", "") != "real") throw std::runtime_error(sms + " is supported for case = real only");
+    if (domain_tag_ != "d01" || cfg_.get_int("domains.max_dom", 1) > 1)
+      throw std::runtime_error(sms + " in a nested run is not supported");
+    if (tile::tiled() || tile::count() > 1) throw std::runtime_error(sms + " with run.tiles or run.ranks is not supported");
+    if (m_.adapt) throw std::runtime_error(sms + " with time.adaptive is not supported");
+    if (cfg_.get_int("dyn.zadvect_implicit", 0) != 0)
+      throw std::runtime_error(sms + " with dyn.zadvect_implicit = 1 (IEVA) is not supported");
+    if (g.two_d()) throw std::runtime_error(sms + " on a 2-D domain is not supported");
+  }
   if (g.clock_dt() <= 0.0) throw std::runtime_error("time.dt must be > 0 (got " + std::to_string(g.clock_dt()) + ")");
   if (g.nx <= 0) throw std::runtime_error("grid.nx must be > 0 (got " + std::to_string(g.nx) + ")");
   if (g.ny <= 0) throw std::runtime_error("grid.ny must be > 0 (got " + std::to_string(g.ny) + ")");

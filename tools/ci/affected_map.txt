@@ -117,6 +117,9 @@ src/cases/wrf_ideal.*                core cases:^ideal_
 src/cases/adapt_timestep.*           core time.adaptive=true
 src/cases/dfi*                       core dfi.opt>=1
 src/cases/stoch_setup.*              core cases:^(real|dropin)_st[a-z]*_|^real_spp_
+# SMS-3DTKE (km_opt 5) and the vector tanh it alone calls
+src/dyn/diffusion/sms3dtke.hpp       dyn.km_opt=5 cases:^restart_sms1
+src/core/libmvec_tanh.hpp            dyn.km_opt=5
 src/dyn/**                           core
 src/core/**                          core
 src/io/**                            core

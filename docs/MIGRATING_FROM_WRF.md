@@ -172,7 +172,7 @@ Each option accepts these values; any other value stops `cppwrf-wrf` (and the tr
 | `ra_lw_physics` | 0: None / off; 1: RRTM longwave radiation; 4: RRTMG longwave radiation |
 | `ra_sw_physics` | 0: None / off; 1: Dudhia shortwave radiation; 4: RRTMG shortwave radiation |
 | `diff_opt` | 0: None / off; 1: Cartesian or coordinate-surface diffusion; 2: Physical-space (full metric) diffusion |
-| `km_opt` | 1: Constant eddy viscosity (khdif / kvdif); 2: 1.5-order prognostic TKE; 3: 3D Smagorinsky; 4: 2D horizontal Smagorinsky |
+| `km_opt` | 1: Constant eddy viscosity (khdif / kvdif); 2: 1.5-order prognostic TKE; 3: 3D Smagorinsky; 4: 2D horizontal Smagorinsky; 5: SMS-3DTKE scale-adaptive 3D TKE (diff_opt 2, no PBL scheme) |
 | `damp_opt` | 0: None / off; 1: Upper diffusive damping layer; 2: Rayleigh relaxation layer; 3: Implicit Rayleigh damping of w in upper layer |
 | `h_mom_adv_order`, `h_sca_adv_order` | 5: 5th-order upwind; 6: 6th-order centered |
 | `v_mom_adv_order`, `v_sca_adv_order` | 3: 3rd-order upwind; 4: 4th-order centered |

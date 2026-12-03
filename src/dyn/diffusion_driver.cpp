@@ -5,6 +5,7 @@
 #include <stdexcept>
 
 #include "core/halo.hpp"
+#include "core/limits.hpp"
 #include "dyn/diffusion/diffusion.hpp"
 #include "phys/driver/phy_prep.hpp"
 #include "phys/driver/suite.hpp"
@@ -31,7 +32,15 @@ DiffusionDriver::DiffusionDriver(const Grid& g, const DiffusionConfig& c)
       d13_(gp_, S::U, "defor13"), d23_(gp_, S::V, "defor23"), div_(g, S::M, "div"),
       xkmh_(g, S::M, "xkmh"), xkmv_(g, S::M, "xkmv"), xkhh_(g, S::M, "xkhh"), xkhv_(g, S::M, "xkhv") {
   if (c.diff_opt < 0 || c.diff_opt > 2) throw std::runtime_error("dyn.diff_opt must be 0, 1 or 2");
-  if (c.diff_opt != 0 && (c.km_opt < 1 || c.km_opt > 4)) throw std::runtime_error("dyn.km_opt must be 1..4");
+  if (c.diff_opt != 0 && (c.km_opt < 1 || c.km_opt > 5)) throw std::runtime_error("dyn.km_opt must be 1..5");
+  // check_a_mundo (module_check_a_mundo.F:341-368): SMS-3DTKE (km_opt 5) only with diff_opt 2 and no PBL scheme
+  if (c.km_opt == 5 && c.diff_opt != 2)
+    throw std::runtime_error("SMS-3DTKE scheme (dyn.km_opt = 5) can only work with dyn.diff_opt = 2");
+  if (c.km_opt == 5 && c.pbl)
+    throw std::runtime_error("SMS-3DTKE scheme (dyn.km_opt = 5) can only work with phys.bl_pbl_physics = 0");
+  if (c.km_opt == 5 && c.isfflx != 1)
+    throw std::runtime_error("SMS-3DTKE scheme (dyn.km_opt = 5): only phys.isfflx = 1 (surface fluxes of the surface "
+                             "layer scheme) is supported");
   if (c.diff_6th_opt < 0 || c.diff_6th_opt > 2) throw std::runtime_error("dyn.diff_6th_opt must be 0, 1 or 2");
   if (g.nz + 1 >= 128) throw std::runtime_error("diffusion kernels support nz <= 126");
   p_.diff_opt = c.diff_opt;
@@ -68,8 +77,17 @@ DiffusionDriver::DiffusionDriver(const Grid& g, const DiffusionConfig& c)
   p_.open_xs = p_.open_xe = g.open_x();
   p_.open_ys = p_.open_ye = g.open_y();
 
-  if (c.km_opt == 2 || c.km_opt == 3 || (c.n2_diagnostic && c.diff_opt != 0)) {
+  if (c.km_opt == 2 || c.km_opt == 3 || c.km_opt == 5 || (c.n2_diagnostic && c.diff_opt != 0)) {
     bn2_ = Field3(g, S::M, "bn2");
+  }
+  if (c.km_opt == 5) {  // Registry package sms_3dtke: gamu, gamv (restart), nlflux, dlk, l_diss, elmin, xkmv_meso
+    gamu_ = Field2(g, S::M, "gamu");
+    gamv_ = Field2(g, S::M, "gamv");
+    nlflux_ = Field3(g, S::W, "nlflux");  // kde levels: the top one stays 0 (tke_buoyancy reads it)
+    dlk_ = Field3(g, S::M, "dlk");
+    l_diss_ = Field3(g, S::M, "l_diss");
+    elmin_ = Field3(g, S::M, "elmin");
+    xkmv_meso_ = Field3(g, S::M, "xkmv_meso");
   }
   if (c.diff_opt == 2) {
     titau11_ = Field3(g, S::M, "titau11");
@@ -129,6 +147,8 @@ void DiffusionDriver::prepare(const State& s, const BaseState& b) {
       dif::cal_dampkm(p_, real(g.dx), real(g.dy), real(g.dt), rdz_.cview(), rdzw_.cview(), b.msftx.view(),
                       b.msfty.view(), xkmh_.view(), xkhh_.view(), xkmv_.view(), xkhv_.view(), g.nx, g.ny, g.nz);
     }
+  } else if (c_.km_opt == 5) {
+    sms_prepare(s, b);
   } else {
     const phys::driver::PhyPrepFields& pr = suite_ ? suite_->prep : *prep_;
     dif::calculate_km_kh(p_, real(g.dx), real(g.dy), real(g.dt), real(b.cf1), real(b.cf2), real(b.cf3),
@@ -142,6 +162,7 @@ void DiffusionDriver::prepare(const State& s, const BaseState& b) {
                          bn2_.view(), xkmh_.view(), xkmv_.view(), xkhh_.view(), xkhv_.view(), g.nx, g.ny, g.nz);
   }
   fill_halos({&xkmh_, &xkmv_, &xkhh_, &xkhv_}, g);
+  if (c_.km_opt == 5) fill_halos({HaloField(gamu_), HaloField(gamv_), HaloField(xkmv_meso_)}, g);  // HALO_EM_TKE_E
   if (c_.diff_opt == 2) {
     Field3& rho_f = suite_ ? suite_->prep.rho : prep_->rho;
     fill_halos({div_, d11_, d22_, d33_, rho_f, HaloField(d13_, Parity::Even, Parity::Even),
@@ -193,13 +214,16 @@ void DiffusionDriver::dynamics(const State& s, const BaseState& b, Tendencies& t
     const Field2& qfx  = suite_ ? suite_->qfx  : qfx_;
     const bool has_qv  = s.P_QV >= 0;
     const bool has_tke = s.P_TKE >= 0;
-    if (c_.km_opt == 2 && has_tke) {
+    if ((c_.km_opt == 2 || c_.km_opt == 5) && has_tke) {
+      const bool sms = c_.km_opt == 5;
       dif::tke_rhs(p_, real(g.dx), real(g.dy), real(g.dt), d11_.cview(), d22_.cview(), d33_.cview(),
                    d12_.cview(), d13_.cview(), d23_.cview(), s.u_2.cview(), s.v_2.cview(), s.q_2[s.P_TKE].cview(),
                    bn2_.cview(), pr.th_phy.cview(), pr.rho.cview(), rdzw_.cview(), xkmh_.cview(), xkmv_.cview(),
                    xkhv_.cview(), has_qv ? s.q_2[s.P_QV].cview() : View3<const real>{}, has_qv,
                    s.mut.cview(), b.c1h.view(), b.c2h.view(), b.msftx.view(), b.msfty.view(),
-                   ustm.cview(), true, hfx.cview(), true, t.q_tendf[s.P_TKE].view(), nx, ny, nz);
+                   ustm.cview(), true, hfx.cview(), true, t.q_tendf[s.P_TKE].view(), nx, ny, nz,
+                   sms ? nlflux_.cview() : View3<const real>{}, sms ? dlk_.cview() : View3<const real>{},
+                   sms ? suite_->pblh.cview() : View2<const real>{}, sms ? l_diss_.view() : View3<real>{});
     }
     const bool bdy_xs = p_.open_xs || p_.specified || p_.nested;
     const bool bdy_xe = p_.open_xe || p_.specified || p_.nested;
@@ -209,7 +233,9 @@ void DiffusionDriver::dynamics(const State& s, const BaseState& b, Tendencies& t
     const int is_e = (!p_.periodic_x && bdy_xe) ? nx - 1 : nx;
     const int js_s = bdy_ys ? 1 : 0;
     const int js_e = bdy_ye ? ny - 1 : ny;
-    if (!c_.pbl) {
+    if (!c_.pbl && c_.km_opt == 5) {
+      sms_vertical_implicit(s, b, t);
+    } else if (!c_.pbl) {
       dif::cal_titau_vert(pr.rho.cview(), xkmh_.cview(), xkmv_.cview(), d13_.cview(), d23_.cview(), d33_.cview(),
                           b.fnm.view(), b.fnp.view(), titau13_.view(), titau23_.view(), titau33_.view(),
                           p_.specified, nx, ny, nz, p_);
@@ -327,6 +353,109 @@ void DiffusionDriver::scalar(const State& s, const BaseState& b, int n, Field3& 
                                b.msfvy.view(), nx, ny, nz);
 }
 
+// first_rk_step_part2 (km_opt 5): nonlocal_flux, free_atmos_length, meso_length_scale, then calculate_km_kh
+// (calculate_N2, tke_km's km_opt 5 branch, cal_dampkm)
+void DiffusionDriver::sms_prepare(const State& s, const BaseState& b) {
+  const Grid& g = g_;
+  const int nx = g.nx, ny = g.ny, nz = g.nz;
+  if (!suite_) throw std::runtime_error("SMS-3DTKE (dyn.km_opt = 5) needs the column physics (a surface layer scheme)");
+  if (s.P_TKE < 0) throw std::runtime_error("SMS-3DTKE (dyn.km_opt = 5) needs the tke scalar");
+  check_limit("sms3dtke", "nz", nz, dif::kLScaleLevels);
+  phys::driver::PhysicsSuite& su = *suite_;
+  const phys::driver::PhyPrepFields& pr = su.prep;
+  const bool has_qv = s.P_QV >= 0;
+  const View3<const real> qv = has_qv ? s.q_2[s.P_QV].cview() : View3<const real>{};
+  const View3<const real> tke = s.q_2[s.P_TKE].cview();
+  const Range2D r = dif::sms_mass_range(p_, nx, ny);
+  const int ni = r.i1 - r.i0;
+  column_for(r, dif::KSmsNonlocalFlux{rdzw_.cview(), pr.th_phy.cview(), pr.u_phy.cview(), pr.v_phy.cview(),
+                                      pr.rho.cview(), qv, su.hfx.view(), su.br.cview(), su.ust.cview(),
+                                      su.wspd.cview(), b.msftx.view(), b.msfty.view(), nlflux_.view(), gamu_.view(),
+                                      gamv_.view(), su.pblh.view(), su.kpbl.view(), real(g.dx), real(g.dy),
+                                      p_.tke_heat_flux, p_.isfflx, nz, has_qv});
+  column_for(r, dif::KSmsFreeAtmosLength{rdzw_.cview(), tke, pr.th_phy.cview(), elmin_.view(), nz});
+  column_for(r, dif::KSmsMesoLengthScale{rdzw_.cview(), rdz_.cview(), tke, pr.p8w.cview(), pr.t8w.cview(),
+                                         pr.th_phy.cview(), pr.rho.cview(), qv, elmin_.cview(), su.hfx.view(),
+                                         su.rmol.cview(), su.pblh.cview(), dlk_.view(), p_.tke_heat_flux, p_.isfflx,
+                                         r.i0, ni, nz, has_qv});
+  dif::calculate_N2(p_, pr.th_phy.cview(), pr.t_phy.cview(), pr.p_phy.cview(), pr.p8w.cview(), pr.t8w.cview(),
+                    rdz_.cview(), rdzw_.cview(), qv, has_qv, s.P_QC >= 0 ? s.q_2[s.P_QC].cview() : View3<const real>{},
+                    s.P_QC >= 0, s.P_QI >= 0 ? s.q_2[s.P_QI].cview() : View3<const real>{}, s.P_QI >= 0, real(b.cf1),
+                    real(b.cf2), real(b.cf3), bn2_.view(), nx, ny, nz);
+  real tke_seed = real(0.0);  // tke_km (isfflx 1 here: 0)
+  if (p_.isfflx == 0) {
+    if (p_.tke_drag_coefficient < real(1.0e-10) && p_.tke_heat_flux < real(1.0e-10)) tke_seed = real(1.0e-6);
+  }
+  column_for(r, dif::KSmsTkeKm{tke, pr.p8w.cview(), pr.t8w.cview(), pr.th_phy.cview(), rdz_.cview(), rdzw_.cview(),
+                               d11_.cview(), d22_.cview(), d12_.cview(), zx_.cview(), zy_.cview(), dlk_.cview(),
+                               b.msftx.view(), b.msfty.view(), su.pblh.cview(), xkmh_.view(), xkmv_.view(),
+                               xkhh_.view(), xkhv_.view(), xkmv_meso_.view(), real(g.dx), real(g.dy), p_.c_k, p_.c_s,
+                               p_.prandtl, tke_seed, p_.diff_opt, r.i0, ni, nz});
+  if (c_.damp_opt == 1) {
+    dif::cal_dampkm(p_, real(g.dx), real(g.dy), real(g.dt), rdz_.cview(), rdzw_.cview(), b.msftx.view(),
+                    b.msfty.view(), xkmh_.view(), xkhh_.view(), xkmv_.view(), xkhv_.view(), nx, ny, nz);
+  }
+}
+
+// first_rk_step_part2 (km_opt 5, no PBL scheme): vertical_diffusion_implicit instead of vertical_diffusion_2
+void DiffusionDriver::sms_vertical_implicit(const State& s, const BaseState& b, Tendencies& t) const {
+  const Grid& g = g_;
+  const int nx = g.nx, ny = g.ny, nz = g.nz;
+  const phys::driver::PhysicsSuite& su = *suite_;
+  const phys::driver::PhyPrepFields& pr = su.prep;
+  const real dt = real(g.dt);
+  const bool bdy_xs = p_.open_xs || p_.specified || p_.nested;
+  const bool bdy_xe = p_.open_xe || p_.specified || p_.nested;
+  const bool bdy_ys = p_.open_ys || p_.specified || p_.nested;
+  const bool bdy_ye = p_.open_ye || p_.specified || p_.nested;
+  // u: i_start .. ite (MIN(ide-1, ite) next to a specified / open / nested side), j as the mass points
+  Range2D ru{bdy_xs ? 1 : 0, bdy_xe ? nx : nx + 1, bdy_ys ? 1 : 0, bdy_ye ? ny - 1 : ny};
+  if (p_.periodic_x) {
+    ru.i0 = 0;
+    ru.i1 = nx + 1;
+  }
+  // v: i as the mass points, j_start .. jte (MIN(jde-1, jte))
+  Range2D rv{bdy_xs ? 1 : 0, bdy_xe ? nx - 1 : nx, bdy_ys ? 1 : 0, bdy_ye ? ny : ny + 1};
+  if (p_.periodic_x) {
+    rv.i0 = 0;
+    rv.i1 = nx;
+  }
+  const Range2D rm = dif::sms_mass_range(p_, nx, ny);
+  column_for(ru, dif::KSmsImplU{s.u_2.cview(), s.v_2.cview(), pr.rho.cview(), xkmv_.cview(), xkmv_meso_.cview(),
+                                rdz_.cview(), s.mut.cview(), su.ustm.cview(), gamu_.cview(), b.fnm.view(),
+                                b.fnp.view(), b.dnw.view(), b.c1h.view(), b.c2h.view(), t.ru_tendf.view(), dt, nz});
+  column_for(rv, dif::KSmsImplV{s.u_2.cview(), s.v_2.cview(), pr.rho.cview(), xkmv_.cview(), xkmv_meso_.cview(),
+                                rdz_.cview(), s.mut.cview(), su.ustm.cview(), gamv_.cview(), b.fnm.view(),
+                                b.fnp.view(), b.dnw.view(), b.c1h.view(), b.c2h.view(), t.rv_tendf.view(), dt, nz});
+  column_for(rm, dif::KSmsImplW{s.w_2.cview(), pr.rho.cview(), xkmh_.cview(), rdzw_.cview(), s.mut.cview(),
+                                b.dn.view(), b.c1f.view(), b.c2f.view(), t.rw_tendf.view(), dt, nz});
+  const bool has_qv = s.P_QV >= 0;
+  column_for(rm, dif::KSmsImplT{s.t_2.cview(), pr.th_phy.cview(), pr.rho.cview(), xkhv_.cview(), rdz_.cview(),
+                                nlflux_.cview(), has_qv ? s.q_2[s.P_QV].cview() : View3<const real>{},
+                                b.t_base.view(), b.fnm.view(), b.fnp.view(), b.dnw.view(), b.c1h.view(), b.c2h.view(),
+                                s.mut.cview(), su.hfx.cview(), su.qfx.cview(), t.t_tendf.view(), dt, nz,
+                                p_.mix_full_fields, has_qv});
+  column_for(rm, dif::KSmsImplTke{s.q_2[s.P_TKE].cview(), pr.rho.cview(), xkmv_.cview(), rdz_.cview(),
+                                  l_diss_.cview(), b.fnm.view(), b.fnp.view(), b.dnw.view(), b.c1h.view(),
+                                  b.c2h.view(), s.mut.cview(), t.q_tendf[s.P_TKE].view(), dt, nz});
+  // moist (every species), scalar (not QNSNOW, QNRAIN, QNGRAUPEL, QNHAIL, Ferrier's total condensate, QVGRAUPEL:
+  // vertical_diffusion_implicit keeps the precipitating species' numbers / volumes unmixed) and tracer species
+  for (int n = 0; n < s.n_scalars(); ++n) {
+    if (n == s.P_TKE) continue;
+    if (n == s.P_QNS || n == s.P_QNR || n == s.P_QNG || n == s.P_QNH || n == s.P_QT || n == s.P_QVOLG) continue;
+    const bool is_qv = n == s.P_QV;
+    column_for(rm, dif::KSmsImplS{s.q_2[n].cview(), pr.rho.cview(), xkhv_.cview(), rdz_.cview(),
+                                  b.qv_base_1d.view(), b.fnm.view(), b.fnp.view(), b.dnw.view(), b.c1h.view(),
+                                  b.c2h.view(), s.mut.cview(), su.qfx.cview(), t.q_tendf[n].view(), dt, nz,
+                                  is_qv && !p_.mix_full_fields, is_qv});
+  }
+}
+
+std::vector<std::pair<std::string, Field2*>> DiffusionDriver::restart_fields2() {
+  if (c_.km_opt != 5) return {};
+  return {{"gamu", &gamu_}, {"gamv", &gamv_}};
+}
+
 void DiffusionDriver::bound_tke(Field3& tke) const {
   const real ub = p_.tke_upper_bound;
   View3<real> v = tke.view();
@@ -339,13 +468,18 @@ void DiffusionDriver::bound_tke(Field3& tke) const {
 }
 
 std::vector<const Field2*> DiffusionDriver::fields2() const {
-  if (suite_ || hfx_.layout().total == 0) return {};
-  return {&hfx_};
+  std::vector<const Field2*> v;
+  if (gamu_.layout().total > 0) v.insert(v.end(), {&gamu_, &gamv_});  // km_opt 5: GAMU, GAMV (restart stream)
+  if (suite_ || hfx_.layout().total == 0) return v;
+  v.push_back(&hfx_);
+  return v;
 }
 
 std::vector<const Field3*> DiffusionDriver::fields() const {
   std::vector<const Field3*> v = {&d11_, &d22_, &d33_, &d12_, &d13_, &d23_, &div_, &xkmh_, &xkmv_, &xkhh_, &xkhv_};
   if (bn2_.layout().total > 0) v.push_back(&bn2_);
+  if (nlflux_.layout().total > 0)
+    for (const Field3* f : {&nlflux_, &dlk_, &l_diss_, &elmin_, &xkmv_meso_}) v.push_back(f);
   if (prep_)
     for (const Field3* f : {&prep_->th_phy, &prep_->p_phy, &prep_->pi_phy, &prep_->t_phy, &prep_->rho, &prep_->u_phy,
                             &prep_->v_phy, &prep_->z, &prep_->p_hyd, &prep_->z_at_w, &prep_->dz8w, &prep_->p8w,

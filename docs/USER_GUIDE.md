@@ -423,7 +423,7 @@ non-default value is an error unless it only concerns WPS / real.exe or I/O quil
 | **&dynamics** | |
 | `rk_ord` | 3 |
 | `non_hydrostatic`, `use_theta_m` | `.true.`, 1 |
-| `diff_opt`, `km_opt` | 0, 1, 2; 1 (constant K), 2 (1.5-order TKE), 3 (3-D Smagorinsky), 4 (2-D Smagorinsky) |
+| `diff_opt`, `km_opt` | 0, 1, 2; 1 (constant K), 2 (1.5-order TKE), 3 (3-D Smagorinsky), 4 (2-D Smagorinsky), 5 (SMS-3DTKE: diff_opt 2, bl_pbl_physics 0, sf_sfclay_physics 1 or 5, one real-data domain) |
 | `khdif`, `kvdif`, `c_s`, `c_k`, `mix_isotropic`, `mix_upper_bound`, `mix_full_fields`, `tke_drag_coefficient`, `tke_heat_flux`, `tke_upper_bound`, `*_mix2_off`, `*_mix6_off` | any |
 | `diff_6th_opt`, `diff_6th_factor` | 0, 1, 2 |
 | `damp_opt`, `zdamp`, `dampcoef`, `w_damping`, `w_crit_cfl` | 0-3; any; 0, 1 |
@@ -476,7 +476,7 @@ an error, never silently:
 | `io_form_*` other than 2, `nocolons`, auxiliary history / input streams other than auxhist3 (output_diagnostics), auxhist22 / auxhist23 (z_lev_diags / p_lev_diags) and wrflowinp | CPPWRF reads and writes NetCDF; WRF writes no other stream by default |
 | `restart = .true.` in a direct `wrf2cppwrf.py` translation | Use `cppwrf-wrf` or `cppwrf-run` to resume from WRF's NetCDF restart files. See [Restart Files](#restart-files--resuming-simulations) for the INI interface. |
 | `non_hydrostatic = .false.`, `rk_ord` 2, `use_theta_m = 0`, `h_sca_adv_order` / `v_sca_adv_order` different from `h_mom_adv_order` / `v_mom_adv_order` on any domain, `spec_exp` != 0 | not ported |
-| `km_opt` 5 (SMS-3DTKE) | not ported |
+| `km_opt` 5 (SMS-3DTKE) on nests, with run.tiles / run.ranks, with the adaptive time step, with `zadvect_implicit` > 0, with sf_sfclay_physics 0 or 91 | not verified (refused) |
 | `mp_physics` other than 0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 14, 16, 17, 18, 28, 50, 51 (97: the legacy Goddard 3-ice scheme, 9: Milbrandt-Yau, 15: Ferrier-Aligo with advected rime factor, 95: the old Eta Ferrier, 19 / 21 / 22: NSSL single-moment and without hail, 24: WSM7, 26: WDM7, 40: Morrison with aerosols, 52 / 53: P3 with two ice categories / three-moment ice, 106: WSM6R) | not ported |
 | `sf_surface_physics = 3` with `mosaic_lu` / `mosaic_soil` 1, `fractional_seaice = 1`, `sst_update = 1`, `sf_sfclay_physics = 5`, nests with 6 soil levels / MYJSFC / the MYJ PBL, or input from `cppwrf_real` | not ported (RUC's mosaic and fractional sea-ice branches, MYNNSFC's RUC branches, the nest interpolation of its fields, cppwrf_real's RUC soil levels) |
 | `mp_physics = 2` (Lin) with `do_radar_ref = 1` or `nwp_diagnostics = 1`, `progn = 1`, with the MYNN or ACM2 PBL or in the ideal cases | not ported (refl10cm_lin is DOUBLE PRECISION, quad in a -r8 WRF; Liu's autoconversion with QNDROP) |
@@ -726,7 +726,7 @@ nested; a `[d0N]` key reaches that domain's configuration and is checked there.
 | `[time]` | `history_interval_s`, `interval_seconds` | integer | `3600`, the wrfbdy interval | Adaptive step: the history interval (seconds) and the boundary interval it steps to (a value that differs from the wrfbdy file's is an error) | `history_interval*`, `interval_seconds` |
 | `[dyn]` | `khdif`, `kvdif` | double | `0.0` | Constant horizontal/vertical eddy diffusion in $m^2/s$ | `khdif`, `kvdif` |
 | `[dyn]` | `diff_opt` | integer | `0` | Diffusion option (0 = off, 1 = coordinate-surface diffusion, 2 = physical-space diffusion) | `diff_opt` |
-| `[dyn]` | `km_opt` | integer | `1` | Eddy viscosity closure (1 = constant, 2 = 1.5-order TKE, 3 = 3D Smagorinsky, 4 = 2D Smagorinsky) | `km_opt` |
+| `[dyn]` | `km_opt` | integer | `1` | Eddy viscosity closure (1 = constant, 2 = 1.5-order TKE, 3 = 3D Smagorinsky, 4 = 2D Smagorinsky, 5 = SMS-3DTKE) | `km_opt` |
 | `[dyn]` | `c_s`, `c_k` | double | `0.25`, `0.15` | Smagorinsky and TKE closure constants | `c_s`, `c_k` |
 | `[dyn]` | `mix_isotropic` | integer | `0` | Isotropic mixing length flag (0 = anisotropic, 1 = isotropic) | `mix_isotropic` |
 | `[dyn]` | `mix_upper_bound` | double | `0.1` | Upper bound on eddy diffusivity Courant number | `mix_upper_bound` |

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
-// WRF diffusion in the time step (diff_opt = 1 or 2, km_opt = 1..4, damp_opt = 1 or 2, diff_6th_opt),
+// WRF diffusion in the time step (diff_opt = 1 or 2, km_opt = 1..5, damp_opt = 1 or 2, diff_6th_opt),
 // built from the kernels in src/dyn/diffusion/ (differential-tested against the WRF routines).
 // Call points (all in RK stage 1, into the held *_tendf, after update_phy_ten):
 //   prepare  = first_rk_step_part2: compute_diff_metrics, cal_deform_and_div, calculate_km_kh
@@ -9,6 +9,9 @@
 //   scalar   = rk_scalar_tend (rk_step 1): diff_opt 1 horizontal/vertical diffusion, sixth_order_diffusion
 //   bound_tke = solve_em after rk_update_scalar on tke_2 (every RK stage)
 #include <memory>
+#include <string>
+#include <utility>
+#include <vector>
 
 #include "core/field.hpp"
 #include "dyn/diffusion/diffusion_params.hpp"
@@ -23,7 +26,7 @@ namespace cppwrf::dyn {
 
 struct DiffusionConfig {
   int diff_opt = 0;           // 0 off, 1 along eta, 2 physical space (full metric)
-  int km_opt = 1;             // 1 constant khdif/kvdif, 2 1.5-order TKE, 3 3D Smag, 4 2D Smag
+  int km_opt = 1;             // 1 constant khdif/kvdif, 2 1.5-order TKE, 3 3D Smag, 4 2D Smag, 5 SMS-3DTKE
   int damp_opt = 0;           // 0 off, 1 cal_dampkm, 2 rk_rayleigh_damp, 3 implicit w (in small_step)
   real zdamp = real(5000.0);
   real dampcoef = real(0.2);
@@ -65,7 +68,9 @@ class DiffusionDriver {
   // WRF grid fields this driver holds (defor11..23, div, xkmh..xkhv, bn2, and its phy_prep fields for runs
   // without column physics), by WRF name
   std::vector<const Field3*> fields() const;
-  std::vector<const Field2*> fields2() const;  // hfx without column physics (wrfout HFX)
+  std::vector<const Field2*> fields2() const;  // hfx without column physics (wrfout HFX); km_opt 5: gamu, gamv
+  // the fields a resumed run takes from the restart file (km_opt 5: GAMU, GAMV, Registry r), by their restart names
+  std::vector<std::pair<std::string, Field2*>> restart_fields2();
   // compute_diff_metrics' zx, zy, rdzw (first_rk_step_part2 computes them with diff_opt 1 or 2 only): cal_helicity
   bool has_metrics() const { return c_.diff_opt == 1 || c_.diff_opt == 2; }
   const Field3& zx() const { return zx_; }
@@ -83,6 +88,11 @@ class DiffusionDriver {
   phys::driver::PhysicsSuite* suite_ = nullptr;
   std::unique_ptr<phys::driver::PhyPrepFields> prep_;
   Field2 ustm_, hfx_, qfx_;
+  // km_opt 5 (SMS-3DTKE): the Registry package sms_3dtke's state
+  Field2 gamu_, gamv_;
+  Field3 nlflux_, dlk_, l_diss_, elmin_, xkmv_meso_;
+  void sms_prepare(const State& s, const BaseState& b);
+  void sms_vertical_implicit(const State& s, const BaseState& b, Tendencies& t) const;
 };
 
 }  // namespace cppwrf::dyn

@@ -73,6 +73,19 @@ resumes across versions from WRF's wrfrst files.
   PWP1 (3 minutes, 1 h and restarted) in CPU FP32 against WRF real\*4 and CUDA FP32 identity (wrfref tags pwp1 /
   pwp2; data pwp_data.tar). The translator passes sf_ocean_physics = 2, omdt and ocean_levels on.
 - Not ported: the 3-D PWP ocean on nests, with tiles / MPI ranks and in cppwrf_real (real.exe's OM_\* fields).
+- SMS-3DTKE, the scale-adaptive 3-D TKE scheme (km_opt = 5 with diff_opt = 2 and bl_pbl_physics = 0; WRF 4.8.0
+  module_diffusion_em.F: nonlocal_flux, free_atmos_length, meso_length_scale, tke_km's km_opt 5 branch, tke_rhs's
+  nonlocal buoyancy and dissipation length, vertical_diffusion_implicit), with the revised MM5 (sf_sfclay_physics = 1)
+  and the MYNN (5) surface layers, its restart fields GAMU / GAMV, in FP64 and FP32 (identity with WRF real\*4), CPU
+  and CUDA: suite cases SMS1 (3 steps, 1 h, restarted at 30 min, restart check restart_sms1, FP32) and SMS5 (3 steps,
+  1 h) against WRF -r8 / -r8 -fdefault-double-8 / real\*4 (data sms3d_data.tar); the differential test
+  tests/dyn/sms3dtke against WRF's own routines (r8, r4, CUDA FP64, CUDA FP32 identity). libmvec's vector tanh /
+  tanhf (src/core/libmvec_tanh.hpp, test_libmvec_tanh). Refused: nests, run.tiles / run.ranks, adaptive time step,
+  ideal cases, isfflx other than 1, sf_sfclay_physics 0 and 91 (accepted by WRF, not verified), cu_physics = 11
+  (fatal in WRF).
+
+### Fixed
+- bound_tke: max(tke, 0) and min(bound) as gfortran's maxps / minps (a -0 TKE becomes +0 as in WRF real\*4 and -r8).
 
 ## 1.7.3 (2026-12-03)
 

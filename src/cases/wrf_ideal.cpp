@@ -604,7 +604,7 @@ void init_wrf_ideal(const io::Config& cfg, Model& m, const std::string& name) {
     s.add_scalar(gr, n, false);
     m.tend->add_scalar(gr, n);
   }
-  if (cfg.get_int("dyn.km_opt", 1) == 2 && s.P_TKE < 0) {
+  if ((cfg.get_int("dyn.km_opt", 1) == 2 || cfg.get_int("dyn.km_opt", 1) == 5) && s.P_TKE < 0) {
     s.add_scalar(gr, "tke", false);
     m.tend->add_scalar(gr, "tke");
   }
