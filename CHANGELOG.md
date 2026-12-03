@@ -86,6 +86,10 @@ resumes across versions from WRF's wrfrst files.
 
 ### Fixed
 - bound_tke: max(tke, 0) and min(bound) as gfortran's maxps / minps (a -0 TKE becomes +0 as in WRF real\*4 and -r8).
+- km_opt = 2 (tke_km): MAX(tke, tke_seed) returns the operand WRF's object code returns on a signed-zero tie (tke
+  -0.0 against tke_seed 0.0) or a NaN (the final RTL of the r8, r8d8 and r4 builds): tke with mix_isotropic = 0; with
+  mix_isotropic = 1 tke_seed in the vectorised loop's lanes and tke in its scalar remainder. Only the sign of a zero
+  XKMH / XKMV / XKHH / XKHV (mix_isotropic = 1) changes. Unit test test_tke_km_tie, on the host and the device.
 
 ## 1.7.3 (2026-12-03)
 

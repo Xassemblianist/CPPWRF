@@ -263,6 +263,23 @@ CPPWRF_HD inline void calc_l_scale_col(int i, int j, int nz,
   }
 }
 
+// MAX(tke(i,k,j), tke_seed) of tke_km (lines 2208 and 2238) with the operand WRF's object code returns on a tie (tke
+// -0.0 against tke_seed +0.0) or a NaN, read from the final RTL of the r8, r8d8 and r4 builds (tools/varmax.py,
+// tools/data/varmax_*.json.gz): isotropic = 0 (scalar loop): tke. isotropic = 1: the loop is vectorised (the
+// deltas pow's lanes, vm::pow): maxpd / maxps of the vector body returns tke_seed, the maxsd / maxss of the scalar
+// remainder tke (module_diffusion_em.o)
+CPPWRF_HD inline real tke_km_max_seed(real tke, real tke_seed, int isotropic, int lane_i, int ni) {
+  bool vec = false;
+  if (isotropic != 0) {
+    if constexpr (std::is_same_v<real, double>) {
+      vec = cppwrf::vm::lane(lane_i, ni);
+    } else {
+      vec = cppwrf::vm::lane4(lane_i, ni);
+    }
+  }
+  return vec ? c_max(tke, tke_seed) : c_max(tke_seed, tke);  // varmax: keep (lane-dependent, see above)
+}
+
 // -----------------------------------------------------------------------------
 // tke_km (lines 2049-2336, km_opt = 2)
 // -----------------------------------------------------------------------------
@@ -302,7 +319,7 @@ struct KTkeKm {
     if (isotropic == 0) {
       for (int k = 0; k < nz; ++k) {
         real mlen_h  = std::sqrt(dx / msftx(i, j) * dy / msfty(i, j));
-        real tke_val = tke(i, j, k) > tke_seed ? tke(i, j, k) : tke_seed;
+        real tke_val = tke_km_max_seed(tke(i, j, k), tke_seed, 0, lane_i, ni);
         real tmp     = std::sqrt(tke_val);
         real deltas  = real(1.0) / rdzw(i, j, k);
         real mlen_v  = deltas;
@@ -333,7 +350,7 @@ struct KTkeKm {
       real l_scale[kLScaleLevels];
       calc_l_scale_col(i, j, nz, dx, dy, msftx, msfty, tke, bn2, rdzw, l_scale);
       for (int k = 0; k < nz; ++k) {
-        real tke_val = tke(i, j, k) > tke_seed ? tke(i, j, k) : tke_seed;
+        real tke_val = tke_km_max_seed(tke(i, j, k), tke_seed, 1, lane_i, ni);
         real tmp     = std::sqrt(tke_val);
         real deltas  = cppwrf::vm::pow(dx / msftx(i, j) * dy / msfty(i, j) / rdzw(i, j, k),
                                        real(0.33333333), lane_i, ni);
