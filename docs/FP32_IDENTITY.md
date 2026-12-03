@@ -132,7 +132,8 @@ references. See [STATUS.md](STATUS.md) for FP64 and [FP32_ACCURACY.md](FP32_ACCU
 | `dropin_au2dt_fp32_cpu` | Adaptive time step via the drop-in launcher | WRF real\*4, 3 min | history | CPU suite case |
 
 The suite defines 151 cases per identity backend (`cpu_sp` and `cuda_sp_id`). The [1.7.3 release proof](RELEASE_NOTES.md#173-verification):
-[GPU: pending]. The 1.7.2 proof passed all 136 CUDA FP32 identity checks of that version.
+the Colab G4 run at `a0b976b5` (RTX PRO 6000 Blackwell, sm_120, nvcc 13.1.115) passed all 151 CUDA FP32 identity
+checks. The 1.7.2 proof passed all 136 CUDA FP32 identity checks of that version.
 
 The P4 references are WRF real\*4 runs made on a local Linux host, as run_P1/steps (both in fp32id_data.tar), and so
 are the P6 references (fp32id2_data.tar) and the MYNN and C01 ones (fp32id3_data.tar, from the P6 real\*4 inputs;
@@ -242,7 +243,7 @@ The kernels, launches and their order are the fast build's. Proof:
   tests/unit/test_glibc_mathf.cpp repeats both checks on a sample in every build (the device part in CUDA builds).
 - The suite's backend `cuda_sp_id` (`tests/verify/wrf_suite.py --cuda-sp-id BIN`) runs every `cpu_sp` case on the
   GPU (names `..._cuda_id...`, e.g. `real_p4_fp32_cuda_id_1h`) against the same WRF real\*4 references at tolerance 0.
-  v1.7.3: [GPU: pending]. The v1.7.2 GCP G4 run at `2cfc7559` (RTX PRO 6000 Blackwell, sm_120, nvcc 13.1.115) passed all 136 checks; the v1.6.2
+  v1.7.3: the Colab G4 run at `a0b976b5` (RTX PRO 6000 Blackwell, sm_120, nvcc 13.1.115) passed all 151 checks. The v1.7.2 GCP G4 run at `2cfc7559` (RTX PRO 6000 Blackwell, sm_120, nvcc 13.1.115) passed all 136 checks; the v1.6.2
   run at `bc9d2b4d` passed 63.
   Earlier verified cases on an RTX 2060 (sm_75) included: P1 and P4 (3 minutes with history every step, and 1 h), P2, P3, P9, NMP1
   (1 h), P6, MYNN and C01 (3 minutes and 1 h), and D6, D5, MORR, MORG, G2, N1, N3, MON3, KESSKF, ACM7, Q4, T6, P7,

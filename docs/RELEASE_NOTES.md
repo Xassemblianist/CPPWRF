@@ -42,9 +42,17 @@ ocean mixed layer, the lightning diagnostics and the BEP multi-layer urban canop
 | Where | Result |
 |---|---|
 | CPU CI at the release commit | The full CPU CI passed (its run is linked in the GitHub release notes). |
-| GPU | [GPU: pending] |
+| Colab G4 (NVIDIA RTX PRO 6000 Blackwell, sm_120, driver 580.82.07, nvcc 13.1.115) at `a0b976b5` | CUDA FP64 passed 593/593 checks (cases and restart checks) and CUDA FP32 identity passed 151/151 at tolerance 0. One CUDA FP64 case (`real_kesskf_r8_fp64_cuda_t3x1`) first failed to start because the suite's case list omitted a data archive it reads; with the archive staged it passed (the list is fixed). Fast CUDA FP32 passed 47/47: 46 against WRF at suite relative L2 tolerances and one bit-identical restart self-check. |
 
-The exact suite comparisons used WRF v4.8.0 real\*8 and real\*4 references (gfortran 14.2, glibc 2.41, one process).
+`a0b976b5` has the device code of the release: the commits after it change host code (the tiled-nest fix of 1.7.2),
+tests and documentation, not GPU kernels. The exact suite comparisons used WRF v4.8.0 real\*8 and real\*4 references
+(gfortran 14.2, glibc 2.41, one process).
+
+On the G4, `test_device_minmax`, `test_device_ieee`, `test_ntiedtke_minmax`, `test_ysu_lean` and `test_wsm6_lean`
+passed in all three CUDA builds, and inspection of the three model binaries found no `FMNMX` or `DSETP.MIN/MAX`
+instruction with a zero operand. ctest passed 68/68 in the CUDA FP64 build; in the two FP32 builds 68 of 69 passed
+and `nest_guard` failed on a test expectation older than 1.7.2's FP32 nests of nests (it still expected the lifted
+refusal; the test is updated). In the 1.7.2 GPU ctest `nest_guard` was skipped, as its input data was not staged.
 
 ## Known issues and limitations
 

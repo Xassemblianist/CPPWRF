@@ -88,6 +88,12 @@ resumes across versions from WRF's wrfrst files.
   YSU on one domain. BEP with MYJ (myjurb) or BouLac, on nests, with the adaptive time step, use_wudapt_lcz = 1,
   NUDAPT morphology or a restart, and BEP+BEM (sf_urban_physics = 3) stay unsupported (refused by the model and the translator).
 
+### Fixed
+- Tests: the CUDA FP64 case real_kesskf_r8_fp64_cuda_t3x1 also fetches suite_data.tar, whose run_P4_r8/steps inputs
+  it reads (it passed before only when that archive was staged for another case). nest_guard's deep_dt checks expect
+  both builds to pass the nest time step checks (since 1.7.2 the FP32 build runs nests of nests with WRF
+  real\*4's time step) and no longer depend on a domain-3 input file.
+
 ## 1.7.2 (2026-12-03)
 
 ### Added
