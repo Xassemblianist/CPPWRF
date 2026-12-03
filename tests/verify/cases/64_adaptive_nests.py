@@ -9,8 +9,9 @@ solve_em's adapt_step_flag). ADN3 (configs/real_adn3_r8.ini: d01 60 s from 4 * d
 starting_time_step 50 / 15, max_time_step 90 / 30, min_time_step 30 / 8: the nest's first step 12.5 s) against WRF
 v4.8.0 real*8 (wrfref, adtn_data.tar: run_ADN3_r8, run_ADN3B_r8) at tolerance 0 on both domains: 3 minutes with
 history every minute (steps/) and 1 h with history every 10 min; ADN3R restarted at 30 min from its own wrfrst files
-against WRF's run resumed at 30 min (run_ADN3S_r8: wrf_ref_run.py run.segment 1800; WRF's resumed run starts with zero
-CFL maxima, so it is not its uninterrupted run), the wrfrst files at 30 min against WRF's; CUDA FP64 twins; ADN3 in
+against WRF's run resumed at 30 min (run_ADN3S_r8: wrf_ref_run.py run.segment 1800, each part's own history files, so
+the resumed leg's DT and START_DATE are WRF's resumed files'; WRF's resumed run starts with zero CFL maxima, so it is
+not its uninterrupted run), the wrfrst files at 30 min against WRF's; CUDA FP64 twins; ADN3 in
 FP32 against WRF real*4 (run_ADN3_r4 from run_N3_cpu_sp's real*4 inputs).
 
 CASES: see tests/verify/cases/__init__.py."""

@@ -1016,8 +1016,9 @@ void med_nest_initial(const io::Config& parent_cfg, Model& parent,
   // (MAXVAL(nwfa) >= eps). The child's own init (init_real_aerosols) made its profiles from its input: the
   // variables missing from wrfinput_d0N come from the parent instead, and a present QNWFA2D / QNIFA2D is the file's
   // (the child's init may have replaced it with the emission of its own profile)
-  if (dyn::PhysicsCoupling* cpc = child.rk->physics(); cpc && cpc->params().mp_physics == 28) {
-    dyn::PhysicsCoupling* ppc = parent.rk->physics();
+  // (a run of zero steps, run.run_time = 0, builds no time integration: child.rk / parent.rk are null)
+  if (dyn::PhysicsCoupling* cpc = child.rk ? child.rk->physics() : nullptr; cpc && cpc->params().mp_physics == 28) {
+    dyn::PhysicsCoupling* ppc = parent.rk ? parent.rk->physics() : nullptr;
     if (!ppc || ppc->params().mp_physics != 28)
       throw std::runtime_error(child_spec.tag + ": mp_physics = 28 on a nest needs it on the parent");
     int nc = -1;

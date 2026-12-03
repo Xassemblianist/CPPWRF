@@ -17,6 +17,8 @@ microphysics with the ocean mixed layer on nests. A nest of a nest whose time st
 (d01 dt 20 s, ratios 3, 3) passes the nest specification's time step checks in both builds (the FP32 build runs it with
 WRF's grid%dt, time.dt_wrf; suite case N3T20 proves the run), also with d02's dt given as 6.666666667: the run goes on
 to domain 3's input, here a file name no data holds, and stops there.
+A run of zero length (run.run_time = 0) with the nest, in one patch and decomposed (run.tiles = 2x1), ends cleanly as
+WRF's does (it segfaulted in med_nest_initial: no time integration is built for zero steps).
 
   nest_guard_test.py CPPWRF_BINARY WORK_DIR   (from the repository root; exit 77 without
                                               ${CPPWRF_WRF_RUNS}/run_N3s_r8/wrfinput_d01 or without NetCDF)
@@ -69,6 +71,13 @@ def main():
     fp32 = "float32" in subprocess.run([binary, "--version"], capture_output=True, text=True).stdout
     expect("move_ntiedtke", MOVE + ["phys.cu_physics=16"],
            "are supported in FP64 only (no real*4 reference)" if fp32 else None)
+
+    # zero length: initialised, no time stepping, exit 0 (as WRF's integrate with the stop time at the start)
+    for name, sets in (("zero_length", []), ("zero_length_tiles", ["run.tiles=2x1"])):
+        rc, out = run(name, ["run.run_time=0"] + sets)
+        ok = rc == 0 and "no time stepping (run.run_time = 0)" in out
+        print(f"{'ok  ' if ok else 'FAIL'} {name}: exit {rc} {out.strip().splitlines()[-1:] if out.strip() else []}")
+        fails += not ok
 
     # the adaptive time step on nests (use_adaptive_time_step, adaptation_domain 1): proven on two domains with
     # two-way feedback in one patch; the parent's step from the nest's (adaptation_domain > 1), a one-way nest, other
