@@ -9,6 +9,10 @@ _NMP = ["phys.sf_surface_physics=4"]
 _TA = ["phys.mp_physics=28", "moist.species=qv,qc,qr,qi,qs,qg,qni,qnr,qnc,qnwfa,qnifa,qnbca"]
 _TAN3 = ["real.dir=" + f"{WR}/run_TAN3_r8d8", "phys.table_dir=" + f"{WR}/run_TAN3_r8d8"] + _TA
 _TAN3S = ["real.dir=" + f"{WR}/run_TAN3_r8d8/steps", "phys.table_dir=" + f"{WR}/run_TAN3_r8d8/steps"] + _TA
+_TAW = _TA + ["phys.wif_input_opt=1"]
+_TAN3W = ["real.dir=" + f"{WR}/run_TAN3W_r8d8", "phys.table_dir=" + f"{WR}/run_TAN3W_r8d8"] + _TAW
+_TAN3WS = ["real.dir=" + f"{WR}/run_TAN3W_r8d8/steps", "phys.table_dir=" + f"{WR}/run_TAN3W_r8d8/steps"] + _TAW
+_TAN3WR = ["real.dir=" + f"{WR}/run_TAN3WR_r8d8", "phys.table_dir=" + f"{WR}/run_TAN3WR_r8d8"] + _TAW
 _P3 = ["moist.species=qv,qc,qr,qi,qni,qnr,qir,qib"]
 _P3N3 = ["real.dir=" + f"{WR}/run_P3N3_r8d8", "phys.table_dir=" + f"{WR}/run_P3N3_r8d8", "phys.mp_physics=50"] + _P3
 _P3N3S = ["real.dir=" + f"{WR}/run_P3N3_r8d8/steps", "phys.table_dir=" + f"{WR}/run_P3N3_r8d8/steps",
@@ -177,6 +181,21 @@ CASES = [
     ("real_tan3r_r8_fp64_cpu_1h", "cpu_dp", "configs/real_n3.ini", _TAN3 + ["suite.restart_at=1800"],
      {d: f"{WR}/run_TAN3_r8d8/wrfout_{d}_2026-10-12_00:00:00" for d in ("d01", "d02")}, 3600,
      {f"{d}.{x}": 0.0 for d in ("d01", "d02") for x in _TAV}),
+    # TAN3W / TAN3WR = TAN3 on the inputs of real.exe with mp_physics 28 on both domains (wif_input_opt 1,
+    # aer_init_opt 0: QNWFA / QNIFA / QNWFA2D / QNIFA2D / QNBCA zero in wrfinput_d01 / d02): the nest's input replaces
+    # the parent's interpolated aerosols, and the nest's thompson_init makes its own profiles and QNWFA2D emission;
+    # 3 parent steps / 1 h; TAN3WR restarted at 30 min against WRF's run restarted there (run.segment=1800).
+    # Reference WRF-4.8.0-r8d8 on real.exe -r8's inputs (wrfref tag mp28n, tests/verify/refs/mp28n_refs.txt;
+    # mp28n_data.tar)
+    ("real_tan3w_r8_fp64_cpu", "cpu_dp", "configs/real_n3_steps.ini", _TAN3WS,
+     {d: f"{WR}/run_TAN3W_r8d8/steps/wrfout_{d}_2026-10-12_00:00:00" for d in ("d01", "d02")}, 180,
+     {f"{d}.{x}": 0.0 for d in ("d01", "d02") for x in _TAV}),
+    ("real_tan3w_r8_fp64_cpu_1h", "cpu_dp", "configs/real_n3.ini", _TAN3W,
+     {d: f"{WR}/run_TAN3W_r8d8/wrfout_{d}_2026-10-12_00:00:00" for d in ("d01", "d02")}, 3600,
+     {f"{d}.{x}": 0.0 for d in ("d01", "d02") for x in _TAV}),
+    ("real_tan3wr_r8_fp64_cpu_1h", "cpu_dp", "configs/real_n3.ini", _TAN3WR + ["suite.restart_at=1800"],
+     {d: f"{WR}/run_TAN3WR_r8d8/wrfout_{d}_2026-10-12_00:00:00" for d in ("d01", "d02")}, 3600,
+     {f"{d}.{x}": 0.0 for d in ("d01", "d02") for x in _TAV}),
     # P3N3 / P3N3R = N3 with P3 (mp_physics 50) on both domains: TH_OLD / QV_OLD (Registry rusd) fed back and smoothed
     # with the state; 3 parent steps / 1 h, P3N3R restarted at 30 min. P3NCN3 = the same with mp_physics 51 (QNCLOUD),
     # 1 h. Reference WRF-4.8.0-r8d8 (wrfref, v17p3n_data.tar: the N3 inputs with run_P3MP_r8's P3 lookup table and
@@ -340,6 +359,7 @@ STATUS = [
     ('N3', 'two-way nest with the P4 physics on both domains (physics feedback, nest ozone from the parent)', '1 h'),
     ('NMPN3 / NMPN3R', 'N3 with Noah-MP on both domains (WRF with the Registry fix of the Noah-MP integer fields\' nest interpolation); NMPN3R restarted at 30 min', '3 parent steps, 1 h'),
     ('TAN3 / TAN3R', 'N3 with the aerosol-aware Thompson (mp_physics 28) on both domains (nest aerosols from the parent, fed back); TAN3R restarted at 30 min', '3 parent steps, 1 h'),
+    ('TAN3W / TAN3WR', 'TAN3 on real.exe\'s mp_physics 28 inputs (wif_input_opt 1: the nest\'s own aerosol profiles and QNWFA2D emission); TAN3WR restarted at 30 min (WRF restarted there)', '3 parent steps, 1 h'),
     ('P3N3 / P3N3R / P3NCN3', 'N3 with P3 (mp_physics 50; P3NCN3: 51) on both domains (TH_OLD / QV_OLD fed back and smoothed); P3N3R restarted at 30 min', '3 parent steps, 1 h'),
     ('RUCN3 / RUCN3R', 'N3 with the RUC LSM (9 soil levels) on both domains, inputs from real.exe with RUC (RUCLSMINIT on the parent after the feedback); RUCN3R restarted at 30 min', '3 parent steps, 1 h'),
     ('UCN3 / UCN3R', 'N3 with the single-layer UCM (sf_urban_physics 1) on both domains (urban_var_init on the parent after the feedback); UCN3R restarted at 30 min (WRF restarted there)', '3 parent steps, 1 h'),
@@ -380,6 +400,9 @@ DATA = {
     'real_tan3_r8_fp64_cpu': 'v17tan_data.tar',
     'real_tan3_r8_fp64_cpu_1h': 'v17tan_data.tar',
     'real_tan3r_r8_fp64_cpu_1h': 'v17tan_data.tar',
+    'real_tan3w_r8_fp64_cpu': 'mp28n_data.tar',
+    'real_tan3w_r8_fp64_cpu_1h': 'mp28n_data.tar',
+    'real_tan3wr_r8_fp64_cpu_1h': 'mp28n_data.tar',
     'real_p3n3_r8_fp64_cpu': 'v17p3n_data.tar',
     'real_p3n3_r8_fp64_cpu_1h': 'v17p3n_data.tar',
     'real_p3n3r_r8_fp64_cpu_1h': 'v17p3n_data.tar',
@@ -420,7 +443,7 @@ DATA = {
 
 # CUDA FP64 twins (tolerance 0) of the cases of v1.6.1 / v1.6.2 that had only cpu_dp ones: the same configuration,
 # reference and variables (cases.gpu_twin_gaps: wrf_suite.py --cuda-dp skipped them)
-_GPU_TWINS = ("nmpn3", "nmpn3r", "tan3", "tan3r", "p3n3", "p3n3r", "p3ncn3", "rucn3", "rucn3r", "ucn3", "ucn3r", "lkn3", "lkn3r",
+_GPU_TWINS = ("nmpn3", "nmpn3r", "tan3", "tan3r", "tan3w", "tan3wr", "p3n3", "p3n3r", "p3ncn3", "rucn3", "rucn3r", "ucn3", "ucn3r", "lkn3", "lkn3r",
               "lkn3m", "nsn3", "nsn3r", "d6n3", "d6n3r", "d5n3", "d6hn3", "d6cn3", "twn3", "twn3r", "tw2n3", "srn3",
               "srn3r", "tsn3", "tsn3r", "pl1", "pl2", "zl1", "zl2")
 _names = {c[0] for c in CASES}
@@ -445,6 +468,9 @@ _FP32LU = ("lkn3", "lkn3r", "lkn3m", "ucn3")
 # the UCM restarted on nests (UCN3R: WRF real*4 restarted at 30 min, run.segment=1800 on run_UCN3_r4): tag ucmrst,
 # data ucmrst_data.tar
 _FP32UR = ("ucn3r",)
+# the aerosol-aware Thompson on real.exe real*4's mp_physics 28 inputs (TAN3W / TAN3WR: base_TAN3WR4, run_N3_cpu_sp's
+# namelist and tables with run_C01_cpu_sp's CCN_ACTIVATE.BIN): tag mp28n, data mp28n_data.tar
+_FP32W = ("tan3w", "tan3wr")
 
 
 def _r4(x):
@@ -459,9 +485,10 @@ def _r4(x):
 
 
 _fp32n = [(c[0].replace("_r8_fp64_cpu", "_fp32_cpu"), "cpu_sp", c[2], _r4(c[3]), _r4(c[4])) + tuple(c[5:])
-          for c in CASES if c[1] == "cpu_dp" and c[0].split("_")[1] in _FP32N + _FP32S + _FP32LU + _FP32UR
+          for c in CASES if c[1] == "cpu_dp" and c[0].split("_")[1] in _FP32N + _FP32S + _FP32LU + _FP32UR + _FP32W
           and "_r8_fp64_cpu" in c[0]]
 CASES += _fp32n
 DATA.update({c[0]: 'v17fp32s_data.tar' if c[0].split("_")[1] in _FP32S else
              'v17fp32lu_data.tar' if c[0].split("_")[1] in _FP32LU else
-             'ucmrst_data.tar' if c[0].split("_")[1] in _FP32UR else 'v17fp32n_data.tar' for c in _fp32n})
+             'ucmrst_data.tar' if c[0].split("_")[1] in _FP32UR else
+             'mp28n_data.tar' if c[0].split("_")[1] in _FP32W else 'v17fp32n_data.tar' for c in _fp32n})

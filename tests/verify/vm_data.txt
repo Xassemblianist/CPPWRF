@@ -274,3 +274,6 @@ bep_data.tar
 # Moving nests with WRF's CONUS and tropical suites and their input files (MNC, MNT; one-rank WRF dmpar r8d8 built
 # with preset moves; tests/verify/refs/movephys_refs.txt)
 movephys_data.tar
+# the aerosol-aware Thompson on nests from real.exe's mp_physics 28 inputs (TAN3W / TAN3WR: WRF r8d8 on real.exe -r8's
+# inputs, real*4 on real.exe real*4's; TAN3WR: restarted at 30 min, run.segment=1800; wrfref tag mp28n; feat/MP28N)
+mp28n_data.tar

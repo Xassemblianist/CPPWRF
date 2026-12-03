@@ -102,6 +102,7 @@ class PhysicsCoupling {
   Field2 hailnc, hailncv;  // NSSL, Goddard: hail [mm] (WRF HAILNC / HAILNCV; GRAUPELNC is graupel only)
   Field3 re_cloud, re_ice, re_snow;  // microp_re: effective radii [m] (RE_QC_BG ... before the first call)
   Field2 qnwfa2d, qnifa2d;  // mp_physics = 28: surface emission of water- / ice-friendly aerosols [#/kg/s]
+  bool nwfa_profile = false;  // the last init_aerosols found no initial CCN: nwfa profile, qnwfa2d its emission
   // do_radar_ref = 1 with WSM6 / Thompson: 10-cm radar reflectivity [dBZ], 0 until the first history step and
   // outside the microphysics columns (Kessler and no microphysics: 0 throughout, as in WRF)
   Field3 refl_10cm;

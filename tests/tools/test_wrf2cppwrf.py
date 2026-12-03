@@ -1309,7 +1309,7 @@ class TestValidationAndWarnings(unittest.TestCase):
 
     def test_thompson_aerosol_aware(self):
         """mp_physics = 28 with aer_init_opt = 0: the thompsonaero scalars, wif_input_opt 0 / 1, grav_settling reset to 0
-        (check_a_mundo); wif_input_opt = 2, use_aero_icbc, use_rap_aero_icbc, qna_update, dust_emis, MYNN and nests
+        (check_a_mundo); wif_input_opt = 2, use_aero_icbc, use_rap_aero_icbc, qna_update, dust_emis and MYNN
         are errors."""
         def tr(extra, domains="", case=real_case):
             t = WrfTranslator(parse_namelist(case(f"&time_control /\n&domains time_step = 60{domains} /\n"
@@ -1803,7 +1803,8 @@ class TestValidationAndWarnings(unittest.TestCase):
         self.assertEqual(out["phys"]["sf_surface_physics"], 4)
         self.assertTrue(any("Noah-MP" in x and "FP32 matches stock WRF real*4" in x for x in t.warnings), t.warnings)
 
-        # 5. aerosol-aware Thompson (mp_physics 28) with nests: translated, no precision warning (FP64 and FP32: TAN3)
+        # 5. aerosol-aware Thompson (mp_physics 28) with nests: translated, no precision warning (FP64 and FP32: TAN3;
+        # wif_input_opt = 1, the nest's wrfinput from real.exe with mp_physics 28: TAN3W)
         t = WrfTranslator(parse_namelist(complete(base.format(e_we=121, e_vert=45, i_start=40, extra="") +
                                                   "&physics mp_physics = 28, 28, sf_sfclay_physics = 1, 1, "
                                                   "sf_surface_physics = 2, 2 /\n")))
@@ -1815,8 +1816,10 @@ class TestValidationAndWarnings(unittest.TestCase):
                                                               extra=",\n         wif_input_opt = 1") +
                                                   "&physics mp_physics = 28, 28, sf_sfclay_physics = 1, 1, "
                                                   "sf_surface_physics = 2, 2 /\n")))
-        t.translate()
-        self.assertTrue(any("wif_input_opt = 1" in x for x in t.errors), t.errors)
+        out = t.translate()
+        self.assertEqual(t.errors, [])
+        self.assertEqual((out["phys"]["mp_physics"], out["phys"]["wif_input_opt"]), (28, 1))
+        self.assertFalse(any("mp_physics = 28" in x for x in t.warnings), t.warnings)
 
         # 6. P3 (mp_physics 50 / 51) with nests: translated with the FP64-only warning
         for mp in (50, 51):

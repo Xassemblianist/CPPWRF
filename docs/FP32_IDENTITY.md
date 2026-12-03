@@ -49,6 +49,9 @@ references. See [STATUS.md](STATUS.md) for FP64 and [FP32_ACCURACY.md](FP32_ACCU
 | `real_tan3_fp32_cpu` | TAN3: N3 with the aerosol-aware Thompson (mp_physics 28) on both domains | WRF real\*4 run_TAN3_r4/steps (3 parent steps, history every parent step) | 8 frames x 412 variables | identical |
 | `real_tan3_fp32_cpu_1h` | TAN3 | WRF real\*4 run_TAN3_r4 (1 h) | 14 frames x 412 variables | identical |
 | `real_tan3r_fp32_cpu_1h` | TAN3R: TAN3 restarted at 30 min from its own wrfrst files | WRF real\*4 run_TAN3_r4 (1 h, wrfrst at 30 min) | 14 frames x 412 variables, and the wrfrst files at 30 min | identical |
+| `real_tan3w_fp32_cpu` | TAN3W: TAN3 on real.exe real\*4's mp_physics 28 inputs (wif_input_opt 1) | WRF real\*4 run_TAN3W_r4/steps (3 parent steps) | 8 frames | identical |
+| `real_tan3w_fp32_cpu_1h` | TAN3W | WRF real\*4 run_TAN3W_r4 (1 h) | 14 frames | identical |
+| `real_tan3wr_fp32_cpu_1h` | TAN3WR: TAN3W restarted at 30 min from its own wrfrst files | WRF real\*4 run_TAN3WR_r4 (1 h, resumed from its wrfrst files at 30 min) | 14 frames, and the wrfrst files at 30 min | identical |
 | `real_nmpn3_fp32_cpu` | NMPN3: N3 with Noah-MP (sf_surface_physics 4) on both domains | WRF real\*4 run_NMPN3_r4/steps (3 parent steps, history every parent step) | 8 frames x 556 variables | identical |
 | `real_nmpn3_fp32_cpu_1h` | NMPN3 | WRF real\*4 run_NMPN3_r4 (1 h) | 14 frames x 556 variables | identical |
 | `real_nmpn3r_fp32_cpu_1h` | NMPN3R: NMPN3 restarted at 30 min from its own wrfrst files | WRF real\*4 run_NMPN3_r4 (1 h, wrfrst at 30 min) | 14 frames x 556 variables, and the wrfrst files at 30 min | identical |
@@ -321,7 +324,7 @@ C3 1.61 / 1.71, C4 3.32 / 3.80. The identity build is the default from 1.3.0.
   (mp_physics 28) with aerosol input fields or wif_input_opt 2, the MYNN options other than the defaults
   (MYNNX1 / MYNNX2, SPP), WDM6 with hail_opt 1, the other microphysics, cumulus, PBL, surface and radiation schemes,
   nests other than N1 / N3 / MON3 / MV1 / VX1, the N3 physics variants above and N3T20 (other three-domain
-  configurations, vertical refinement), restarts other than those of LINN3R / D6N3R / TAN3R / NMPN3R / RUCN3R / NSN3R /
+  configurations, vertical refinement), restarts other than those of LINN3R / D6N3R / TAN3R / TAN3WR / NMPN3R / RUCN3R / NSN3R /
   P3N3R / LKN3R / FEN3R / N3T20R / PLK2N3R / RUC4 / N18 / P3MP / LK1 / FER1 / OML1 / U4R / UCN3R / STAR and U4 resumed from its native restart file; P3 with mp_physics 51 and NSSL with mp_physics 17 (column tests only). Each needs
   the same work: its WRF real\*4 reference, the dumps, its vectorised loops, its REAL constants.
 - The lake model and the UCM in FP32: the cases above run at night (00-01 UTC, no shortwave on any lake or urban
