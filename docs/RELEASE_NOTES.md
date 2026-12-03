@@ -55,11 +55,13 @@ ocean mixed layer, the lightning diagnostics and the BEP multi-layer urban canop
 tests and documentation, not GPU kernels. The exact suite comparisons used WRF v4.8.0 real\*8 and real\*4 references
 (gfortran 14.2, glibc 2.41, one process).
 
-On the G4, `test_device_minmax`, `test_device_ieee`, `test_ntiedtke_minmax`, `test_ysu_lean` and `test_wsm6_lean`
-passed in all three CUDA builds, and inspection of the three model binaries found no `FMNMX` or `DSETP.MIN/MAX`
-instruction with a zero operand. ctest passed 68/68 in the CUDA FP64 build; in the two FP32 builds 68 of 69 passed
-and `nest_guard` failed on a test expectation older than 1.7.2's FP32 nests of nests (it still expected the lifted
-refusal; the test is updated). In the 1.7.2 GPU ctest `nest_guard` was skipped, as its input data was not staged.
+On the G4, `test_device_minmax`, `test_device_ieee` and `test_ntiedtke_minmax` passed in all three CUDA builds,
+`test_ysu_lean` and `test_wsm6_lean` in the FP64 and FP32 identity builds (the fast FP32 build does not use those
+kernels), and inspection of the three model binaries found no `FMNMX` or `DSETP.MIN/MAX` instruction with a zero
+operand. ctest in the CUDA FP64 build: 64 passed and 4 data-dependent tests skipped of 68; in the two FP32 builds 64
+passed, 4 skipped and `nest_guard` failed of 69, on a test expectation older than 1.7.2's FP32 nests of nests (it
+still expected the lifted refusal; the test is updated). In the 1.7.2 GPU ctest `nest_guard` was skipped, as its
+input data was not staged.
 
 ## Known issues and limitations
 
