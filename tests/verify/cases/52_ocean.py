@@ -8,6 +8,13 @@ OML on both domains; each against its WRF v4.8.0 real*8 run (tests/verify/refs/o
 SF_OCEAN_PHYSICS = 1; data ocean_data.tar). OML1 also restarted at 30 min, the restart check restart_oml1
 (restarts.py) and in FP32 against WRF real*4 (run_OML1_r4).
 
+3-D PWP ocean (sf_ocean_physics = 2, phys/module_sf_3dpwp.F: omlinit, then DPWP after the land surface model on the
+OM_* fields of real.exe's wrfinput): PWP1 = P4 with the warm ocean profile of WRF's examples.namelist (30 levels, omdt
+1 min), PWP2 = omdt 3 min (DPWP at step 1 and every third step), 20 levels, isftcflx 1, PWPV = V1 (Bay of Bengal)
+with isftcflx 1 (the OM_* fields of real.exe's PWP block added to V1's input); each against its WRF v4.8.0 real*8 run
+(tests/verify/refs/pwp_refs.txt; data pwp_data.tar). PWP1 also restarted at 30 min, the restart check restart_pwp1
+(restarts.py) and in FP32 against WRF real*4 (run_PWP1_r4).
+
 CASES: see tests/verify/cases/__init__.py."""
 from cases.common import WR  # noqa: F401
 
@@ -77,3 +84,43 @@ _FP32 = [
 ]
 CASES += _FP32
 DATA.update({c[0]: 'ocean_data.tar' for c in _FP32})
+
+# the 3-D PWP ocean: the OML's fields (omlinit) and the ocean state of the history stream
+_TP = dict(_T, OM_TMP=0.0, OM_S=0.0, OM_U=0.0, OM_V=0.0, OM_ML=0.0)
+_PWP = []
+for _n in ("PWP1", "PWP2", "PWPV"):
+    _s = _n.lower()
+    _cfg, _run = f"configs/real_{_s}_r8.ini", f"{WR}/run_{_n}_r8"
+    _PWP += [
+        (f"real_{_s}_r8_fp64_cpu", "cpu_dp", _cfg, [], f"{_run}/steps/wrfout_d01_{_D}", 180, _TP),
+        (f"real_{_s}_r8_fp64_cpu_1h", "cpu_dp", _cfg, ["real.dir=" + _run] + _1H, f"{_run}/wrfout_d01_{_D}", 3600, _TP),
+        (f"real_{_s}_r8_fp64_cuda_1h", "cuda_dp", _cfg, ["real.dir=" + _run] + _1H, f"{_run}/wrfout_d01_{_D}", 3600,
+         _TP),
+    ]
+# PWP1 restarted at 30 min from CPPWRF's own restart file (WRF's run writes wrfrst every 30 min)
+_P8 = f"{WR}/run_PWP1_r8"
+_PWP += [
+    ("real_pwp1_r8_fp64_cpu_1h_rst", "cpu_dp", "configs/real_pwp1_r8.ini",
+     ["real.dir=" + _P8] + _1H + ["suite.restart_at=1800"], f"{_P8}/wrfout_d01_{_D}", 3600, _TP),
+    ("real_pwp1_r8_fp64_cuda_1h_rst", "cuda_dp", "configs/real_pwp1_r8.ini",
+     ["real.dir=" + _P8] + _1H + ["suite.restart_at=1800"], f"{_P8}/wrfout_d01_{_D}", 3600, _TP),
+]
+# PWP1 in FP32 against WRF real*4 (run_PWP1_r4: real*4 real.exe on P4's met_em files): 3 steps, 1 h, 1 h restarted at
+# 30 min; each also a cuda_sp_id case
+_P4 = f"{WR}/run_PWP1_r4"
+_PWP += [
+    ("real_pwp1_fp32_cpu", "cpu_sp", "configs/real_pwp1_r8.ini", ["real.dir=" + f"{_P4}/steps"],
+     f"{_P4}/steps/wrfout_d01_{_D}", 180, _TP),
+    ("real_pwp1_fp32_cpu_1h", "cpu_sp", "configs/real_pwp1_r8.ini", ["real.dir=" + _P4] + _1H,
+     f"{_P4}/wrfout_d01_{_D}", 3600, _TP),
+    ("real_pwp1_fp32_cpu_1h_rst", "cpu_sp", "configs/real_pwp1_r8.ini",
+     ["real.dir=" + _P4] + _1H + ["suite.restart_at=1800"], f"{_P4}/wrfout_d01_{_D}", 3600, _TP),
+]
+CASES += _PWP
+DATA.update({c[0]: 'pwp_data.tar' for c in _PWP})
+STATUS += [
+    ('PWP1', 'P4 with the 3-D PWP ocean (sf_ocean_physics 2, omdt 1 min, the 30-level warm ocean profile of WRF\'s '
+     'examples.namelist)', '1 h'),
+    ('PWP2', 'PWP1 with omdt 3 min, 20 ocean levels, isftcflx 1', '1 h'),
+    ('PWPV', 'V1 (Bay of Bengal) with the 3-D PWP ocean and isftcflx 1', '1 h'),
+]

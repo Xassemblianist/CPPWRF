@@ -284,6 +284,9 @@ bem_data.tar
 aerrad_data.tar
 # aer_opt 1's Tegen climatology (aerosol*.formatted) in AER1's run directories, r8 and r4 with steps/
 aerrad_tables.tar
+# the 3-D PWP ocean (PWP1, PWP2, PWPV: WRF r8, PWP1 also real*4 and rst_ / rsm_PWP1_r8; real.exe's inputs with the OM_*
+# fields, base_PWPV1 / base_PWPR4; wrfref tags pwp1 / pwp2, tests/verify/refs/pwp_refs.txt; feat/PWP)
+pwp_data.tar
 # not here: the slow cases' data (gcp_run.sh --slow --data ...,long_data.tar,long72_data.tar,long72n3_data.tar)
 # Moving nests with WRF's CONUS and tropical suites and their input files (MNC, MNT; one-rank WRF dmpar r8d8 built
 # with preset moves; tests/verify/refs/movephys_refs.txt)

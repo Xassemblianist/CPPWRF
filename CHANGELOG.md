@@ -61,6 +61,18 @@ resumes across versions from WRF's wrfrst files.
   (the layer AODs and AODTOT, a wrfrst field), rrtmg_sw's iaer = 6 optical properties from swaerpr's band ratios in
   spcvmc_sw (CPU column and GPU batch); RRTMG shortwave, one domain, fixed time step. Suite case AER1 (3 minutes, 1 h,
   restarted at 30 min), FP64 and FP32. aer_opt = 2 and 3 stay unsupported.
+- The 3-D PWP ocean (sf_ocean_physics = 2, phys/module_sf_3dpwp.F; Price et al. 1994, Lee and Chen 2013): omlinit,
+  then DPWP at itimestep 1 and every omdt minutes after the land surface model (upwind horizontal and centred
+  vertical advection, the pressure gradient of the density anomaly, radiation boundaries and the PWP column mixing on
+  ocean_levels levels; TSK = OM_TMP at the water points; dx and dy below 3 km: TSK from OM_TMP only) with the
+  revised MM5 surface layer and Noah or Noah-MP, on one real-data domain without tiles or MPI ranks (WRF's DPWP
+  depends on the patch); the OM_\* fields (OM_TMP, OM_S, OM_U, OM_V, OM_DEPTH, OM_TINI, OM_SINI, OM_LAT, OM_LON,
+  OM_ML) come from the wrfinput of WRF's real.exe run with sf_ocean_physics = 2 and the ocean_z / ocean_t / ocean_s
+  profile, and are history and restart fields. Suite cases PWP1, PWP2 (omdt 3 min, 20 levels, isftcflx 1) on P4,
+  PWPV (V1, Bay of Bengal, isftcflx 1), restart_pwp1 and PWP1 restarted at 30 min in CPU / CUDA FP64 against WRF -r8;
+  PWP1 (3 minutes, 1 h and restarted) in CPU FP32 against WRF real\*4 and CUDA FP32 identity (wrfref tags pwp1 /
+  pwp2; data pwp_data.tar). The translator passes sf_ocean_physics = 2, omdt and ocean_levels on.
+- Not ported: the 3-D PWP ocean on nests, with tiles / MPI ranks and in cppwrf_real (real.exe's OM_\* fields).
 
 ## 1.7.3 (2026-12-03)
 

@@ -410,6 +410,14 @@ void init_real_physics(const io::Config& cfg, Model& m) {
   if (o.sf_ocean_physics != 0 && cfg.get_bool("time.adaptive", false))
     throw std::runtime_error("sf_ocean_physics = " + std::to_string(o.sf_ocean_physics) +
                              " with the adaptive time step (use_adaptive_time_step) is not supported");
+  // the 3-D PWP ocean (module_sf_3dpwp.F): DPWP's time step (min) and the ocean levels of the OM_* fields of the
+  // input (real.exe's ocean_z / ocean_t / ocean_s profile); WRF's serial build runs DPWP as one tile, whose
+  // neighbour reads and radiation boundary loops depend on the patch: one patch only
+  o.omdt = cfg.get_double("phys.omdt", 1.);
+  o.ocean_levels = int(cfg.get_int("phys.ocean_levels", 30));
+  if (o.sf_ocean_physics == 2 && (tile::tiled() || tile::count() > 1))
+    throw std::runtime_error("sf_ocean_physics = 2 (the 3-D PWP ocean) with run.tiles or run.ranks is not supported "
+                             "(WRF's DPWP results depend on the patch; proven against WRF's serial build)");
   // terrain options (start_em, pre_radiation_driver, surface_driver): one domain, a fixed time step
   o.topo_wind = int(cfg.get_int("phys.topo_wind", 0));
   o.slope_rad = int(cfg.get_int("phys.slope_rad", 0));
@@ -903,6 +911,28 @@ void init_real_physics(const io::Config& cfg, Model& m) {
     if (in.has("H0ML")) put2(su.oml_->h0ml, rd2("H0ML"));
     if (in.has("TMOML")) put2(su.oml_->tmoml, rd2("TMOML"));
     su.init_ocean();
+  }
+  if (su.pwp_) {
+    // the ocean state of the input (Registry i012: real.exe with sf_ocean_physics = 2 writes it from the namelist's
+    // ocean_z / ocean_t / ocean_s and the SST) and the map factors DPWP reads (grid%msfu / msfv, Registry i012)
+    phys::driver::PhysicsSuite::PwpFields& pw = *su.pwp_;
+    const std::size_t nl = std::size_t(o.ocean_levels);
+    for (const char* n : {"OM_TMP", "OM_S", "OM_U", "OM_V", "OM_DEPTH", "OM_TINI", "OM_SINI", "OM_LAT", "OM_LON",
+                          "OM_ML", "MAPFAC_U", "MAPFAC_V"})
+      if (!in.has(n))
+        throw std::runtime_error(std::string("sf_ocean_physics = 2: wrfinput lacks ") + n +
+                                 " (run real.exe with sf_ocean_physics = 2 and the ocean_levels / ocean_z / ocean_t / "
+                                 "ocean_s profile)");
+    const std::pair<Field3*, const char*> om3[] = {{&pw.om_tmp, "OM_TMP"},     {&pw.om_s, "OM_S"},
+                                                   {&pw.om_u, "OM_U"},         {&pw.om_v, "OM_V"},
+                                                   {&pw.om_depth, "OM_DEPTH"}, {&pw.om_tini, "OM_TINI"},
+                                                   {&pw.om_sini, "OM_SINI"}};
+    for (const auto& [f, n] : om3) put_soil(*f, in.var(n, n2 * nl));
+    put2(pw.om_lat, rd2("OM_LAT"));
+    put2(pw.om_lon, rd2("OM_LON"));
+    put2(pw.om_ml, rd2("OM_ML"));
+    pw.msfu = in.var("MAPFAC_U", std::size_t(nx + 1) * std::size_t(ny));
+    pw.msfv = in.var("MAPFAC_V", std::size_t(nx) * std::size_t(ny + 1));
   }
   if (su.lake_) {
     // bl_init's lakeini after the land surface model's init. The proven inputs: LAKEFLAG = 1 (real.exe with the ISLAKE

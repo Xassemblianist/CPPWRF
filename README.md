@@ -102,7 +102,7 @@ one T4's steady-stepping speed on 1.9 M and 4.3 M cell domains, history off, [do
 Runs across several nodes, more than two GPUs and GPU-aware MPI use the same code but have not been tested yet.
 
 Not ported, among others: WRF-Chem, WRF-Hydro, WRF-Fire, WRFDA, stochastic physics in FP64 or on nests, the
-multilayer urban models (BEP, BEP+BEM) on nests, the 3-D PWP ocean, `ndown.exe`, vertical nest refinement and I/O forms other than NetCDF. Several
+multilayer urban models (BEP, BEP+BEM) and the 3-D PWP ocean on nests, `ndown.exe`, vertical nest refinement and I/O forms other than NetCDF. Several
 ported options are limited to certain combinations (for example moving nests, the adaptive time step and spectral or
 observation nudging). `cppwrf-check namelist.input` checks a given case; the full lists are in
 [docs/STATUS.md](docs/STATUS.md#not-yet-implemented) and [docs/USER_GUIDE.md](docs/USER_GUIDE.md#rejected-options-and-why).

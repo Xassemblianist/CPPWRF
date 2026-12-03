@@ -230,6 +230,8 @@ WrfHistory::WrfHistory(const io::Config& cfg, const Model& m, std::string out_di
     c.set("sf_ocean_physics", std::to_string(o.sf_ocean_physics));  // package omlscheme, SF_OCEAN_PHYSICS
     c.set("oml_hml0", str(o.oml_hml0)); c.set("oml_gamma", str(o.oml_gamma));
     c.set("oml_relaxation_time", str(o.oml_relaxation_time));
+    c.set("omdt", str(o.omdt));  // package pwp3dscheme: the OM_* fields have ocean_levels levels
+    c.set("ocean_levels", std::to_string(o.ocean_levels));
     c.set("use_lakedepth", std::to_string(o.use_lakedepth));
     c.set("lakedepth_default", str(o.lakedepth_default)); c.set("lake_min_elev", str(o.lake_min_elev));
     c.set("ishallow", std::to_string(o.ishallow)); c.set("isfflx", std::to_string(o.isfflx));
