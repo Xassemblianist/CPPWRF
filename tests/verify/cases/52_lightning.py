@@ -5,7 +5,7 @@ cloud top (cells of REFL_10CM > 20 dBZ, Boccippio's IC:CG partition: outside the
 LTN1B = LTN1 with iccg_method 2 (IC:CG 2 / 3 outside the CONUS box), flashrate_factor 0.5, lightning_dt 120 s from
 300 s, LTN3 = P6 with the lightning potential index (LPI), LTN11 = P4 with Grell-3D (cu_physics 5) and the CPM flash rate from its cloud top
 (KTOP_DEEP). Each against its WRF v4.8.0 run (r8d8 for Thompson, r8 for P4; wrfref tags sevdiag-ltn and sevdiag-ltn1b, refs
-tests/verify/refs/sevdiag_refs.txt; LTN2 with wrfrst at 30 and 60 min).
+tests/verify/refs/sevdiag_refs.txt; LTN2 with wrfrst at 30 and 60 min; LTN2R: LTN2 restarted at 30 min, tag sevdiag-ltn2r).
 
 CASES: see tests/verify/cases/__init__.py."""
 from cases.common import WR  # noqa: F401
@@ -32,9 +32,13 @@ for _n, _cfg, _set, _t, _steps, _rst in (
                       f"{_run}/steps/wrfout_d01_{_D}", 180, _t))
     CASES.append((f"real_{_c}_r8_fp64_cpu_1h", "cpu_dp", _cfg, ["real.dir=" + _run] + _set + _1H,
                   f"{_run}/wrfout_d01_{_D}", 3600, _t))
-    if _rst:  # restarted at 30 min (its wrfrst identical to WRF's: LTNGACTTIME, the flash counts and rates)
+    if _rst:  # restarted at 30 min (its wrfrst identical to WRF's: LTNGACTTIME, the flash counts and rates), against
+        # WRF's own run restarted at 30 min (run_<tag>R: wrf_ref_run.py run.segment=1800): REFL_10CM is no restart field,
+        # so a restarted WRF has no reflectivity cells until the next history step and its counts differ from the
+        # uninterrupted run's
+        _rr = _run.replace(f"run_{_n}_", f"run_{_n}R_")
         CASES.append((f"real_{_c}_r8_fp64_cpu_1h_rst", "cpu_dp", _cfg,
-                      ["real.dir=" + _run] + _set + _1H + ["suite.restart_at=1800"], f"{_run}/wrfout_d01_{_D}", 3600,
+                      ["real.dir=" + _rr] + _set + _1H + ["suite.restart_at=1800"], f"{_rr}/wrfout_d01_{_D}", 3600,
                       _t))
 # CUDA FP64 twins (tolerance 0) of the 1 h cases: the same configuration, reference and variables
 CASES += [(c[0].replace("_fp64_cpu", "_fp64_cuda"), "cuda_dp") + tuple(c[2:]) for c in list(CASES)
@@ -49,4 +53,4 @@ STATUS = [
     ('LTN11', 'P4 with Grell-3D and lightning_option 11 (CPM Price and Rind 1992 from KTOP_DEEP)', '3 steps, 1 h'),
 ]
 
-DATA = {c[0]: 'sevdiag_data.tar' for c in CASES}
+DATA = {c[0]: 'sevdiag2_data.tar' if c[0].endswith('_rst') else 'sevdiag_data.tar' for c in CASES}

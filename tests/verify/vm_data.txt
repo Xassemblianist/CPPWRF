@@ -218,6 +218,8 @@ v17fer_data.tar
 v17god_data.tar
 # the lightning diagnostics LTN1, LTN1B, LTN2, LTN3, LTN11 (wrfref tag sevdiag-ltn, portable; feat/SEVDIAG)
 sevdiag_data.tar
+# LTN2R: WRF's LTN2 run restarted at 30 min (wrfref tag sevdiag-ltn2r, run.segment=1800; feat/SEVDIAG)
+sevdiag2_data.tar
 # GODV: V3 with the Goddard 4-ice microphysics (WRF r8 from run_V3_r8's inputs, wrfrst at 15 min; feat/V17GOD)
 v17godv_data.tar
 # FP32 against WRF real*4 for RUC, NSSL and P3 (RUC4, N18, P3MP, RUCN3, NSN3, P3N3 and their restarted variants:
