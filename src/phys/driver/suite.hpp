@@ -433,6 +433,9 @@ class PhysicsSuite : public dyn::ColumnPhysics {
   // FRC_URB2D, empty: 0), the state from TSK and TSLB; call after TSK, TSLB and IVGTYP hold the input's values.
   // hgt_urb (wrfinput's HGT_URB2D, may be empty): NUDAPT morphology at an urban point is refused (not ported).
   void init_urban(const std::vector<double>& frc_in, const std::vector<double>& hgt_urb);
+  // urban_var_init on the fields in place (UrbanFields::u10_urb: HGT_URB2D); restart: its restart = .true. path on
+  // the state a wrfrst file gave (restarted)
+  void urban_var_init(bool restart);
   Field3 w0avg, cldfra_dp, cldfra_sh, qc_cu, qi_cu, gd_cloud, gd_cloud2, gd_cloud_a, gd_cloud2_a, gd_cldfr;  // cumulus 3D state and diagnostics
   Field2 cldefi, convcld;           // BMJ (cu_physics = 2): precipitation efficiency (restart), convective cloud
   Field3 ccldfra, qcconv, qiconv;   // BMJ: convective cloud fraction, cloud water and ice (restart)
@@ -583,6 +586,10 @@ class PhysicsSuite : public dyn::ColumnPhysics {
     // NOAHMP_INIT on a restart (NoahmpWRFinitMod.F90:463): CROPCAT is an output only, NoahmpIO%CROPCAT keeps its
     // allocation value undefined_int, which replaces the restart file's values
     if (wrf_file && o_.sf_surface_physics == 4) cropcat.upload(std::vector<int>(cropcat.layout().total, -9999));
+    // phy_init's urban_var_init with restart = .true. on the wrfrst file's UCM state (load_restart_file put the file's
+    // BUILD_HEIGHT into UrbanFields::u10_urb): QC_URB2D = 0.01 and SH / LH / G / RN_URB2D = 0 at every point, UTYPE
+    // and FRC_URB2D again. CPPWRF's own file continues the run that wrote it (no reset)
+    if (wrf_file && urb_) urban_var_init(true);
   }
   // module_convtrans_prep.F's SAVE stepave_count (cumulus_driver.cpp): one counter per run, which every domain of
   // the run shares (share_convtrans_counter: the nest driver gives the nests domain 1's), 0 at the run's start; not

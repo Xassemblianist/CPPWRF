@@ -3306,8 +3306,8 @@ class WrfTranslator:
         # with URBPARM.TBL (use_wudapt_lcz = 0) or URBPARM_LCZ.TBL (1), on two-way nests with URBPARM.TBL only; the
         # multi-layer BEP (2, module_sf_bep.F) with Noah and the YSU or BouLac PBL and BEP+BEM (3, module_sf_bep_bem.F,
         # without green roofs and roof photovoltaic panels) with Noah and YSU, on one domain with URBPARM.TBL; BEP with
-        # MYJ (myjurb), BEP+BEM with BouLac, slucm_distributed_drag and restarts with an urban model are not ported
-        # (src/phys/sf_urban)
+        # MYJ (myjurb), BEP+BEM with BouLac and slucm_distributed_drag are not ported (src/phys/sf_urban); restarts
+        # with use_wudapt_lcz = 1 are not verified
         sf_urban = self.get_opt("physics", "sf_urban_physics", 0)
         if sf_urban not in (0, 1, 2, 3):
             self.error(f"WRF sf_urban_physics = {sf_urban} (unknown urban canopy) is not supported by CPPWRF; CPPWRF "
@@ -3373,9 +3373,10 @@ class WrfTranslator:
             if lcz not in (0, 1):
                 self.error(f"WRF use_wudapt_lcz = {lcz} is not supported; CPPWRF supports 0 and 1.")
                 ok = False
-            if self.get_opt("time_control", "restart", False):
-                self.error("WRF restart = .true. with sf_urban_physics = 1 is not supported by CPPWRF (the UCM "
-                           "restart state is not ported).")
+            if self.get_opt("time_control", "restart", False) and lcz == 1:
+                # resumed runs are verified with URBPARM.TBL (suite cases U4R, UCN3R)
+                self.error("WRF restart = .true. with sf_urban_physics = 1 and use_wudapt_lcz = 1 is not supported "
+                           "by CPPWRF.")
                 ok = False
             if ok:
                 sections.setdefault("phys", {})["sf_urban_physics"] = 1

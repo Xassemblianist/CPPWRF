@@ -1913,7 +1913,11 @@ class TestWrfNamelistSemantics(unittest.TestCase):
         self.assertTrue(any("Noah LSM" in e for e in self.errors(complete(slab))))
         rst = noah.replace("&physics ", "&physics sf_urban_physics = 1, ").replace("&time_control /",
                                                                                   "&time_control restart = .true. /")
-        self.assertTrue(any("restart = .true. with sf_urban_physics" in e for e in self.errors(complete(rst))))
+        # a resumed UCM run: with URBPARM.TBL translated, with use_wudapt_lcz = 1 an error
+        self.assertFalse(any("sf_urban_physics" in e for e in self.errors(complete(rst))))
+        lczr = rst.replace("&physics ", "&physics use_wudapt_lcz = 1, ")
+        self.assertTrue(any("restart = .true. with sf_urban_physics = 1 and use_wudapt_lcz = 1" in e
+                            for e in self.errors(complete(lczr))))
 
     def test_lake_model(self):
         # sf_lake_physics = 1 (the CLM lake model) with Noah / Noah-MP on one domain with a fixed time step; the

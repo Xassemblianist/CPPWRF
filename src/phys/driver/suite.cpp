@@ -1079,7 +1079,9 @@ void PhysicsSuite::init_tmn_update() {
 }
 
 namespace {
-// urban_var_init (module_sf_urban.F:3525-4044) for sf_urban_physics = 1, not a restart, without NUDAPT morphology
+// urban_var_init (module_sf_urban.F:3525-4044) for sf_urban_physics = 1 without NUDAPT morphology. On a restart
+// (restart = .true.: the state of the wrfrst file in place) it sets SH / LH / G / RN_URB2D to 0, UTYPE_URB2D and
+// FRC_URB2D again and QC_URB2D to 0.01 (module_sf_urban.F:3710-3821); the rest is its IF (.not.restart) block
 struct KUrbanInit {
   CI2 ivgtyp;
   C2 tsk, hgt;
@@ -1088,6 +1090,7 @@ struct KUrbanInit {
   V3 trl, tbl, tgl, tgrl, tvgl, smr, smg;
   I2 utype;
   int isurban, use_wudapt_lcz, icate, nsoil;
+  bool restart;
   int lcz[11];
   real frc_tbl[urban::kMaxUrbCat];
   CPPWRF_HD void operator()(int i, int j) const {
@@ -1117,6 +1120,7 @@ struct KUrbanInit {
       frc(i, j) = real(0.);
     }
     qc(i, j) = real(0.01);
+    if (restart) return;
     xxxr(i, j) = real(0.);
     xxxb(i, j) = real(0.);
     xxxg(i, j) = real(0.);
@@ -1329,7 +1333,14 @@ void PhysicsSuite::init_urban(const std::vector<double>& frc_in, const std::vect
   };
   u.frc_urb2d.fill_host(from(frc_in));
   u.u10_urb.fill_host(from(hgt_urb));  // scratch: HGT_URB2D for the check
+  urban_var_init(false);
+}
+
+void PhysicsSuite::urban_var_init(bool restart) {
+  if (!urb_) return;
+  UrbanFields& u = *urb_;
   KUrbanInit k{};
+  k.restart = restart;
   k.ivgtyp = ivgtyp.cview(); k.tsk = tsk.cview(); k.hgt = u.u10_urb.cview(); k.tslb = tslb.cview();
   k.frc = u.frc_urb2d.view(); k.tr = u.tr_urb2d.view(); k.tb = u.tb_urb2d.view(); k.tg = u.tg_urb2d.view();
   k.tc = u.tc_urb2d.view(); k.qc = u.qc_urb2d.view(); k.uc = u.uc_urb2d.view(); k.xxxr = u.xxxr_urb2d.view();
@@ -1659,6 +1670,14 @@ std::vector<std::pair<std::string, Field2*>> PhysicsSuite::carried2() {
                       &acc_qsevaxy, &eflxbxy, &acc_dwaterxy, &acc_prcpxy, &acc_ecanxy, &acc_etranxy, &acc_edirxy, &acc_glaflwxy, &fsatxy, &wsurfxy})
       v.emplace_back("sfc_" + f->name(), f);
   }
+  if (urb_) {  // sf_urban_physics = 1: the UCM state (Registry r; wrfrst TR_URB, ..., FRC_URB2D, CMR_SFCDIF, ...)
+    UrbanFields& u = *urb_;
+    for (Field2* f : {&u.tr_urb2d, &u.tb_urb2d, &u.tg_urb2d, &u.tc_urb2d, &u.qc_urb2d, &u.uc_urb2d, &u.xxxr_urb2d,
+                      &u.xxxb_urb2d, &u.xxxg_urb2d, &u.xxxc_urb2d, &u.sh_urb2d, &u.lh_urb2d, &u.g_urb2d, &u.rn_urb2d,
+                      &u.ts_urb2d, &u.frc_urb2d, &u.flxhumr_urb2d, &u.flxhumb_urb2d, &u.flxhumg_urb2d, &u.cmr_sfcdif,
+                      &u.chr_sfcdif, &u.cmc_sfcdif, &u.chc_sfcdif, &u.tgr_urb2d, &u.tvg_urb2d, &u.tt_urb2d})
+      v.emplace_back("sfc_" + f->name(), f);
+  }
   if (lake_)  // package simple_lake (Registry i012rhd)
     for (Field2* f : {&lake_->lakedepth2d, &lake_->savedtke12d, &lake_->snowdp2d, &lake_->h2osno2d, &lake_->snl2d,
                       &lake_->t_grnd2d})
@@ -1738,6 +1757,10 @@ std::vector<std::pair<std::string, Field3*>> PhysicsSuite::carried3() {
       v.emplace_back("sfc_" + f->name(), f);
   for (Field3* f : {re_cloud_, re_ice_, re_snow_})
     if (f) v.emplace_back("sfc_" + f->name(), f);
+  if (urb_)  // the UCM's roof / wall / road and green roof / vegetated ground layers (Registry r)
+    for (Field3* f : {&urb_->trl_urb3d, &urb_->tbl_urb3d, &urb_->tgl_urb3d, &urb_->tgrl_urb3d, &urb_->tvgl_urb3d,
+                      &urb_->smr_urb3d, &urb_->smg_urb3d})
+      v.emplace_back("sfc_" + f->name(), f);
   if (lake_) {
     LakeFields& l = *lake_;
     for (Field3* f : {&l.t_lake3d, &l.lake_icefrac3d, &l.z_lake3d, &l.dz_lake3d, &l.t_soisno3d, &l.h2osoi_ice3d,
@@ -1768,6 +1791,7 @@ std::vector<std::pair<std::string, IntField2*>> PhysicsSuite::carried_int(bool n
     for (IntField2& f : i_acrad) v.emplace_back("sfc_" + f.name(), &f);
   if (o_.cu_physics == 5)  // package g3scheme (Registry r)
     for (IntField2* f : {&k22_shallow, &kbcon_shallow, &ktop_shallow}) v.emplace_back("sfc_" + f->name(), f);
+  if (urb_) v.emplace_back("sfc_utype_urb2d", &urb_->utype_urb2d);  // UTYPE_URB (Registry r)
   return v;
 }
 
