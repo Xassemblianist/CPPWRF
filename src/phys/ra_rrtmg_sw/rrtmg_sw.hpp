@@ -96,7 +96,9 @@ void rrtmg_sw_column(
     const rb* re_ice = nullptr,
     const rb* re_snow = nullptr,
     // aer_opt = 1: the six aerosol types' layer AODs [ia * nz + k] (aer_p_int's aerod)
-    const rb* ecaer = nullptr
+    const rb* ecaer = nullptr,
+    // aer_opt = 2 / 3: the layer properties [(q * 14 + ib) * nz + k] (aer_rrtmg_column)
+    const rb* aerp = nullptr
 );
 
 } // namespace cppwrf::phys

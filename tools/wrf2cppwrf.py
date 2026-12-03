@@ -3349,17 +3349,50 @@ class WrfTranslator:
 
         if self.has_opt("physics", "aer_opt"):
             aer_opt = self.get_opt("physics", "aer_opt", 0)
-            # aer_opt = 1: the Tegen climatology (aerosol*.formatted of the run directory) in the RRTMG shortwave
-            if aer_opt not in (0, 1):
-                self.error(f"WRF aer_opt = {aer_opt} is not supported; CPPWRF supports aer_opt = 0 and 1.")
-            elif aer_opt == 1 and ra_sw != 4:
-                self.error("WRF aer_opt = 1 is supported by CPPWRF with the RRTMG shortwave (ra_sw_physics = 4) only.")
-            elif aer_opt == 1 and self._max_dom > 1:
-                self.error("WRF aer_opt = 1 on nested domains is not supported by CPPWRF (one domain only).")
-            elif aer_opt == 1 and self.get_opt("domains", "use_adaptive_time_step", False) is True:
-                self.error("WRF aer_opt = 1 with use_adaptive_time_step is not supported by CPPWRF.")
-            elif aer_opt == 1:
-                sections.setdefault("phys", {})["aer_opt"] = 1
+            # aer_opt = 1: the Tegen climatology (aerosol*.formatted of the run directory) in the RRTMG shortwave;
+            # 2: calc_aerosol_rrtmg_sw with the namelist's AOD at 550 nm (aer_aod550_opt = 1) and the Angstrom exponent,
+            # single scattering albedo and asymmetry as constants (1) or from aer_type and the relative humidity (3);
+            # 3: gt_aod's AOD of the aerosol-aware Thompson's QNWFA / QNIFA (mp_physics = 28) with the spectral
+            # properties from the relative humidity
+            if aer_opt not in (0, 1, 2, 3):
+                self.error(f"WRF aer_opt = {aer_opt} is not supported; CPPWRF supports aer_opt = 0, 1, 2 and 3.")
+            elif aer_opt == 3 and self.get_opt("physics", "mp_physics", 0) != 28:
+                self.error("WRF aer_opt = 3 is supported by CPPWRF with mp_physics = 28 (the aerosol-aware Thompson) "
+                           "only.")
+            elif aer_opt != 0 and ra_sw != 4:
+                self.error(f"WRF aer_opt = {aer_opt} is supported by CPPWRF with the RRTMG shortwave (ra_sw_physics = 4)"
+                           " only.")
+            elif aer_opt != 0 and self._max_dom > 1:
+                self.error(f"WRF aer_opt = {aer_opt} on nested domains is not supported by CPPWRF (one domain only).")
+            elif aer_opt != 0 and self.get_opt("domains", "use_adaptive_time_step", False) is True:
+                self.error(f"WRF aer_opt = {aer_opt} with use_adaptive_time_step is not supported by CPPWRF.")
+            elif aer_opt != 0:
+                sections.setdefault("phys", {})["aer_opt"] = aer_opt
+            if aer_opt == 2:
+                aod_opt = self.get_opt("physics", "aer_aod550_opt", 1)
+                if aod_opt != 1:
+                    self.error(f"WRF aer_aod550_opt = {aod_opt} is not supported by CPPWRF (1 only: aer_aod550_val; 2 "
+                               "reads auxinput15).")
+                for key in ("aer_angexp_opt", "aer_ssa_opt", "aer_asy_opt"):
+                    v = self.get_opt("physics", key, 1)
+                    if v not in (1, 3):
+                        self.error(f"WRF {key} = {v} is not supported by CPPWRF (1: the namelist value, 3: from aer_type"
+                                   " and the relative humidity; 2 reads auxinput15).")
+                    elif v != 1:
+                        sections.setdefault("phys", {})[key] = v
+                aer_type = self.get_opt("physics", "aer_type", 1)
+                if aer_type not in (1, 2, 3):
+                    self.error(f"WRF aer_type = {aer_type} is not supported (1 rural, 2 urban, 3 maritime).")
+                elif aer_type != 1:
+                    sections.setdefault("phys", {})["aer_type"] = aer_type
+                for key, lo, hi in (("aer_aod550_val", 0.0, None), ("aer_angexp_val", None, None),
+                                    ("aer_ssa_val", 0.0, 1.0), ("aer_asy_val", 0.0, 1.0)):
+                    if self.has_opt("physics", key):
+                        v = float(self.get_opt("physics", key))
+                        if (lo is not None and v < lo) or (hi is not None and v > hi):
+                            self.error(f"WRF {key} = {v} is out of its range (calc_aerosol_rrtmg_sw stops).")
+                        else:
+                            sections.setdefault("phys", {})[key] = v
 
         # urban canopy: the single-layer UCM (sf_urban_physics = 1, module_sf_urban.F) with the Noah LSM on one domain
         # with URBPARM.TBL (use_wudapt_lcz = 0) or URBPARM_LCZ.TBL (1), on two-way nests with URBPARM.TBL only; BEP (2),

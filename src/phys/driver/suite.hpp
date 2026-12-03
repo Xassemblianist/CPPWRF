@@ -440,6 +440,12 @@ class PhysicsSuite : public dyn::ColumnPhysics {
   // swint_opt = 1 (allocated with it): BB, BX, GG, GX, COSZEN_REF, SWDOWN_REF, SWDDIR_REF (Registry rd)
   Field2 swint_bb, swint_bx, swint_gg, swint_gx, coszen_ref, swdown_ref, swddir_ref;
   Field2 aodtot;  // aer_opt = 1 (allocated with it): AODTOT (Registry r)
+  // aer_opt = 2 (allocated with it): AOD5502D, ANGEXP2D, AERSSA2D, AERASY2D (Registry i{15}r), AOD5503D (package aeropt2)
+  Field2 aod5502d, angexp2d, aerssa2d, aerasy2d;
+  Field3 aod5503d;
+  // aer_opt = 3 (allocated with it): TAOD5503D (Registry r), TAOD5502D (rh) of gt_aod; AOD5502D ... AERASY2D as above
+  Field3 taod5503d;
+  Field2 taod5502d;
   Field2 aclwupt, aclwuptc, aclwdnt, aclwdntc, aclwupb, aclwupbc, aclwdnb, aclwdnbc, acswupt, acswuptc, acswdnt, acswdntc, acswupb, acswupbc, acswdnb, acswdnbc;
   // diagnostic_output_calc: PREC_ACC_C, PREC_ACC_NC, SNOW_ACC_NC (prec_acc_opt), the bucket counters I_RAINC,
   // I_RAINNC (bucket_mm > 0) and I_ACSWUPT ... I_ACLWDNBC (bucket_J > 0, in the order of acrad()); restart fields

@@ -130,6 +130,10 @@ struct SwColumnIn {
   // aer_opt = 1: the six aerosol types' layer AODs at 0.55 um (aer_p_int's aerod), [ia * num_levels + k] bottom to
   // top (ecaer; the layer above the model top 0); p == nullptr: none
   SD ecaer;
+  // aer_opt = 2 / 3: the layer optical properties of calc_aerosol_rrtmg_sw (rrtmg_sw iaer = 10), [(q * 14 + ib) *
+  // num_levels + k] with q = 0 optical depth, 1 single scattering albedo, 2 asymmetry (aer_rrtmg_column); the layer
+  // above the model top 0, 1, 0; p == nullptr: none
+  SD aerp;
 };
 
 // CAM relcalc (module_ra_rrtmg_sw.F) for one layer
@@ -197,15 +201,24 @@ CPPWRF_HD inline void rrtmg_sw_prep(const RrtmgSwCallConfig& c, const SwColumnIn
   if (in.coszen <= rb(0.0)) return;  // the sun below the horizon
   const int num_levels = c.num_levels, nlayers = c.nlayers;
   const rb xland = in.xland;
-  if (v.aert.p) {  // aer_opt = 1: rrtmg_sw's iaer = 6 properties from ecaer (0 above the model top)
+  if (v.aert.p) {  // aer_opt = 1: rrtmg_sw's iaer = 6 properties from ecaer (0 above the model top); 2 / 3: aerp
     const rb zero6[6] = {rb(0.), rb(0.), rb(0.), rb(0.), rb(0.), rb(0.)};
     for (int ib = 0; ib < 14; ++ib)
       for (int l = 0; l < nlayers; ++l) {
         rb t, w, g;
-        if (l < num_levels && in.ecaer.p)
+        if (in.aerp.p) {  // aer_opt = 2 / 3 (iaer = 10)
+          if (l < num_levels) {
+            t = in.aerp[ib * num_levels + l];
+            w = in.aerp[(14 + ib) * num_levels + l];
+            g = in.aerp[(28 + ib) * num_levels + l];
+          } else {
+            t = rb(0.); w = rb(1.); g = rb(0.);
+          }
+        } else if (l < num_levels && in.ecaer.p) {
           rrtmg_sw_aer_layer(ib, in.ecaer.p + std::ptrdiff_t(l) * in.ecaer.s, num_levels * in.ecaer.s, t, w, g);
-        else
+        } else {
           rrtmg_sw_aer_layer(ib, zero6, 1, t, w, g);
+        }
         v.aert[l][ib] = t; v.aerw[l][ib] = w; v.aerg[l][ib] = g;
       }
   }

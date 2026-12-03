@@ -2,7 +2,8 @@
 #pragma once
 // WRF phys/module_radiation_driver.F radiation_driver for ra_lw_physics = 4 (RRTMG) or 1 (RRTM, module_ra_rrtm.F)
 // with ra_sw_physics = 4 (RRTMG) or 1 (Dudhia, module_ra_sw.F) with o3input = 2 (CAM ozone), ghg_input = 1
-// (CAMtr_volume_mixing_ratio), aer_opt = 0 / 1 (1: the Tegen climatology, RRTMG SW, one domain), swint_opt = 0 / 1 (1 with RRTMG SW, one domain), icloud = 0 / 1 / 2 / 3 (2 and 3 with RRTMG LW and SW
+// (CAMtr_volume_mixing_ratio), aer_opt = 0 - 3 (1: the Tegen climatology; 2: calc_aerosol_rrtmg_sw; 3: gt_aod then
+// calc_aerosol_rrtmg_sw, mp_physics = 28; ra_rrtmg_common/aer_rrtmg.hpp; RRTMG SW, one domain), swint_opt = 0 / 1 (1 with RRTMG SW, one domain), icloud = 0 / 1 / 2 / 3 (2 and 3 with RRTMG LW and SW
 // only: src/phys/driver/cldfra.hpp), cldovrlp, idcor, cu_rad_feedback,
 // single domain; slope_rad / topo_shading: pre_radiation_driver's toposhad and the surface driver's
 // TOPO_RAD_ADJ_DRVR in src/phys/driver/topo.hpp (called from suite.cpp / surface_driver.cpp).
@@ -35,6 +36,11 @@ struct RadiationOptions {
   // swint_opt = 1: the surface shortwave (SWDOWN, GSW, SWDDIR, SWDDNI, SWDDIF) interpolated in the cosine of the
   // solar zenith angle every step between the radiation steps (update_swinterp_parameters, interp_sw_radiation)
   int swint_opt = 0;
+  // aer_opt = 2 (calc_aerosol_rrtmg_sw): aer_type, aer_aod550_opt, aer_angexp_opt, aer_ssa_opt, aer_asy_opt and the
+  // *_val of the namelist (Registry defaults)
+  int aer_type = 1, aer_aod550_opt = 1, aer_angexp_opt = 1, aer_ssa_opt = 1, aer_asy_opt = 1;
+  rb aer_aod550_val = rb(0.12), aer_angexp_val = rb(1.3), aer_ssa_val = rb(0.85), aer_asy_val = rb(0.90);
+  bool aer_qnwfa = false;  // aer_opt = 3: the aerosol-aware Thompson's QNWFA / QNIFA exist (mp_physics = 28)
   // cu_rad_feedback (phy_init's icloud_cu): 1 = Grell schemes (QC_CU / QI_CU added to qc / qi), 2 = KF (CLDFRA_DP
   // + CLDFRA_SH into CLDFRA, QC_CU / QI_CU times that fraction into qc / qi), 0 = none
   int icloud_cu = 0;
@@ -70,6 +76,8 @@ struct RadiationInputs {  // device fields (mass points) read by the radiation
   // Dudhia SW: rain and graupel (nullptr without F_QR / F_QG) and the terrain height of the direct / diffuse split
   const Field3 *qr = nullptr, *qg = nullptr;
   const BaseField2* ht = nullptr;
+  // aer_opt = 3 (gt_aod): the water- and ice-friendly aerosol numbers of the aerosol-aware Thompson
+  const Field3 *qnwfa = nullptr, *qnifa = nullptr;
 };
 
 struct RadiationOutputs {
@@ -90,6 +98,12 @@ struct RadiationOutputs {
   // swint_opt = 1: its state (Registry rd, in wrfrst): BB, BX, GG, GX, COSZEN_REF, SWDOWN_REF, SWDDIR_REF
   Field2* swint[7] = {};
   Field2* aodtot = nullptr;  // aer_opt = 1: aer_p_int's total AOD (Registry r, in wrfrst)
+  // aer_opt = 2 (in wrfrst; may be nullptr): AOD5502D, ANGEXP2D, AERSSA2D, AERASY2D, AOD5503D (band 10's layer AOD)
+  Field2* aer2d[4] = {};
+  Field3* aod5503d = nullptr;
+  // aer_opt = 3 (gt_aod; may be nullptr): TAOD5503D (Registry r), TAOD5502D (rh)
+  Field3* taod5503d = nullptr;
+  Field2* taod5502d = nullptr;
 };
 
 // grid%julian at the start of a step, the clock's time el since the simulation start (julyr, julday, gmt):

@@ -24,7 +24,16 @@ resumes across versions from WRF's wrfrst files.
   RRTMG shortwave: aerosol_in (bilinear in latitude / longitude once), aer_time_int and aer_p_int per radiation call
   (the layer AODs and AODTOT, a wrfrst field), rrtmg_sw's iaer = 6 optical properties from swaerpr's band ratios in
   spcvmc_sw (CPU column and GPU batch); RRTMG shortwave, one domain, fixed time step. Suite case AER1 (3 minutes, 1 h,
-  restarted at 30 min), FP64 and FP32. aer_opt = 2 and 3 stay unsupported.
+  restarted at 30 min), FP64 and FP32.
+- aer_opt = 2: calc_aerosol_rrtmg_sw (module_ra_aerosol.F) with aer_aod550_opt = 1 and aer_angexp_opt, aer_ssa_opt,
+  aer_asy_opt = 1 (the namelist's values) or 3 (aer_type's Shettle-Fenn tables interpolated in the relative
+  humidity), aod_profiler's exponential profile, rrtmg_sw's iaer = 10; AOD5502D, ANGEXP2D, AERSSA2D, AERASY2D and
+  AOD5503D in wrfrst; RRTMG shortwave, one domain, fixed time step. Suite cases AER2 (the namelist defaults) and AER2S
+  (AOD 0.3, aer_type 3, the three options 3), 3 minutes, 1 h, restarted at 30 min, FP64 and FP32.
+- aer_opt = 3 with mp_physics = 28: gt_aod's layer AODs of QNWFA / QNIFA (TAOD5503D, TAOD5502D), then
+  calc_aerosol_rrtmg_sw with the spectral properties from the relative humidity. aer_aod550_opt = 2 and the other
+  *_opt = 2 (auxinput15), aer_opt on nests and with the adaptive time step, and swint_opt = 2 (FARMS) stay
+  unsupported.
 
 ## 1.7.1 (2026-12-02)
 

@@ -70,6 +70,7 @@ struct KSwPrep {
     x.re_ice = in.re_ice ? col_view(in.re_ice, col, nc) : SD{nullptr, 0};
     x.re_snow = in.re_snow ? col_view(in.re_snow, col, nc) : SD{nullptr, 0};
     x.ecaer = in.ecaer ? col_view(in.ecaer, col, nc) : SD{nullptr, 0};
+    x.aerp = in.aerp ? col_view(in.aerp, col, nc) : SD{nullptr, 0};
     rrtmg_sw_prep(c, x, ch.views(ci), *t, *k, false);
   }
 };

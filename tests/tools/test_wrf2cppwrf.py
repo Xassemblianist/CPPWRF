@@ -1627,7 +1627,7 @@ class TestValidationAndWarnings(unittest.TestCase):
             ("&physics ra_lw_physics = 4, ra_sw_physics = 2 /", "ra_sw_physics = 2 is not supported"),
             ("&physics ra_lw_physics = 4, ra_sw_physics = 1, cu_physics = 3, cu_rad_feedback = .true. /",
              "cu_rad_feedback with Grell-Freitas cumulus and the Dudhia shortwave"),
-            ("&physics ra_lw_physics = 4, ra_sw_physics = 4, aer_opt = 2 /", "aer_opt = 2"),
+            ("&physics ra_lw_physics = 4, ra_sw_physics = 4, aer_opt = 4 /", "aer_opt = 4"),
             ("&physics ra_lw_physics = 4, ra_sw_physics = 4, cldovrlp = 9 /", "cldovrlp = 9"),
             ("&physics ra_lw_physics = 4, ra_sw_physics = 4, cldovrlp = -1 /", "cldovrlp = -1"),
             ("&physics shcu_physics = 2 /", "shcu_physics"),
@@ -2818,14 +2818,59 @@ class TestWrfNamelistSemantics(unittest.TestCase):
         self.assertEqual(sec["phys"]["aer_opt"], 1)
         t, sec = tr(a=0)
         self.assertNotIn("aer_opt", sec["phys"])
-        for kw, msg in (({"a": 2}, "aer_opt = 2 is not supported"), ({"a": 3}, "aer_opt = 3 is not supported"),
+        for kw, msg in (({"a": 3}, "aer_opt = 3 is supported by CPPWRF with mp_physics = 28"),
+                        ({"a": 4}, "aer_opt = 4 is not supported"), ({"a": -1}, "aer_opt = -1 is not supported"),
                         ({"sw": 1}, "aer_opt = 1 is supported by CPPWRF with the RRTMG shortwave"),
-                        ({"dom": ", use_adaptive_time_step = .true."}, "aer_opt = 1 with use_adaptive_time_step")):
+                        ({"sw": 1, "a": 2}, "aer_opt = 2 is supported by CPPWRF with the RRTMG shortwave"),
+                        ({"dom": ", use_adaptive_time_step = .true."}, "aer_opt = 1 with use_adaptive_time_step"),
+                        ({"a": 2, "dom": ", use_adaptive_time_step = .true."},
+                         "aer_opt = 2 with use_adaptive_time_step")):
             t, _ = tr(**kw)
             self.assertTrue(any(msg in e for e in t.errors), (kw, t.errors))
-        t, _ = self.translate(self.NEST + "&physics sf_sfclay_physics = 2*1, sf_surface_physics = 2*2, mp_physics = 2*6,"
-                              " cu_physics = 1, 0, aer_opt = 1, ra_lw_physics = 4, 4, ra_sw_physics = 4, 4 /\n")
-        self.assertTrue(any("aer_opt = 1 on nested domains" in e for e in t.errors), t.errors)
+        for a in (1, 2):
+            t, _ = self.translate(self.NEST + "&physics sf_sfclay_physics = 2*1, sf_surface_physics = 2*2, mp_physics = 2*6,"
+                                  f" cu_physics = 1, 0, aer_opt = {a}, ra_lw_physics = 4, 4, ra_sw_physics = 4, 4 /\n")
+            self.assertTrue(any(f"aer_opt = {a} on nested domains" in e for e in t.errors), t.errors)
+
+    def test_aer_opt_3(self):
+        # aer_opt = 3: the aerosol-aware Thompson (mp_physics = 28), RRTMG shortwave, one domain
+        t, sec = self.translate(real_case(
+            "&time_control /\n&domains time_step = 60 /\n&physics mp_physics = 28, sf_sfclay_physics = 1,"
+            " sf_surface_physics = 2, bl_pbl_physics = 1, cu_physics = 1, ra_lw_physics = 4, ra_sw_physics = 4,"
+            " aer_opt = 3 /\n"))
+        self.assertEqual(t.errors, [])
+        self.assertEqual(sec["phys"]["aer_opt"], 3)
+
+    def test_aer_opt_2(self):
+        # aer_opt = 2 (calc_aerosol_rrtmg_sw): aer_aod550_opt 1; aer_angexp/ssa/asy_opt 1 or 3; aer_type 1-3; the *_val
+        # in calc_aerosol_rrtmg_sw's ranges; defaults are not written
+        base = ("&time_control /\n&domains time_step = 60 /\n&physics mp_physics = 6, sf_sfclay_physics = 1,"
+                " sf_surface_physics = 2, bl_pbl_physics = 1, cu_physics = 1, ra_lw_physics = 4,"
+                " ra_sw_physics = 4, aer_opt = 2{x} /\n")
+        def tr(x=""):
+            return self.translate(real_case(base.format(x=x)))
+        t, sec = tr()
+        self.assertEqual(t.errors, [])
+        self.assertEqual(sec["phys"]["aer_opt"], 2)
+        for k in ("aer_type", "aer_angexp_opt", "aer_ssa_opt", "aer_asy_opt", "aer_aod550_val"):
+            self.assertNotIn(k, sec["phys"])
+        t, sec = tr(", aer_type = 3, aer_angexp_opt = 3, aer_ssa_opt = 3, aer_asy_opt = 3, aer_aod550_val = 0.3,"
+                    " aer_angexp_val = 1.1, aer_ssa_val = 0.9, aer_asy_val = 0.7")
+        self.assertEqual(t.errors, [])
+        self.assertEqual((sec["phys"]["aer_type"], sec["phys"]["aer_angexp_opt"], sec["phys"]["aer_ssa_opt"],
+                          sec["phys"]["aer_asy_opt"]), (3, 3, 3, 3))
+        self.assertEqual((sec["phys"]["aer_aod550_val"], sec["phys"]["aer_angexp_val"], sec["phys"]["aer_ssa_val"],
+                          sec["phys"]["aer_asy_val"]), (0.3, 1.1, 0.9, 0.7))
+        for x, msg in ((", aer_aod550_opt = 2", "aer_aod550_opt = 2 is not supported"),
+                       (", aer_angexp_opt = 2", "aer_angexp_opt = 2 is not supported"),
+                       (", aer_ssa_opt = 2", "aer_ssa_opt = 2 is not supported"),
+                       (", aer_asy_opt = 2", "aer_asy_opt = 2 is not supported"),
+                       (", aer_type = 4", "aer_type = 4 is not supported"),
+                       (", aer_aod550_val = -0.1", "aer_aod550_val = -0.1 is out of its range"),
+                       (", aer_ssa_val = 1.2", "aer_ssa_val = 1.2 is out of its range"),
+                       (", aer_asy_val = -0.2", "aer_asy_val = -0.2 is out of its range")):
+            t, _ = tr(x)
+            self.assertTrue(any(msg in e for e in t.errors), (x, t.errors))
 
     def test_mskf_icloud_and_cu_diag_order(self):
         # check_a_mundo:1390-1398 runs before L2198-2239: MSKF sets icloud = 1 and cu_rad_feedback = .true.
