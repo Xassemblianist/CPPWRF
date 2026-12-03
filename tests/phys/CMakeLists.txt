@@ -100,6 +100,15 @@ target_include_directories(driver_fer_cpu PRIVATE ${CPPWRF_ROOT}/src ${CMAKE_CUR
 target_compile_definitions(driver_fer_cpu PRIVATE CPPWRF_DOUBLE)
 target_compile_options(driver_fer_cpu PRIVATE -O3 ${CPPWRF_TEST_MARCH} -ffp-contract=off)
 target_link_libraries(driver_fer_cpu PRIVATE OpenMP::OpenMP_CXX m)
+# the same in float (against WRF real*4, run_test.sh with WRF_R4_DIR), with glibc 2.41's float functions as the FP32
+# builds' executables (x86-64)
+add_executable(driver_fer_cpu_sp mp_fer/driver_fer.cpp ${CPPWRF_ROOT}/src/core/backend.cpp)
+target_include_directories(driver_fer_cpu_sp PRIVATE ${CPPWRF_ROOT}/src ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_options(driver_fer_cpu_sp PRIVATE -O3 ${CPPWRF_TEST_MARCH} -ffp-contract=off)
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
+  target_sources(driver_fer_cpu_sp PRIVATE ${CPPWRF_ROOT}/src/core/glibc_mathf_host.cpp)
+endif()
+target_link_libraries(driver_fer_cpu_sp PRIVATE OpenMP::OpenMP_CXX m)
 
 # Goddard 4-ice (column kernel + host constants; libmvec: WRF's vectorised pow in the chunk loops)
 add_executable(driver_god_cpu mp_gsfcgce/driver_god.cpp ${CPPWRF_ROOT}/src/phys/mp_gsfcgce/gsfcgce_host.cpp

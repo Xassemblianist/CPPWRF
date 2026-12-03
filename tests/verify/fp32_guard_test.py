@@ -3,10 +3,10 @@
 """Options the FP32 build refuses because they have no WRF real*4 reference (proven against WRF -r8 only).
 
 On P4 (configs/real_p4_r8.ini, one step): the time series (output.tslist; suite cases TS1 / TS2), nwp_diagnostics = 1
-(NWP1; against WRF real*4 REFL_10CM / REFD_MAX differ in the last bits), the Pleim-Xiu LSM (sf_surface_physics = 7; PX1, PX1M: the FP32 build stops before it reads P4's Noah input) and the
-Ferrier-Aligo microphysics (mp_physics = 5; FER1, FERN: the FP32 build stops before it reads the input), the Goddard
+(NWP1; against WRF real*4 REFL_10CM / REFD_MAX differ in the last bits), the Pleim-Xiu LSM (sf_surface_physics = 7; PX1, PX1M: the FP32 build stops before it reads P4's Noah input), the Goddard
 4-ice microphysics (mp_physics = 7; GOD1, GODR: likewise); digital filter initialisation (dfi.opt; DFI2, DFI3: the
-FP32 filtered state is not identical to WRF real*4's). The FP32 build must stop with "... supported in FP64 only (no
+FP32 filtered state is not identical to WRF real*4's). (The Ferrier-Aligo microphysics, mp_physics = 5, has real*4
+references since FERN: FER1 / FEN3 in FP32.) The FP32 build must stop with "... supported in FP64 only (no
 real*4 reference)" (DFI: "... supported in FP64 only (not identical to WRF real*4)"); the FP64 build must not print
 that refusal (a tslist run there writes the time series of the one station given).
 
@@ -62,7 +62,6 @@ def main():
            "phys.nwp_diagnostics")
     expect("px", ["phys.sf_surface_physics=7", "phys.sf_sfclay_physics=7", "phys.bl_pbl_physics=7",
                   "phys.num_soil_layers=2"], "sf_surface_physics=7")
-    expect("fer", ["phys.mp_physics=5", "moist.species=qv,qc,qr,qi,qt"], "mp_physics=5")
     expect("god", ["phys.mp_physics=7", "moist.species=qv,qc,qr,qi,qs,qg,qh"], "mp_physics=7")
     if fp32:  # the FP64 build would run the filtering (40 min of integration)
         expect("dfi", ["dfi.opt=3", "dfi.bckstop=2026-10-11_23:40:00", "dfi.fwdstop=2026-10-12_00:10:00",

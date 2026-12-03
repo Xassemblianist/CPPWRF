@@ -613,8 +613,6 @@ std::vector<NestDomainSpec> parse_nest_specs(const io::Config& root_cfg) {
           root_cfg.get_int(k, 0) == 7)
         throw std::runtime_error("nested runs with the Pleim-Xiu LSM (sf_surface_physics = 7) are not supported (proven "
                                  "on one domain only)");
-  // the Ferrier-Aligo microphysics is proven on one domain only: its RHgrd depends on grid%id (GID) and
-  // fer_hires_init's module constants (CBFR from DTPH) are the last initialised domain's in WRF
   // the Goddard 4-ice microphysics is proven on one domain only (its RE_*_GSFC, ACPHYS*: no nest interpolation or
   // feedback in WRF's Registry; not proven)
   // IEVA is proven on one domain only (no nested reference)
@@ -624,9 +622,12 @@ std::vector<NestDomainSpec> parse_nest_specs(const io::Config& root_cfg) {
   if (max_dom > 1 && root_cfg.get_int("phys.mp_physics", 0) == 7)
     throw std::runtime_error("nested runs with the Goddard 4-ice microphysics (mp_physics = 7) are not supported "
                              "(proven on one domain only)");
-  if (max_dom > 1 && root_cfg.get_int("phys.mp_physics", 0) == 5)
-    throw std::runtime_error("nested runs with the Ferrier-Aligo microphysics (mp_physics = 5) are not supported "
-                             "(proven on one domain only)");
+  // the Ferrier-Aligo microphysics is proven with one nest (FEN3, FEN3R: RHgrd_out on domain 1 only, fer_hires_init's
+  // CBFR the last initialised domain's, set at each nest opening below); with deeper or more nests WRF's order of
+  // start_domain calls (a resumed run opens a nest's own nests at its first step) is not reproduced
+  if (max_dom > 2 && root_cfg.get_int("phys.mp_physics", 0) == 5)
+    throw std::runtime_error("nested runs with the Ferrier-Aligo microphysics (mp_physics = 5) are supported with "
+                             "max_dom = 2 only (proven with one nest)");
   const int def_feedback = static_cast<int>(root_cfg.get_int("domains.feedback", 1));
   const int def_smooth = static_cast<int>(root_cfg.get_int("domains.smooth_option", 2));  // WRF Registry default
   const int def_spec_bdy = static_cast<int>(root_cfg.get_int("domains.spec_bdy_width", 5));
@@ -708,6 +709,7 @@ std::vector<NestDomainSpec> parse_nest_specs(const io::Config& root_cfg) {
 
       ov.push_back("real.wrfinput=wrfinput_" + sp.tag);
       ov.push_back("real.nested=true");
+      ov.push_back("real.grid_id=" + std::to_string(id));  // grid%id (Ferrier-Aligo's GID)
       // input_wrf.F compares them with the nest's wrfinput (I_PARENT_START, J_PARENT_START)
       ov.push_back("real.i_parent_start=" + std::to_string(sp.i_parent_start));
       ov.push_back("real.j_parent_start=" + std::to_string(sp.j_parent_start));
@@ -1614,12 +1616,21 @@ int run_nested(const io::Config& root_cfg, const std::string& out_dir) {
   }
   // A resumed run opens every nest before the restart files are read (they overwrite the initial state).
   const bool resumed = !root_cfg.get_string("run.restart_file", "").empty();
+  // Ferrier-Aligo: fer_hires_init's CBFR (module_mp_fer_hires.F: a module variable from the DTPH of the domain
+  // fer_hires_init last ran for; FER_HIRES does not recompute it) on every domain. med_nest_initial runs start_domain
+  // on the nest and then, in a run that is not resumed, on the parent again (mediation_integrate.F:811, 852); a
+  // resumed run's nest is initialised from its restart file, start_domain on the nest only (:905)
+  auto fer_last_init = [&](int d) {
+    for (DomInstance& x : doms)
+      if (x.model.rk && x.model.rk->physics()) x.model.rk->physics()->set_fer_init_dt(doms[d].model.g.dt);
+  };
   std::vector<bool> opened(max_dom, false);
   for (int i = 0; i < max_dom; ++i)
     if (i == 0 || resumed)
       for (int c_idx : doms[i].children) {
         const auto scope = move_scope(c_idx);
         med_nest_initial(doms[i].spec.cfg, doms[i].model, doms[c_idx].spec, doms[c_idx].model);
+        fer_last_init(resumed ? c_idx : i);
         opened[c_idx] = true;
       }
 
@@ -1692,6 +1703,7 @@ int run_nested(const io::Config& root_cfg, const std::string& out_dir) {
       {
         const tile::Use use(doms[i].model.g);
         phy_init_after_feedback(doms[i].spec.cfg, doms[i].model);
+        if (doms[i].model.rk && doms[i].model.rk->physics()) doms[i].model.rk->physics()->fer_reset_fractions();
       }
       if (doms[i].runner->history()) doms[i].runner->history()->phy_init_after_feedback();
     }
@@ -1716,6 +1728,7 @@ int run_nested(const io::Config& root_cfg, const std::string& out_dir) {
       if (!opened[c_idx]) {
         const auto scope = move_scope(c_idx);
         med_nest_initial(doms[idx].spec.cfg, doms[idx].model, doms[c_idx].spec, doms[c_idx].model);
+        fer_last_init(idx);
         initial_history_feedback(idx, c_idx);
 #ifdef CPPWRF_HAVE_NETCDF
         for (int d : {c_idx, idx})

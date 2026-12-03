@@ -429,7 +429,7 @@ SUPPORTED_OPTIONS = {
         2: "Purdue Lin",
         3: "WSM3 3-class simple ice",
         4: "WSM5 5-class single-moment",
-        5: "Ferrier-Aligo (FER_MP_HIRES; one domain, FP64 only)",
+        5: "Ferrier-Aligo (FER_MP_HIRES; max_dom <= 2)",
         6: "WSM6 6-class single-moment",
         7: "Goddard 4-ice (NUWRF4ICESCHEME; one domain, RRTMG, FP64 only)",
         8: "Thompson",
@@ -2709,13 +2709,14 @@ class WrfTranslator:
                 if self.get_opt("physics", "do_radar_ref", 0) == 1:
                     self.error(f"WRF do_radar_ref = 1 with mp_physics = {mp_physics} (P3) is not supported by CPPWRF.")
             if mp_physics == 5:
-                # module_mp_fer_hires.F, proven on one domain against WRF -r8 (FER1, FERN). Not ported: nests (GID-
-                # dependent RHgrd, module constants of the last initialised domain), the adaptive time step (DTPH of
-                # phy_init), REFL_10CM (WRF computes none for FER_MP_HIRES: do_radar_ref, nwp_diagnostics), RRTMG with
-                # icloud = 0 (its FER_MP_HIRES branch passes qc / qi outside the icloud test)
-                if self._max_dom > 1:
-                    self.error("WRF mp_physics = 5 (Ferrier-Aligo) with nests is not supported by CPPWRF (proven on "
-                               "one domain only).")
+                # module_mp_fer_hires.F, proven against WRF -r8 (FER1, FERN, FEN3, FEN3R: one two-way nest) and WRF
+                # real*4 (FER1, FEN3, FEN3R). Not ported: more than one nest (WRF's order of the start_domain calls that
+                # set fer_hires_init's CBFR), the adaptive time step (DTPH of phy_init), REFL_10CM (WRF computes none
+                # for FER_MP_HIRES: do_radar_ref, nwp_diagnostics), RRTMG with icloud = 0 (its FER_MP_HIRES branch
+                # passes qc / qi outside the icloud test)
+                if self._max_dom > 2:
+                    self.error("WRF mp_physics = 5 (Ferrier-Aligo) with more than one nest (max_dom > 2) is not "
+                               "supported by CPPWRF (proven with max_dom = 2).")
                 if self.get_opt("domains", "use_adaptive_time_step", False):
                     self.error("WRF mp_physics = 5 (Ferrier-Aligo) with use_adaptive_time_step is not supported by "
                                "CPPWRF.")
@@ -2726,8 +2727,6 @@ class WrfTranslator:
                 if rad4 and self.get_opt("physics", "icloud", 1) == 0:
                     self.error("WRF mp_physics = 5 (Ferrier-Aligo) with RRTMG and icloud = 0 is not supported by "
                                "CPPWRF (RRTMG's FER_MP_HIRES branch passes qc and qi outside its icloud test).")
-                self.warn("WRF mp_physics = 5 (Ferrier-Aligo): CPPWRF matches WRF in FP64 only (the FP32 build "
-                          "refuses it: no real*4 reference), on one domain.")
             if mp_physics == 7:
                 # module_mp_gsfcgce_4ice_nuwrf.F, proven on one domain against WRF -r8 (GOD1: use_mp_re 1, GODR:
                 # use_mp_re 0 and do_radar_ref 1) with RRTMG LW / SW. Not ported: nests, the adaptive time step,

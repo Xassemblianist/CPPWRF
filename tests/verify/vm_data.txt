@@ -234,6 +234,9 @@ ieva_data.tar
 ieva2_data.tar
 # FIS3: N3 with the nest through input stream 2 (fine_input_stream = 2), WRF r8 and r4 (feat/FIS)
 fis_data.tar
+# Ferrier-Aligo on the two-way nest N3 (FEN3, FEN3R: WRF r8's run resumed from its wrfrst at 30 min) and in FP32
+# against WRF real*4 (FER1, FEN3, FEN3R: run_<CASE>_r4), wrfref tag fern-20261202T2113Z; feat/FERN
+fern_data.tar
 # M (239 x 179 x 44, 4 x P4: WPS 4.6.0 + WRF r8 real.exe on GFS 2026-10-12, P4's physics) with WRF r8's 10 min
 # reference, and the inputs of the large domain L (359 x 269 x 44, timed only; feat/MGPU3)
 mgpu3_bench_data.tar

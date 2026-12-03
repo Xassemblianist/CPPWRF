@@ -29,6 +29,20 @@ resumes across versions from WRF's wrfrst files.
   translator accepts `fine_input_stream` 0 and 2 per domain and `io_form_auxinput2 = 2`, and stops as wrf.exe does on
   `fine_input_stream /= 0` without `io_form_auxinput2`. Not supported (refused): moving nests, decomposed runs, the
   UCM, the lake model, land surface models other than the slab and Noah, the MYNN PBL, the aerosol-aware Thompson.
+- Ferrier-Aligo microphysics (mp_physics 5) on two-way nests (max_dom = 2) in FP64, identical to WRF 4.8.0 -r8: fer_hires_init's
+  CBFR (DTPH) is a module value in WRF, so every domain uses the time step of the domain initialised last (the
+  parent on a fresh start, mediation_integrate.F's start_domain calls; the nest on a restart); WRF's RHgrd_out on
+  domain 1 only (each domain now passes its own grid id to the physics; before, every nest ran as domain 1); on a
+  fresh start, start_domain(parent) after the nest's initial feedback resets the parent's F_ICE_PHY / F_RAIN_PHY /
+  F_RIMEF_PHY to 0 / 0 / 1 as fer_hires_init does. The Goddard 4-ice refusal on nests, which the missing grid id
+  had bypassed, now applies. Suite cases FEN3 (N3 with Ferrier-Aligo on both domains: 3 parent steps and 1 h) and FEN3R (restarted
+  at 30 min, against WRF's run resumed from its own wrfrst files at 30 min), each with a CUDA FP64 twin.
+- Ferrier-Aligo in the FP32 build, identical to WRF 4.8.0 real\*4: fer_hires_init's PARAMETERs folded in REAL as
+  gfortran folds them, CONDENSE / DEPOSIT in REAL(8) as WRF, the GPVS table, the MAX of Q_col's operand order of
+  WRF's r4 object. Column driver tests/phys/mp_fer runs the FP32 driver against WRF's real\*4 object when WRF_R4_DIR
+  is set. Suite cases FER1 (3 minutes, 1 h, restarted at 30 min), FEN3 and FEN3R in CPU FP32 against WRF real\*4 (data
+  fern_data.tar), each also a CUDA FP32 identity case. Ferrier-Aligo with more than one nest (max_dom > 2) stays
+  refused (model and translator).
 
 ## 1.7.2 (2026-12-03)
 

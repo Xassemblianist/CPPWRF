@@ -29,25 +29,30 @@ namespace cppwrf::phys::fer {
 
 static constexpr int kMaxLevels = 128;
 
-// module_mp_fer_hires.F parameters (REAL: double in the -r8 build; gfortran folds them in double, operation by
-// operation as written)
-constexpr double CP = 1004.6, EPSQ = 1.E-12, GRAV = 9.806, RHOL = 1000., RD = 287.04, RV = 461.5, T0C = 273.15,
-                 XLV = 2.5E6, XLF = 3.3358e+5, PI = 3.141592653589793;
-constexpr double EPS = RD / RV, EPS1 = RV / RD - 1., EPSQ1 = 1.001 * EPSQ, RCP = 1. / CP, RCPRV = RCP / RV,
-                 RGRAV = 1. / GRAV, RRHOL = 1. / RHOL, XLS = XLV + XLF, XLV1 = XLV / CP, XLF1 = XLF / CP,
-                 XLS1 = XLS / CP, XLV2 = XLV * XLV / RV, XLS2 = XLS * XLS / RV, XLV3 = XLV * XLV * RCPRV,
-                 XLS3 = XLS * XLS * RCPRV;
-constexpr double CLIMIT = 10. * EPSQ, C1 = 1. / 3.;
-constexpr double DMRmin = .05e-3, DMRmax = 1.0e-3, XMRmin = 1.e6 * DMRmin, XMRmax = 1.e6 * DMRmax;
-constexpr double DMImin = .05e-3, DMImax = 1.e-3, XMImin = 1.e6 * DMImin, XMImax = 1.e6 * DMImax, XMIexp = .0536;
+// module_mp_fer_hires.F parameters, REAL: double in the -r8 build, float in real*4. gfortran folds them in that kind,
+// operation by operation as written, so they are computed here in real (a literal is correctly rounded to float from
+// its decimal value or from the double one: the same for every literal of this file)
+constexpr real CP = real(1004.6), EPSQ = real(1.E-12), GRAV = real(9.806), RHOL = real(1000.), RD = real(287.04),
+               RV = real(461.5), T0C = real(273.15), XLV = real(2.5E6), XLF = real(3.3358e+5),
+               PI = real(3.141592653589793);
+constexpr real EPS = RD / RV, EPS1 = RV / RD - real(1.), EPSQ1 = real(1.001) * EPSQ, RCP = real(1.) / CP,
+               RCPRV = RCP / RV, RGRAV = real(1.) / GRAV, RRHOL = real(1.) / RHOL, XLS = XLV + XLF, XLV1 = XLV / CP,
+               XLF1 = XLF / CP, XLS1 = XLS / CP, XLV2 = XLV * XLV / RV, XLS2 = XLS * XLS / RV,
+               XLV3 = XLV * XLV * RCPRV, XLS3 = XLS * XLS * RCPRV;
+constexpr real CLIMIT = real(10.) * EPSQ, C1 = real(1.) / real(3.);
+constexpr real DMRmin = real(.05e-3), DMRmax = real(1.0e-3), XMRmin = real(1.e6) * DMRmin,
+               XMRmax = real(1.e6) * DMRmax;
+constexpr real DMImin = real(.05e-3), DMImax = real(1.e-3), XMImin = real(1.e6) * DMImin,
+               XMImax = real(1.e6) * DMImax, XMIexp = real(.0536);
 constexpr int MDImin = 50, MDImax = 1000, MDRmin = 50, MDRmax = 1000;  // INT(XMImin), ... (exactly 50 and 1000)
 constexpr int INDEXRstrmax = 500, MY_T1 = 1, MY_T2 = 35, Nrime = 40, NX = 7501;
-constexpr double XMIN = 180.0, XMAX = 330.0;
-constexpr double RHgrd_in = 1., RHgrd_out = 0.975, P_RHgrd_out = 850.E2, T_ICE = -40., T_ICEK = T0C + T_ICE,
-                 T_ICE_init = -12., NSI_max = 250.E3, NLImin = 1.E3, N0r0 = 8.E6, NCW = 250.E6;
+constexpr real XMIN = real(180.0), XMAX = real(330.0);
+constexpr real RHgrd_in = real(1.), RHgrd_out = real(0.975), P_RHgrd_out = real(850.E2), T_ICE = real(-40.),
+               T_ICEK = T0C + T_ICE, T_ICE_init = real(-12.), NSI_max = real(250.E3), NLImin = real(1.E3),
+               N0r0 = real(8.E6), NCW = real(250.E6);
 constexpr int MAX_ITERATIONS = 10;
 // EGCP01COLUMN's parameters
-constexpr double TOLER = 5.E-7, C2 = 1. / 6., RHO0 = 1.194, Xratio = .025, BLEND = 1.;
+constexpr real TOLER = real(5.E-7), C2 = real(1.) / real(6.), RHO0 = real(1.194), Xratio = real(.025), BLEND = real(1.);
 
 // the lookup tables in one array (device memory): fer_hires_init's 11 rain / ice tables over the mean diameters
 // 50 ... 1000 microns, VEL_RF(2:9, 0:Nrime) (column-major) and GPVS's TBPVS, TBPVS0
@@ -120,7 +125,8 @@ struct FerTab {
 
 // EGCP01COLUMN's CONDENSE (Asai 1965): cloud water condensation (> 0) or evaporation (< 0)
 CPPWRF_HD inline real condense(const FerTab& tb, const FerParams& c, real PP, real QW, real TK, real WV, real RHgrd) {
-  constexpr double RHLIMIT = .001, RHLIMIT1 = -RHLIMIT;
+  // REAL(HIGH_PRES) parameters from the default-REAL literal .001 (real*4: float's .001 widened)
+  constexpr double RHLIMIT = double(real(.001)), RHLIMIT1 = -RHLIMIT;
   real Tdum = TK, WVdum = WV;
   double WCdum = QW;
   real ESW = c_min(real(1000.) * tb.fpvs0(Tdum, c), real(0.99) * PP);
@@ -150,7 +156,7 @@ CPPWRF_HD inline real condense(const FerTab& tb, const FerParams& c, real PP, re
 
 // EGCP01COLUMN's DEPOSIT: ice deposition (not sublimation), Tdum and WVdum updated (INTENT(INOUT))
 CPPWRF_HD inline real deposit(const FerTab& tb, const FerParams& c, real PP, real& Tdum, real& WVdum, real RHgrd) {
-  constexpr double RHLIMIT = .001, RHLIMIT1 = -RHLIMIT;
+  constexpr double RHLIMIT = double(real(.001)), RHLIMIT1 = -RHLIMIT;
   real ESI = c_min(real(1000.) * tb.fpvs(Tdum, c), real(0.99) * PP);
   real WS = RHgrd * real(EPS) * ESI / (PP - ESI);
   real DWV = WVdum - WS;
@@ -695,7 +701,7 @@ CPPWRF_HD inline void egcp01column(const FerTab& tb, const FerParams& c, real& A
     }
     const real WCnew = QWnew + QRnew + QInew;
     T_col[L] = Tnew;
-    Q_col[L] = c_max(real(EPSQ), WVnew / (real(1.) + WVnew));
+    Q_col[L] = c_max_r4first(real(EPSQ), WVnew / (real(1.) + WVnew));
     WC_col[L] = c_max(real(EPSQ), WCnew);
     QI_col[L] = c_max(real(EPSQ), QInew);
     QR_col[L] = c_max(real(EPSQ), QRnew);
@@ -856,21 +862,26 @@ struct FerKernel {
 
 // ---- host set-up (fer_hires_init) ----
 
-// FPVSX / FPVSX0: saturation vapour pressure (kPa) over ice (T < TTP) / water
-inline double fpvsx(double T, bool ice) {
-  constexpr double TTP = 2.7316E+2, HVAP = 2.5000E+6, PSAT = 6.1078E+2, CLIQ = 4.1855E+3, CVAP = 1.8460E+3,
-                   CICE = 2.1060E+3, HSUB = 2.8340E+6;
-  constexpr double PSATK = PSAT * 1.E-3, DLDT = CVAP - CLIQ, XA = -DLDT / RV, XB = XA + HVAP / (RV * TTP);
-  constexpr double DLDTI = CVAP - CICE, XAI = -DLDTI / RV, XBI = XAI + HSUB / (RV * TTP);
-  const double TR = TTP / T;
-  if (!ice || T >= TTP) return PSATK * libm::pow(TR, XA) * libm::exp(XB * (1. - TR));
-  return PSATK * libm::pow(TR, XAI) * libm::exp(XBI * (1. - TR));
+// FPVSX / FPVSX0: saturation vapour pressure (kPa) over ice (T < TTP) / water, in REAL (real*4: powf, expf)
+inline real fpvsx(real T, bool ice) {
+  constexpr real TTP = real(2.7316E+2), HVAP = real(2.5000E+6), PSAT = real(6.1078E+2), CLIQ = real(4.1855E+3),
+                 CVAP = real(1.8460E+3), CICE = real(2.1060E+3), HSUB = real(2.8340E+6);
+  constexpr real PSATK = PSAT * real(1.E-3), DLDT = CVAP - CLIQ, XA = -DLDT / RV, XB = XA + HVAP / (RV * TTP);
+  constexpr real DLDTI = CVAP - CICE, XAI = -DLDTI / RV, XBI = XAI + HSUB / (RV * TTP);
+  const real TR = TTP / T;
+  if (!ice || T >= TTP) return PSATK * libm::pow(TR, XA) * libm::exp(XB * (real(1.) - TR));
+  return PSATK * libm::pow(TR, XAI) * libm::exp(XBI * (real(1.) - TR));
 }
+
+// a power of constants, which gfortran folds (MPFR: correctly rounded in REAL's precision): pow of the double values,
+// which gcc folds the same way (FP32: rounded to float; tests/phys/mp_fer checks these values against WRF real*4's
+// object)
+inline real fold_pow(real a, real b) { return real(std::pow(double(a), double(b))); }
 
 struct FerHost {
   std::vector<real> tab;  // kTableSize values
   FerParams c;            // fer_hires_init's values (the step's: fer_step_params)
-  double beta6 = 0, pi_e = 0;
+  real beta6 = 0, pi_e = 0;
 };
 
 // ETAMPNEW_DATA.expanded_rain: Fortran unformatted, big-endian, 4-byte record markers; records of REAL*4 (WRF's
@@ -915,74 +926,83 @@ inline std::string read_etampnew(const std::string& path, std::vector<double>& o
   return "";
 }
 
-// fer_hires_init (GSMDT = 0: DTPH = DT): the tables, GPVS and the module constants
+// fer_hires_init's CBFR from DTPH (a module SAVE variable that FER_HIRES does not recompute: in WRF every domain
+// uses the value of the last domain fer_hires_init ran for; PhysicsCoupling::set_fer_init_dt)
+inline real fer_cbfr(real PI_E, real DTPH) {
+  const real BBFR = real(100.);
+  return real(20.) * PI_E * PI_E * BBFR * RHOL * real(1.E-21) * DTPH;  // mar03 - Bug fix in (33); include DTPH
+}
+
+// fer_hires_init (GSMDT = 0: DTPH = DT): the tables, GPVS and the module constants, in REAL as WRF computes them
 inline FerHost fer_init(const std::string& table_path, double dt) {
   FerHost h;
   std::vector<double> t;
   const std::string err = read_etampnew(table_path, t);
   if (!err.empty()) throw std::runtime_error("mp_physics = 5 (Ferrier-Aligo): " + err);
-  std::vector<double> d(kTableSize);
-  for (std::size_t n = 0; n < t.size(); ++n) d[n] = t[n];
+  h.tab.assign(kTableSize, real(0));
+  for (std::size_t n = 0; n < t.size(); ++n) h.tab[n] = real(t[n]);
   // GPVS
-  const double XINC = (XMAX - XMIN) / double(NX - 1);
-  const double c1x = 1. - XMIN / XINC, c2x = 1. / XINC;
+  const real XINC = (XMAX - XMIN) / real(NX - 1);
+  const real c1x = real(1.) - XMIN / XINC, c2x = real(1.) / XINC;
   for (int jx = 1; jx <= NX; ++jx) {
-    const double X = XMIN + double(jx - 1) * XINC;
-    d[kTBPVS + jx - 1] = fpvsx(X, true);
-    d[kTBPVS0 + jx - 1] = fpvsx(X, false);
+    const real X = XMIN + real(jx - 1) * XINC;
+    h.tab[kTBPVS + jx - 1] = fpvsx(X, true);
+    h.tab[kTBPVS0 + jx - 1] = fpvsx(X, false);
   }
-  h.tab.assign(d.begin(), d.end());
   FerParams& c = h.c;
   std::memset(&c, 0, sizeof c);
-  c.c1xpvs = real(c1x); c.c2xpvs = real(c2x); c.c1xpvs0 = real(c1x); c.c2xpvs0 = real(c2x);
-  const double DTPH = dt;  // NINT(MAX(GSMDT*60, DT)/DT)*DT with GSMDT = 0 (start_em's MPDT)
-  const double PI_E = libm::acos(-1.);
+  c.c1xpvs = c1x; c.c2xpvs = c2x; c.c1xpvs0 = c1x; c.c2xpvs0 = c2x;
+  const real DTPH = real(dt);  // NINT(MAX(GSMDT*60, DT)/DT)*DT with GSMDT = 0 (start_em's MPDT)
+  const real PI_E = libm::acos(real(-1.));
   h.pi_e = PI_E;
-  const double ABFR = -0.66, BBFR = 100.;
-  c.abfr = real(ABFR);
-  c.cbfr = real(20. * PI_E * PI_E * BBFR * RHOL * 1.E-21 * DTPH);
-  auto massr = [&](int i) { return d[kMASSR + i - MDRmin]; };
-  c.rqr_drmin = real(N0r0 * massr(MDRmin));
-  c.rqr_drmax = real(N0r0 * massr(MDRmax));
-  const double C_N0r0 = PI_E * RHOL * N0r0;
-  c.cn0r0 = real(1.E6 / fsqrt(fsqrt(C_N0r0)));
+  c.abfr = real(-0.66);
+  c.cbfr = fer_cbfr(PI_E, DTPH);
+  auto massr = [&](int i) { return h.tab[kMASSR + i - MDRmin]; };
+  c.rqr_drmin = N0r0 * massr(MDRmin);
+  c.rqr_drmax = N0r0 * massr(MDRmax);
+  const real C_N0r0 = PI_E * RHOL * N0r0;
+  c.cn0r0 = real(1.E6) / fsqrt(fsqrt(C_N0r0));
   {  // ESW0 = 1000*FPVS0(T0C) on the table just made
     FerTab tb{h.tab.data()};
-    c.esw0 = real(1000. * double(tb.fpvs0(real(T0C), c)));
+    c.esw0 = real(1000.) * tb.fpvs0(T0C, c);
   }
-  c.rfmax = real(libm::pow(1.1, double(Nrime)));
-  c.rfmx1 = real(PI * 900.);
-  const double RDIS = 0.5;
-  h.beta6 = ((1. + 3. * RDIS * RDIS) * (1. + 4. * RDIS * RDIS) * (1. + 5. * RDIS * RDIS) /
-             ((1. + RDIS * RDIS) * (1. + 2. * RDIS * RDIS)));
-  c.araut = real(1.03e19 / (NCW * fsqrt(NCW)));
-  c.qaut0 = real(PI * RHOL * NCW * libm::pow(20.E-6, 3.) / 6.);
-  c.arcw = real(1.E6 * libm::pow(0.75 / (PI * NCW * RHOL), C1));
-  double RH_NgC = PI * 500. * 1.E3;
-  c.rqhail = real(RH_NgC * libm::pow(1.E-3, 3.));
-  const double Bvhail = 0.82 * C1;
-  c.bvhail = real(Bvhail);
-  c.avhail = real(1353. * libm::pow(1. / RH_NgC, Bvhail));
-  c.rh_ngc = real(1.E6 * libm::pow(1. / RH_NgC, C1));
-  const double RH_NgT = PI * 300. * 5.E3;
-  c.rh_ngt = real(1.E6 * libm::pow(1. / RH_NgT, C1));
+  c.rfmax = fold_pow(real(1.1), real(Nrime));
+  c.rfmx1 = PI * real(900.);
+  const real RDIS = real(0.5);
+  h.beta6 = ((real(1.) + real(3.) * RDIS * RDIS) * (real(1.) + real(4.) * RDIS * RDIS) *
+             (real(1.) + real(5.) * RDIS * RDIS) / ((real(1.) + RDIS * RDIS) * (real(1.) + real(2.) * RDIS * RDIS)));
+  c.araut = real(1.03e19) / (NCW * fsqrt(NCW));
+  c.qaut0 = PI * RHOL * NCW * fold_pow(real(20.E-6), real(3.)) / real(6.);
+  c.arcw = real(1.E6) * fold_pow(real(0.75) / (PI * NCW * RHOL), C1);
+  real RH_NgC = PI * real(500.) * real(1.E3);
+  c.rqhail = RH_NgC * fold_pow(real(1.E-3), real(3.));
+  const real Bvhail = real(0.82) * C1;
+  c.bvhail = Bvhail;
+  c.avhail = real(1353.) * fold_pow(real(1.) / RH_NgC, Bvhail);
+  c.rh_ngc = real(1.E6) * fold_pow(real(1.) / RH_NgC, C1);
+  const real RH_NgT = PI * real(300.) * real(5.E3);
+  c.rh_ngt = real(1.E6) * fold_pow(real(1.) / RH_NgT, C1);
   return h;
 }
 
-// FER_HIRES's set-up at every call: MY_GROWTH_RATES(DT) and CIACW, CIACR, CRACW, BRAUT from the time step
-inline FerParams fer_step_params(const FerHost& h, double DT) {
+// FER_HIRES's set-up at every call: MY_GROWTH_RATES(DT) and CIACW, CIACR, CRACW, BRAUT from the time step (DT: the
+// domain's grid%dt in REAL)
+inline FerParams fer_step_params(const FerHost& h, double dt) {
   FerParams c = h.c;
-  static constexpr double MY_600[MY_T2] = {5.5e-8, 1.4E-7, 2.8E-7, 6.E-7, 3.3E-6, 2.E-6, 9.E-7, 8.8E-7, 8.2E-7,
-                                           9.4e-7, 1.2E-6, 1.85E-6, 5.5E-6, 1.5E-5, 1.7E-5, 1.5E-5, 1.E-5, 3.4E-6,
-                                           1.85E-6, 1.35E-6, 1.05E-6, 1.E-6, 9.5E-7, 9.0E-7, 9.5E-7, 9.5E-7, 9.E-7,
-                                           9.E-7, 9.E-7, 9.E-7, 9.E-7, 9.E-7, 9.E-7, 9.E-7, 9.E-7};
-  const double DT_ICE = libm::pow(DT / 600., 1.5);
-  for (int n = 0; n < MY_T2; ++n) c.my_growth[n] = real(DT_ICE * MY_600[n] * 1.E-3);
-  const double PI_E = h.pi_e;
-  c.ciacw = real(DT * 0.25 * PI_E * 0.5 * libm::pow(1.E5, C1));
-  c.ciacr = real(PI_E * DT);
-  c.cracw = real(DT * 0.25 * PI_E * 1.0);
-  c.braut = real(DT * 1.1E10 * h.beta6 / NCW);
+  static constexpr real MY_600[MY_T2] = {
+      real(5.5e-8),  real(1.4E-7),  real(2.8E-7), real(6.E-7),   real(3.3E-6), real(2.E-6),   real(9.E-7),
+      real(8.8E-7),  real(8.2E-7),  real(9.4e-7), real(1.2E-6),  real(1.85E-6), real(5.5E-6), real(1.5E-5),
+      real(1.7E-5),  real(1.5E-5),  real(1.E-5),  real(3.4E-6),  real(1.85E-6), real(1.35E-6), real(1.05E-6),
+      real(1.E-6),   real(9.5E-7),  real(9.0E-7), real(9.5E-7),  real(9.5E-7), real(9.E-7),   real(9.E-7),
+      real(9.E-7),   real(9.E-7),   real(9.E-7),  real(9.E-7),   real(9.E-7),  real(9.E-7),   real(9.E-7)};
+  const real DT = real(dt);
+  const real DT_ICE = libm::pow(DT / real(600.), real(1.5));  // a runtime pow in WRF (DT is an argument)
+  for (int n = 0; n < MY_T2; ++n) c.my_growth[n] = DT_ICE * MY_600[n] * real(1.E-3);
+  const real PI_E = h.pi_e;
+  c.ciacw = DT * real(0.25) * PI_E * real(0.5) * fold_pow(real(1.E5), C1);
+  c.ciacr = PI_E * DT;
+  c.cracw = DT * real(0.25) * PI_E * real(1.0);
+  c.braut = DT * real(1.1E10) * h.beta6 / NCW;
   return c;
 }
 

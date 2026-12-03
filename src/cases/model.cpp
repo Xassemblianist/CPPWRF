@@ -453,6 +453,7 @@ Model Model::build(const io::Config& cfg) {
     }
     dyn::PhysicsParams pp;
     pp.mp_physics = int(cfg.get_int("phys.mp_physics", 0));
+    pp.grid_id = int(cfg.get_int("real.grid_id", 1));  // the nest driver sets a nest's id (WRF grid%id)
     pp.mp_tend_lim = real(cfg.get_double("phys.mp_tend_lim", 10.0));
     pp.hail_opt = int(cfg.get_int("phys.hail_opt", 0));
     pp.ccn_conc = cfg.get_double("phys.ccn_conc", 1.0e8);
