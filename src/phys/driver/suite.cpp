@@ -438,9 +438,9 @@ PhysicsSuite::PhysicsSuite(const Grid& g, const SuiteOptions& o)
     throw std::runtime_error("PhysicsSuite: nz exceeds the New Tiedtke column limit");
   if (o.opt_thcnd != 1 && o.opt_thcnd != 2)
     throw std::runtime_error("PhysicsSuite: opt_thcnd must be 1 or 2");
-  // urban canopy with Noah (module_sf_noahdrv.F): the single-layer UCM (1), the multi-layer BEP (2) and BEP+BEM (3)
-  // with the YSU PBL; BEP with MYJ (myjurb) or BouLac, the UCM under Noah-MP (noahmp_urban) and the other
-  // land-surface models are not ported
+  // urban canopy with Noah (module_sf_noahdrv.F): the single-layer UCM (1), the multi-layer BEP (2) with the YSU or
+  // BouLac PBL and BEP+BEM (3) with the YSU PBL; BEP with MYJ (myjurb), BEP+BEM with BouLac (not proven), the UCM
+  // under Noah-MP (noahmp_urban) and the other land-surface models are not ported
   if (o.sf_urban_physics < 0 || o.sf_urban_physics > 3)
     throw std::runtime_error("PhysicsSuite: sf_urban_physics = " + std::to_string(o.sf_urban_physics) +
                              " is not supported (0, 1: the single-layer urban canopy model, 2: BEP, 3: BEP+BEM)");
@@ -450,10 +450,13 @@ PhysicsSuite::PhysicsSuite(const Grid& g, const SuiteOptions& o)
   if (o.sf_urban_physics != 0 && o.num_soil_layers != 4)
     throw std::runtime_error("PhysicsSuite: sf_urban_physics = " + std::to_string(o.sf_urban_physics) +
                              " needs num_soil_layers = 4 (the 4 roof, wall and road layers of URBPARM.TBL)");
-  if (o.sf_urban_physics >= 2 && o.bl_pbl_physics != 1)
-    throw std::runtime_error("PhysicsSuite: sf_urban_physics = " + std::to_string(o.sf_urban_physics) +
-                             " (BEP / BEP+BEM) is supported with the YSU PBL (bl_pbl_physics = 1) only (MYJ's myjurb "
-                             "and BouLac's BEP terms are not ported)");
+  if (o.sf_urban_physics == 2 && o.bl_pbl_physics != 1 && o.bl_pbl_physics != 8)
+    throw std::runtime_error("PhysicsSuite: sf_urban_physics = 2 (BEP) is supported with the YSU (bl_pbl_physics = 1) "
+                             "and BouLac (8) PBL only (MYJ's myjurb is not ported)");
+  if (o.sf_urban_physics == 3 && o.bl_pbl_physics != 1)
+    throw std::runtime_error("PhysicsSuite: sf_urban_physics = 3 (BEP+BEM) is supported with the YSU PBL "
+                             "(bl_pbl_physics = 1) only (MYJ's myjurb is not ported, BouLac with BEP+BEM is not "
+                             "proven)");
   if (o.sf_urban_physics >= 2 && o.use_wudapt_lcz != 0)
     throw std::runtime_error("PhysicsSuite: sf_urban_physics = " + std::to_string(o.sf_urban_physics) +
                              " (BEP / BEP+BEM) with use_wudapt_lcz = 1 is not supported");

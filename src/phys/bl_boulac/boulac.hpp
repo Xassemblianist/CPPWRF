@@ -2,8 +2,9 @@
 #pragma once
 // Bougeault-Lacarrere PBL scheme (bl_pbl_physics = 8): WRF v4.8.0 phys/module_bl_boulac.F (BOULAC -> pbl_height,
 // boulac1D -> dissip_bougeault, length_bougeault, cdtur_bougeault, tke_bougeault (shear, buoy), diff, invert) for one
-// column, without the BEP urban terms (flag_bep = .false.: BEP with BouLac is refused) and with idiff = 0
-// (module_pbl_driver.F sets it). Every statement follows the Fortran in order and parenthesisation (real*8: the literal
+// column, with the BEP urban terms (flag_bep: sf_urban_physics = 2 or 3, the grid% a_*_bep / b_*_bep, dlg_bep,
+// dl_u_bep, sf_bep, vl_bep and FRC_URB2D of this step's lsm) or without, and with idiff = 0 (module_pbl_driver.F sets
+// it). Every statement follows the Fortran in order and parenthesisation (real*8: the literal
 // constants are doubles; x**2. = x*x as gfortran folds it, (u**2.+v**2.)**.5 and (...)**(1./3.) are libm pow calls).
 // The variances t2_1D / w2_1D of BOULAC (the only loop gfortran vectorises with libmvec's pow) and tstar / tstar_w
 // feed only the igamma = 2 / 3 branches; BOULAC fixes igamma = 1, so they are not computed.
@@ -143,6 +144,12 @@ struct BoulacKernel {
   View3<real> rublten, rvblten, rthblten, rqvblten, rqcblten;
   real dt, cp, g;
   int nz;
+  // flag_bep: BEP's source terms; dlg_bep is BOULAC's INOUT (the blended ground distance written back)
+  bool bep = false;
+  View3<const real> a_u_bep, a_v_bep, a_t_bep, a_q_bep, a_e_bep, b_u_bep, b_v_bep, b_t_bep, b_q_bep, b_e_bep, dl_u_bep,
+      sf_bep, vl_bep;
+  View3<real> dlg_bep;
+  View2<const real> frc_urb;
 
   template <int K>
   CPPWRF_HD void column(int i, int j) const {
@@ -183,15 +190,30 @@ struct BoulacKernel {
     for (int iz = 2; iz <= kte; ++iz)
       rhoz1D[iz] = (rho1D[iz] * dz1D[iz - 1] + rho1D[iz - 1] * dz1D[iz]) / (dz1D[iz - 1] + dz1D[iz]);
     rhoz1D[kte + 1] = rho1D[kte];
-    for (int iz = 1; iz <= kte; ++iz) {  // .not. flag_bep
-      a_e1D[iz] = real(0.);
-      b_e1D[iz] = real(0.);
-      dlg1D[iz] = (z1D[iz] + z1D[iz + 1]) / real(2.);
-      dl_u1D[iz] = real(0.);
-      vl1D[iz] = real(1.);
-      sf1D[iz] = real(1.);
+    if (bep) {
+      const real frc = frc_urb(i, j);
+      for (int iz = 1; iz <= kte; ++iz) {
+        const int k = iz - 1;
+        a_e1D[iz] = a_e_bep(i, j, k);
+        b_e1D[iz] = b_e_bep(i, j, k);
+        dlg1D[iz] = (z1D[iz] + z1D[iz + 1]) / real(2.) * (real(1.) - frc) + dlg_bep(i, j, k) * frc;
+        dl_u1D[iz] = dl_u_bep(i, j, k);
+        if ((real(1.) - frc) < real(1.)) dl_u1D[iz] = dl_u1D[iz] / frc;
+        vl1D[iz] = vl_bep(i, j, k);
+        sf1D[iz] = sf_bep(i, j, k);
+      }
+      sf1D[kte + 1] = sf_bep(i, j, 0);
+    } else {
+      for (int iz = 1; iz <= kte; ++iz) {
+        a_e1D[iz] = real(0.);
+        b_e1D[iz] = real(0.);
+        dlg1D[iz] = (z1D[iz] + z1D[iz + 1]) / real(2.);
+        dl_u1D[iz] = real(0.);
+        vl1D[iz] = real(1.);
+        sf1D[iz] = real(1.);
+      }
+      sf1D[kte + 1] = real(1.);
     }
-    sf1D[kte + 1] = real(1.);
 
     // pbl_height
     const real pbl = pbl_height<K>(kte, dz1D, z1D, th1D, q1D);
@@ -271,22 +293,32 @@ struct BoulacKernel {
 
     for (int iz = 1; iz <= kte; ++iz) {
       const int k = iz - 1;
+      if (bep) dlg_bep(i, j, k) = dlg1D[iz];
       tke(i, j, k) = tke1D[iz];
       dlk(i, j, k) = dlk1D[iz];
       exch_h(i, j, k) = exch1D[iz];
       exch_m(i, j, k) = exch1D[iz];
     }
 
-    // idiff /= 1: the tendencies (flag_bep = .false.)
-    for (int iz = 1; iz <= kte; ++iz) {
-      a_t1D[iz] = real(0.); b_t1D[iz] = real(0.); a_u1D[iz] = real(0.); b_u1D[iz] = real(0.);
-      a_v1D[iz] = real(0.); b_v1D[iz] = real(0.); a_q1D[iz] = real(0.); b_q1D[iz] = real(0.);
+    // idiff /= 1: the tendencies (flag_bep: BEP's terms carry the surface fluxes)
+    if (bep) {
+      for (int iz = 1; iz <= kte; ++iz) {
+        const int k = iz - 1;
+        a_t1D[iz] = a_t_bep(i, j, k); b_t1D[iz] = b_t_bep(i, j, k); a_u1D[iz] = a_u_bep(i, j, k);
+        b_u1D[iz] = b_u_bep(i, j, k); a_v1D[iz] = a_v_bep(i, j, k); b_v1D[iz] = b_v_bep(i, j, k);
+        a_q1D[iz] = a_q_bep(i, j, k); b_q1D[iz] = b_q_bep(i, j, k);
+      }
+    } else {
+      for (int iz = 1; iz <= kte; ++iz) {
+        a_t1D[iz] = real(0.); b_t1D[iz] = real(0.); a_u1D[iz] = real(0.); b_u1D[iz] = real(0.);
+        a_v1D[iz] = real(0.); b_v1D[iz] = real(0.); a_q1D[iz] = real(0.); b_q1D[iz] = real(0.);
+      }
+      b_t1D[1] = hfx(i, j) / dz1D[1] / rho1D[1] / cp;
+      b_q1D[1] = qfx(i, j) / dz1D[1] / rho1D[1];
+      const real ws1 = libm::pow(u1D[1] * u1D[1] + v1D[1] * v1D[1], real(.5));
+      a_u1D[1] = (-ust(i, j) * ust(i, j) / dz1D[1] / ws1);
+      a_v1D[1] = (-ust(i, j) * ust(i, j) / dz1D[1] / ws1);
     }
-    b_t1D[1] = hfx(i, j) / dz1D[1] / rho1D[1] / cp;
-    b_q1D[1] = qfx(i, j) / dz1D[1] / rho1D[1];
-    const real ws1 = libm::pow(u1D[1] * u1D[1] + v1D[1] * v1D[1], real(.5));
-    a_u1D[1] = (-ust(i, j) * ust(i, j) / dz1D[1] / ws1);
-    a_v1D[1] = (-ust(i, j) * ust(i, j) / dz1D[1] / ws1);
     for (int iz = 2; iz <= kte; ++iz)
       if (z1D[iz] <= real(1.0) * pbl && wts > real(0.))
         b_t1D[iz] = b_t1D[iz] - (exch1D[iz + 1] * gamma1D[iz + 1] - exch1D[iz] * gamma1D[iz]) / dz1D[iz];

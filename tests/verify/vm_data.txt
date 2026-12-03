@@ -230,4 +230,7 @@ mgpu3_bench_data.tar
 # BEP (sf_urban_physics = 2) with Noah and YSU against WRF real*8 and real*4 (BP4: run_BP4_r8, run_BP4_r4 with
 # base_BP4 / base_BP4R4, wrfref tag bep-20261202T2251Z; feat/BEP)
 bep_data.tar
+# BEP+BEM (sf_urban_physics = 3) with Noah and YSU against WRF real*8 and real*4 (BM4: run_BM4_r8, run_BM4_r4 with
+# base_BM4 / base_BM4R4, wrfref tag bep-20261202T2251Z; feat/BEM)
+bem_data.tar
 # not here: the slow cases' data (gcp_run.sh --slow --data ...,long_data.tar,long72_data.tar,long72n3_data.tar)

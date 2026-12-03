@@ -3304,9 +3304,10 @@ class WrfTranslator:
 
         # urban canopy: the single-layer UCM (sf_urban_physics = 1, module_sf_urban.F) with the Noah LSM on one domain
         # with URBPARM.TBL (use_wudapt_lcz = 0) or URBPARM_LCZ.TBL (1), on two-way nests with URBPARM.TBL only; the
-        # multi-layer BEP (2, module_sf_bep.F) and BEP+BEM (3, module_sf_bep_bem.F, without green roofs and roof
-        # photovoltaic panels) with Noah and the YSU PBL on one domain with URBPARM.TBL; BEP with MYJ (myjurb) or
-        # BouLac, slucm_distributed_drag and restarts with an urban model are not ported (src/phys/sf_urban)
+        # multi-layer BEP (2, module_sf_bep.F) with Noah and the YSU or BouLac PBL and BEP+BEM (3, module_sf_bep_bem.F,
+        # without green roofs and roof photovoltaic panels) with Noah and YSU, on one domain with URBPARM.TBL; BEP with
+        # MYJ (myjurb), BEP+BEM with BouLac, slucm_distributed_drag and restarts with an urban model are not ported
+        # (src/phys/sf_urban)
         sf_urban = self.get_opt("physics", "sf_urban_physics", 0)
         if sf_urban not in (0, 1, 2, 3):
             self.error(f"WRF sf_urban_physics = {sf_urban} (unknown urban canopy) is not supported by CPPWRF; CPPWRF "
@@ -3320,10 +3321,15 @@ class WrfTranslator:
                 self.error(f"WRF sf_urban_physics = {sf_urban} ({nm}) with sf_surface_physics = {sfs} is not supported "
                            f"by CPPWRF; {nm} is ported with the Noah LSM (sf_surface_physics = 2) only.")
                 ok = False
-            if pbl != 1:
-                self.error(f"WRF sf_urban_physics = {sf_urban} ({nm}) with bl_pbl_physics = {pbl} is not supported by "
-                           f"CPPWRF; {nm} is ported with the YSU PBL (bl_pbl_physics = 1) only (MYJ's myjurb and "
-                           "BouLac's BEP terms are not ported).")
+            if sf_urban == 2 and pbl not in (1, 8):
+                self.error(f"WRF sf_urban_physics = 2 (BEP) with bl_pbl_physics = {pbl} is not supported by CPPWRF; "
+                           "BEP is ported with the YSU (bl_pbl_physics = 1) and BouLac (8) PBL only (MYJ's myjurb is "
+                           "not ported).")
+                ok = False
+            if sf_urban == 3 and pbl != 1:
+                self.error(f"WRF sf_urban_physics = 3 (BEP+BEM) with bl_pbl_physics = {pbl} is not supported by "
+                           "CPPWRF; BEP+BEM is ported with the YSU PBL (bl_pbl_physics = 1) only (MYJ's myjurb is not "
+                           "ported, BouLac with BEP+BEM is not proven).")
                 ok = False
             if max(1, self._max_dom) > 1:
                 self.error(f"WRF sf_urban_physics = {sf_urban} ({nm}) with nests is not supported by CPPWRF.")

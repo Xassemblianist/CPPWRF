@@ -70,3 +70,38 @@ for _k, _kind, _w in (("r8_fp64_cpu", "cpu_dp", "r8"), ("r8_fp64_cuda", "cuda_dp
 CASES += _BP
 DATA.update({c[0]: 'bep_data.tar' for c in _BP})
 STATUS += [('BP4', 'P4 with the multi-layer urban canopy model BEP (sf_urban_physics 2, URBPARM.TBL)', '1 h')]
+
+# BM4: P4 with the multi-layer urban canopy model and the building energy model BEP+BEM (sf_urban_physics = 3 with
+# Noah and YSU, module_sf_bep_bem.F, module_sf_bem.F) against WRF v4.8.0 real*8 and real*4 (wrfref tag
+# bep-20261202T2251Z: run_U4_r8's / run_U4_r4's inputs with the wrfinput attribute SF_URBAN_PHYSICS = 3, base_BM4 /
+# base_BM4R4; data bem_data.tar): 3 steps (history every step) and 1 h, FP64 (cpu_dp and its cuda_dp twin) and FP32
+# (cpu_sp, each also a cuda_sp_id case).
+_BM = []
+for _k, _kind, _w in (("r8_fp64_cpu", "cpu_dp", "r8"), ("r8_fp64_cuda", "cuda_dp", "r8"), ("fp32_cpu", "cpu_sp", "r4")):
+    _run = f"{WR}/run_BM4_{_w}"
+    _BM += [
+        (f"real_bm4_{_k}", _kind, "configs/real_bm4_r8.ini", ["real.dir=" + f"{_run}/steps"],
+         f"{_run}/steps/wrfout_d01_{_D}", 180, _T),
+        (f"real_bm4_{_k}_1h", _kind, "configs/real_bm4_r8.ini", ["real.dir=" + _run] + _1H, f"{_run}/wrfout_d01_{_D}",
+         3600, _T),
+    ]
+CASES += _BM
+DATA.update({c[0]: 'bem_data.tar' for c in _BM})
+STATUS += [('BM4', 'P4 with BEP+BEM (sf_urban_physics 3, URBPARM.TBL)', '1 h')]
+
+# BPL4: BP4 with the BouLac PBL (bl_pbl_physics = 8: BOULAC's flag_bep terms) against WRF v4.8.0 real*8 (wrfref tag
+# bep-20261202T2251Z: base_BP4 with physics.bl_pbl_physics = 8; data bem_data.tar): 3 steps and 1 h, cpu_dp and its
+# cuda_dp twin
+_TB = dict(_T, PBLH=0.0, UST=0.0, TKE_PBL=0.0, EL_PBL=0.0)
+_BPL = []
+for _k, _kind in (("r8_fp64_cpu", "cpu_dp"), ("r8_fp64_cuda", "cuda_dp")):
+    _run = f"{WR}/run_BPL4_r8"
+    _BPL += [
+        (f"real_bpl4_{_k}", _kind, "configs/real_bpl4_r8.ini", ["real.dir=" + f"{_run}/steps"],
+         f"{_run}/steps/wrfout_d01_{_D}", 180, _TB),
+        (f"real_bpl4_{_k}_1h", _kind, "configs/real_bpl4_r8.ini", ["real.dir=" + _run] + _1H,
+         f"{_run}/wrfout_d01_{_D}", 3600, _TB),
+    ]
+CASES += _BPL
+DATA.update({c[0]: 'bem_data.tar' for c in _BPL})
+STATUS += [('BPL4', 'BP4 with the BouLac PBL (bl_pbl_physics 8)', '1 h')]

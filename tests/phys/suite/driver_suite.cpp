@@ -193,9 +193,10 @@ int main(int argc, char** argv) {
     auto& b = *su.bep_;
     furb2 = {{"TSK_RURAL", &b.tsk_rural}, {"FRC_URB2D", &u.frc_urb2d}, {"TS_URB2D", &u.ts_urb2d},
              {"SH_URB2D", &u.sh_urb2d}, {"LH_URB2D", &u.lh_urb2d}, {"G_URB2D", &u.g_urb2d}, {"RN_URB2D", &u.rn_urb2d}};
-    furb3 = {{"TRB_URB4D", {&b.trb_urb4d, 360}}, {"TW1_URB4D", {&b.tw1_urb4d, 360}},
-             {"TW2_URB4D", {&b.tw2_urb4d, 360}}, {"TGB_URB4D", {&b.tgb_urb4d, 20}},
-             {"SFW1_URB3D", {&b.sfw1_urb3d, 36}}, {"SFW2_URB3D", {&b.sfw2_urb3d, 36}},
+    const int nzwd = b.bem ? 5400 : 360, nzd = b.bem ? 540 : 36;
+    furb3 = {{"TRB_URB4D", {&b.trb_urb4d, 360}}, {"TW1_URB4D", {&b.tw1_urb4d, nzwd}},
+             {"TW2_URB4D", {&b.tw2_urb4d, nzwd}}, {"TGB_URB4D", {&b.tgb_urb4d, 20}},
+             {"SFW1_URB3D", {&b.sfw1_urb3d, nzd}}, {"SFW2_URB3D", {&b.sfw2_urb3d, nzd}},
              {"SFR_URB3D", {&b.sfr_urb3d, 36}}, {"SFG_URB3D", {&b.sfg_urb3d, 2}}, {"A_U_BEP", {&b.a_u_bep, nz}},
              {"A_V_BEP", {&b.a_v_bep, nz}}, {"A_T_BEP", {&b.a_t_bep, nz}}, {"A_Q_BEP", {&b.a_q_bep, nz}},
              {"A_E_BEP", {&b.a_e_bep, nz}}, {"B_U_BEP", {&b.b_u_bep, nz}}, {"B_V_BEP", {&b.b_v_bep, nz}},
@@ -203,6 +204,17 @@ int main(int argc, char** argv) {
              {"DLG_BEP", {&b.dlg_bep, nz}}, {"DL_U_BEP", {&b.dl_u_bep, nz}}, {"VL_BEP", {&b.vl_bep, nz}},
              {"SF_BEP", {&b.sf_bep, nz + 1}}};
     futype = &u.utype_urb2d;
+    if (b.bem) {  // SUITE_URBAN=3: BEP+BEM's state and diagnostics
+      furb3.insert({{"TLEV_URB3D", {&b.tlev_urb3d, 270}}, {"QLEV_URB3D", {&b.qlev_urb3d, 270}},
+                    {"TW1LEV_URB3D", {&b.tw1lev_urb3d, 540}}, {"TW2LEV_URB3D", {&b.tw2lev_urb3d, 540}},
+                    {"TGLEV_URB3D", {&b.tglev_urb3d, 300}}, {"TFLEV_URB3D", {&b.tflev_urb3d, 5100}},
+                    {"SFWIN1_URB3D", {&b.sfwin1_urb3d, 540}}, {"SFWIN2_URB3D", {&b.sfwin2_urb3d, 540}},
+                    {"T_PV_URB3D", {&b.t_pv_urb3d, 36}}, {"LFR_URB3D", {&b.lfr_urb3d, 36}},
+                    {"DGR_URB3D", {&b.dgr_urb3d, 36}}, {"LFG_URB3D", {&b.lfg_urb3d, 2}},
+                    {"DG_URB3D", {&b.dg_urb3d, 2}}});
+      furb2.insert({{"SF_AC_URB3D", &b.sf_ac_urb3d}, {"LF_AC_URB3D", &b.lf_ac_urb3d}, {"CM_AC_URB3D", &b.cm_ac_urb3d},
+                    {"SFVENT_URB3D", &b.sfvent_urb3d}, {"LFVENT_URB3D", &b.lfvent_urb3d}});
+    }
   }
 
   Writer w(out);

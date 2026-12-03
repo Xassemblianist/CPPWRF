@@ -25,7 +25,7 @@ echo "== 1. inputs"
 python3 -I "$SCRIPT_DIR/generate_inputs.py" suite_input.bin
 cp "$SCRIPT_DIR/namelist.input" .
 for t in LANDUSE.TBL VEGPARM.TBL SOILPARM.TBL GENPARM.TBL; do cp -L "$W/run/$t" .; done
-# SUITE_URBAN=2: the same tile with BEP (sf_urban_physics = 2) on its urban category (13) points
+# SUITE_URBAN=2 / 3: the same tile with BEP / BEP+BEM (sf_urban_physics = 2 / 3) on its urban category (13) points
 if [ -n "${SUITE_URBAN:-}" ]; then
   sed -i "s/^ sf_urban_physics .*/ sf_urban_physics                    = ${SUITE_URBAN},/" namelist.input
   cp -L "$W/run/URBPARM.TBL" .

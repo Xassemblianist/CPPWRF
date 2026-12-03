@@ -362,7 +362,7 @@ void PhysicsSuite::pbl_driver(dyn::State& s, const dyn::BaseState& b) {
                             flag_qi || o_.bl_pbl_physics == 2});
   if (o_.bl_pbl_physics == 1) {
     using namespace wrfc;
-    ysu::YsuBep ysu_bep{};  // flag_bep (sf_urban_physics = 2): BEP's source terms of this step's lsm
+    ysu::YsuBep ysu_bep{};  // flag_bep (sf_urban_physics = 2, 3): BEP's source terms of this step's lsm
     if (bep_) {
       const BepFields& bf = *bep_;
       ysu_bep = {bf.a_u_bep.cview(), bf.a_v_bep.cview(), bf.a_t_bep.cview(), bf.a_q_bep.cview(), bf.b_u_bep.cview(),
@@ -503,7 +503,8 @@ void PhysicsSuite::pbl_driver(dyn::State& s, const dyn::BaseState& b) {
   } else if (o_.bl_pbl_physics == 8) {
     // BOULACSCHEME (module_pbl_driver.F:1949-1970): DT=dt (the model step, also with bldt > 0), U_PHY=u_phytmp,
     // V_PHY=v_phytmp, TH_PHY=th_phy, RHO=rho, QV_CURR / QC_CURR (moist(P_QC): zero without qc), USTAR=ust,
-    // TKE=tke_pbl, DLK=el_pbl, WU..WQ=wu_tur..wq_tur, flag_bep = .false. (no BEP urban), idiff = 0
+    // TKE=tke_pbl, DLK=el_pbl, WU..WQ=wu_tur..wq_tur, idiff = 0; flag_bep (sf_urban_physics = 2, 3): BEP's source
+    // terms of this step's lsm (grid% a_*_bep, b_*_bep, dlg_bep (INOUT), dl_u_bep, sf_bep, vl_bep, FRC_URB2D)
     using namespace wrfc;
     boulac::BoulacKernel kb{};
     kb.u_phy = u_phytmp.cview(); kb.v_phy = v_phytmp.cview(); kb.th_phy = prep.th_phy.cview();
@@ -515,6 +516,15 @@ void PhysicsSuite::pbl_driver(dyn::State& s, const dyn::BaseState& b) {
     kb.rublten = pt.rublten.view(); kb.rvblten = pt.rvblten.view(); kb.rthblten = pt.rthblten.view();
     kb.rqvblten = pt.rqvblten.view(); kb.rqcblten = pt.rqcblten.view();
     kb.dt = dt; kb.cp = cp; kb.g = g; kb.nz = g_.nz;
+    if (bep_) {
+      BepFields& bf = *bep_;
+      kb.bep = true;
+      kb.a_u_bep = bf.a_u_bep.cview(); kb.a_v_bep = bf.a_v_bep.cview(); kb.a_t_bep = bf.a_t_bep.cview();
+      kb.a_q_bep = bf.a_q_bep.cview(); kb.a_e_bep = bf.a_e_bep.cview(); kb.b_u_bep = bf.b_u_bep.cview();
+      kb.b_v_bep = bf.b_v_bep.cview(); kb.b_t_bep = bf.b_t_bep.cview(); kb.b_q_bep = bf.b_q_bep.cview();
+      kb.b_e_bep = bf.b_e_bep.cview(); kb.dl_u_bep = bf.dl_u_bep.cview(); kb.sf_bep = bf.sf_bep.cview();
+      kb.vl_bep = bf.vl_bep.cview(); kb.dlg_bep = bf.dlg_bep.view(); kb.frc_urb = urb_->frc_urb2d.cview();
+    }
     if (g_.nz <= 48)
       column_for(cols, boulac::BoulacRunner<48>{kb});
     else
