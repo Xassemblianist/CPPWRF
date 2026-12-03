@@ -10,7 +10,7 @@ tools/gcp/suite_status.sh on the merged logs.
 HOME holds `ci` (a clone of Xassemblianist/cppwrf-data at the requested commit) and `src` (the CPPWRF commit under
 test). The run's settings come from the environment (the pipeline parameters of .circleci/config.yml):
   REF BUNDLE CASES CASES_ASSET SHARDS KINDS SUITE_JOBS TARGET_MIN MAX_GIB MBPS FILES_JOBS DIFF_JOBS DATA SLOW DATA_TAG
-  CCACHE TAG
+  CCACHE TAG (and SPEED, default 1: the recorded case times are divided by it; gitlab_gen.py uses this too)
 Writes HOME/continue.json (the continuation configuration; JSON is YAML) and HOME/plan/ (the filtered plan) and, unless
 --dry-run, posts the configuration to the continue-a-pipeline endpoint with CIRCLE_CONTINUATION_KEY.
 
@@ -69,9 +69,17 @@ def fetch(url, binary=False):
     return None
 
 
-def main():
-    home = sys.argv[1]
-    dry = "--dry-run" in sys.argv
+def plan_tar_b64(plan_dir):
+    """the plan directory as a base64 tar.gz (written into the gate job's script)"""
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as t:
+        t.add(plan_dir, arcname="plan")
+    return base64.b64encode(buf.getvalue()).decode()
+
+
+def plan_jobs(home, prog="circleci_gen", target_default="35", max_gib_default="60", warn_min=55,
+              limit="CircleCI's Free plan stops a job after 1 hour", info_name="circleci.txt"):
+    """plan.py with the run's settings (the environment), filtered by KINDS / SHARDS; shared with gitlab_gen.py"""
     ci, src = os.path.join(home, "ci"), os.path.join(home, "src")
     plan_py = os.path.join(ci, "ci", "plan.py")
     sha = subprocess.check_output(["git", "-C", src, "rev-parse", "HEAD"], text=True).strip()
@@ -82,12 +90,12 @@ def main():
     kinds = {k for k in env("KINDS", "suite,checks").replace(" ", "").split(",") if k} | {"checks"}
     bad = kinds - set(KINDS_ALL)
     if bad:
-        sys.exit(f"circleci_gen: unknown kinds {sorted(bad)} (known: {', '.join(KINDS_ALL)})")
+        sys.exit(f"{prog}: unknown kinds {sorted(bad)} (known: {', '.join(KINDS_ALL)})")
     cases = env("CASES")
     if env("CASES_ASSET"):  # a case list longer than a pipeline parameter (512 characters): a jobs release asset
         t = fetch(f"https://github.com/{DATA_REPO}/releases/download/jobs/{env('CASES_ASSET')}")
         if t is None:
-            sys.exit(f"circleci_gen: no jobs asset {env('CASES_ASSET')}")
+            sys.exit(f"{prog}: no jobs asset {env('CASES_ASSET')}")
         cases = ",".join(x for x in t.replace(",", "\n").split() if x)
 
     # the plan step of suite.yml (its arguments, its data release metadata)
@@ -96,7 +104,16 @@ def main():
     open(tars_txt, "w").write(fetch(f"{base}/TARS.txt") or "")
     idx = fetch(f"{base}/INDEX.tsv.gz", binary=True)
     open(index_tsv, "wb").write(gzip.decompress(idx) if idx else b"")
-    args = ["--tars", tars_txt, "--times", os.path.join(ci, "ci", "times.txt")]
+    times_txt = os.path.join(ci, "ci", "times.txt")
+    speed = float(env("SPEED", "1") or 1)
+    if speed != 1 and os.path.exists(times_txt):  # runners faster than GitHub's 4 vCPU: the recorded times / SPEED
+        scaled = os.path.join(home, "meta", "times.txt")
+        with open(scaled, "w") as f:
+            for line in open(times_txt):
+                x = line.split()
+                f.write(f"{x[0]} {float(x[1]) / speed:.1f}\n" if len(x) == 2 else line)
+        times_txt = scaled
+    args = ["--tars", tars_txt, "--times", times_txt]
     if os.path.getsize(index_tsv):
         args += ["--index", index_tsv]
     layout = fetch(f"{base}/LAYOUT") or ""
@@ -117,19 +134,19 @@ def main():
         args += ["--data", env("DATA")]
     if env("SLOW") == "true":
         args += ["--slow"]
-    args += ["--max-gib", str(int(env("MAX_GIB", "60"))), "--mbps", str(int(env("MBPS", "60")))]
+    args += ["--max-gib", str(int(env("MAX_GIB", max_gib_default))), "--mbps", str(int(env("MBPS", "60")))]
     plan_dir = os.path.join(home, "plan")
 
     def plan(n):
         r = subprocess.run([sys.executable, plan_py, src, plan_dir, "--suite-jobs", str(n)] + args,
                            capture_output=True, text=True)
         if r.returncode:
-            sys.exit(f"circleci_gen: plan.py failed\n{r.stdout}{r.stderr}")
+            sys.exit(f"{prog}: plan.py failed\n{r.stdout}{r.stderr}")
         m = json.load(open(os.path.join(plan_dir, "matrix.json")))["include"]
         worst = max([j.get("est", 0) for j in m if j["kind"] == "suite"] or [0]) / 60
         return worst, r.stderr
 
-    target = float(env("TARGET_MIN", "35"))
+    target = float(env("TARGET_MIN", target_default))
     if int(env("SUITE_JOBS", "0")) > 0:
         n = int(env("SUITE_JOBS"))
     else:  # the fewest suite jobs whose longest estimate fits TARGET_MIN; else the N with the shortest longest job
@@ -147,8 +164,8 @@ def main():
     worst, log = plan(n)
     print(f"suite jobs {n}: longest estimate {worst:.1f} min (target {target:g})")
     print(log, end="")
-    if worst > 55:
-        print(f"WARNING: a suite job's estimate is {worst:.1f} min; CircleCI's Free plan stops a job after 1 hour")
+    if worst > warn_min:
+        print(f"WARNING: a suite job's estimate is {worst:.1f} min; {limit}")
 
     # keep KINDS and SHARDS; the expected cases are those of the suite jobs kept
     m = json.load(open(os.path.join(plan_dir, "matrix.json")))["include"]
@@ -156,13 +173,13 @@ def main():
     keep = [j for j in m if j["kind"] in kinds and
             (j["kind"] == "checks" or not pats or any(fnmatch.fnmatchcase(j["name"], p) for p in pats))]
     if not [j for j in keep if j["kind"] != "checks"]:
-        sys.exit("circleci_gen: no job left after KINDS / SHARDS")
+        sys.exit(f"{prog}: no job left after KINDS / SHARDS")
     expected = [c for j in keep if j["kind"] == "suite" for c in j["cases"].split(",") if c]
     whole = len(keep) == len(m)  # every job of the plan: suite_status.sh judges it as ci_submit.sh does
     json.dump({"include": keep}, open(os.path.join(plan_dir, "matrix.json"), "w"))
     open(os.path.join(plan_dir, "expected.txt"), "w").write("".join(c + "\n" for c in expected))
     open(os.path.join(plan_dir, "commit.txt"), "w").write(subject + "\n")
-    open(os.path.join(plan_dir, "circleci.txt"), "w").write(
+    open(os.path.join(plan_dir, info_name), "w").write(
         f"commit {sha}\ncppwrf-data {ci_sha}\ndata {tag}\nkinds {','.join(sorted(kinds))}\nshards {env('SHARDS')}\n"
         f"suite jobs {n} (planned), jobs {len(keep)} of {len(m)}\nplan.py {' '.join(args[4:])}\n")
     if whole and not cases and "diff" in kinds:
@@ -170,14 +187,21 @@ def main():
     else:
         st_cases = ",".join(expected)
         st_files = "1" if {"files", "idealfiles"} <= {j["kind"] for j in keep} else "0"
-    buf = io.BytesIO()
-    with tarfile.open(fileobj=buf, mode="w:gz") as t:
-        t.add(plan_dir, arcname="plan")
-    plan_b64 = base64.b64encode(buf.getvalue()).decode()
+    plan_b64 = plan_tar_b64(plan_dir)
     for j in keep:
         print(f"  {j['name']:12s} {j['kind']:10s} {j.get('est', 0) / 60:5.1f} min  "
               f"{len(j['cases'].split(',')) if j['cases'] else 0:3d} cases  {j['tars']}")
 
+    return dict(sha=sha, ci_sha=ci_sha, tag=tag, kinds=kinds, keep=keep, plan_b64=plan_b64, st_cases=st_cases,
+                st_files=st_files, n=n)
+
+
+def main():
+    home = sys.argv[1]
+    dry = "--dry-run" in sys.argv
+    p = plan_jobs(home)
+    sha, ci_sha, tag, keep = p["sha"], p["ci_sha"], p["tag"], p["keep"]
+    plan_b64, st_cases, st_files = p["plan_b64"], p["st_cases"], p["st_files"]
     cfg = config(sha, ci_sha, env("BUNDLE"), tag, keep, plan_b64, st_cases, st_files, env("CCACHE", "true") == "true")
     out = os.path.join(home, "continue.json")
     json.dump(cfg, open(out, "w"), indent=1)

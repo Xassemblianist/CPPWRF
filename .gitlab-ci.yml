@@ -1,0 +1,100 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# The CPPWRF CPU suite on GitLab.com hosted runners (a route next to the GitHub Actions workflow suite.yml of
+# github.com/Xassemblianist/cppwrf-data): the same Debian 13 image (pinned by digest), the same plan.py, ci/job.sh and
+# gate.py of that repository, the same tools/gcp/suite_status.sh verdict.
+#
+# A pipeline is created only when it is started with a pipeline trigger token, the pipelines API or "Run pipeline" in
+# the web interface (tools/ci/gitlab_submit.sh); pushes, pull mirror updates, tags and merge requests create none.
+# The plan job (tools/ci/gitlab_gen.py) plans the run and writes a child pipeline: build (CPU FP64 and FP32 binaries)
+# -> one job per matrix entry (suite shards, checks, optionally files / idealfiles / diff) -> gate.
+spec:
+  inputs:
+    ref: {default: "", regex: '^([0-9a-f]{7,40})?$', description: "CPPWRF commit (sha) to test"}
+    bundle: {default: "", description: "asset of cppwrf-data's jobs release holding an unpushed commit (git bundle)"}
+    cases: {default: "", description: "suite cases, comma-separated (long lists: cases_asset)"}
+    cases_asset: {default: "", description: "asset of cppwrf-data's jobs release with the case list"}
+    shards: {default: "", description: "matrix jobs to keep (names or patterns, e.g. suite-0*,files-*); empty: all"}
+    kinds: {default: "suite,checks", description: "job kinds: suite, checks, files, idealfiles, diff"}
+    suite_jobs: {type: number, default: 0, description: "number of suite jobs (0: the fewest whose estimates fit target_min)"}
+    target_min: {type: number, default: 120, description: "longest estimated suite job, minutes (hosted runners: 180 per job)"}
+    max_gib: {type: number, default: 100, description: "data per suite job, GiB (xlarge / 2xlarge disk: 200 GB; peaks add parts)"}
+    mbps: {type: number, default: 60, description: "data download rate assumed by the plan, MB/s"}
+    speed: {default: "1", regex: '^[0-9]+(\.[0-9]+)?$', description: "the recorded case times (GitHub, 4 vCPU) are divided by this"}
+    files_jobs: {type: number, default: 2, description: "number of output files test jobs (kinds files)"}
+    diff_jobs: {type: number, default: 1, description: "number of differential test jobs (kinds diff)"}
+    data: {default: "", description: "data tars instead of the cases' own"}
+    slow: {type: boolean, default: false, description: "also the slow cases"}
+    data_tag: {default: "data-v1", description: "release of Xassemblianist/cppwrf-data with the tars"}
+    ci_ref: {default: "main", description: "cppwrf-data commit or branch whose CI scripts run"}
+    ccache: {type: boolean, default: true, description: "keep a weekly ccache of the build (GitLab cache)"}
+    runner: {default: "saas-linux-2xlarge-amd64", description: "hosted runner of the build and work jobs",
+             options: ["saas-linux-small-amd64", "saas-linux-medium-amd64", "saas-linux-large-amd64",
+                       "saas-linux-xlarge-amd64", "saas-linux-2xlarge-amd64"]}
+    tag: {default: "", description: "a name for the run"}
+---
+workflow:
+  name: "cppwrf suite $[[ inputs.tag ]] $[[ inputs.ref ]]"
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "trigger" || $CI_PIPELINE_SOURCE == "api" || $CI_PIPELINE_SOURCE == "web"'
+    - when: never
+
+stages: [plan, suite]
+
+plan:
+  stage: plan
+  image: python:3.13
+  tags: [saas-linux-small-amd64]
+  timeout: 30m
+  variables:
+    GIT_DEPTH: "1"
+    REF: "$[[ inputs.ref ]]"
+    BUNDLE: "$[[ inputs.bundle ]]"
+    CASES: "$[[ inputs.cases ]]"
+    CASES_ASSET: "$[[ inputs.cases_asset ]]"
+    SHARDS: "$[[ inputs.shards ]]"
+    KINDS: "$[[ inputs.kinds ]]"
+    SUITE_JOBS: "$[[ inputs.suite_jobs ]]"
+    TARGET_MIN: "$[[ inputs.target_min ]]"
+    MAX_GIB: "$[[ inputs.max_gib ]]"
+    MBPS: "$[[ inputs.mbps ]]"
+    SPEED: "$[[ inputs.speed ]]"
+    FILES_JOBS: "$[[ inputs.files_jobs ]]"
+    DIFF_JOBS: "$[[ inputs.diff_jobs ]]"
+    DATA: "$[[ inputs.data ]]"
+    SLOW: "$[[ inputs.slow ]]"
+    DATA_TAG: "$[[ inputs.data_tag ]]"
+    CI_REF: "$[[ inputs.ci_ref ]]"
+    CCACHE: "$[[ inputs.ccache ]]"
+    RUNNER: "$[[ inputs.runner ]]"
+    TAG: "$[[ inputs.tag ]]"
+  script:
+    - |
+      set -euo pipefail
+      [ -n "$REF" ] || { echo "plan: no ref (the CPPWRF commit to test)"; exit 1; }
+      H=$CI_PROJECT_DIR/h; mkdir -p "$H" && cd "$H"
+      git clone -q https://github.com/Xassemblianist/cppwrf-data ci && git -C ci checkout -q --detach "$CI_REF"
+      git clone -q https://github.com/Xassemblianist/CPPWRF src
+      if [ -n "$BUNDLE" ]; then
+        curl -fsSL --retry 5 -o job.bundle "https://github.com/Xassemblianist/cppwrf-data/releases/download/jobs/$BUNDLE"
+        git -C src bundle verify ../job.bundle
+        git -C src fetch -q ../job.bundle "refs/heads/ci:refs/heads/ci-under-test"
+      fi
+      git -C src checkout -q --detach "$REF"
+      git -C src log -1 --format='commit %H %s'
+      git -C ci log -1 --format='cppwrf-data %H %s'
+      python3 "$CI_PROJECT_DIR/tools/ci/gitlab_gen.py" "$H"
+  artifacts:
+    when: always
+    expire_in: 30 days
+    paths: [h/child.yml, h/plan/]
+
+suite:
+  stage: suite
+  needs: [plan]
+  inherit:
+    variables: false
+  trigger:
+    include:
+      - artifact: h/child.yml
+        job: plan
+    strategy: mirror
