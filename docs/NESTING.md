@@ -100,10 +100,15 @@ from run_nested in the same place) ports, in WRF's order:
    the whole domain, `t_1 = t_2` and `mu_1 = mu_2` where imask = 1, `ph_1 = ph_2`, then `al`, `p` (from the `_1`
    levels), `alt`, `p_hyd`, `p_hyd_w`, the terrain slopes (TOPOSLPX, TOPOSLPY, LAP_HGT, SLOPE, SLP_AZI), and
    `phy_init` on the new points (set_tiles with imask_nostag; moved: IVGTYP, landuse_init, the effective radii,
-   bl_init's accumulations, Noah's LSMINIT, kf_eta_init; THC), ported with the column physics suite for
-   mp_physics 0 / 6, cu_physics 0 / 1, bl_pbl_physics 0 / 1, sf_sfclay_physics 0 / 1, sf_surface_physics 0 / 2,
-   ra 0 / 4, without urban, the lake model, fractional_seaice, sst_update, tmn_update, usemonalb, gwd_opt, the terrain options and
-   grid_fdda (fg_init's fddagdinit); other physics, or none, is an error before the first step (translator and model);
+   Eta's U10E / V10E = U10 / V10, bl_init's accumulations, myjsfcinit (LOWLYR, UST), Noah's LSMINIT, myjpblinit
+   (TKE_PBL, the PBL tendencies, EXCH_H), kf_eta_init, tiedtkeinit / ntiedtkeinit (the cumulus tendencies; New
+   Tiedtke's RTHFTEN / RQVFTEN); Thompson's mp_init does nothing on a move; THC), ported with the column physics
+   suite for mp_physics 0 / 6 / 8, cu_physics 0 / 1 / 6 / 16, bl_pbl_physics 0 / 1 / 2, sf_sfclay_physics 0 / 1 / 2,
+   sf_surface_physics 0 / 2, ra 0 / 4, without urban, the lake model, fractional_seaice, sst_update, tmn_update,
+   usemonalb, gwd_opt on the moving nest (domain 1's GWDO is fine), the terrain options and grid_fdda (fg_init's
+   fddagdinit); other physics, or none, is an error before the first step (translator and model); Thompson,
+   Tiedtke, New Tiedtke and MYJ / Eta on a moving nest are FP64 only (no real*4 reference: the FP32 build refuses
+   them);
    `ctopo = ctopo2 = 1` (topo_wind = 0) over the whole nest; `set_physical_bc2d / 3d` (the nest's edge points copied
    into the halo) of u, v, w, ph, t (both levels), mu_1, mu_2, the base state, php, al, alt, tke, moist, scalar and
    the map factors, sina, cosa, e, f. Then
@@ -127,7 +132,11 @@ COMPUTE_VORTEX_CENTER_ALARM as alarm 55).
 Verification: the suite cases MV1 (N3 with four moves of d02 at 1, 2, 20 and 40 min; 3 parent steps with history
 every step and 1 h) and MV2 (two moves cancelled by the corral) against WRF 4.8.0 dmpar with one MPI rank built with
 preset moves (tests/verify/refs/movenest_refs.txt, tests/verify/cases/62_nest_move.py): both domains identical at
-tolerance 0 on the CPU and in CUDA FP64, and MV1 in CPU FP32 against WRF real*4's run.
+tolerance 0 on the CPU and in CUDA FP64, and MV1 in CPU FP32 against WRF real*4's run. MNC (MV1's moves with WRF's CONUS suite:
+Thompson, Tiedtke, MYJ / Eta, Noah, RRTMG, gwd_opt 1 on d01) and MNT (the tropical suite: WSM6, New Tiedtke, YSU,
+sfclayrev, Noah, RRTMG) against the same WRF build with -r8 -fdefault-double-8 (r8d8dmmove;
+tests/verify/refs/movephys_refs.txt, tests/verify/cases/64_nest_move_phys.py): both domains at tolerance 0 on the CPU
+and in CUDA FP64.
 
 ## Vortex-following nests
 

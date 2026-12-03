@@ -3278,8 +3278,8 @@ class TestWrfNamelistSemantics(unittest.TestCase):
             t, _ = self.translate(self.NEST.replace("&domains ", "&domains " + bad))
             self.assertTrue(any("--vortex-following" in e for e in t.errors), (bad, t.errors))
         # a moved nest's phy_init is ported for the column physics of a set of options only
-        t, _ = self.translate(nest.replace("mp_physics = 6, 6,", "mp_physics = 8, 8,"), vortex_following=True)
-        self.assertTrue(any("moving nest d02 with" in e and "mp_physics = 8" in e for e in t.errors), t.errors)
+        t, _ = self.translate(nest.replace("mp_physics = 6, 6,", "mp_physics = 28, 28,"), vortex_following=True)
+        self.assertTrue(any("moving nest d02 with" in e and "mp_physics = 28" in e for e in t.errors), t.errors)
         t, _ = self.translate(self.NEST, vortex_following=True)
         self.assertTrue(any("moving nest d02 without surface-layer" in e for e in t.errors), t.errors)
         for bad, msg in (("vortex_interval = 15, -1, ", "vortex_interval = -1"),
@@ -3318,13 +3318,35 @@ class TestWrfNamelistSemantics(unittest.TestCase):
         t, _ = self.translate(self.NEST.replace(
             "&domains ", "&domains num_moves = 1, move_id = 2, move_interval = 5, move_cd_x = 1, "))
         self.assertTrue(any("moving nest d02 without surface-layer" in e for e in t.errors), t.errors)
-        for old, new, msg in (("mp_physics = 6, 6,", "mp_physics = 8, 8,", "mp_physics = 8"),
-                              ("bl_pbl_physics = 1, 1,", "bl_pbl_physics = 2, 2,", "bl_pbl_physics = 2"),
-                              ("sf_sfclay_physics = 1, 1,", "sf_sfclay_physics = 2, 2,", "sf_sfclay_physics = 2"),
+        for old, new, msg in (("mp_physics = 6, 6,", "mp_physics = 28, 28,", "mp_physics = 28"),
+                              ("bl_pbl_physics = 1, 1,", "bl_pbl_physics = 5, 5,", "bl_pbl_physics = 5"),
+                              ("sf_sfclay_physics = 1, 1,", "sf_sfclay_physics = 5, 5,", "sf_sfclay_physics = 5"),
                               ("cu_physics = 1, 1,", "cu_physics = 2, 2,", "cu_physics = 2"),
+                              ("cu_physics = 1, 1,", "cu_physics = 3, 3,", "cu_physics = 3"),
                               ("ra_lw_physics = 4, 4,", "ra_lw_physics = 1, 1,", "ra_lw_physics = 1")):
             t, _ = self.translate(mv.replace(old, new))
             self.assertTrue(any("moving nest d02 with" in e and msg in e for e in t.errors), (new, t.errors))
+        # WRF's CONUS suite (Thompson, Tiedtke, MYJ / Eta) with gwd_opt on domain 1 only and the tropical suite (New
+        # Tiedtke): verified in FP64 (MNC, MNT), a warning that the FP32 build refuses them; gwd_opt on the moving nest
+        # stays an error (one gwd_opt value: the nest has the Registry's 0)
+        conus = mv.replace("mp_physics = 6, 6,", "mp_physics = 8, 8,").replace(
+            "cu_physics = 1, 1,", "cu_physics = 6, 6,").replace("bl_pbl_physics = 1, 1,", "bl_pbl_physics = 2, 2,").replace(
+            "sf_sfclay_physics = 1, 1,", "sf_sfclay_physics = 2, 2,")
+        for gwd, ok in (("1, 0", True), ("1, 1", False), ("1", True), ("0, 1", False)):
+            t, gen = self.translate(conus + f"&dynamics gwd_opt = {gwd} /\n")
+            if ok:
+                self.assertEqual(t.errors, [], gwd)
+                self.assertTrue(any("moving nest d02 with mp_physics = 8, cu_physics = 6, bl_pbl_physics = 2, "
+                                    "sf_sfclay_physics = 2: CPPWRF matches WRF in FP64 only" in w for w in t.warnings),
+                                t.warnings)
+            else:
+                self.assertTrue(any("moving nest d02 with gwd_opt = 1" in e for e in t.errors), (gwd, t.errors))
+        t, _ = self.translate(mv.replace("cu_physics = 1, 1,", "cu_physics = 16, 16,"))
+        self.assertEqual(t.errors, [])
+        self.assertTrue(any("moving nest d02 with cu_physics = 16: CPPWRF matches WRF in FP64 only" in w
+                            for w in t.warnings), t.warnings)
+        t, _ = self.translate(mv)  # the P4 physics: proven in FP32 too (MV1)
+        self.assertFalse(any("FP64 only" in w for w in t.warnings), t.warnings)
         fdda = ("&fdda grid_fdda = 1, {}, gfdda_inname = 'wrffdda_d<domain>', gfdda_interval_m = 360, 360,"
                 " gfdda_end_h = 6, 6, io_form_gfdda = 2 /\n")
         t, _ = self.translate(mv + fdda.format(1))

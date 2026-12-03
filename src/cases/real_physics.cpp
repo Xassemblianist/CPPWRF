@@ -1066,19 +1066,28 @@ void phy_init_after_feedback(const io::Config& cfg, Model& m) {
 
 // dyn_em/start_em.F:1007-1101 for a moved nest (share/mediation_nest_move.F:264-271, WRF dmpar): set_tiles with
 // imask_nostag gives phy_init (phys/module_physics_init.F, moved = .TRUE., restart = .FALSE., start_of_simulation =
-// .FALSE.) the new points only. Ported for mp_physics 0 / 6, cu_physics 0 / 1, bl_pbl_physics 0 / 1,
-// sf_sfclay_physics 0 / 1, sf_surface_physics 0 / 2, ra_lw / ra_sw_physics 0 / 4 without the options that change
-// phy_init (urban, fractional_seaice, sst_update, tmn_update, usemonalb, the terrain options); there:
+// .FALSE.) the new points only. Ported for mp_physics 0 / 6 / 8, cu_physics 0 / 1 / 6 / 16, bl_pbl_physics 0 / 1 / 2,
+// sf_sfclay_physics 0 / 1 / 2, sf_surface_physics 0 / 2, ra_lw / ra_sw_physics 0 / 4 without the options that change
+// phy_init (urban, fractional_seaice, sst_update, tmn_update, usemonalb, the terrain options; gwd_opt on the moving
+// nest: domain 1's GWDO does not touch it); there:
 //  - 1256-1278 (IF .NOT. moved: XLAND, GSW, UST, ...) is skipped; IVGTYP = NINT(LU_INDEX); the XLAND < 1.5 defaults
 //    are overwritten by landuse_init (1423-1437: ALBBCK, ALBEDO, Z0, ZNT, EMBCK, EMISS, MAVAIL, XLAND, THC);
 //    compute_2d_dx_area: DX2D = dx; RAINCV_A = RAINCV_B = 0; RE_CLOUD, RE_ICE, RE_SNOW = 2.49e-6, 4.99e-6, 9.99e-6
-//    (has_reqc / has_reqi / has_reqs);
-//  - ra_init, mp_init (WSM6): nothing without start_of_simulation;
+//    (has_reqc / has_reqi / has_reqs); MYJ / Eta surface layer (sf_sfclay_physics 2, 1408-1418): U10E = U10,
+//    V10E = V10 (the values med_interp_domain gave the new points);
+//  - ra_init, mp_init (WSM6; Thompson: thompson_init only with start_of_simulation, restart or cycling, 4714-4719):
+//    nothing without start_of_simulation;
 //  - bl_init: ACHFX = ACLHF = ACGRDFLX = SFCEVP = 0; sfclayinit, ysuinit: nothing; Noah (lsm_init's NLCD40 IVGTYP
 //    23, 25 -> 24, LSMINIT): SNOALB = MAXALB(IVGTYP) / 100 without rdmaxalb, SH2O from TSLB, SMOIS and ISLTYP,
-//    CANWAT = 0 (FNDSNOWH: SNOWH stays);
+//    CANWAT = 0 (FNDSNOWH: SNOWH stays); myjsfcinit (module_sf_myjsfc.F:1059-1302, not restart): LOWLYR = 1,
+//    USTAR = 0.1 (the tables are the same); myjpblinit (module_bl_myjpbl.F, not restart): TKE_PBL = EPSQ2 = 0.2,
+//    RUBLTEN, RVBLTEN, RTHBLTEN, RQVBLTEN, EXCH_H = 0;
 //  - cu_init (start_of_simulation false: RAINC, RAINCV stay), kf_eta_init: RTHCUTEN, RQVCUTEN, RQCCUTEN, RQRCUTEN,
-//    RQICUTEN (P_QI), RQSCUTEN (P_QS) = 0, NCA = -100, W0AVG = 0.
+//    RQICUTEN (P_QI), RQSCUTEN (P_QS) = 0, NCA = -100, W0AVG = 0; tiedtkeinit (module_cu_tiedtke.F): RTHCUTEN,
+//    RQVCUTEN, RUCUTEN, RVCUTEN, RQCCUTEN (P_QC), RQICUTEN (P_QI) = 0; ntiedtkeinit (module_cu_ntiedtke.F): the same
+//    and RTHFTEN, RQVFTEN = 0.
+//  Thompson, Tiedtke, New Tiedtke and MYJ on a moving nest are proven against WRF -r8 -fdefault-double-8 only (suite
+//  cases MNC, MNT): the FP32 build refuses them.
 //  - not ported: bl_init's lakeini on the new points (module_physics_init.F:3867-3883, sf_lake_physics = 1)
 void check_phy_init_moved(const io::Config& cfg, const Model& m, const std::string& tag) {
   // phy_init on the new points runs for any physics (WRF calls it without column physics too); the column-physics
@@ -1090,15 +1099,22 @@ void check_phy_init_moved(const io::Config& cfg, const Model& m, const std::stri
   const phys::driver::SuiteOptions& o = su.options();
   auto in = [](long v, std::initializer_list<long> ok) { return std::find(ok.begin(), ok.end(), v) != ok.end(); };
   const long mp = cfg.get_int("phys.mp_physics", 0);
-  if (!in(mp, {0, 6}) || !in(o.cu_physics, {0, 1}) || !in(o.bl_pbl_physics, {0, 1}) ||
-      !in(o.sf_sfclay_physics, {0, 1}) || !in(o.sf_surface_physics, {0, 2}) || !in(o.rad.ra_lw_physics, {0, 4}) ||
+  if (!in(mp, {0, 6, 8}) || !in(o.cu_physics, {0, 1, 6, 16}) || !in(o.bl_pbl_physics, {0, 1, 2}) ||
+      !in(o.sf_sfclay_physics, {0, 1, 2}) || !in(o.sf_surface_physics, {0, 2}) || !in(o.rad.ra_lw_physics, {0, 4}) ||
       !in(o.rad.ra_sw_physics, {0, 4}) || o.sf_urban_physics != 0 || su.urb_ || o.sf_lake_physics != 0 ||
       su.lake_ || o.fractional_seaice != 0 || o.sst_update != 0 || o.tmn_update != 0 || o.usemonalb ||
       o.topo_wind != 0 || o.slope_rad != 0 || o.topo_shading != 0 || o.gwd_opt != 0)
-    throw std::runtime_error(tag + ": moving nests: phy_init of a moved nest is ported for mp_physics 0 / 6, "
-                             "cu_physics 0 / 1, bl_pbl_physics 0 / 1, sf_sfclay_physics 0 / 1, sf_surface_physics 0 / "
-                             "2, ra_lw / ra_sw_physics 0 / 4 without urban, the lake model, fractional_seaice, "
-                             "sst_update, tmn_update, usemonalb, gwd_opt and the terrain options");
+    throw std::runtime_error(tag + ": moving nests: phy_init of a moved nest is ported for mp_physics 0 / 6 / 8, "
+                             "cu_physics 0 / 1 / 6 / 16, bl_pbl_physics 0 / 1 / 2, sf_sfclay_physics 0 / 1 / 2, "
+                             "sf_surface_physics 0 / 2, ra_lw / ra_sw_physics 0 / 4 without urban, the lake model, "
+                             "fractional_seaice, sst_update, tmn_update, usemonalb, gwd_opt on the moving nest and the "
+                             "terrain options");
+  // proven against WRF -r8 -fdefault-double-8 only (MNC, MNT): no real*4 reference of a moving nest with them
+  if (std::is_same_v<real, float> &&
+      (mp == 8 || in(o.cu_physics, {6, 16}) || o.bl_pbl_physics == 2 || o.sf_sfclay_physics == 2))
+    throw std::runtime_error(tag + ": moving nests with Thompson (mp_physics 8), Tiedtke / New Tiedtke (cu_physics "
+                             "6 / 16) or MYJ / Eta (bl_pbl_physics 2, sf_sfclay_physics 2) are supported in FP64 only "
+                             "(no real*4 reference)");
   // phy_init's fg_init (module_physics_init.F:4961-4986) -> fddagdinit zeroes the nudging tendencies of the new
   // points (module_fdda_psufddagd.F:1516-1530); not ported
   if (o.fdda.grid_fdda != 0)
@@ -1194,6 +1210,10 @@ std::vector<double> phy_init_moved(const io::Config& cfg, Model& m, const std::v
   if (Field3* f = su.re_cloud_field()) set3(*f, 2.49e-6);  // RE_QC_BG
   if (Field3* f = su.re_ice_field()) set3(*f, 4.99e-6);    // RE_QI_BG
   if (Field3* f = su.re_snow_field()) set3(*f, 9.99e-6);   // RE_QS_BG
+  if (o.sf_sfclay_physics == 2) {  // u10e = u10, v10e = v10 (MYJSFCSCHEME)
+    put2(su.u10e, get2(su.u10));
+    put2(su.v10e, get2(su.v10));
+  }
 
   // bl_init
   set2(su.achfx, 0.0); set2(su.aclhf, 0.0); set2(su.acgrdflx, 0.0); set2(su.sfcevp, 0.0);
@@ -1248,6 +1268,28 @@ std::vector<double> phy_init_moved(const io::Config& cfg, Model& m, const std::v
     });
     copy_to_dev(su.sh2o.data() - L.offset, sh2o.data(), su.sh2o.bytes());
     set2(su.canwat, 0.0);
+  }
+  if (o.sf_sfclay_physics == 2) {  // myjsfcinit
+    std::vector<int> ll;
+    su.lowlyr.download(ll);
+    each([&](int i, int j, std::size_t) { ll[su.lowlyr.layout().index(i, j, 0)] = 1; });
+    su.lowlyr.upload(ll);
+    set2(su.ust, 0.1);
+  }
+  if (o.bl_pbl_physics == 2) {  // myjpblinit
+    set3(su.tke_pbl, 0.2);  // EPSQ2
+    set3(su.pt.rublten, 0.0); set3(su.pt.rvblten, 0.0); set3(su.pt.rthblten, 0.0); set3(su.pt.rqvblten, 0.0);
+    set3(su.exch_h, 0.0);
+  }
+  if (o.cu_physics == 6 || o.cu_physics == 16) {  // tiedtkeinit / ntiedtkeinit
+    const dyn::State& s = *m.st;
+    set3(su.pt.rthcuten, 0.0); set3(su.pt.rqvcuten, 0.0); set3(su.pt.rucuten, 0.0); set3(su.pt.rvcuten, 0.0);
+    if (o.cu_physics == 16) {
+      set3(su.pt.rthften, 0.0);
+      set3(su.pt.rqvften, 0.0);
+    }
+    if (s.P_QC >= 0) set3(su.pt.rqccuten, 0.0);
+    if (s.P_QI >= 0) set3(su.pt.rqicuten, 0.0);
   }
   if (o.cu_physics == 1) {  // kf_eta_init
     const dyn::State& s = *m.st;

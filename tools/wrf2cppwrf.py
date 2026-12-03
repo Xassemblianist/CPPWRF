@@ -4292,13 +4292,18 @@ class WrfTranslator:
     def check_moving_nest_physics(self, sections: Dict[str, Dict[str, Any]]) -> None:
         """The physics start_domain's phy_init runs on a moved nest's new points (dyn_em/start_em.F:1007-1101 with
         grid%moved): CPPWRF ports it (src/cases/real_physics.cpp phy_init_moved / check_phy_init_moved) with the column
-        physics suite for mp_physics 0 / 6, cu_physics 0 / 1, bl_pbl_physics 0 / 1, sf_sfclay_physics 0 / 1,
-        sf_surface_physics 0 / 2, ra_lw / ra_sw_physics 0 / 4, without urban, the lake model, fractional_seaice, sst_update,
-        tmn_update, usemonalb, gwd_opt, the terrain options and grid_fdda (fg_init's fddagdinit). The model checks
-        the same before the first step."""
+        physics suite for mp_physics 0 / 6 / 8, cu_physics 0 / 1 / 6 / 16, bl_pbl_physics 0 / 1 / 2, sf_sfclay_physics
+        0 / 1 / 2, sf_surface_physics 0 / 2, ra_lw / ra_sw_physics 0 / 4, without urban, the lake model,
+        fractional_seaice, sst_update, tmn_update, usemonalb, gwd_opt on the moving nest (domain 1's is fine), the
+        terrain options and grid_fdda (fg_init's fddagdinit). The model checks the same before the first step; Thompson,
+        Tiedtke, New Tiedtke and MYJ on a moving nest are proven against WRF -r8 -fdefault-double-8 only (the FP32 build
+        refuses them)."""
         phys = sections.get("phys", {})
-        allowed = {"mp_physics": (0, 6), "cu_physics": (0, 1), "bl_pbl_physics": (0, 1), "sf_sfclay_physics": (0, 1),
-                   "sf_surface_physics": (0, 2), "ra_lw_physics": (0, 4), "ra_sw_physics": (0, 4)}
+        allowed = {"mp_physics": (0, 6, 8), "cu_physics": (0, 1, 6, 16), "bl_pbl_physics": (0, 1, 2),
+                   "sf_sfclay_physics": (0, 1, 2), "sf_surface_physics": (0, 2), "ra_lw_physics": (0, 4),
+                   "ra_sw_physics": (0, 4)}
+        # proven against WRF -r8 -fdefault-double-8 (the moving-nest cases MNC / MNT) only
+        fp64_only = {"mp_physics": (8,), "cu_physics": (6, 16), "bl_pbl_physics": (2,), "sf_sfclay_physics": (2,)}
         off = ("sf_urban_physics", "sf_lake_physics", "fractional_seaice", "sst_update", "tmn_update", "usemonalb", "topo_wind",
                "slope_rad", "topo_shading")
         for mid in sorted(self._moving_ids):
@@ -4308,6 +4313,8 @@ class WrfTranslator:
             def eff(sec: str, key: str) -> Any:
                 if f"{sec}_{key}" in dsec:
                     return dsec[f"{sec}_{key}"]
+                if sec == "dyn" and key in dsec:  # the [dNN] dynamics keys carry no section prefix
+                    return dsec[key]
                 return sections.get(sec, {}).get(key, 0)
 
             vals = {k: eff("phys", k) for k in allowed}
@@ -4325,10 +4332,14 @@ class WrfTranslator:
                            "domain 1's is not supported by CPPWRF (an LES moving nest is not proven).")
             if bad:
                 self.error(f"WRF moving nest {tag} with {', '.join(bad)} is not supported by CPPWRF: phy_init of a "
-                           "moved nest is ported for mp_physics 0 / 6, cu_physics 0 / 1, bl_pbl_physics 0 / 1, "
-                           "sf_sfclay_physics 0 / 1, sf_surface_physics 0 / 2, ra_lw / ra_sw_physics 0 / 4 without "
-                           "urban, the lake model, fractional_seaice, sst_update, tmn_update, usemonalb, gwd_opt, the terrain options "
-                           "and grid_fdda.")
+                           "moved nest is ported for mp_physics 0 / 6 / 8, cu_physics 0 / 1 / 6 / 16, bl_pbl_physics "
+                           "0 / 1 / 2, sf_sfclay_physics 0 / 1 / 2, sf_surface_physics 0 / 2, ra_lw / ra_sw_physics 0 / "
+                           "4 without urban, the lake model, fractional_seaice, sst_update, tmn_update, usemonalb, "
+                           "gwd_opt on the moving nest, the terrain options and grid_fdda.")
+            fp64 = [f"{k} = {vals[k]}" for k, v in fp64_only.items() if vals[k] in v]
+            if fp64:
+                self.warn(f"WRF moving nest {tag} with {', '.join(fp64)}: CPPWRF matches WRF in FP64 only (the FP32 "
+                          "build refuses it on a moving nest: no real*4 reference).")
 
     def format_ini(self, sections: Dict[str, Dict[str, Any]]) -> str:
         """Format translated sections into standard CPPWRF INI string."""

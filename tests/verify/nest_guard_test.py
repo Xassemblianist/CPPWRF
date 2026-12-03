@@ -6,7 +6,10 @@ On N3s (configs/real_n3_steps.ini, d02 at (40, 30), ratio 3) with d02 moved one 
  - observation nudging on the moving nest (d02.fdda_obs_nudge_opt = 1): WRF's should_not_move disables the nest's
    movement (mediation_nest_move.F, "Observation nudging can not be specified with moving nests"); CPPWRF moved it;
  - passive tracers (tracers.names): a move does not interpolate them onto the uncovered strip;
- - the same nest without either starts (the check is not a blanket refusal of moving nests).
+ - the same nest without either starts (the check is not a blanket refusal of moving nests);
+ - a moving nest with a cumulus scheme whose moved-nest phy_init is not ported (cu_physics = 3) is refused; with New
+   Tiedtke (cu_physics = 16, proven against WRF -r8 -fdefault-double-8 only: MNT) the FP32 build refuses it ("supported
+   in FP64 only (no real*4 reference)") and the FP64 build starts.
 In the FP32 build also: a nest of a nest whose time step rounds differently from WRF real*4's (d01 dt 20 s, ratios
 3, 3) is refused; in the FP64 build that configuration passes the check (domain 3 is not opened here: the time step
 check is in the nest specification, before any input is read), also with d02's dt given as 6.666666667.
@@ -58,6 +61,10 @@ def main():
            "moving nests with observation nudging (obs_nudge_opt = 1) are not supported")
     expect("move_tracer", MOVE + ["tracers.names=tr1"], "moving nests with passive tracers (tracers.names)")
     expect("move_plain", MOVE, None)
+    expect("move_cu3", MOVE + ["phys.cu_physics=3"], "phy_init of a moved nest is ported for")
+    fp32 = "float32" in subprocess.run([binary, "--version"], capture_output=True, text=True).stdout
+    expect("move_ntiedtke", MOVE + ["phys.cu_physics=16"],
+           "are supported in FP64 only (no real*4 reference)" if fp32 else None)
 
     # the time step check (parse_nest_specs) needs no domain-3 input: it stops before reading any in the FP32 build;
     # in the FP64 build the run goes on and stops at the missing wrfinput_d03 instead
@@ -65,7 +72,6 @@ def main():
             "d03.i_parent_start=10", "d03.j_parent_start=10", "d03.parent_grid_ratio=3",
             "d03.parent_time_step_ratio=3", "d03.wrfinput=wrfinput_d03"]
     rc, out = run("deep_dt", deep)
-    fp32 = "float32" in subprocess.run([binary, "--version"], capture_output=True, text=True).stdout
     msg = "differs from WRF real*4's (the parent's real dt / parent_time_step_ratio)"
     ok = (msg in out) == fp32 and rc != 0
     print(f"{'ok  ' if ok else 'FAIL'} deep_dt ({'FP32' if fp32 else 'FP64'}): exit {rc} "
