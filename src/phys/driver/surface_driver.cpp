@@ -711,8 +711,8 @@ struct KLsmBep {
       const real em = (real(1.) - f) * emiss_r + f * emiss_u;
       emiss(i, j) = em;
       ts_u(i, j) = libm::pow(
-          c_max(real(0.), (-rl_up_u - (real(1.) - emiss_u) * glw(i, j)) / emiss_u / sigma_sb), real(0.25));
-      tsk(i, j) = libm::pow(c_max(real(0.), (real(-1.) * rl_up_tot - (real(1.) - em) * glw(i, j)) / em / sigma_sb),
+          c_max((-rl_up_u - (real(1.) - emiss_u) * glw(i, j)) / emiss_u / sigma_sb, real(0.)), real(0.25));
+      tsk(i, j) = libm::pow(c_max((real(-1.) * rl_up_tot - (real(1.) - em) * glw(i, j)) / em / sigma_sb, real(0.)),
                             real(.25));
       const real rs_abs_tot = (real(1.) - f) * swdown(i, j) * (real(1.) - alb_r) + f * rs_abs_u;
       if (swdown(i, j) > real(0.)) {

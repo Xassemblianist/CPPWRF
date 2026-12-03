@@ -167,7 +167,7 @@ std::vector<BepClass> bep_classes(const urban::UrbanTables& t, const BepTable& b
           if (z_u[k] <= h_b[iu][l] && z_u[k + 1] > h_b[iu][l]) ss_u[k] = ss_u[k] + d_b[iu][l];
       }
       pb_u[0] = real(1.);
-      for (int k = 0; k < nz_u; ++k) pb_u[k + 1] = c_max(real(0.), pb_u[k] - ss_u[k]);
+      for (int k = 0; k < nz_u; ++k) pb_u[k + 1] = c_max(pb_u[k] - ss_u[k], real(0.));
     }
     // param (910-1075) without NUDAPT morphology (icBEPHI_XY: ss_urb = 0, so ihu = 0)
     for (int k = 0; k <= nz_u; ++k) {

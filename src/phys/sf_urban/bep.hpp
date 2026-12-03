@@ -104,9 +104,9 @@ CPPWRF_HD inline void interpol(int nz, const real* z, int nzu, const real* z_u, 
 // ---- shade_wall (1896-1946) ----
 CPPWRF_HD inline real shade_wall(real z1, real z2, real hu, real phix, real aa, real ws) {
   const real tp = libm::tan(phix), sa = libm::sin(aa);
-  const real x1 = c_min((hu - z1) * tp, c_max(real(0.), ws / sa));
+  const real x1 = c_min((hu - z1) * tp, c_max(ws / sa, real(0.)));
   const real x2 = c_max((hu - z2) * tp, real(0.));
-  return c_max(real(0.), sa * (c_max(real(0.), x1 - x2)) / (z2 - z1));
+  return c_max(sa * (c_max(x1 - x2, real(0.))) / (z2 - z1), real(0.));
 }
 
 // ---- shadow_mas (1774-1891) ----
@@ -166,7 +166,7 @@ CPPWRF_HD inline void shadow_mas(int nd, int nzu, real zr, real deltar, real ah,
     if (e_ok) {
       const real wsd = std::abs(ws[id] / libm::sin(aae));
       for (int jz = 0; jz < nzu; ++jz) {
-        const real rd = c_max(real(0.), wsd - z[jz + 1] * libm::tan(phix));
+        const real rd = c_max(wsd - z[jz + 1] * libm::tan(phix), real(0.));
         rsg[id] = rsg[id] + rs * rd * ss[jz + 1] / wsd;
       }
     } else {
