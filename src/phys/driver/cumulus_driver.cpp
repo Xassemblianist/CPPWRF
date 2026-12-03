@@ -551,7 +551,9 @@ std::size_t cumulus_work_bytes(int cu_physics, int nz) {
 // qi_cu and the work buffer. Of those the surface layer (sfclayrev), slab / Noah LSM and YSU read only raincv, in
 // KSfcAlways, which runs before the fork. The schemes' arithmetic is unchanged; only their launches overlap.
 // CPPWRF_CU_OVERLAP=0: one stream as before. Only inside a time step (KF's fatal check is then read at its end, no
-// wait in the section); off with the kernel timer, VM dumps and decomposed runs.
+// wait in the section); off with the kernel timer, VM dumps and decomposed runs. The schemes ported after this gate
+// (Shin-Hong, BEP / BEP+BEM, the GSL drag, SMS-3DTKE: bl_pbl_physics 0) are outside its list; the ocean models
+// (sf_ocean_physics 1, 2: PWP waits for the device inside surface_driver) are kept off it too.
 bool PhysicsSuite::cu_side_ok() const {
   static const bool env_on = [] {
     const char* e = std::getenv("CPPWRF_CU_OVERLAP");
@@ -559,7 +561,7 @@ bool PhysicsSuite::cu_side_ok() const {
   }();
   return env_on && o_.cu_physics == 1 && o_.bl_pbl_physics == 1 && o_.gwd_opt == 0 && o_.sf_sfclay_physics == 1 &&
          (o_.sf_surface_physics == 1 || o_.sf_surface_physics == 2) && o_.sf_urban_physics == 0 &&
-         o_.sf_lake_physics == 0 && step_scope_open() && !tile::hooks.multi && !tile::hooks.first_code &&
+         o_.sf_lake_physics == 0 && o_.sf_ocean_physics == 0 && step_scope_open() && !tile::hooks.multi && !tile::hooks.first_code &&
          !ktime::on() && !vmdump::on();
 }
 #endif
