@@ -579,6 +579,10 @@ void DomainRunner::load_restart_file(const std::string& path) {
   // URBPARM.TBL (suite cases U4R, UCN3R); with URBPARM_LCZ.TBL (use_wudapt_lcz = 1) it is not
   if (m_.suite && m_.suite->options().sf_urban_physics != 0 && m_.suite->options().use_wudapt_lcz != 0)
     throw std::runtime_error("restart with sf_urban_physics = 1 and use_wudapt_lcz = 1 is not supported: " + path);
+  // BEP (sf_urban_physics = 2): its restart state (TRB_URB4D ... SFR_URB3D) is not ported
+  if (m_.suite && m_.suite->options().sf_urban_physics == 2)
+    throw std::runtime_error("restart with sf_urban_physics = 2 (BEP) is not supported (its restart state is not "
+                             "ported): " + path);
   const Grid& g = m_.g;
   dyn::State& st = *m_.st;
   dyn::RK3* rk = m_.rk.get();
