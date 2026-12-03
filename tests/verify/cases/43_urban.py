@@ -143,3 +143,30 @@ for _k, _kind in (("r8_fp64_cpu", "cpu_dp"), ("r8_fp64_cuda", "cuda_dp")):
 CASES += _BPL
 DATA.update({c[0]: 'bem_data.tar' for c in _BPL})
 STATUS += [('BPL4', 'BP4 with the BouLac PBL (bl_pbl_physics 8)', '1 h')]
+
+# BP4R / BM4R: BP4 / BM4 restarted at 30 min from their own wrfrst files (wrfrst at 30 min against WRF's: BEP's and
+# BEP+BEM's state TRB_URB4D ... LFG_URB3D, TSK_RURAL, the green-roof state urban_var_init left), against WRF 4.8.0 run
+# in two parts, the second resumed from the first's wrfrst files at 30 min (wrfref tag bep-20261202T2251Z, run.segment
+# 1800 on base_BP4 / base_BP4R4 / base_BM4; data bem_data.tar); BP4 and BM4 resumed from CPPWRF's own restart file
+# against the uninterrupted runs. FP32: also cuda_sp_id cases; CUDA FP64 twins of the r8 cases.
+_BRST = [
+    ("real_bp4r_r8_fp64_cpu_1h", "cpu_dp", "configs/real_bp4_r8.ini",
+     [f"real.dir={WR}/run_BP4R_r8"] + _1H + ["suite.restart_at=1800"], f"{WR}/run_BP4R_r8/wrfout_d01_{_D}", 3600, _T),
+    ("real_bp4r_fp32_cpu_1h", "cpu_sp", "configs/real_bp4_r8.ini",
+     [f"real.dir={WR}/run_BP4R_r4"] + _1H + ["suite.restart_at=1800"], f"{WR}/run_BP4R_r4/wrfout_d01_{_D}", 3600, _T),
+    ("real_bm4r_r8_fp64_cpu_1h", "cpu_dp", "configs/real_bm4_r8.ini",
+     [f"real.dir={WR}/run_BM4R_r8"] + _1H + ["suite.restart_at=1800"], f"{WR}/run_BM4R_r8/wrfout_d01_{_D}", 3600, _T),
+]
+_BNRST = [
+    (f"real_{_n}_{_k}_1h_nrst", _kind, f"configs/real_{_n}_r8.ini",
+     [f"real.dir={WR}/run_{_n.upper()}_{_w}"] + _1H + ["suite.restart_at=1800", "suite.native_restart"],
+     f"{WR}/run_{_n.upper()}_{_w}/wrfout_d01_{_D}", 3600, _T)
+    for _n in ("bp4", "bm4") for _k, _kind, _w in (("r8_fp64_cpu", "cpu_dp", "r8"), ("fp32_cpu", "cpu_sp", "r4"))
+]
+_BRST_GPU = [(c[0].replace("_fp64_cpu", "_fp64_cuda"), "cuda_dp") + tuple(c[2:]) for c in _BRST + _BNRST
+             if c[1] == "cpu_dp"]
+CASES += _BRST + _BNRST + _BRST_GPU
+DATA.update({c[0]: 'bem_data.tar' for c in _BRST + _BNRST + _BRST_GPU})
+DATA.update({c[0]: 'bep_data.tar' for c in _BNRST + _BRST_GPU if c[0].startswith("real_bp4_")})
+STATUS += [('BP4R / BM4R', 'BP4 / BM4 restarted at 30 min from their wrfrst files (WRF restarted there); BP4 and BM4 '
+            'also resumed from CPPWRF\'s own restart file', '1 h')]

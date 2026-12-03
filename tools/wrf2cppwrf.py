@@ -3343,10 +3343,6 @@ class WrfTranslator:
                 self.error(f"WRF slucm_distributed_drag = .true. with sf_urban_physics = {sf_urban}: wrf.exe stops "
                            "(slucm_distributed_drag only works with urban options 1).")
                 ok = False
-            if self.get_opt("time_control", "restart", False):
-                self.error(f"WRF restart = .true. with sf_urban_physics = {sf_urban} is not supported by CPPWRF "
-                           f"({nm}'s restart state is not ported).")
-                ok = False
             if ok:
                 sections.setdefault("phys", {})["sf_urban_physics"] = sf_urban
         elif sf_urban == 1:

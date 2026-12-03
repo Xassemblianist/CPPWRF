@@ -141,7 +141,9 @@ std::vector<std::string> wrf_names(const std::string& n) {
       {"sfc_tt_urb2d", "TT_URB"}, {"sfc_trl_urb3d", "TRL_URB"}, {"sfc_tbl_urb3d", "TBL_URB"},
       {"sfc_tgl_urb3d", "TGL_URB"}, {"sfc_tgrl_urb3d", "TGRL_URB"}, {"sfc_tvgl_urb3d", "TVGL_URB"},
       {"sfc_smr_urb3d", "SMR_URB"}, {"sfc_smg_urb3d", "SMG_URB"}, {"sfc_utype_urb2d", "UTYPE_URB"},
-      {"sfc_hgt_urb2d", "BUILD_HEIGHT"}};
+      {"sfc_hgt_urb2d", "BUILD_HEIGHT"},
+      // BEP+BEM's fields whose restart-stream names differ from their Registry names
+      {"sfc_dg_urb3d", "DG_URB4D"}, {"sfc_qgr_urb3d", "QGR_URB4D"}, {"sfc_tgr_urb3d", "TGR_URB4D"}};
   auto r = renamed.find(n);
   if (r != renamed.end()) return {r->second};
   if (n.rfind("sfc_", 0) == 0) {
@@ -566,9 +568,10 @@ void DomainRunner::save_restart_file(const std::string& path, long step, double 
 }
 
 void DomainRunner::load_restart_file(const std::string& path) {
-  // the UCM (sf_urban_physics = 1) resumes from either file: its state is carried (PhysicsSuite::carried2 / 3 /
-  // int), a wrfrst file's then goes through urban_var_init's restart path (PhysicsSuite::restarted). Verified with
-  // URBPARM.TBL (suite cases U4R, UCN3R); with URBPARM_LCZ.TBL (use_wudapt_lcz = 1) it is not
+  // the UCM (sf_urban_physics = 1), BEP (2) and BEP+BEM (3) resume from either file: their state is carried
+  // (PhysicsSuite::carried2 / 3 / int), a wrfrst file's then goes through urban_var_init's restart path
+  // (PhysicsSuite::restarted). Verified with URBPARM.TBL (suite cases U4R, UCN3R, BP4R, BM4R); with URBPARM_LCZ.TBL
+  // (use_wudapt_lcz = 1, the UCM only) it is not
   if (m_.suite && m_.suite->options().sf_urban_physics != 0 && m_.suite->options().use_wudapt_lcz != 0)
     throw std::runtime_error("restart with sf_urban_physics = 1 and use_wudapt_lcz = 1 is not supported: " + path);
   const Grid& g = m_.g;

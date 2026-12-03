@@ -1890,9 +1890,10 @@ class TestWrfNamelistSemantics(unittest.TestCase):
         myj = noah.replace("bl_pbl_physics = 1,", "bl_pbl_physics = 2,")
         errs = self.errors(complete(myj.replace("&physics ", "&physics sf_urban_physics = 2, ")))
         self.assertTrue(any("BEP) with bl_pbl_physics = 2" in e for e in errs), errs)
+        # restarts resume (WRF's wrfrst files: suite cases BP4R, BM4R)
         rst = noah.replace("&physics ", "&physics sf_urban_physics = 2, ").replace("&time_control /",
                                                                                   "&time_control restart = .true. /")
-        self.assertTrue(any("restart = .true. with sf_urban_physics = 2" in e for e in self.errors(complete(rst))))
+        self.assertFalse(any("restart = .true. with sf_urban_physics" in e for e in self.errors(complete(rst))))
         # BEP+BEM (3) likewise
         t, sec = self.translate(noah.replace("&physics ", "&physics sf_urban_physics = 3, "))
         self.assertEqual(t.errors, [])
@@ -1901,7 +1902,7 @@ class TestWrfNamelistSemantics(unittest.TestCase):
         self.assertTrue(any("BEP+BEM) with bl_pbl_physics = 8" in e for e in errs), errs)
         rst3 = noah.replace("&physics ", "&physics sf_urban_physics = 3, ").replace("&time_control /",
                                                                                    "&time_control restart = .true. /")
-        self.assertTrue(any("restart = .true. with sf_urban_physics = 3" in e for e in self.errors(complete(rst3))))
+        self.assertFalse(any("restart = .true. with sf_urban_physics" in e for e in self.errors(complete(rst3))))
         for extra, msg in (("sf_urban_physics = 4", "sf_urban_physics = 4"),
                            ("sf_urban_physics = 1, slucm_distributed_drag = .true.", "slucm_distributed_drag"),
                            ("sf_urban_physics = 1, use_wudapt_lcz = 2", "use_wudapt_lcz = 2"),

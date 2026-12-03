@@ -815,7 +815,7 @@ bool WrfHistory::value(const std::string& name, const std::string& varname, cons
     // urban_var_init zeroes the morphology at every point without NUDAPT input (HGT_URB2D > 0 is refused)
     const std::string uv = to_lower(varname);  // BUILD_AREA_FRACTION, BUILD_SURF_RATIO, BUILD_HEIGHT, MH_URB2D, ...
     if (uv == "lp_urb2d" || uv == "lb_urb2d" || uv == "hgt_urb2d" || uv == "mh_urb2d" || uv == "stdh_urb2d" ||
-        uv == "lf_urb2d") {
+        uv == "lf_urb2d" || uv == "hi_urb2d") {
       out.assign(n, 0.0);
       return true;
     }

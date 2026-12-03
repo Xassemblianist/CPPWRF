@@ -391,7 +391,8 @@ class PhysicsSuite : public dyn::ColumnPhysics {
   // TW1/TW2_URB4D, SFW1/SFW2_URB3D per type) and BEM's (TLEV_URB3D, QLEV_URB3D, TW1LEV_URB3D, TW2LEV_URB3D,
   // TGLEV_URB3D, TFLEV_URB3D, SFWIN1/2_URB3D, T_PV_URB3D, LFR_URB3D, LFG_URB3D, DG_URB3D, DGR_URB3D) and its
   // diagnostics (SF_AC_URB3D, LF_AC_URB3D, CM_AC_URB3D, SFVENT_URB3D, LFVENT_URB3D, EP_PV_URB3D; the green-roof
-  // ones DRAINGR_URB3D, QGR_URB3D, TGR_URB3D)
+  // ones DRAINGR_URB3D, QGR_URB3D, TGR_URB3D, and their state TRV_URB4D, QR_URB4D, DRAIN_URB4D, SFRV_URB3D,
+  // LFRV_URB3D, which stays as urban_var_init sets it: green roofs are refused)
   struct BepFields {
     BepFields(const Grid& g, bool bem);
     bool bem = false;
@@ -402,6 +403,7 @@ class PhysicsSuite : public dyn::ColumnPhysics {
     Field2 rl_up_urb, rs_abs_urb, emiss_urb, grdflx_urb;
     Field3 tlev_urb3d, qlev_urb3d, tw1lev_urb3d, tw2lev_urb3d, tglev_urb3d, tflev_urb3d, sfwin1_urb3d, sfwin2_urb3d,
         t_pv_urb3d, lfr_urb3d, lfg_urb3d, dg_urb3d, dgr_urb3d;
+    Field3 trv_urb4d, qr_urb4d, drain_urb4d, sfrv_urb3d, lfrv_urb3d;  // green roofs: urban_var_init's values (restart)
     Field2 sf_ac_urb3d, lf_ac_urb3d, cm_ac_urb3d, sfvent_urb3d, lfvent_urb3d, ep_pv_urb3d, draingr_urb3d, qgr_urb3d,
         tgr_urb3d;
   };
@@ -588,7 +590,8 @@ class PhysicsSuite : public dyn::ColumnPhysics {
     if (wrf_file && o_.sf_surface_physics == 4) cropcat.upload(std::vector<int>(cropcat.layout().total, -9999));
     // phy_init's urban_var_init with restart = .true. on the wrfrst file's UCM state (load_restart_file put the file's
     // BUILD_HEIGHT into UrbanFields::u10_urb): QC_URB2D = 0.01 and SH / LH / G / RN_URB2D = 0 at every point, UTYPE
-    // and FRC_URB2D again. CPPWRF's own file continues the run that wrote it (no reset)
+    // and FRC_URB2D again (BEP / BEP+BEM: their state is the file's, a_*_bep ... are recomputed by lsm before the PBL
+    // reads them). CPPWRF's own file continues the run that wrote it (no reset)
     if (wrf_file && urb_) urban_var_init(true);
   }
   // module_convtrans_prep.F's SAVE stepave_count (cumulus_driver.cpp): one counter per run, which every domain of
