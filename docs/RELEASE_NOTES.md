@@ -1,3 +1,76 @@
+# CPPWRF 1.7.3 release notes
+
+CPPWRF 1.7.3 adds the adaptive time step on a two-way nest, nests initialised through input stream 2, moving nests
+with WRF's CONUS and tropical physics suites, the Ferrier-Aligo microphysics on a two-way nest and in FP32, the 1-D
+ocean mixed layer, the lightning diagnostics and the BEP multi-layer urban canopy model.
+
+## Added
+
+- **Adaptive time step on a two-way nest** (`use_adaptive_time_step` with `adaptation_domain = 1`, per-domain
+  `target_cfl`, `target_hcfl`, `max_step_increase_pct` and `starting` / `max` / `min_time_step`). CPU and CUDA FP64
+  matched WRF `-r8` at tolerance 0 on both domains in `ADN3` and `ADN3B` (3 minutes and 1 h) and `ADN3R` (restarted
+  at 30 minutes against WRF's resumed run, the `wrfrst` files against WRF's); `ADN3` also matched WRF real\*4 in CPU
+  FP32 and CUDA FP32 identity. Refused: `adaptation_domain` > 1, more than two domains, one-way nests, decomposed runs.
+- **Nests initialised through input stream 2** (`fine_input_stream = 2`, `io_form_auxinput2 = 2`): the nest reads
+  its static fields from its `wrfinput` and takes its state from the parent's interpolation, as WRF does. `FIS3`
+  (3 parent steps and 1 h) matched WRF in CPU and CUDA FP64 and WRF real\*4 in CPU FP32 and CUDA FP32 identity;
+  `FIS3` restarted at 30 minutes matched WRF's resumed run in CPU FP64. Refused on moving nests, in decomposed runs,
+  with the UCM, the lake model, land surface models other than the slab and Noah, MYNN and the aerosol-aware Thompson.
+- **Moving nests with WRF's CONUS and tropical suites**: the moved nest's new points get WRF's `phy_init` for
+  Thompson, Tiedtke, New Tiedtke and MYJ / Eta. `MNC` (CONUS suite, `gwd_opt = 1` on domain 1) and `MNT` (tropical
+  suite), MV1's four moves, matched WRF dmpar with one rank built with preset moves (`-r8 -fdefault-double-8`) on both
+  domains in CPU and CUDA FP64. FP64 only: the FP32 build refuses these schemes on a moving nest.
+- **Ferrier-Aligo** (`mp_physics = 5`) on one two-way nest (`max_dom = 2`) and in FP32. `FEN3` (3 parent steps and
+  1 h) and `FEN3R` (restarted at 30 minutes, against WRF's resumed run) matched WRF `-r8` in CPU and CUDA FP64 and WRF
+  real\*4 in CPU FP32 and CUDA FP32 identity; `FER1` (3 minutes, 1 h and restarted) matched WRF real\*4 in CPU FP32
+  and CUDA FP32 identity. Each domain now passes its own grid id to the physics.
+- **1-D ocean mixed layer** (`sf_ocean_physics = 1`, `oml_hml0`, `oml_gamma`, `oml_relaxation_time`) with the revised
+  MM5 surface layer and Noah or Noah-MP. CPU FP64 matched WRF `-r8` in `OML1`-`OML4`, `OMLV`, `OMLNM`, `OMLN3` (two-way
+  nest, `oml_hml0` > 0), `OML1` restarted at 30 minutes and as 2 x 2 tiles, `OMLV` as 3 x 1 tiles and `OMLN3` as 2 x 2
+  tiles, with CUDA FP64 counterparts of the 1 h, restarted and tiled cases; `OML1` (3 minutes, 1 h, restarted) also
+  matched WRF real\*4 in CPU FP32 and CUDA FP32 identity. The ocean mixed layer on nests is FP64 only.
+- **Lightning diagnostics** (`lightning_option` 1, 2, 3, 11; `iccg_method` 0 and 2). CPU FP64 matched WRF `-r8` /
+  `-r8 -fdefault-double-8` in `LTN1`, `LTN1B`, `LTN2` (also restarted at 30 minutes), `LTN3` and `LTN11`, with CUDA
+  FP64 counterparts of the 1 h cases. One domain, one patch, fixed time step, FP64 only.
+- **BEP multi-layer urban canopy model** (`sf_urban_physics = 2`) with Noah and the YSU PBL on one domain. `BP4`
+  (3 minutes and 1 h) matched WRF real\*8 in CPU FP64 and WRF real\*4 in CPU FP32, with CUDA FP64 and CUDA FP32
+  identity counterparts. The column test `tests/phys/sf_bep` compares SUBROUTINE BEP with WRF's object.
+
+## 1.7.3 verification
+
+| Where | Result |
+|---|---|
+| CPU CI at the release commit | The full CPU CI passed (its run is linked in the GitHub release notes). |
+| GPU | [GPU: pending] |
+
+The exact suite comparisons used WRF v4.8.0 real\*8 and real\*4 references (gfortran 14.2, glibc 2.41, one process).
+
+## Known issues and limitations
+
+- The adaptive time step on nests: `adaptation_domain = 1` only, two domains, two-way feedback, one patch; the same
+  `use_adaptive_time_step` on both domains.
+- Moving nests with Thompson, Tiedtke, New Tiedtke or MYJ / Eta are FP64 only; `gwd_opt` stays refused on the moving
+  nest itself.
+- Ferrier-Aligo with more than one nest (`max_dom` > 2) and with the adaptive time step is refused.
+- The ocean mixed layer: not with other surface layers or land surface models, the lake model, `sst_update`,
+  `sst_skin`, the adaptive time step or moving nests; on nests only with `oml_hml0` > 0 and in FP64. The 3-D PWP ocean
+  (`sf_ocean_physics = 2`) is not ported.
+- Lightning: not on nests, in FP32, with tiles or MPI ranks or the adaptive time step; `iccg_method` 1, 3, 4 are
+  refused (WRF `-r8` stops with 1).
+- BEP: not with other PBL schemes (MYJ, BouLac), on nests, with `use_wudapt_lcz = 1`, NUDAPT morphology or a restart;
+  BEP+BEM (`sf_urban_physics = 3`) is not ported.
+- The other limits of 1.7.2 still apply (see below).
+
+## Upgrading
+
+- Resume across versions from WRF-format `wrfrst` files. Native `restart_<step>.nc` files are tied to the commit
+  that wrote them.
+- Results of configurations verified in 1.7.2 are unchanged.
+
+See [the 1.7.3 changelog](../CHANGELOG.md#173-2026-12-03) for case details. Cite with the
+[concept DOI 10.5281/zenodo.24442751](https://doi.org/10.5281/zenodo.24442751) for all versions.
+Project contact is `omer@cppwrf.org`.
+
 # CPPWRF 1.7.2 release notes
 
 CPPWRF 1.7.2 adds implicit-explicit vertical advection, digital filter initialisation, stochastic physics, LES nests

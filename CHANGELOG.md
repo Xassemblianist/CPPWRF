@@ -5,9 +5,17 @@ a verified configuration, of a configuration key or of an output file is a new m
 restart files (`restart_<step>.nc`) are not a stable interface: they are bound to the commit that wrote them; a run
 resumes across versions from WRF's wrfrst files.
 
-## Unreleased
+## 1.7.3 (2026-12-03)
 
 ### Added
+- Moving nests with WRF's CONUS and tropical physics suites: phy_init of a moved nest's new points (start_em with
+  grid%moved) for Thompson (mp_physics 8), Tiedtke and New Tiedtke (cu_physics 6, 16), MYJ / Eta (bl_pbl_physics 2,
+  sf_sfclay_physics 2: myjsfcinit, myjpblinit, U10E / V10E) in addition to WSM6, Kain-Fritsch, YSU, revised MM5,
+  Noah and RRTMG; gwd_opt on domain 1 (not on the moving nest). Suite cases MNC (MV1's four moves of d02 on N3 with the CONUS suite, gwd_opt 1 on d01) and MNT
+  (the tropical suite), 3 parent steps and 1 h on both domains, in CPU and CUDA FP64 against WRF dmpar with one MPI
+  rank built with preset moves, -r8 -fdefault-double-8 (wrfref flavor r8d8dmmove; data movephys_data.tar). FP64 only:
+  the FP32 build refuses Thompson, Tiedtke, New Tiedtke and MYJ / Eta on a moving nest (no real\*4 reference), the
+  translator warns.
 - The adaptive time step (use_adaptive_time_step) on two-way nests with adaptation_domain = 1 (dyn_em/adapt_timestep_em.F's
   nest branch: the nest adapts at its first step of each parent step and rounds its step down to one that divides its
   parent's evenly, CEILING(parent%dt / dt); its lbc_fcx_gcx weights stay those of its start, at its first step's dt;
@@ -16,16 +24,18 @@ resumes across versions from WRF's wrfrst files.
   starting / max / min_time_step (translator: [d0N] time_<key>, the nest's history interval [d0N]
   time_history_interval_s): suite cases ADN3 and ADN3B (3 minutes and 1 h, both domains) and ADN3R (restarted at 30
   min from its own wrfrst files against WRF's run resumed there, the wrfrst files against WRF's) in CPU and CUDA
-  FP64 against WRF -r8, ADN3 in CPU FP32 against WRF real\*4 (wrfref tag adtn, data adtn_data.tar); the files test
+  FP64 against WRF -r8, ADN3 (3 minutes and 1 h) in CPU FP32 against WRF real\*4 and CUDA FP32 identity (wrfref tag
+  adtn, data adtn_data.tar); the files test
   adn3 (wrfrst every minute, resumed from WRF's file at minute 1). Refused: adaptation_domain > 1 (the parent's step
   from the nest's), more than two domains, one-way nests, a decomposed run, use_adaptive_time_step differing between
   domains.
 - Nests initialised from their wrfinput through input stream 2 (`fine_input_stream = 2` with `io_form_auxinput2 = 2`,
   `[d0N] fine_input_stream = 2`): the nest reads only the Registry i2 fields of its wrfinput (terrain, map factors,
   land use, soil and surface fields, the vertical coordinate) and takes its wind, theta, geopotential, dry-air mass,
-  moisture and the 2-m / 10-m diagnostics from the parent's interpolation, as WRF's med_nest_initial does. Suite cases
-  FIS3 (N3 with the nest through stream 2: 3 parent steps, 1 h, and 1 h restarted at 30 min against WRF's own resumed
-  run) in CPU FP64, CUDA FP64, CPU FP32 against WRF real\*4 and CUDA FP32 identity (data fis_data.tar). The
+  moisture and the 2-m / 10-m diagnostics from the parent's interpolation, as WRF's med_nest_initial does. Suite case
+  FIS3 (N3 with the nest through stream 2: 3 parent steps and 1 h) in CPU FP64, CUDA FP64, CPU FP32 against WRF
+  real\*4 and CUDA FP32 identity, and FIS3 restarted at 30 min (1 h, against WRF's own resumed run) in CPU FP64
+  (data fis_data.tar). The
   translator accepts `fine_input_stream` 0 and 2 per domain and `io_form_auxinput2 = 2`, and stops as wrf.exe does on
   `fine_input_stream /= 0` without `io_form_auxinput2`. Not supported (refused): moving nests, decomposed runs, the
   UCM, the lake model, land surface models other than the slab and Noah, the MYNN PBL, the aerosol-aware Thompson.
@@ -46,11 +56,12 @@ resumes across versions from WRF's wrfrst files.
 - The 1-D ocean mixed layer (sf_ocean_physics = 1, phys/module_sf_oml.F; Pollard, Rhines and Thompson 1973):
   omlinit (oml_hml0 > 0, 0 and < 0) and OML1D at the water points after the land surface model (TML, T0ML, HML,
   H0ML, HUML, HVML, TMOML; TSK = TML), oml_gamma and oml_relaxation_time, with the revised MM5 surface layer
-  (isftcflx 0-2) and Noah or Noah-MP; restart fields; tiles / MPI ranks; two-way nests with oml_hml0 > 0 (omlinit on
+  (isftcflx 0-2) and Noah or Noah-MP; restart fields; tiles (OML1 and OMLN3 2 x 2, OMLV 3 x 1; MPI ranks share the
+  patch code and are not run in the suite); two-way nests with oml_hml0 > 0 (omlinit on
   the nest and again on the parent after the initial feedback, the OML fields fed back). The model checks the
   wrfinput's SF_OCEAN_PHYSICS attribute as WRF does. Suite cases OML1, OML2, OML3, OML4 (P4), OMLV (V1, Bay of
-  Bengal, isftcflx 1), OMLNM (Noah-MP), OMLN3 (two-way nest), restart_oml1 and OML1 restarted at 30 min in CPU / CUDA
-  FP64 against WRF -r8; OML1 (3 minutes, 1 h and restarted) in CPU FP32 against WRF real\*4 and CUDA FP32 identity
+  Bengal, isftcflx 1), OMLNM (Noah-MP), OMLN3 (two-way nest), restart_oml1 and OML1 restarted at 30 min in CPU FP64
+  against WRF -r8 (3 minutes and 1 h), with CUDA FP64 twins of the 1 h, restarted and tiled cases; OML1 (3 minutes, 1 h and restarted) in CPU FP32 against WRF real\*4 and CUDA FP32 identity
   (wrfref tags ocean1 / ocean2; data ocean_data.tar). The translator passes sf_ocean_physics = 1 and the oml_\*
   options on and stops on omlcall as WRF does.
 - Not ported: the 3-D PWP ocean (sf_ocean_physics = 2); the ocean mixed layer with other surface layers or land
@@ -61,7 +72,8 @@ resumes across versions from WRF's wrfrst files.
   lightning potential index LPI (3) and the CPM flash rate from the Grell-3D cloud top KTOP_DEEP (11), with the IC:CG
   partitions iccg_method 0 and 2 (1 is refused: WRF -r8 stops in lightning_driver, an 80-character message), flashrate_factor, lightning_dt and lightning_start_seconds; IC_FLASHCOUNT,
   CG_FLASHCOUNT and LPI in the history, the flash rates and LTNGACTTIME in wrfrst. Suite cases LTN1, LTN1B, LTN2
-  (restarted at 30 min), LTN3, LTN11 in CPU FP64 against WRF -r8 / -r8d8 (data sevdiag_data.tar), CUDA FP64 twins.
+  (restarted at 30 min), LTN3, LTN11 in CPU FP64 against WRF -r8 / -r8d8 (data sevdiag_data.tar, sevdiag2_data.tar),
+  CUDA FP64 twins of the 1 h cases (LTN2's restart in CPU FP64 only).
   One domain, one patch, fixed time step, FP64; the translator writes [phys] lightning_option and its settings.
 - The multi-layer urban canopy model BEP (sf_urban_physics = 2, module_sf_bep.F) with the Noah LSM and the YSU PBL
   on one domain: urban_param_init's street and building-height entries of URBPARM.TBL, urban_var_init's BEP state
