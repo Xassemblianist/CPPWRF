@@ -259,8 +259,9 @@ diagn2_data.tar
 # wrfref flavor r4, tags stoch1 / stoch2-20261202T2148Z); feat/STOCH
 stoch_data.tar
 # the adaptive time step on the two-way nest N3 (ADN3, ADN3B: WRF r8 on run_N3h_r8's inputs; ADN3S: ADN3 resumed at
-# 30 min (wrf_ref_run.py run.segment); ADN3_r4: WRF real*4 on run_N3_cpu_sp's inputs; rst_ / rsm_: the restart
-# references; wrfref tag adtn; feat/ADTN); adtn_files.tar: the files test adn3 (run, rst_, rsm_ directories)
+# 30 min (wrf_ref_run.py run.segment, each part its own history files: wrfref tag refsplice-20261203T124121Z,
+# fix/REFSPLICE); ADN3_r4: WRF real*4 on run_N3_cpu_sp's inputs; rst_ / rsm_: the restart references; wrfref tag
+# adtn; feat/ADTN); adtn_files.tar: the files test adn3 (run, rst_, rsm_ directories)
 adtn_data.tar
 adtn_files.tar
 # the 1-D ocean mixed layer (OML1-OML4, OMLV, OMLNM, OMLN3: WRF r8, OML1 also real*4 and rst_ / rsm_OML1_r8; the
