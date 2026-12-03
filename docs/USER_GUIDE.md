@@ -516,7 +516,13 @@ The translator prints the reason with each error. [STATUS.md](STATUS.md) ("Not y
 
 CPPWRF runs WRF's static nests: one-way (`feedback = 0`) and two-way (`feedback = 1`, `smooth_option` 0, 1, 2),
 several children of one parent and nests inside nests, odd `parent_grid_ratio` and any `parent_time_step_ratio`, each
-nest reading its own `wrfinput_d0N` (`input_from_file = .true.`, as real.exe or cppwrf_real makes them). The parent
+nest reading its own `wrfinput_d0N` (`input_from_file = .true.`, as real.exe or cppwrf_real makes them), through
+input stream 0 or, with `fine_input_stream = 2` and `io_form_auxinput2 = 2` (`[d0N] fine_input_stream = 2`), through
+input stream 2: the nest then takes only the Registry i2 fields (terrain, map factors, land use, soil and surface
+fields) from its file and its atmosphere from the parent's interpolation (case FIS3; not with moving nests, a
+decomposed run, the UCM, the lake model, the land surface models other than the slab and Noah, the MYNN PBL
+(bl_pbl_physics 5, 6) or the
+aerosol-aware Thompson (mp_physics 28, 38), which the model refuses). The parent
 forces the nest boundary as WRF's `med_nest_force` does (`bdy_interp1`, SINT), and two-way nests feed back with
 `copy_fcn` and the sm121 / smdsm smoothers, `blend_terrain` and `adjust_tempqv`. `cu_physics`, `cudt`, `radt`, `bldt`,
 `cu_rad_feedback`, `bmj_rad_feedback` and `prec_acc_dt` may differ between domains, and a nest's `bl_pbl_physics` may be 0 under

@@ -163,6 +163,13 @@ class WrfHistory {
   bool schema_in_use(const std::string& varname) const;
   std::vector<std::string> schema_members(const std::string& array) const;
   char schema_type(const std::string& varname) const;  // 'r', 'i', ... (0: unknown)
+  // a nest initialised from input stream 2 (fine_input_stream = 2, med_nest_initial): the history and restart fields
+  // of input stream 0 that stream 2 does not read and the model does not carry take med_interp_domain's values
+  // (interp_fcn of the parent's current values, all-one masks) instead of the nest's wrfinput values; the 1-D
+  // constants init_domain_constants copies from the parent must equal the nest file's, a field without an
+  // interpolation and without a start_domain value must be 0 in the nest file (WRF leaves it 0); LAKEFLAG (no lake
+  // model) becomes 0. Before the nest's first frame; parent: the parent domain's history.
+  void fine_input_stream2(WrfHistory& parent, int ipos, int jpos, int ratio);
 
  private:
   // value() of a stream variable; ideal x-z runs repeat the model's row (WRF: e_sn = 3, two identical rows)
@@ -235,6 +242,7 @@ class WrfHistory {
   bool moved_value(const std::string& name, std::size_t n, std::vector<double>& out) const;
   void nest_pos_input(std::size_t n, std::vector<double>& out);  // the MOVE_NESTS build's NEST_POS before a feedback
   std::map<std::string, std::vector<double>> phy_init_;  // phy_init fields of runs without column physics
+  std::map<std::string, std::vector<double>> fis_;  // fine_input_stream2: by NetCDF name, (k, j, i)
   struct LanduseInputs {  // landuse_init's table and wrfinput attributes (tables empty: no LANDUSE.TBL)
     std::string tables, mminlu;
     int julday = 0, iswater = 17, isice = 15, fractional_seaice = 0;

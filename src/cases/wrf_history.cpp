@@ -12,6 +12,7 @@
 #include <cstdio>
 #include <initializer_list>
 #include <filesystem>
+#include <fstream>
 #include <set>
 #include <stdexcept>
 #include <type_traits>
@@ -519,6 +520,11 @@ WrfHistory::~WrfHistory() {
 }
 
 bool WrfHistory::from_wrfinput(const std::string& name, std::size_t n, std::vector<double>& out) {
+  auto fi = fis_.find(name);
+  if (fi != fis_.end() && fi->second.size() == n) {
+    out = fi->second;
+    return true;
+  }
   if (wrfinput_id_ < 0) return false;
   int id;
   if (nc_inq_varid(wrfinput_id_, name.c_str(), &id) != NC_NOERR) return false;
@@ -2040,6 +2046,107 @@ char WrfHistory::schema_type(const std::string& varname) const {
   return v && !v->type.empty() ? v->type[0] : 0;
 }
 
+
+namespace {
+// med_interp_domain's function of each Registry field (data/wrf_schema/nest_interpdown-4.8.0.tsv, the list WRF's
+// inc/nest_interpdown_interp.inc calls; the schema's nest_down column lacks the multi-time-level fields' _2 entries)
+const std::map<std::string, std::string>& interpdown_functions() {
+  static const std::map<std::string, std::string> t = [] {
+    const std::string path = data_dir() + "/wrf_schema/nest_interpdown-4.8.0.tsv";
+    std::ifstream in(path);
+    if (!in) throw std::runtime_error("fine_input_stream = 2: cannot read " + path);
+    std::map<std::string, std::string> r;
+    std::string line;
+    while (std::getline(in, line)) {
+      if (line.empty() || line[0] == '#') continue;
+      const std::size_t a = line.find('\t'), b = a == std::string::npos ? a : line.find('\t', a + 1);
+      if (b == std::string::npos) throw std::runtime_error(path + ": a line without fields: " + line);
+      r[line.substr(a + 1, b - a - 1)] = line.substr(0, a);
+    }
+    return r;
+  }();
+  return t;
+}
+}  // namespace
+
+void WrfHistory::fine_input_stream2(WrfHistory& parent, int ipos, int jpos, int ratio) {
+  namespace mv = nest::move;
+  const std::map<std::string, std::string>& interp = interpdown_functions();
+  run_queued_feedback();
+  parent.run_queued_feedback();
+  // start_domain (start_em.F:569-737, 809-856, 1514-1570) and init_domain_constants set these on the nest
+  static const std::set<std::string> recomputed = {
+      "phb", "pb", "mub", "alb", "t_init", "p", "al", "p_hyd", "u_1", "v_1", "w_1", "ph_1", "t_1", "mu_1",
+      "step_number", "dts", "fcx", "gcx", "rdx", "rdy", "dtbc"};
+  // init_domain_constants (dyn_em/nest_init_utils.F:4-133): the parent's values
+  static const std::set<std::string> constant = {
+      "znu", "znw", "zs", "dzs", "fnm", "fnp", "rdnw", "rdn", "dnw", "dn", "t_base", "cfn", "cfn1", "resm",
+      "zetatop", "cf1", "cf2", "cf3", "p_top", "u_base", "v_base", "qv_base", "z_base", "bathymetry_flag",
+      "this_is_an_ideal_run", "dtseps", "lake_depth_flag", "c1h", "c2h", "c3h", "c4h", "c1f", "c2f", "c3f", "c4f"};
+  const bool lake = wc_->integer("sf_lake_physics") != 0;
+  FeedbackCache& fc = feedback_cache();
+  const Grid& g = m_.g;
+  std::set<std::string> done;
+  for (const wrf_io::OutVar& v : fc.vars) {
+    if (!v.var || v.member || done.count(v.var->varname)) continue;  // 4-D members: the model's (nest_driver)
+    const wrf_io::SchemaVar& sv = *v.var;
+    if (!((sv.s1 >> 25) & 1u) || ((sv.s1 >> 27) & 1u)) continue;  // input stream 0, not stream 2
+    done.insert(sv.varname);
+    if (recomputed.count(sv.varname)) continue;
+    std::size_t n = 1;
+    for (auto l : v.dimlens) n *= l;
+    if (constant.count(sv.varname)) {
+      std::vector<double> a, b;
+      const bool ha = from_wrfinput(v.name, n, a), hb = parent.from_wrfinput(v.name, n, b);
+      if (ha != hb || a != b)
+        throw std::runtime_error("fine_input_stream = 2: " + v.name + " of the nest's wrfinput differs from the "
+                                 "parent's (WRF takes the parent's, init_domain_constants)");
+      continue;
+    }
+    const auto ifn = interp.find(sv.varname);
+    if (ifn != interp.end()) {
+      const std::string& fn = ifn->second;
+      if (fn != "interp_fcn")
+        throw std::runtime_error("fine_input_stream = 2: " + v.name + " (" + fn + ") is not supported");
+      Layout L;
+      if (!move_layout(g, v.dimlens, v.stagger, L))
+        throw std::runtime_error("fine_input_stream = 2: " + v.name + " is not a field of the nest's grid");
+      MoveArray pa;
+      if (!parent.move_source(sv.varname, pa))
+        throw std::runtime_error("fine_input_stream = 2: the parent has no " + v.name);
+      std::vector<real> nv(L.total, real(0));
+      mv::Masks M;
+      M.reset(g.nx, g.ny);
+      for (auto& m : M.m) std::fill(m.begin(), m.end(), 1);
+      mv::Geo G;
+      G.nide = g.nx + 1;
+      G.njde = g.ny + 1;
+      G.ipos = ipos;
+      G.jpos = jpos;
+      G.nri = G.nrj = ratio;
+      const mv::HView<real> c{pa.v.data(), &pa.L}, nn{nv.data(), &L};
+      mv::interp_fcn_sint(c, nn, std::max(1, L.nz), M, mv::Masks::NOSTAG, v.stagger == "X", v.stagger == "Y", G);
+      std::vector<double> out(n);
+      const std::size_t nk = std::size_t(std::max(1, L.nz)), nj = std::size_t(L.ny), ni = std::size_t(L.nx);
+      for (std::size_t k = 0; k < nk; ++k)
+        for (std::size_t j = 0; j < nj; ++j)
+          for (std::size_t i = 0; i < ni; ++i) out[(k * nj + j) * ni + i] = double(nv[L.index(int(i), int(j), int(k))]);
+      fis_[v.name] = std::move(out);
+      continue;
+    }
+    if (sv.varname == "ifndsnowh" || sv.varname == "ifndsoilw") continue;  // phy_init's are PARAMETERs
+    std::vector<double> a;
+    if (!from_wrfinput(v.name, n, a)) continue;
+    const bool zero = std::all_of(a.begin(), a.end(), [](double x) { return x == 0.0; });
+    if (zero) continue;
+    if (sv.varname == "lakeflag" && !lake) {
+      fis_[v.name].assign(n, 0.0);  // no lake model sets it: WRF's initial 0
+      continue;
+    }
+    throw std::runtime_error("fine_input_stream = 2: " + v.name + " is input stream 0 only and not 0 in the nest's "
+                             "wrfinput; its value on a nest initialised from stream 2 is not proven");
+  }
+}
 
 }  // namespace cppwrf::cases
 #endif

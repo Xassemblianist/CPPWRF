@@ -115,6 +115,8 @@ references. See [STATUS.md](STATUS.md) for FP64 and [FP32_ACCURACY.md](FP32_ACCU
 | `real_l4_fp32_cpu{,_1h}` | L4: Purdue Lin | WRF real\*4, short and 1 h | history | identical |
 | `real_mv1_fp32_cpu{,_1h}` | MV1: prescribed nest moves | WRF real\*4 dmpar, short and 1 h | both domains | identical |
 | `real_vx1_fp32_cpu{,_1h}` | VX1: vortex-following nest | WRF real\*4 dmpar, short and 1 h | both domains | identical |
+| `real_fis3_fp32_cpu` | FIS3: N3 with the nest read through input stream 2 (fine_input_stream 2) | WRF real\*4 run_FIS3_r4/steps (3 parent steps, history every parent step) | 8 frames x 394 variables | identical |
+| `real_fis3_fp32_cpu_1h` | FIS3 | WRF real\*4 run_FIS3_r4 (1 h) | 14 frames x 394 variables | identical |
 | SN4A–C (short and 1 h) | Spectral nudging, serial water-vapor treatment | WRF real\*4 serial | history | identical |
 | SN5A–C (short and 1 h) | Spectral nudging, dmpar water-vapor treatment | WRF real\*4 dmpar with one rank | history | identical |
 | `dropin_au2dt_fp32_cpu` | Adaptive time step via the drop-in launcher | WRF real\*4, 3 min | history | CPU suite case |

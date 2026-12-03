@@ -24,6 +24,7 @@
 #include "nest/nest_feedback.hpp"
 #include "nest/nest_init.hpp"
 #include "nest/nest_interp.hpp"
+#include "nest/nest_move.hpp"
 
 #ifdef CPPWRF_HAVE_NETCDF
 #include "io_netcdf/wrf_readers.hpp"
@@ -67,6 +68,36 @@ std::vector<std::pair<int, int>> nest_scalar_pairs(const dyn::State& p, const dy
   std::vector<std::pair<int, int>> r;
   for (std::size_t n = 0; n < pi.size(); ++n) r.emplace_back(pi[n], ci[n]);
   return r;
+}
+
+// fine_input_stream = 2: med_interp_domain's interp_fcn (share/interp_fcn.F interp_fcn_sint, every imask 1: the
+// nest at its start, share/mediation_integrate.F:663-685) of the parent's field over the nest's points of its
+// stagger (host copies of the whole allocations, nest/nest_move.hpp; the memory beyond keeps its values)
+template <class F>
+void fis_sint(const F& pf, F& nf, const Grid& cg, const NestDomainSpec& cs, bool xstag, bool ystag) {
+  namespace mv = nest::move;
+  std::vector<real> ph, nh;
+  pf.download(ph);
+  nf.download(nh);
+  std::vector<real> out = nh;
+  const Layout &PL = pf.layout(), &NL = nf.layout();
+  const mv::HView<real> c{ph.data(), &PL}, n{out.data(), &NL};
+  mv::Masks M;
+  M.reset(cg.nx, cg.ny);
+  for (auto& v : M.m) std::fill(v.begin(), v.end(), 1);
+  mv::Geo G;
+  G.nide = cg.nx + 1;
+  G.njde = cg.ny + 1;
+  G.ipos = cs.i_parent_start;
+  G.jpos = cs.j_parent_start;
+  G.nri = G.nrj = cs.parent_grid_ratio;
+  const int nk = std::max(1, NL.nz);
+  mv::interp_fcn_sint(c, n, nk, M, mv::Masks::NOSTAG, xstag, ystag, G);
+  const int ni = cg.nx + (xstag ? 1 : 0), nj = cg.ny + (ystag ? 1 : 0);
+  for (int k = 0; k < nk; ++k)
+    for (int j = 0; j < nj; ++j)
+      for (int i = 0; i < ni; ++i) nh[NL.index(i, j, k)] = out[NL.index(i, j, k)];
+  copy_to_dev(const_cast<void*>(nf.base()), nh.data(), nh.size() * sizeof(real));
 }
 
 #ifdef CPPWRF_HAVE_NETCDF
@@ -639,6 +670,12 @@ std::vector<NestDomainSpec> parse_nest_specs(const io::Config& root_cfg) {
       sp.smooth_option = get_int_dom("smooth_option", def_smooth);
       sp.spec_bdy_width = get_int_dom("spec_bdy_width", def_spec_bdy);
       sp.blend_width = get_int_dom("blend_width", def_blend);
+      // med_initialdata_input (inc/fine_stream_input.inc): input_input for 0, input_auxinput<N> for N; check_a_mundo
+      // requires io_form_auxinput2 /= 0 for N /= 0 (the translator checks it)
+      sp.fine_input_stream = get_int_dom("fine_input_stream", 0);
+      if (sp.fine_input_stream != 0 && sp.fine_input_stream != 2)
+        throw std::runtime_error(sp.tag + ": fine_input_stream = " + std::to_string(sp.fine_input_stream) +
+                                 " is not supported (0 and 2 are ported)");
     }
 
     // Build per-domain io::Config
@@ -726,7 +763,8 @@ std::vector<NestDomainSpec> parse_nest_specs(const io::Config& root_cfg) {
     auto map_key = [&](const std::string& sub, const std::string& val) {
       if (sub == "config" || sub == "parent_id" || sub == "i_parent_start" || sub == "j_parent_start" ||
           sub == "parent_grid_ratio" || sub == "parent_time_step_ratio" || sub == "feedback" ||
-          sub == "smooth_option" || sub == "blend_width" || sub == "corral_dist" || sub == "vortex_interval" ||
+          sub == "smooth_option" || sub == "blend_width" || sub == "fine_input_stream" || sub == "corral_dist" ||
+          sub == "vortex_interval" ||
           sub == "max_vortex_speed" || sub == "time_to_move") {
         return;  // corral_dist, vortex_interval, max_vortex_speed, time_to_move: moving nests (cases/nest_move.cpp)
       }
@@ -881,6 +919,71 @@ void med_nest_initial(const io::Config& parent_cfg, Model& parent,
   // wrfinput, which recomputes p from theta_m and al before adjust_tempqv)
   child.st->w_2.fill_host([](int, int, int) { return 0.0; });
   child.st->w_1.fill_host([](int, int, int) { return 0.0; });
+
+  // 2b. fine_input_stream = 2 (share/mediation_wrfmain.F:73-75, inc/fine_stream_input.inc: input_auxinput2 on the
+  // nest's wrfinput): only the Registry i2 fields are read (the terrain, map factors, land-use, soil and surface
+  // fields, the vertical coordinate's C1H ... C4F and the base-state parameters); the ones the model holds from the
+  // file but stream 2 does not read keep med_interp_domain's values (mediation_integrate.F:685: interp_fcn of the
+  // parent's u_2, v_2, w_2, ph_2, t_2, mu_2, the moist / scalar / tracer arrays and T2, Q2, TH2, PSFC, U10, V10,
+  // WATER_DEPTH). The base state (PHB, MUB, PB, ALB, T_INIT) is start_em's from the nest's own HGT either way
+  // (start_em.F:569-654, input_from_file). Then med_initialdata_input's start_domain(nest) (press_adj .FALSE.) gives
+  // al and p of that state, which adjust_tempqv reads, and mub_save = its mub (mediation_integrate.F:735-742). The
+  // history fields the model does not carry: WrfHistory::fine_input_stream2. A resumed run reads its restart files
+  // instead (WRF reads no input then), as with stream 0.
+  if (child_spec.fine_input_stream == 2 && child_spec.cfg.get_string("run.restart_file", "").empty()) {
+    if (tile::tiled())
+      throw std::runtime_error(child_spec.tag + ": fine_input_stream = 2 in a decomposed run (run.tiles, MPI ranks) "
+                               "is not supported");
+    if ((child.suite == nullptr) != (parent.suite == nullptr))
+      throw std::runtime_error(child_spec.tag + ": fine_input_stream = 2 needs column physics on both domains or "
+                               "on neither");
+    if (const phys::driver::PhysicsSuite* su = child.suite.get()) {
+      const auto& o = su->options();
+      const dyn::PhysicsCoupling* pc = child.rk->physics();
+      const int mp = pc ? pc->params().mp_physics : 0;
+      std::string bad;
+      if (o.sf_urban_physics != 0) bad = "sf_urban_physics = " + std::to_string(o.sf_urban_physics);
+      else if (o.sf_lake_physics != 0) bad = "sf_lake_physics = " + std::to_string(o.sf_lake_physics);
+      else if (o.sf_surface_physics != 0 && o.sf_surface_physics != 1 && o.sf_surface_physics != 2)
+        bad = "sf_surface_physics = " + std::to_string(o.sf_surface_physics);
+      else if (o.bl_pbl_physics == 5 || o.bl_pbl_physics == 6)
+        bad = "bl_pbl_physics = " + std::to_string(o.bl_pbl_physics);
+      else if (mp == 28 || mp == 38)
+        bad = "mp_physics = " + std::to_string(mp);
+      if (!bad.empty())
+        throw std::runtime_error(child_spec.tag + ": fine_input_stream = 2 with " + bad + " is not supported (its "
+                                 "stream-0-only input fields or its state's initialisation are not proven on a nest "
+                                 "initialised from input stream 2)");
+    }
+    const tile::Use use(cg);
+    dyn::State &ps = *parent.st, &cs = *child.st;
+    fis_sint(ps.u_2, cs.u_2, cg, child_spec, true, false);
+    fis_sint(ps.v_2, cs.v_2, cg, child_spec, false, true);
+    fis_sint(ps.w_2, cs.w_2, cg, child_spec, false, false);
+    fis_sint(ps.ph_2, cs.ph_2, cg, child_spec, false, false);
+    fis_sint(ps.t_2, cs.t_2, cg, child_spec, false, false);
+    fis_sint(ps.mu_2, cs.mu_2, cg, child_spec, false, false);
+    for (const auto& [pq, cq] : nest_scalar_pairs(ps, cs))  // TKE (tke_2: no input stream, no interpolation) aside
+      fis_sint(ps.q_2[std::size_t(pq)], cs.q_2[std::size_t(cq)], cg, child_spec, false, false);
+    if (child.suite) {
+      phys::driver::PhysicsSuite &psu = *parent.suite, &csu = *child.suite;
+      for (auto [pf, cf] : {std::pair{&psu.t2, &csu.t2}, {&psu.q2, &csu.q2}, {&psu.th2, &csu.th2},
+                            {&psu.psfc, &csu.psfc}, {&psu.u10, &csu.u10}, {&psu.v10, &csu.v10},
+                            {&psu.water_depth, &csu.water_depth}})
+        fis_sint(*pf, *cf, cg, child_spec, false, false);
+      const int sfclay = csu.options().sf_sfclay_physics;
+      if (sfclay == 2 || sfclay == 4) {  // phy_init (myjsfcinit, qnsesfcinit): u10e = u10, v10e = v10
+        csu.u10e.copy_from(csu.u10);
+        csu.v10e.copy_from(csu.v10);
+      }
+    }
+    // med_initialdata_input's start_domain(nest): start_em's base state from HGT, t_1 / ph_1 / mu_1, al, p
+    recompute_start_domain(child_spec.cfg, child, nullptr);
+    std::vector<real> hm;
+    child.base->mub.download(hm);
+    const Layout& Lm = child.base->mub.layout();
+    save_mub.fill_host_halo([&](int i, int j, int) { return hm[Lm.index(i, j, 0)]; });
+  }
 
   // 3. blend_terrain(ht, mub, phb) when the nest's input says save_topo_from_real = 1 (Registry i02: read from
   // wrfinput_d0N; 0 when the variable is missing; real.exe writes 1, wrf.exe 0)
@@ -1498,6 +1601,8 @@ int run_nested(const io::Config& root_cfg, const std::string& out_dir) {
     bool moving = moves.vortex;
     for (int k = 0; k < moves.num_moves; ++k)
       moving = moving || (moves.move_id[std::size_t(k)] == cs.dom_id && moves.move_interval[std::size_t(k)] < 999999999);
+    if (moving && cs.fine_input_stream == 2)
+      throw std::runtime_error(cs.tag + ": a moving nest with fine_input_stream = 2 is not supported");
     if (moving) {
       if (r > Grid::halo)
         throw std::runtime_error(cs.tag + ": a moving nest's parent_grid_ratio " + std::to_string(r) + " > " +
@@ -1542,10 +1647,11 @@ int run_nested(const io::Config& root_cfg, const std::string& out_dir) {
   }
 
 #ifdef CPPWRF_HAVE_NETCDF
-  // med_nest_initial's feedback (feedback != 0) of the history fields the model does not carry
+  // med_nest_initial's feedback (feedback != 0) of the history fields the model does not carry; a nest's input
+  // stream 2 (fine_input_stream = 2): the parent's history fields interpolated (WrfHistory::fine_input_stream2)
   for (int i = 0; i < max_dom; ++i)
     for (int c_idx : doms[i].children)
-      if (doms[c_idx].spec.feedback != 0) {
+      if (doms[c_idx].spec.feedback != 0 || doms[c_idx].spec.fine_input_stream == 2) {
         doms[i].runner->set_need_history(true);
         doms[c_idx].runner->set_need_history(true);
       }
@@ -1561,6 +1667,14 @@ int run_nested(const io::Config& root_cfg, const std::string& out_dir) {
   // average of ones is 1 + 1 ulp)
   auto initial_history_feedback = [&](int i, int c_idx) {
 #ifdef CPPWRF_HAVE_NETCDF
+    // input stream 2 of the nest (med_interp_domain, then input_auxinput2): before the feedback reads its fields
+    if (doms[c_idx].spec.fine_input_stream == 2 && !resumed) {
+      WrfHistory* ph = doms[i].runner->history();
+      WrfHistory* ch = doms[c_idx].runner->history();
+      if (!ph || !ch) throw std::logic_error("fine_input_stream = 2: the domains' history fields are needed");
+      const NestDomainSpec& cs = doms[c_idx].spec;
+      ch->fine_input_stream2(*ph, cs.i_parent_start, cs.j_parent_start, cs.parent_grid_ratio);
+    }
     if (doms[i].runner->history()) doms[i].runner->history()->keep_ht_coarse();
 #endif
     if (doms[c_idx].spec.feedback == 0) return;
