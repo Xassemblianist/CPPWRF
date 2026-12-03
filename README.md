@@ -29,11 +29,11 @@ matched with NaN) in the verified configurations of [docs/STATUS.md](docs/STATUS
 gfortran 14.2 and glibc 2.41 and run as one process. WRF's own last bits change with the compiler, its flags and the
 MPI layout.
 
-| Build | Compared with | v1.7.3 results |
+| Build | Compared with | v1.7.4 results |
 |---|---|---|
-| CPU and CUDA FP64 | WRF real\*8 (`-r8`, or `-r8 -fdefault-double-8` where noted) | bit-identical: the full CPU CI of the release commit passed (its run is linked in the GitHub release notes); CUDA FP64 593/593 checks on a Colab G4 (sm_120) |
-| CPU and CUDA FP32 identity (default FP32) | WRF real\*4 (default build) | bit-identical in the cases of [docs/FP32_IDENTITY.md](docs/FP32_IDENTITY.md): CUDA FP32 identity 151/151 checks on a Colab G4 (sm_120) |
-| CUDA FP32 fast (opt-in, `-DCPPWRF_CUDA_FP32_IDENTITY=OFF`) | WRF, by relative L2 error | 47/47 checks on a Colab G4 (sm_120): 46 within the suite's relative L2 tolerances, one bit-identical restart self-check |
+| CPU and CUDA FP64 | WRF real\*8 (`-r8`, or `-r8 -fdefault-double-8` where noted) | bit-identical: the full CPU CI of the release commit passed (its run is linked in the GitHub release notes); CUDA FP64 checks [GPU: pending] |
+| CPU and CUDA FP32 identity (default FP32) | WRF real\*4 (default build) | bit-identical in the cases of [docs/FP32_IDENTITY.md](docs/FP32_IDENTITY.md): CUDA FP32 identity checks [GPU: pending] |
+| CUDA FP32 fast (opt-in, `-DCPPWRF_CUDA_FP32_IDENTITY=OFF`) | WRF, by relative L2 error | [GPU: pending] |
 
 Each scheme is also tested alone: its C++ port and WRF's own compiled Fortran object run on the same column inputs
 and must give the same bits (`ctest -L diff`). FP32 identity covers fewer configurations than FP64; options without a
@@ -76,7 +76,7 @@ the same in an installed CPPWRF.
 - **Scoring against observations:** [docs/VERIFY_OBS.md](docs/VERIFY_OBS.md): `cppwrf-verify-obs` scores a run
   against METAR, ISD or your own station observations. Turkish: [docs/tr/GOZLEM_DOGRULAMA.md](docs/tr/GOZLEM_DOGRULAMA.md).
 
-Version 1.7.3 ([release notes](docs/RELEASE_NOTES.md), [changelog](CHANGELOG.md#173-2026-12-03)). Concept DOI for
+Version 1.7.4 ([release notes](docs/RELEASE_NOTES.md), [changelog](CHANGELOG.md#174-2026-12-04)). Concept DOI for
 all versions: [10.5281/zenodo.24442751](https://doi.org/10.5281/zenodo.24442751).
 
 ## What is ported
@@ -84,12 +84,12 @@ all versions: [10.5281/zenodo.24442751](https://doi.org/10.5281/zenodo.24442751)
 | Area | WRF options |
 |---|---|
 | Dynamics | RK3 split-explicit, adaptive time step (one domain or one two-way nest), implicit-explicit vertical advection (one domain), digital filter initialisation (DDFI, TDFI; FP64, one domain), hybrid coordinate, map projections (Lambert, Mercator, polar), terrain; specified, open, periodic and symmetric boundaries; damping, 5th/6th-order, monotonic and WENO advection, positive-definite moisture |
-| Diffusion | diff_opt 1 and 2; km_opt 1-4 (constant K, Smagorinsky, 1.5-order TKE); 6th-order diffusion |
+| Diffusion | diff_opt 1 and 2; km_opt 1-4 (constant K, Smagorinsky, 1.5-order TKE); km_opt 5 (SMS-3DTKE; one real-data domain, one patch); 6th-order diffusion |
 | Microphysics | Kessler, Purdue Lin, WSM3, WSM5, WSM6, WDM5, WDM6, Thompson, aerosol-aware Thompson (`mp_physics = 28`), Morrison two-moment, P3 (one ice category), NSSL 2-moment with hail (18 / 17); Ferrier-Aligo (5; one domain or one two-way nest); Goddard 4-ice (7) in FP64 on one domain; radar reflectivity |
 | Cumulus | Kain-Fritsch, multi-scale Kain-Fritsch, Betts-Miller-Janjic, Grell-Freitas-Li, Grell-3D ensemble, Tiedtke, New Tiedtke |
-| PBL and surface layer | YSU, MYJ, ACM2, MYNN-EDMF with most of its options, BouLac, QNSE with the EDKF mass flux; LES nests without a PBL scheme under a PBL parent; revised MM5, Eta, Pleim-Xiu, MYNN and QNSE surface layers; gravity wave drag |
-| Land surface | 5-layer slab, Noah, Noah-MP (its options without extra input fields), RUC; Pleim-Xiu LSM (FP64, one domain); single-layer urban canopy model; BEP multi-layer urban canopy model (Noah and YSU, one domain); 1-D ocean mixed layer (revised MM5 surface layer, Noah or Noah-MP); CLM lake model with Noah or Noah-MP (one domain or two-way nests in FP64 and FP32; FP32 lake on nests: Noah only); the lake model and the UCM not on moving nests; fractional sea ice, SST update |
-| Radiation | RRTMG LW and SW, RRTM LW, Dudhia SW, cumulus clouds in radiation, McICA |
+| PBL and surface layer | YSU, MYJ, ACM2, MYNN-EDMF with most of its options, BouLac, QNSE with the EDKF mass flux, Shin-Hong (one domain); LES nests without a PBL scheme under a PBL parent; revised MM5, Eta, Pleim-Xiu, MYNN and QNSE surface layers; gravity wave drag (gwd_opt 1) and the NOAA/GSL orographic drag (gwd_opt 3; one domain, YSU) |
+| Land surface | 5-layer slab, Noah, Noah-MP (its options without extra input fields), RUC; Pleim-Xiu LSM (FP64, one domain); single-layer urban canopy model; BEP multi-layer urban canopy model (Noah with YSU or BouLac, one domain, restarts) and BEP+BEM (Noah and YSU, one domain); 1-D ocean mixed layer (revised MM5 surface layer, Noah or Noah-MP); 3-D PWP ocean (one domain, one patch); CLM lake model with Noah or Noah-MP (one domain or two-way nests in FP64 and FP32; FP32 lake on nests: Noah only); the lake model and the UCM not on moving nests; fractional sea ice, SST update |
+| Radiation | RRTMG LW and SW, RRTM LW, Dudhia SW, cumulus clouds in radiation, McICA; with RRTMG on one domain: cloud fractions icloud 2 / 3, the surface shortwave interpolated between radiation steps (swint_opt 1), the Tegen aerosol climatology (aer_opt 1) |
 | Stochastic physics | SKEBS, SPPT, random perturbations and SPP (`&stoch`) on one real-data domain, FP32 builds only (WRF's `-r8` build has no valid patterns) |
 | Nesting and nudging | one-way and two-way nests with feedback and smoothing (the schemes verified on nests, in FP64 and FP32, are listed in [docs/STATUS.md](docs/STATUS.md)); prescribed moves (also with WRF's CONUS and tropical physics suites, FP64) and vortex following of a nest of domain 1; nests initialised through input stream 2 (`fine_input_stream = 2`); grid (analysis) nudging; spectral nudging in FP32; observation nudging (Lambert conformal grids) |
 | Pre-processing | `cppwrf_real` (real.exe from WPS met_em files, for no LSM, slab, Noah and Noah-MP; RUC, Pleim-Xiu, lake and urban inputs come from WRF's `real.exe`) and WRF's ideal.exe cases |
@@ -107,7 +107,14 @@ ported options are limited to certain combinations (for example moving nests, th
 observation nudging). `cppwrf-check namelist.input` checks a given case; the full lists are in
 [docs/STATUS.md](docs/STATUS.md#not-yet-implemented) and [docs/USER_GUIDE.md](docs/USER_GUIDE.md#rejected-options-and-why).
 
-Version 1.7.3 adds the adaptive time step on a two-way nest (`adaptation_domain = 1`), nests initialised through
+Version 1.7.4 adds the NOAA/GSL orographic drag (`gwd_opt = 3`, `gwd_diags`), the Shin-Hong PBL (`bl_pbl_physics =
+11`; references from WRF 4.8.0 with the fix of WRF PR #2376), BEP+BEM (`sf_urban_physics = 3`), BEP with BouLac and
+BEP / BEP+BEM restarts, the RRTMG options `icloud` 2 / 3, `swint_opt = 1` and `aer_opt = 1`, the 3-D PWP ocean
+(`sf_ocean_physics = 2`) and SMS-3DTKE (`km_opt = 5`), each on one domain, in FP64 and (except BEP with BouLac)
+FP32. It also follows WRF's tie operand of `MAX(tke, tke_seed)` with `km_opt = 2`, and on CUDA runs Kain-Fritsch on a
+second stream beside the surface and PBL schemes (same outputs). See the [changelog](CHANGELOG.md#174-2026-12-04).
+
+Version 1.7.3 added the adaptive time step on a two-way nest (`adaptation_domain = 1`), nests initialised through
 input stream 2 (`fine_input_stream = 2`), moving nests with WRF's CONUS and tropical physics suites (FP64), the
 Ferrier-Aligo microphysics on a two-way nest and in FP32, the 1-D ocean mixed layer (`sf_ocean_physics = 1`), the
 lightning diagnostics (`lightning_option` 1, 2, 3, 11; FP64, one domain) and the BEP urban canopy model

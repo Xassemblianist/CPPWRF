@@ -90,6 +90,16 @@ references. See [STATUS.md](STATUS.md) for FP64 and [FP32_ACCURACY.md](FP32_ACCU
 | `real_oml1_fp32_cpu{,_1h}` | OML1: P4 with the 1-D ocean mixed layer (sf_ocean_physics 1) | WRF real\*4 run_OML1_r4 (3 minutes, 1 h) | history | identical |
 | `real_oml1_fp32_cpu_1h_rst` | OML1 restarted at 30 min from its own wrfrst file | WRF real\*4 run_OML1_r4 (1 h) | history | identical |
 | `real_bp4_fp32_cpu{,_1h}` | BP4: P4 with the BEP urban canopy model (sf_urban_physics 2, Noah, YSU) | WRF real\*4 run_BP4_r4 (3 minutes, 1 h) | history | identical |
+| `real_bp4r_fp32_cpu_1h` | BP4R: BP4 restarted at 30 min from its own wrfrst file | WRF real\*4 run_BP4R_r4 (1 h, resumed from its wrfrst at 30 min) | history | identical |
+| `real_bp4_fp32_cpu_1h_nrst`, `real_bm4_fp32_cpu_1h_nrst` | BP4 / BM4 resumed at 30 min from CPPWRF's own restart file | WRF real\*4 run_BP4_r4 / run_BM4_r4 (1 h) | history | identical |
+| `real_bm4_fp32_cpu{,_1h}` | BM4: P4 with BEP+BEM (sf_urban_physics 3, Noah, YSU) | WRF real\*4 run_BM4_r4 (3 minutes, 1 h) | history | identical |
+| `real_gs_fp32_cpu{,_1h}` | GS: G2 with the NOAA/GSL orographic drag (gwd_opt 3, gwd_diags 1, YSU) | WRF real\*4 run_GS_r4 (3 steps, 1 h) | history | identical |
+| `real_sh_fp32_cpu{,_1h}`, `real_sho_fp32_cpu{,_1h}` | SH / SHO: P4 with the Shin-Hong PBL (bl_pbl_physics 11; SHO with its options) | WRF 4.8.0 real\*4 with the fix of WRF PR #2376, run_SH_r4 / run_SHO_r4 (3 minutes, 1 h) | history | identical |
+| `real_icl2_fp32_cpu{,_1h}`, `real_icl3_fp32_cpu{,_1h}` | ICL2 / ICL3: P4 at 06 UTC with icloud 2 / 3 | WRF real\*4 (3 minutes, 1 h) | history | identical |
+| `real_swi1_fp32_cpu{,_1h}` | SWI1: P4 at 06 UTC with swint_opt 1, radt 7 | WRF real\*4 (3 minutes, 1 h) | history | identical |
+| `real_aer1_fp32_cpu{,_1h}` | AER1: P4 at 06 UTC with aer_opt 1 (Tegen climatology) | WRF real\*4 (3 minutes, 1 h) | history | identical |
+| `real_pwp1_fp32_cpu{,_1h,_1h_rst}` | PWP1: P4 with the 3-D PWP ocean (sf_ocean_physics 2); restarted at 30 min from its own wrfrst file | WRF real\*4 run_PWP1_r4 (3 minutes, 1 h) | history | identical |
+| `real_sms1_fp32_cpu{,_1h,_1h_rst}` | SMS1: P4 with SMS-3DTKE (km_opt 5, diff_opt 2, no PBL scheme); restarted at 30 min from its own wrfrst file | WRF real\*4 run_SMS1_r4 (3 steps, 1 h) | history | identical |
 | `real_lkn3m_fp32_cpu` | LKN3M: LKN3 with lake points of one domain only under the nest | WRF real\*4 run_LKN3M_r4/steps | 8 frames x 438 variables | identical |
 | `real_lkn3m_fp32_cpu_1h` | LKN3M | WRF real\*4 run_LKN3M_r4 (1 h) | 14 frames x 438 variables | identical |
 | `real_ucn3_fp32_cpu` | UCN3: N3 with the UCM on both domains | WRF real\*4 run_UCN3_r4/steps | 8 frames x 394 variables | identical |
@@ -131,9 +141,9 @@ references. See [STATUS.md](STATUS.md) for FP64 and [FP32_ACCURACY.md](FP32_ACCU
 | SN5A–C (short and 1 h) | Spectral nudging, dmpar water-vapor treatment | WRF real\*4 dmpar with one rank | history | identical |
 | `dropin_au2dt_fp32_cpu` | Adaptive time step via the drop-in launcher | WRF real\*4, 3 min | history | CPU suite case |
 
-The suite defines 151 cases per identity backend (`cpu_sp` and `cuda_sp_id`). The [1.7.3 release proof](RELEASE_NOTES.md#173-verification):
-the Colab G4 run at `a0b976b5` (RTX PRO 6000 Blackwell, sm_120, nvcc 13.1.115) passed all 151 CUDA FP32 identity
-checks. The 1.7.2 proof passed all 136 CUDA FP32 identity checks of that version.
+The suite defines 176 cases per identity backend (`cpu_sp` and `cuda_sp_id`). The [1.7.4 release proof](RELEASE_NOTES.md#174-verification):
+[GPU: pending]. The 1.7.3 proof (the Colab G4 run at `a0b976b5`, RTX PRO 6000 Blackwell, sm_120, nvcc 13.1.115)
+passed all 151 CUDA FP32 identity checks of that version. The 1.7.2 proof passed all 136 CUDA FP32 identity checks of that version.
 
 The P4 references are WRF real\*4 runs made on a local Linux host, as run_P1/steps (both in fp32id_data.tar), and so
 are the P6 references (fp32id2_data.tar) and the MYNN and C01 ones (fp32id3_data.tar, from the P6 real\*4 inputs;
@@ -243,7 +253,7 @@ The kernels, launches and their order are the fast build's. Proof:
   tests/unit/test_glibc_mathf.cpp repeats both checks on a sample in every build (the device part in CUDA builds).
 - The suite's backend `cuda_sp_id` (`tests/verify/wrf_suite.py --cuda-sp-id BIN`) runs every `cpu_sp` case on the
   GPU (names `..._cuda_id...`, e.g. `real_p4_fp32_cuda_id_1h`) against the same WRF real\*4 references at tolerance 0.
-  v1.7.3: the Colab G4 run at `a0b976b5` (RTX PRO 6000 Blackwell, sm_120, nvcc 13.1.115) passed all 151 checks. The v1.7.2 GCP G4 run at `2cfc7559` (RTX PRO 6000 Blackwell, sm_120, nvcc 13.1.115) passed all 136 checks; the v1.6.2
+  v1.7.4: [GPU: pending]. v1.7.3: the Colab G4 run at `a0b976b5` (RTX PRO 6000 Blackwell, sm_120, nvcc 13.1.115) passed all 151 checks. The v1.7.2 GCP G4 run at `2cfc7559` (RTX PRO 6000 Blackwell, sm_120, nvcc 13.1.115) passed all 136 checks; the v1.6.2
   run at `bc9d2b4d` passed 63.
   Earlier verified cases on an RTX 2060 (sm_75) included: P1 and P4 (3 minutes with history every step, and 1 h), P2, P3, P9, NMP1
   (1 h), P6, MYNN and C01 (3 minutes and 1 h), and D6, D5, MORR, MORG, G2, N1, N3, MON3, KESSKF, ACM7, Q4, T6, P7,
@@ -322,7 +332,7 @@ C3 1.61 / 1.71, C4 3.32 / 3.80. The identity build is the default from 1.3.0.
   (MYNNX1 / MYNNX2, SPP), WDM6 with hail_opt 1, the other microphysics, cumulus, PBL, surface and radiation schemes,
   nests other than N1 / N3 / MON3 / MV1 / VX1, the N3 physics variants above and N3T20 (other three-domain
   configurations, vertical refinement), restarts other than those of LINN3R / D6N3R / TAN3R / NMPN3R / RUCN3R / NSN3R /
-  P3N3R / LKN3R / FEN3R / N3T20R / PLK2N3R / RUC4 / N18 / P3MP / LK1 / FER1 / OML1 / U4R / UCN3R / STAR and U4 resumed from its native restart file; P3 with mp_physics 51 and NSSL with mp_physics 17 (column tests only). Each needs
+  P3N3R / LKN3R / FEN3R / N3T20R / PLK2N3R / RUC4 / N18 / P3MP / LK1 / FER1 / OML1 / PWP1 / SMS1 / BP4R / U4R / UCN3R / STAR and U4, BP4 and BM4 resumed from their native restart files; P3 with mp_physics 51 and NSSL with mp_physics 17 (column tests only). Each needs
   the same work: its WRF real\*4 reference, the dumps, its vectorised loops, its REAL constants.
 - The lake model and the UCM in FP32: the cases above run at night (00-01 UTC, no shortwave on any lake or urban
   point) over unfrozen lakes without snow, with the Noah LSM and the UCM's URBPARM.TBL. The UCM's daytime shortwave

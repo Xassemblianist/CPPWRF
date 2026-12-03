@@ -1,7 +1,10 @@
 # CPPWRF: status and verification
 
-Version 1.7.3. See [RELEASE_NOTES.md](RELEASE_NOTES.md) for released results and the
-[changelog](../CHANGELOG.md#173-2026-12-03) for the changes in 1.7.3.
+Version 1.7.4. See [RELEASE_NOTES.md](RELEASE_NOTES.md) for released results and the
+[changelog](../CHANGELOG.md#174-2026-12-04) for the changes in 1.7.4.
+
+For v1.7.4, the full CPU CI of the release commit passed (its run is linked in the GitHub release notes). CUDA
+verification: [GPU: pending].
 
 For v1.7.3, the full CPU CI of the release commit passed (its run is linked in the GitHub release notes). CUDA
 verification on a Colab G4 (RTX PRO 6000 Blackwell, sm_120, nvcc 13.1.115) at `a0b976b5`, whose device code is the
@@ -538,7 +541,7 @@ the first whose coszen depends on it) and N3D50 (N3 with d01 dt 50 s, a nest ste
 fraction of a second; both pass at tolerance 0 on the CPU (Colab L4, Intel) and in CUDA FP64 (L4).
 
 CUDA FP64 reached tolerance 0 in the configurations recorded in [release notes](RELEASE_NOTES.md) against
-the WRF v4.8.0 references described above. For 1.7.3, the Colab G4 run at `a0b976b5` passed 593 CUDA FP64 checks (cases and restart checks). For 1.7.2, the GCP G4 run at `2cfc7559` passed 560 CUDA FP64
+the WRF v4.8.0 references described above. For 1.7.4: [GPU: pending]. For 1.7.3, the Colab G4 run at `a0b976b5` passed 593 CUDA FP64 checks (cases and restart checks). For 1.7.2, the GCP G4 run at `2cfc7559` passed 560 CUDA FP64
 checks (cases and restart checks). For 1.7.1, the GCP G4 run at `74a6f2e0` passed 533 CUDA FP64
 checks (cases and restart checks). For 1.7.0, the Colab G4 run at `1884e3fa` passed 509 cases and
 24 restart checks.
@@ -671,7 +674,7 @@ the same tables, the same code path and the same unit-test hashes. What was chec
 ### FP32 against WRF real\*4
 
 The CPU FP32 build (`-DCPPWRF_ENABLE_CUDA=OFF -DCPPWRF_DOUBLE=OFF`) is bit-identical to stock WRF v4.8.0 real\*4 (gfortran 14.2, glibc 2.41,
-the default real\*4 build) on 61 configurations: P1, P2, P3, P4, P9, NMP1 (Noah-MP), P6 (Thompson), MYNN, C01
+the default real\*4 build) on 71 configurations: P1, P2, P3, P4, P9, NMP1 (Noah-MP), P6 (Thompson), MYNN, C01
 (aerosol-aware Thompson), D6 (WDM6), D5 (WDM5), L4 (Lin), MORR and MORG (Morrison with hail / graupel), G2 (GWDO), the nests N1
 (one-way) and N3 (two-way, P4 physics), MON3 (monotonic advection on N3), KESSKF (Kessler), ACM7 (ACM2 + Pleim-Xiu),
 Q4 (QNSE), T6 (Tiedtke), P7 (New Tiedtke), DUD4 (Dudhia shortwave), SLAB1 (5-layer slab LSM) and the moving nests MV1
@@ -681,21 +684,22 @@ domain only under the nest) and the UCM (UCN3), the three domains of N3T20 (d01 
 REAL grid%dt, its parent's REAL grid%dt / 3, one ulp from 20 / 9 s), and on one domain RUC4 (RUC LSM), N18 (NSSL 2-moment), P3MP (P3), LK1
 (the lake model), U4 (the UCM), PLZ (P4 with p_lev_diags and z_lev_diags), IEV and IEVK (implicit-explicit vertical
 advection, zadvect_implicit 1) and the stochastic physics cases STK, STKV (SKEBS), STP (SPPT), STR (rand_perturb), SPP
-and STA (all of them), FER1 (Ferrier-Aligo), OML1 (the ocean mixed layer), BP4 (BEP) and BM4 (BEP+BEM), on two-way nests PLK2N3 and PLN3
+and STA (all of them), FER1 (Ferrier-Aligo), OML1 (the ocean mixed layer), PWP1 (the 3-D PWP ocean), BP4 (BEP), BM4 (BEP+BEM), GS (the NOAA/GSL
+drag), SH and SHO (Shin-Hong), ICL2 and ICL3 (icloud 2, 3), SWI1 (swint_opt 1), AER1 (aer_opt 1) and SMS1 (SMS-3DTKE), on two-way nests PLK2N3 and PLN3
 (LES nest without a PBL scheme under a YSU parent), FEN3 (Ferrier-Aligo), FIS3 (the nest through input stream 2) and
 ADN3 (the adaptive time step on the nest), these restarted at 30 min from their own wrfrst files (LINN3R, D6N3R, TAN3R,
 NMPN3R, P3N3R, NSN3R, RUCN3R, LKN3R, RUC4, N18, P3MP, LK1, and N3T20R at 15 min; the wrfrst files identical to WRF real\*4's, but RUC4's TSNAV: WRF's
 uninitialised ILNB, src/phys/lsm_ruc/ruc.hpp), and the UCM restarted at 30 min against WRF real\*4 restarted there (U4R,
 UCN3R; wrfrst FLXHUMVG_URB / FLXHUMT_URB not compared:
-uninitialised locals in WRF), STA (STAR), PLK2N3 (PLK2N3R), FER1, OML1 and FEN3 (FEN3R, against WRF real\*4's run
+uninitialised locals in WRF), STA (STAR), PLK2N3 (PLK2N3R), FER1, OML1, PWP1, SMS1 and FEN3 (FEN3R, against WRF real\*4's run
 resumed from its wrfrst files) restarted at 30 min, BP4 (BP4R) restarted at 30 min against WRF real\*4 restarted
-there, and U4, BP4 and BM4 resumed from CPPWRF's own restart files. With the spectral nudging cases SN4A-C / SN5A-C and two drop-in cases, the 151 `cpu_sp` cases run each
-configuration for 1 h (85 cases; N3T20: 30 min, 2 cases; PLN3: 3 parent steps only) and most of them also for
-3 minutes, 3 steps or 3 parent steps (64 cases) with history every step (every minute on the nests of N3 and MON3), every variable of the WRF
+there, and U4, BP4 and BM4 resumed from CPPWRF's own restart files. With the spectral nudging cases SN4A-C / SN5A-C and two drop-in cases, the 176 `cpu_sp` cases run each
+configuration for 1 h (100 cases; N3T20: 30 min, 2 cases; PLN3: 3 parent steps only) and most of them also for
+3 minutes, 3 steps or 3 parent steps (74 cases) with history every step (every minute on the nests of N3 and MON3), every variable of the WRF
 real\*4 history at tolerance 0. The default CUDA FP32 build (`-DCPPWRF_ENABLE_CUDA=ON -DCPPWRF_DOUBLE=OFF`,
 `CPPWRF_CUDA_FP32_IDENTITY=ON` by default: no FMA contraction, glibc 2.41's float functions on the device) gives the
 same bits on the GPU: the `cuda_sp_id` cases passed on an RTX 2060 (sm_75) and on a Colab G4 (sm_120) (44 cases
-for v1.5.0), all 48 on two Tesla T4 on Kaggle (sm_75) for v1.6.0, and all 136 on a GCP G4 (sm_120) for v1.7.2; and all 151 on a Colab G4 (sm_120) for v1.7.3. The FP32
+for v1.5.0), all 48 on two Tesla T4 on Kaggle (sm_75) for v1.6.0, and all 136 on a GCP G4 (sm_120) for v1.7.2; and all 151 on a Colab G4 (sm_120) for v1.7.3; the 176 of v1.7.4: [GPU: pending]. The FP32
 executables define glibc 2.41's float functions themselves (src/core/glibc_mathf_host.cpp), so binaries built on Ubuntu
 24.04 (glibc 2.39) pass these cases too. The opt-in fast CUDA FP32 build (`-DCPPWRF_CUDA_FP32_IDENTITY=OFF`) is compared
 by relative L2 (above and docs/FP32_ACCURACY.md). In the [v1.3.0 paper benchmark](#performance), the identity build

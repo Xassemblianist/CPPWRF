@@ -1,3 +1,98 @@
+# CPPWRF 1.7.4 release notes
+
+CPPWRF 1.7.4 adds the NOAA/GSL orographic drag, the Shin-Hong PBL, the BEP+BEM urban model, BEP with BouLac and BEP /
+BEP+BEM restarts, the RRTMG options `icloud` 2 / 3, `swint_opt = 1` and `aer_opt = 1`, the 3-D PWP ocean and the
+SMS-3DTKE scheme, each on one domain. On CUDA, Kain-Fritsch runs on a second stream beside the surface and PBL schemes
+with unchanged outputs.
+
+## Added
+
+- **NOAA/GSL orographic drag** (`gwd_opt = 3`, `gwd_diags` 0 / 1) with the YSU PBL. `GS` (3 steps, 3 h), `GS0`
+  (`gwd_diags = 0`) and `GSR` (restarted at 30 minutes against WRF's resumed run) matched WRF `-r8` in CPU FP64, `GS`
+  and `GS0` also in CUDA FP64; `GS` (3 steps, 1 h) matched WRF real\*4 in CPU FP32 and CUDA FP32 identity. The inputs
+  are G2's `wrfinput` with synthetic GSL orography statistics. Column test `tests/phys/bl_gwdo_gsl`.
+- **Shin-Hong PBL** (`bl_pbl_physics = 11`, `shinhong_nonlocal_flux`, `shinhong_scu_mixing`,
+  `shinhong_ke_dissipation`) over the revised MM5 surface layer. CPPWRF follows WRF's fix of the uninitialised input
+  TKE (wrf-model/WRF PR #2376, in v4.8.1); stock WRF 4.8.0's `TKE_PBL` and `EL_PBL` are not reproducible, so the
+  references are WRF 4.8.0 with that one patch. `SH` and `SHO` (3 minutes, 1 h) matched it in CPU and CUDA FP64, CPU
+  FP32 and CUDA FP32 identity; `SHR` (restarted at 30 minutes) in CPU FP64; `SH` as 2 x 2 and `SHO` as 3 x 1 tiles
+  in CPU and CUDA FP64. Column test `tests/phys/bl_shinhong`.
+- **BEP+BEM** (`sf_urban_physics = 3`) with Noah and YSU, without green roofs and roof photovoltaic panels. `BM4`
+  (3 minutes, 1 h) matched WRF real\*8 in CPU and CUDA FP64 and WRF real\*4 in CPU FP32 and CUDA FP32 identity.
+- **BEP with the BouLac PBL** (`sf_urban_physics = 2`, `bl_pbl_physics = 8`). `BPL4` (3 minutes, 1 h) matched WRF
+  real\*8 in CPU and CUDA FP64.
+- **Restarts with BEP and BEP+BEM** from WRF's `wrfrst` files and from CPPWRF's own restart files. `BP4R` (restarted
+  at 30 minutes against WRF's resumed run) matched in CPU and CUDA FP64, CPU FP32 and CUDA FP32 identity, `BM4R` in
+  CPU and CUDA FP64; `BP4` and `BM4` resumed from CPPWRF's own restart files matched the uninterrupted WRF runs in the
+  same four builds. v1.7.3's refusal of BEP restarts is lifted.
+- **RRTMG cloud fractions `icloud` 2 and 3**, **`swint_opt = 1`** (the surface shortwave interpolated between
+  radiation steps) and **`aer_opt = 1`** (the Tegen aerosol climatology in the RRTMG shortwave). `ICL2`, `ICL3`,
+  `SWI1` and `AER1` (P4 at 06 UTC, 3 minutes and 1 h) matched WRF `-r8` in CPU and CUDA FP64 and WRF real\*4 in CPU
+  FP32 and CUDA FP32 identity; `ICL3`, `SWI1` and `AER1` restarted at 30 minutes matched in CPU FP64.
+- **3-D PWP ocean** (`sf_ocean_physics = 2`, `omdt`, `ocean_levels`) with the revised MM5 surface layer and Noah or
+  Noah-MP, from the OM\_\* fields of WRF's `real.exe`. `PWP1`, `PWP2` and `PWPV` (3 minutes, 1 h), `PWP1` restarted
+  at 30 minutes and the restart check `restart_pwp1` matched WRF `-r8` in CPU FP64, with CUDA FP64 counterparts of
+  the 1 h, restarted and restart-check runs; `PWP1` (3 minutes, 1 h, restarted) matched WRF real\*4 in CPU FP32 and
+  CUDA FP32 identity.
+- **SMS-3DTKE** (`km_opt = 5` with `diff_opt = 2`, `bl_pbl_physics = 0`) over the revised MM5 or MYNN surface layer.
+  `SMS1` and `SMS5` (3 steps, 1 h), `SMS1` restarted at 30 minutes and `restart_sms1` matched WRF `-r8` /
+  `-r8 -fdefault-double-8` in CPU FP64, with CUDA FP64 counterparts of the 1 h, restarted and restart-check runs;
+  `SMS1` (3 steps, 1 h, restarted) matched WRF real\*4 in CPU FP32 and CUDA FP32 identity. Differential test
+  `tests/dyn/sms3dtke` against WRF's own routines.
+
+## Fixed
+
+- `km_opt = 2`: `MAX(tke, tke_seed)` in `tke_km` returns the operand WRF's compiled code returns on a signed-zero tie
+  or a NaN; only the sign of a zero eddy coefficient can change (unit test `test_tke_km_tie`).
+- `bound_tke` returns +0 for a -0 TKE, as WRF real\*4 and `-r8` do.
+- The ctests `input_interval`, `fp32_guard`, `nest_guard`, `kessler_sr_resume`, `ensemble_cumulus` and
+  `restart_resume` now have their input archives staged and run instead of being skipped.
+
+## Changed
+
+- CUDA: Kain-Fritsch (`cu_physics = 1`) runs on a second stream beside the surface layer, land surface and PBL
+  schemes when none of them reads its outputs (revised MM5 surface layer, slab or Noah, YSU, no gravity wave drag,
+  no urban, lake or ocean model, one patch); WSM6 skips three unused computations at clear-air points. Outputs are
+  byte-identical with and without the overlap. On a G4 (RTX PRO 6000 Blackwell, sm_120) the cases with
+  Kain-Fritsch stepped 1.036-1.061 times as fast (median step time, 1 h runs with history off, CUDA FP64 and FP32
+  identity builds). `CPPWRF_CU_OVERLAP=0` turns the overlap off.
+
+## 1.7.4 verification
+
+| Where | Result |
+|---|---|
+| CPU CI at the release commit | The full CPU CI passed (its run is linked in the GitHub release notes). |
+| GPU | [GPU: pending] |
+
+The exact suite comparisons used WRF v4.8.0 real\*8 and real\*4 references (gfortran 14.2, glibc 2.41, one process);
+the Shin-Hong references are WRF 4.8.0 with the fix of WRF PR #2376.
+
+## Known issues and limitations
+
+- The NOAA/GSL drag: one domain, YSU only; nests are refused.
+- Shin-Hong: one domain, over the revised MM5 surface layer; `shinhong_scu_mixing` with `shinhong_nonlocal_flux` is
+  refused; stock WRF 4.8.0's `TKE_PBL` / `EL_PBL` differ (see above).
+- BEP and BEP+BEM: one domain, fixed time step, `use_wudapt_lcz = 0`, no NUDAPT morphology; BEP with MYJ, BEP+BEM
+  with a PBL other than YSU, green roofs and roof photovoltaic panels are refused; BEP with BouLac is FP64 only.
+- `icloud` 2 / 3, `swint_opt = 1` and `aer_opt = 1`: RRTMG, one domain; `swint_opt` and `aer_opt` with the fixed
+  time step; `icloud` 2 / 3 not with `cu_rad_feedback`, `bmj_rad_feedback`, `icloud_bl = 1` or `mp_physics = 5`.
+  `swint_opt = 2` (FARMS) and `aer_opt` 2 / 3 are not ported.
+- The 3-D PWP ocean: one domain, one patch (no tiles or MPI ranks), fixed time step; its OM\_\* input fields come
+  from WRF's `real.exe` (not from `cppwrf_real`); not with the lake model, `sst_update` or `sst_skin`.
+- SMS-3DTKE: one real-data domain, one patch, fixed time step, `isfflx = 1`, the surface layers 1 and 5; not with
+  `zadvect_implicit`.
+- The other limits of 1.7.3 still apply (see below).
+
+## Upgrading
+
+- Resume across versions from WRF-format `wrfrst` files. Native `restart_<step>.nc` files are tied to the commit
+  that wrote them.
+- The configurations verified in 1.7.3 still match WRF at tolerance 0 in the CPU CI.
+
+See [the 1.7.4 changelog](../CHANGELOG.md#174-2026-12-04) for case details. Cite with the
+[concept DOI 10.5281/zenodo.24442751](https://doi.org/10.5281/zenodo.24442751) for all versions.
+Project contact is `omer@cppwrf.org`.
+
 # CPPWRF 1.7.3 release notes
 
 CPPWRF 1.7.3 adds the adaptive time step on a two-way nest, nests initialised through input stream 2, moving nests

@@ -5,7 +5,7 @@ a verified configuration, of a configuration key or of an output file is a new m
 restart files (`restart_<step>.nc`) are not a stable interface: they are bound to the commit that wrote them; a run
 resumes across versions from WRF's wrfrst files.
 
-## Unreleased
+## 1.7.4 (2026-12-04)
 
 ### Added
 - NOAA/GSL orographic drag (gwd_opt = 3, phys/module_bl_gwdo_gsl.F: large-scale and small-scale gravity wave drag,
@@ -90,6 +90,18 @@ resumes across versions from WRF's wrfrst files.
   -0.0 against tke_seed 0.0) or a NaN (the final RTL of the r8, r8d8 and r4 builds): tke with mix_isotropic = 0; with
   mix_isotropic = 1 tke_seed in the vectorised loop's lanes and tke in its scalar remainder. Only the sign of a zero
   XKMH / XKMV / XKHH / XKHV (mix_isotropic = 1) changes. Unit test test_tke_km_tie, on the host and the device.
+- Tests: tests/verify/ctest_data.txt stages suite_data.tar and n3_data.tar, so the ctests input_interval, fp32_guard,
+  nest_guard, kessler_sr_resume, ensemble_cumulus and restart_resume run instead of skipping when no other test stages
+  those archives.
+
+### Changed
+- CUDA: Kain-Fritsch (cu_physics = 1) runs on a second stream of the thread beside the surface layer, land surface
+  and PBL schemes when they read none of its outputs (the revised MM5 surface layer, the slab or Noah LSM, YSU, no
+  gravity wave drag, no urban, lake or ocean model; one patch, inside a time step; CPPWRF_CU_OVERLAP=0: one stream);
+  WSM6's stage forms compute n0sfac, eacrs and the ice fall speed where they are read, so clear-air points skip them.
+  The outputs are unchanged (wrfout byte-identical with and without the overlap); on the G4 (RTX PRO 6000 Blackwell,
+  sm_120) the cases with Kain-Fritsch stepped 1.036-1.061 times as fast (median step time before / after, 1 h with
+  history off, CUDA FP64 and FP32 identity builds; a case without Kain-Fritsch 1.000).
 
 ## 1.7.3 (2026-12-03)
 
