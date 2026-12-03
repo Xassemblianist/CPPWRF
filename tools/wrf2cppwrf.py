@@ -3399,49 +3399,79 @@ class WrfTranslator:
                     if val != dflt:
                         self.notice(f"Option &physics.{key} = {val}: no effect with sf_lake_physics = 0.")
 
-        # ocean mixed layer: sf_ocean_physics = 1 (phys/module_sf_oml.F: omlinit, OML1D at the water points after the
-        # land surface model) with the revised MM5 surface layer and Noah / Noah-MP, a fixed time step, without the
-        # lake model, sst_update and sst_skin; on two-way nests (FP64) with oml_hml0 > 0. omlcall (the option's old
-        # name) stops WRF (check_a_mundo); the 3-D PWP ocean (2) is not ported
+        # ocean models: sf_ocean_physics = 1, the 1-D ocean mixed layer (phys/module_sf_oml.F: omlinit, OML1D at the
+        # water points after the land surface model), and 2, the 3-D PWP ocean (phys/module_sf_3dpwp.F: omlinit, then
+        # DPWP every omdt minutes on the OM_* fields that real.exe writes from ocean_z / ocean_t / ocean_s), with the
+        # revised MM5 surface layer and Noah / Noah-MP, a fixed time step, without the lake model, sst_update and
+        # sst_skin; the OML on two-way nests (FP64) with oml_hml0 > 0, the PWP ocean on a single domain without
+        # run.tiles. omlcall (the option's old name) stops WRF (check_a_mundo)
         if self.get_opt("physics", "omlcall", 0) not in (0, False):
             self.error("WRF omlcall has been renamed: replace \"omlcall\" with \"sf_ocean_physics\" (WRF stops in "
                        "check_a_mundo).")
         ocean = self.get_opt("physics", "sf_ocean_physics", 0)
         oml_keys = (("oml_hml0", 50.0), ("oml_gamma", 0.14), ("oml_relaxation_time", 0.0))
-        if ocean not in (0, 1):
-            self.error(f"WRF sf_ocean_physics = {ocean} is not supported by CPPWRF; CPPWRF supports 0 and 1 (the 1-D "
-                       "ocean mixed layer; the 3-D PWP ocean is not ported).")
-        elif ocean == 1:
+        if ocean not in (0, 1, 2):
+            self.error(f"WRF sf_ocean_physics = {ocean} is not supported by CPPWRF; CPPWRF supports 0, 1 (the 1-D "
+                       "ocean mixed layer) and 2 (the 3-D PWP ocean).")
+        elif ocean in (1, 2):
             ok = True
             ph0 = sections.get("phys", {})
             sfc = ph0.get("sf_sfclay_physics", self.get_opt("physics", "sf_sfclay_physics", 0))
             sfs = ph0.get("sf_surface_physics", self.get_opt("physics", "sf_surface_physics", 0))
             if sfc != 1 or sfs not in (2, 4):
-                self.error(f"WRF sf_ocean_physics = 1 with sf_sfclay_physics = {sfc} and sf_surface_physics = {sfs} is "
-                           "not supported by CPPWRF; the ocean mixed layer is ported with sf_sfclay_physics = 1 and "
-                           "Noah (2) or Noah-MP (4).")
+                self.error(f"WRF sf_ocean_physics = {ocean} with sf_sfclay_physics = {sfc} and sf_surface_physics = "
+                           f"{sfs} is not supported by CPPWRF; the ocean models are ported with sf_sfclay_physics = 1 "
+                           "and Noah (2) or Noah-MP (4).")
                 ok = False
             for key in ("sf_lake_physics", "sst_update", "sst_skin"):
                 kv = ph0.get(key, self.get_opt("physics", key, 0))
                 if kv not in (0, False):
-                    self.error(f"WRF sf_ocean_physics = 1 with {key} = {kv} is not supported by CPPWRF.")
+                    self.error(f"WRF sf_ocean_physics = {ocean} with {key} = {kv} is not supported by CPPWRF.")
                     ok = False
             if self.get_opt("domains", "use_adaptive_time_step", False):
-                self.error("WRF sf_ocean_physics = 1 with use_adaptive_time_step is not supported by CPPWRF.")
+                self.error(f"WRF sf_ocean_physics = {ocean} with use_adaptive_time_step is not supported by CPPWRF.")
                 ok = False
             hml0 = float(self.get_opt("physics", "oml_hml0", 50.0))
             if max(1, self._max_dom) > 1:
-                if hml0 <= 0.0:
+                if ocean == 2:
+                    self.error("WRF sf_ocean_physics = 2 (the 3-D PWP ocean) with nests is not supported by CPPWRF.")
+                    ok = False
+                elif hml0 <= 0.0:
                     self.error(f"WRF sf_ocean_physics = 1 with oml_hml0 = {hml0} and nests is not supported by CPPWRF "
                                "(the nest's H0ML from the parent is not ported); use oml_hml0 > 0.")
                     ok = False
                 else:
                     self.warn("sf_ocean_physics = 1 with nests: verified in FP64 only; the FP32 builds stop.")
+            if ocean == 2:
+                omdt = float(self.get_opt("physics", "omdt", 1.0))
+                levels = int(self.get_opt("domains", "ocean_levels", 30))
+                if omdt <= 0.0 or levels < 2:
+                    self.error(f"WRF sf_ocean_physics = 2 with omdt = {omdt} and ocean_levels = {levels} is not "
+                               "supported by CPPWRF (omdt > 0, ocean_levels >= 2).")
+                    ok = False
+                self.warn("sf_ocean_physics = 2: the wrfinput must come from WRF's real.exe run with "
+                          "sf_ocean_physics = 2 (its OM_* fields; cppwrf_real does not write them); the run takes no "
+                          "run.tiles / run.ranks.")
+                for key in ("ocean_z", "ocean_t", "ocean_s"):
+                    if self.has_opt("domains", key):
+                        self.notice(f"Option &domains.{key} = {self.get_opt('domains', key)}: read by real.exe only "
+                                    "(the OM_* fields of wrfinput); no effect in the model.")
             if ok:
                 ph = sections.setdefault("phys", {})
-                ph["sf_ocean_physics"] = 1
-                for key, dflt in oml_keys:
-                    ph[key] = float(self.get_opt("physics", key, dflt))
+                ph["sf_ocean_physics"] = ocean
+                if ocean == 1:
+                    for key, dflt in oml_keys:
+                        ph[key] = float(self.get_opt("physics", key, dflt))
+                else:
+                    ph["oml_hml0"] = hml0
+                    ph["omdt"] = float(self.get_opt("physics", "omdt", 1.0))
+                    ph["ocean_levels"] = int(self.get_opt("domains", "ocean_levels", 30))
+                    for key, dflt in oml_keys[1:]:
+                        if self.has_opt("physics", key):
+                            val = self.get_opt("physics", key, dflt)
+                            if val != dflt:
+                                self.notice(f"Option &physics.{key} = {val}: no effect with sf_ocean_physics = 2 "
+                                            "(OML1D's option).")
         if ocean in (0, 1):
             # the 3-D PWP ocean's options (omdt, ocean_levels, ocean_z / t / s: ocean_driver's DPWP, real.exe's OM_*)
             for grp, key in (("physics", "omdt"), ("domains", "ocean_levels"), ("domains", "ocean_z"),

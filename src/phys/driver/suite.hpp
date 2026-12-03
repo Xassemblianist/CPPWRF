@@ -176,6 +176,10 @@ struct SuiteOptions {
   // relaxation time (s, <= 0: none); Registry defaults
   int sf_ocean_physics = 0;
   double oml_hml0 = 50., oml_gamma = 0.14, oml_relaxation_time = 0.;
+  // the 3-D PWP ocean (module_sf_3dpwp.F, sf_ocean_physics = 2): DPWP's time step (min; it runs at itimestep 1 and
+  // every max(nint(omdt * 60 / dtbl), 1) steps) and the ocean levels of the OM_* fields (Registry defaults)
+  double omdt = 1.;
+  int ocean_levels = 30;
   int seaice_albedo_opt = 0;
   double seaice_albedo_default = 0.65;
   int seaice_thickness_opt = 0;
@@ -403,6 +407,19 @@ class PhysicsSuite : public dyn::ColumnPhysics {
     Field2 tml, t0ml, hml, h0ml, huml, hvml, tmoml;
   };
   std::unique_ptr<OceanFields> oml_;
+  // sf_ocean_physics = 2 (allocated then, with oml_): the Registry package pwp3dscheme's ocean state (OM_TMP, OM_S,
+  // OM_U, OM_V, OM_DEPTH, OM_TINI, OM_SINI: ocean_levels levels; OM_LAT, OM_LON, OM_ML; Registry i012r, all but
+  // OM_LAT / OM_LON / OM_TINI / OM_SINI also h) and the map factors DPWP reads (grid%msfu / msfv: wrfinput MAPFAC_U,
+  // MAPFAC_V at their staggered points, [i + (nx + 1) * j] / [i + nx * j])
+  struct PwpFields {
+    PwpFields(const Grid& g, int levels);
+    Field3 om_tmp, om_s, om_u, om_v, om_depth, om_tini, om_sini;
+    Field2 om_lat, om_lon, om_ml;
+    std::vector<double> msfu, msfv;
+  };
+  std::unique_ptr<PwpFields> pwp_;
+  // ocean_driver's DPWP (sf_ocean_physics = 2) on the host for the whole domain (one patch)
+  void ocean_pwp(const dyn::BaseState& b, real dtbl);
   // bl_init's omlinit (module_sf_oml.F:168-243, start of the simulation only; not on restarts): call with TSK as the
   // land surface model's init left it and H0ML / TMOML holding the input's values (zero when the input has none)
   void init_ocean();

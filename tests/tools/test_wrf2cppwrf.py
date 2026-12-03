@@ -1945,7 +1945,8 @@ class TestWrfNamelistSemantics(unittest.TestCase):
         t, sec = self.translate(noah.replace("&physics ", "&physics oml_hml0 = 20., oml_gamma = 0.2, "))
         self.assertEqual(t.errors, [])
         self.assertFalse(any(k in sec.get("phys", {}) for k in ("sf_ocean_physics", "oml_hml0", "oml_gamma")))
-        for extra, msg in (("sf_ocean_physics = 2", "sf_ocean_physics = 2 is not supported"),
+        for extra, msg in (("sf_ocean_physics = 3", "sf_ocean_physics = 3 is not supported"),
+                           ("sf_ocean_physics = 2, omdt = 0.", "omdt > 0"),
                            ("omlcall = 1", "omlcall has been renamed"),
                            ("sf_ocean_physics = 1, sf_lake_physics = 1, use_lakedepth = 0", "sf_lake_physics = 1"),
                            ("sf_ocean_physics = 1, sst_update = 1", "sst_update = 1"),
@@ -1959,6 +1960,24 @@ class TestWrfNamelistSemantics(unittest.TestCase):
             "&domains ", "&domains use_adaptive_time_step = .true., ")
         self.assertTrue(any("sf_ocean_physics = 1 with use_adaptive_time_step" in e
                             for e in self.errors(complete(adapt))))
+
+    def test_pwp_ocean(self):
+        # sf_ocean_physics = 2 (the 3-D PWP ocean): omdt, ocean_levels and oml_hml0 (omlinit) pass on, ocean_z / t / s
+        # are real.exe's (a notice), OML1D's options have no effect; nests are an error
+        noah = self.FULL.replace("bl_pbl_physics = 0,", "bl_pbl_physics = 1,").replace(
+            "sf_sfclay_physics = 0, sf_surface_physics = 0", "sf_sfclay_physics = 1, sf_surface_physics = 2")
+        t, sec = self.translate(noah.replace("&physics ", "&physics sf_ocean_physics = 2, omdt = 3., oml_gamma = 0.2, ")
+                                .replace("&domains ", "&domains ocean_levels = 20, ocean_z = 5., 15., "))
+        self.assertEqual(t.errors, [])
+        ph = sec["phys"]
+        self.assertEqual((ph["sf_ocean_physics"], ph["omdt"], ph["ocean_levels"], ph["oml_hml0"]), (2, 3.0, 20, 50.0))
+        self.assertNotIn("oml_gamma", ph)
+        self.assertTrue(any("ocean_z" in n and "real.exe" in n for n in t.notices), t.notices)
+        self.assertTrue(any("oml_gamma" in n and "no effect" in n for n in t.notices), t.notices)
+        self.assertTrue(any("OM_*" in w for w in t.warnings), t.warnings)
+        t, sec = self.translate(noah.replace("&physics ", "&physics sf_ocean_physics = 2, "))
+        self.assertEqual(t.errors, [])
+        self.assertEqual((sec["phys"]["omdt"], sec["phys"]["ocean_levels"]), (1.0, 30))
 
     def test_terrain_options(self):
         # topo_wind 1 / 2, slope_rad 1, topo_shading 1 (with shadlen) on one real-data domain; other values, nests and

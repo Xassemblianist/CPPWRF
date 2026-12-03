@@ -1264,6 +1264,9 @@ int run_nested(const io::Config& root_cfg, const std::string& out_dir) {
       const io::Config& c0 = specs[0].cfg;
       const long oc = sp.cfg.get_int("phys.sf_ocean_physics", 0), oc0 = c0.get_int("phys.sf_ocean_physics", 0);
       if (oc != 0 || oc0 != 0) {
+        // the 3-D PWP ocean on nests (the OM_* fields interpolated to the nest, c2f_interp, and fed back): not ported
+        if (oc == 2 || oc0 == 2)
+          throw std::runtime_error(sp.tag + ": sf_ocean_physics = 2 (the 3-D PWP ocean) with nests is not supported");
         if (oc != oc0)
           throw std::runtime_error(sp.tag + ": sf_ocean_physics with nests is supported the same on every domain only");
         if (sp.cfg.get_double("phys.oml_hml0", 50.) <= 0.)

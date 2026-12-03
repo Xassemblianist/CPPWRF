@@ -465,20 +465,25 @@ PhysicsSuite::PhysicsSuite(const Grid& g, const SuiteOptions& o)
     if (o.use_lakedepth != 0 && o.use_lakedepth != 1)
       throw std::runtime_error("PhysicsSuite: use_lakedepth must be 0 or 1");
   }
-  // the 1-D ocean mixed layer (module_sf_oml.F) at the water points after the land surface model: proven with the
-  // revised MM5 surface layer and Noah / Noah-MP; not with the lake model, the SST update or the skin SST (they set
-  // TSK at water points too). The 3-D PWP ocean (sf_ocean_physics = 2, module_sf_3dpwp.F) is not ported.
-  if (o.sf_ocean_physics != 0 && o.sf_ocean_physics != 1)
+  // the ocean models at the water points after the land surface model: the 1-D ocean mixed layer (module_sf_oml.F,
+  // sf_ocean_physics = 1) and the 3-D PWP ocean (module_sf_3dpwp.F, 2; omlinit runs for it too). Proven with the
+  // revised MM5 surface layer and Noah / Noah-MP (the PWP ocean with Noah); not with the lake model, the SST update or
+  // the skin SST (they set TSK at water points too)
+  if (o.sf_ocean_physics != 0 && o.sf_ocean_physics != 1 && o.sf_ocean_physics != 2)
     throw std::runtime_error("PhysicsSuite: sf_ocean_physics = " + std::to_string(o.sf_ocean_physics) +
-                             " is not supported (0 or 1: the 1-D ocean mixed layer; 2, the 3-D PWP ocean, is not "
-                             "ported)");
-  if (o.sf_ocean_physics == 1) {
+                             " is not supported (0, 1: the 1-D ocean mixed layer, 2: the 3-D PWP ocean)");
+  if (o.sf_ocean_physics != 0) {
+    const std::string so = "PhysicsSuite: sf_ocean_physics = " + std::to_string(o.sf_ocean_physics);
     if (o.sf_sfclay_physics != 1 || (o.sf_surface_physics != 2 && o.sf_surface_physics != 4))
-      throw std::runtime_error("PhysicsSuite: sf_ocean_physics = 1 is supported with sf_sfclay_physics = 1 and Noah "
-                               "(sf_surface_physics = 2) or Noah-MP (4) only");
+      throw std::runtime_error(so + " is supported with sf_sfclay_physics = 1 and Noah (sf_surface_physics = 2) or "
+                               "Noah-MP (4) only");
     if (o.sf_lake_physics != 0 || o.sst_update != 0 || o.sst_skin != 0)
-      throw std::runtime_error("PhysicsSuite: sf_ocean_physics = 1 with sf_lake_physics, sst_update or sst_skin is "
-                               "not supported (not proven against a WRF run)");
+      throw std::runtime_error(so + " with sf_lake_physics, sst_update or sst_skin is not supported (not proven "
+                               "against a WRF run)");
+  }
+  if (o.sf_ocean_physics == 2) {
+    if (o.ocean_levels < 2) throw std::runtime_error("PhysicsSuite: sf_ocean_physics = 2 needs ocean_levels >= 2");
+    if (!(o.omdt > 0.)) throw std::runtime_error("PhysicsSuite: sf_ocean_physics = 2 needs omdt > 0");
   }
   if (o.use_wudapt_lcz != 0 && o.use_wudapt_lcz != 1)
     throw std::runtime_error("PhysicsSuite: use_wudapt_lcz must be 0 or 1");
@@ -910,7 +915,8 @@ PhysicsSuite::PhysicsSuite(const Grid& g, const SuiteOptions& o)
     for (std::size_t k = 0; k < clwrf_.size(); ++k) *clwrf_[k] = Field2(g, Stagger::M, names[k]);
   }
   if (o.sf_lake_physics == 1) lake_ = std::make_unique<LakeFields>(g);
-  if (o.sf_ocean_physics == 1) oml_ = std::make_unique<OceanFields>(g);
+  if (o.sf_ocean_physics == 1 || o.sf_ocean_physics == 2) oml_ = std::make_unique<OceanFields>(g);
+  if (o.sf_ocean_physics == 2) pwp_ = std::make_unique<PwpFields>(g, o.ocean_levels);
   if (o.nwp_diagnostics == 1) {  // Registry package nwp_output, REFD_MAX (radar_refl), UH and the per-step sums
     static const char* const names[] = {"wspd10max", "w_up_max", "w_dn_max", "up_heli_max", "w_mean", "grpl_max",
                                         "hail_maxk1", "hail_max2d", "refd_max", "uh"};
@@ -933,6 +939,18 @@ PhysicsSuite::OceanFields::OceanFields(const Grid& g) {
   for (auto [f, n] : std::initializer_list<std::pair<Field2*, const char*>>{
            {&tml, "tml"}, {&t0ml, "t0ml"}, {&hml, "hml"}, {&h0ml, "h0ml"}, {&huml, "huml"}, {&hvml, "hvml"},
            {&tmoml, "tmoml"}})
+    *f = Field2(g, Stagger::M, n);
+}
+
+PhysicsSuite::PwpFields::PwpFields(const Grid& g, int levels) {
+  Grid go = g;
+  go.nz = levels;
+  for (auto [f, n] : std::initializer_list<std::pair<Field3*, const char*>>{
+           {&om_tmp, "om_tmp"}, {&om_s, "om_s"}, {&om_u, "om_u"}, {&om_v, "om_v"}, {&om_depth, "om_depth"},
+           {&om_tini, "om_tini"}, {&om_sini, "om_sini"}})
+    *f = Field3(go, Stagger::M, n);
+  for (auto [f, n] : std::initializer_list<std::pair<Field2*, const char*>>{
+           {&om_lat, "om_lat"}, {&om_lon, "om_lon"}, {&om_ml, "om_ml"}})
     *f = Field2(g, Stagger::M, n);
 }
 
@@ -1532,6 +1550,8 @@ std::vector<std::pair<std::string, Field2*>> PhysicsSuite::carried2() {
   if (oml_)  // package omlscheme (Registry rhd, H0ML / TMOML i012rhd)
     for (Field2* f : {&oml_->tml, &oml_->t0ml, &oml_->hml, &oml_->h0ml, &oml_->huml, &oml_->hvml, &oml_->tmoml})
       v.emplace_back("sfc_" + f->name(), f);
+  if (pwp_)  // package pwp3dscheme: OM_LAT, OM_LON (Registry i012rd), OM_ML (i012rhdu)
+    for (Field2* f : {&pwp_->om_lat, &pwp_->om_lon, &pwp_->om_ml}) v.emplace_back("sfc_" + f->name(), f);
   return v;
 }
 
@@ -1614,6 +1634,10 @@ std::vector<std::pair<std::string, Field3*>> PhysicsSuite::carried3() {
                       &l.tkdry3d, &l.tksatu3d})
       v.emplace_back("sfc_" + f->name(), f);
   }
+  if (pwp_)  // package pwp3dscheme: OM_TMP, OM_S, OM_U, OM_V, OM_DEPTH, OM_TINI, OM_SINI (Registry i012r...)
+    for (Field3* f : {&pwp_->om_tmp, &pwp_->om_s, &pwp_->om_u, &pwp_->om_v, &pwp_->om_depth, &pwp_->om_tini,
+                      &pwp_->om_sini})
+      v.emplace_back("sfc_" + f->name(), f);
   return v;
 }
 
@@ -1934,6 +1958,7 @@ std::vector<const Field2*> PhysicsSuite::fields2() const {
     const OceanFields& om = *oml_;
     v.insert(v.end(), {&om.tml, &om.t0ml, &om.hml, &om.h0ml, &om.huml, &om.hvml, &om.tmoml});
   }
+  if (pwp_) v.insert(v.end(), {&pwp_->om_lat, &pwp_->om_lon, &pwp_->om_ml});
   return v;
 }
 
@@ -1973,6 +1998,9 @@ std::vector<const Field3*> PhysicsSuite::fields3() const {
                        &l.h2osoi_liq3d, &l.h2osoi_vol3d, &l.z3d, &l.dz3d, &l.zi3d, &l.watsat3d, &l.csol3d, &l.tkmg3d,
                        &l.tkdry3d, &l.tksatu3d});
   }
+  if (pwp_)
+    v.insert(v.end(), {&pwp_->om_tmp, &pwp_->om_s, &pwp_->om_u, &pwp_->om_v, &pwp_->om_depth, &pwp_->om_tini,
+                       &pwp_->om_sini});
   return v;
 }
 

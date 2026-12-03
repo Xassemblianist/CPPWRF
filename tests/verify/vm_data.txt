@@ -230,4 +230,7 @@ mgpu3_bench_data.tar
 # the 1-D ocean mixed layer (OML1-OML4, OMLV, OMLNM, OMLN3: WRF r8, OML1 also real*4 and rst_ / rsm_OML1_r8; the
 # base_OML* inputs with SF_OCEAN_PHYSICS = 1; wrfref tags ocean1 / ocean2, tests/verify/refs/ocean_refs.txt; feat/OCEAN)
 ocean_data.tar
+# the 3-D PWP ocean (PWP1, PWP2, PWPV: WRF r8, PWP1 also real*4 and rst_ / rsm_PWP1_r8; real.exe's inputs with the OM_*
+# fields, base_PWPV1 / base_PWPR4; wrfref tags pwp1 / pwp2, tests/verify/refs/pwp_refs.txt; feat/PWP)
+pwp_data.tar
 # not here: the slow cases' data (gcp_run.sh --slow --data ...,long_data.tar,long72_data.tar,long72n3_data.tar)

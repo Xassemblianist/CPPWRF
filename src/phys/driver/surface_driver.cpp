@@ -19,6 +19,7 @@
 #include "phys/lsm_ruc/ruc.hpp"
 #include "phys/lsm_slab/slab.hpp"
 #include "phys/sf_lake/lake.hpp"
+#include "phys/sf_ocean/pwp3d.hpp"
 #include "phys/sf_pxsfclay/pxsfclay.hpp"
 
 #include "phys/driver/suite_internal.hpp"
@@ -2285,7 +2286,8 @@ void PhysicsSuite::surface_driver(const dyn::State& s, const dyn::BaseState& b) 
       column_for(cols, nd);
     }
   }
-  if (oml_) {  // sf_ocean_physics = OMLSCHEME: ocean_driver's OML1D
+  if (pwp_) ocean_pwp(b, dtbl);  // sf_ocean_physics = PWP3DSCHEME: ocean_driver's DPWP
+  if (oml_ && o_.sf_ocean_physics == 1) {  // sf_ocean_physics = OMLSCHEME: ocean_driver's OML1D
     OceanFields& om = *oml_;
     column_for(cols, KOml{prep.u_phy.cview(), prep.v_phy.cview(), xland.cview(), hfx.cview(), lh.cview(), gsw.cview(),
                           glw.cview(), emiss.cview(), ust.cview(), om.t0ml.cview(), om.h0ml.cview(), om.tmoml.cview(),
@@ -2311,6 +2313,80 @@ void PhysicsSuite::surface_driver(const dyn::State& s, const dyn::BaseState& b) 
     TopoFields& t = *topo_;
     column_for(cols, topo::KTopoRadRestore{swdown.view(), gsw.view(), t.swnorm.view(), t.gswsave.cview()});
   }
+}
+
+// sf_ocean_physics = 2 (module_surface_driver.F:4486-4508, after the land surface models, before the lake model):
+// ocean_driver's 3-D PWP branch (module_sf_ocean_driver.F:136-162). At itimestep 1 and every stepom =
+// max(nint(omdt * 60 / dtbl), 1) steps: DPWP (phys/sf_ocean/pwp3d.hpp) when dx and dy (1 / rdx, 1 / rdy) are >= 3 km,
+// else TSK = OM_TMP(i,1,j) at XLAND >= 1.5. On the host for the whole domain (WRF's serial build: one tile; DPWP reads
+// the neighbours of each point and its radiation boundary code depends on the patch, so a decomposed run is refused
+// by init_real_physics): the fields go to the host and back.
+void PhysicsSuite::ocean_pwp(const dyn::BaseState& b, real dtbl) {
+  const real deltsm = dtbl;
+  int stepom = int(std::lround(real(o_.omdt) * real(60) / deltsm));
+  stepom = std::max(stepom, 1);
+  if (!(itimestep == 1 || itimestep % stepom == 0)) return;
+  PwpFields& pw = *pwp_;
+  const int nx = g_.nx, ny = g_.ny, nl = o_.ocean_levels;
+  const std::size_t n2 = std::size_t(nx) * std::size_t(ny);
+  auto get2 = [&](const Field2& f) {
+    std::vector<real> h, o(n2);
+    f.download(h);
+    const Layout& L = f.layout();
+    for (int j = 0; j < ny; ++j)
+      for (int i = 0; i < nx; ++i) o[std::size_t(j) * nx + i] = h[L.index(i, j, 0)];
+    return o;
+  };
+  auto get3 = [&](const Field3& f, int nk) {  // (i, k, j) order of pwp3d::Domain
+    std::vector<real> h, o(n2 * std::size_t(nk));
+    f.download(h);
+    const Layout& L = f.layout();
+    for (int j = 0; j < ny; ++j)
+      for (int k = 0; k < nk; ++k)
+        for (int i = 0; i < nx; ++i) o[(std::size_t(j) * nk + k) * nx + i] = h[L.index(i, j, k)];
+    return o;
+  };
+  auto put2 = [&](Field2& f, const std::vector<real>& o) {
+    std::vector<real> h;
+    f.download(h);
+    const Layout& L = f.layout();
+    for (int j = 0; j < ny; ++j)
+      for (int i = 0; i < nx; ++i) h[L.index(i, j, 0)] = o[std::size_t(j) * nx + i];
+    copy_to_dev(f.data() - L.offset, h.data(), f.bytes());
+  };
+  auto put3 = [&](Field3& f, const std::vector<real>& o) {
+    std::vector<real> h;
+    f.download(h);
+    const Layout& L = f.layout();
+    for (int j = 0; j < ny; ++j)
+      for (int k = 0; k < nl; ++k)
+        for (int i = 0; i < nx; ++i) h[L.index(i, j, k)] = o[(std::size_t(j) * nl + k) * nx + i];
+    copy_to_dev(f.data() - L.offset, h.data(), f.bytes());
+  };
+  std::vector<real> htsk = get2(tsk);
+  const std::vector<real> hxland = get2(xland);
+  const real rdx = real(b.rdx), rdy = real(b.rdy);
+  if (real(1.0) / rdx >= real(3000.0) && real(1.0) / rdy >= real(3000.0)) {
+    phys::pwp3d::Domain<real> d;
+    d.nx = nx; d.ny = ny; d.nl = nl;
+    d.tmp = get3(pw.om_tmp, nl); d.s = get3(pw.om_s, nl); d.u = get3(pw.om_u, nl); d.v = get3(pw.om_v, nl);
+    d.depth = get3(pw.om_depth, nl); d.tini = get3(pw.om_tini, nl); d.sini = get3(pw.om_sini, nl);
+    d.ml = get2(pw.om_ml); d.lat = get2(pw.om_lat);
+    d.msfu.assign(pw.msfu.begin(), pw.msfu.end());
+    d.msfv.assign(pw.msfv.begin(), pw.msfv.end());
+    const std::vector<real> hhfx = get2(hfx), hqfx = get2(qfx), hgsw = get2(gsw), hglw = get2(glw), hust = get2(ust),
+                            hlh = get2(lh), hu = get3(prep.u_phy, 1), hv = get3(prep.v_phy, 1);
+    const phys::pwp3d::Forcing<real> fc{hhfx.data(), hqfx.data(), hgsw.data(), hglw.data(), hust.data(),
+                                        hu.data(),   hv.data(),   hlh.data(),  hxland.data()};
+    phys::pwp3d::dpwp(d, fc, htsk.data(), rdx, rdy, wrfc::stbolt, real(o_.omdt));
+    put3(pw.om_tmp, d.tmp); put3(pw.om_s, d.s); put3(pw.om_u, d.u); put3(pw.om_v, d.v);
+    put2(pw.om_ml, d.ml);
+  } else {  // "no ocean": TSK from the ocean's top level
+    const std::vector<real> t = get3(pw.om_tmp, 1);
+    for (std::size_t q = 0; q < n2; ++q)
+      if (hxland[q] >= real(1.5)) htsk[q] = t[q];
+  }
+  put2(tsk, htsk);
 }
 
 }  // namespace cppwrf::phys::driver
