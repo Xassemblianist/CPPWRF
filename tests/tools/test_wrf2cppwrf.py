@@ -1195,11 +1195,12 @@ class TestValidationAndWarnings(unittest.TestCase):
     def test_fine_input_stream(self):
         # fine_input_stream = 2 (a nest's wrfinput through input stream 2) with io_form_auxinput2 = 2: [d02]
         # fine_input_stream = 2; without io_form_auxinput2 WRF stops (check_a_mundo); other streams and forms refused
-        def nest(tc):
+        def nest(tc, dom="", phys=""):
             t = WrfTranslator(parse_namelist(real_case(
                 f"&time_control input_from_file = .true., .true. {tc} /\n&domains time_step = 60, max_dom = 2, "
-                "e_we = 100, 61, e_sn = 100, 61, e_vert = 45, 45, parent_id = 0, 1, i_parent_start = 1, 30, "
-                "j_parent_start = 1, 30, parent_grid_ratio = 1, 3, parent_time_step_ratio = 1, 3 /\n")))
+                f"{dom}e_we = 100, 61, e_sn = 100, 61, e_vert = 45, 45, parent_id = 0, 1, i_parent_start = 1, 30, "
+                "j_parent_start = 1, 30, parent_grid_ratio = 1, 3, parent_time_step_ratio = 1, 3 /\n"
+                + (f"&physics {phys} /\n" if phys else ""))))
             return t, t.translate()
         t, g = nest("fine_input_stream = 0, 2, io_form_auxinput2 = 2")
         self.assertEqual(t.errors, [])
@@ -1212,6 +1213,18 @@ class TestValidationAndWarnings(unittest.TestCase):
         self.assertIn("fine_input_stream = 1 is not supported", " ".join(t.errors))
         t, g = nest("fine_input_stream = 0, 2, io_form_auxinput2 = 11")
         self.assertIn("io_form_auxinput2 = 11 is not supported", " ".join(t.errors))
+        # proven with the P4 physics at a fixed time step (FIS3): the adaptive time step, Ferrier-Aligo and the ocean
+        # mixed layer on a nest from input stream 2 are errors; the same options with fine_input_stream = 0 are not
+        # refused for that reason
+        fis2 = "fine_input_stream = 0, 2, io_form_auxinput2 = 2"
+        for kw, why in (({"dom": "use_adaptive_time_step = .true., "}, "use_adaptive_time_step"),
+                        ({"phys": "mp_physics = 5, 5"}, "mp_physics = 5 (Ferrier-Aligo)"),
+                        ({"phys": "sf_ocean_physics = 1"}, "sf_ocean_physics = 1 (the ocean mixed layer)")):
+            msg = f"fine_input_stream = 2 with {why} is not supported"
+            t, _ = nest(fis2, **kw)
+            self.assertIn(msg, " ".join(t.errors), kw)
+            t, _ = nest("fine_input_stream = 0, 0, io_form_auxinput2 = 2", **kw)
+            self.assertNotIn("fine_input_stream = 2 with", " ".join(t.errors), kw)
 
     def test_pleim_xiu_lsm(self):
         # sf_surface_physics = 7 (module_sf_pxlsm.F): 2 soil layers (check_a_mundo), with PXSFCLAY and ACM2,
@@ -1957,6 +1970,11 @@ class TestWrfNamelistSemantics(unittest.TestCase):
         rst = noah.replace("&physics ", "&physics sf_urban_physics = 2, ").replace("&time_control /",
                                                                                   "&time_control restart = .true. /")
         self.assertTrue(any("restart = .true. with sf_urban_physics = 2" in e for e in self.errors(complete(rst))))
+        # BEP is proven at a fixed time step only (BP4)
+        adapt = noah.replace("&physics ", "&physics sf_urban_physics = 2, ").replace(
+            "&domains ", "&domains use_adaptive_time_step = .true., ")
+        self.assertTrue(any("sf_urban_physics = 2 (BEP) with use_adaptive_time_step" in e
+                            for e in self.errors(complete(adapt))))
         for extra, msg in (("sf_urban_physics = 3", "BEP+BEM"),
                            ("sf_urban_physics = 1, slucm_distributed_drag = .true.", "slucm_distributed_drag"),
                            ("sf_urban_physics = 1, use_wudapt_lcz = 2", "use_wudapt_lcz = 2"),
@@ -2046,6 +2064,17 @@ class TestWrfNamelistSemantics(unittest.TestCase):
             "&domains ", "&domains use_adaptive_time_step = .true., ")
         self.assertTrue(any("sf_ocean_physics = 1 with use_adaptive_time_step" in e
                             for e in self.errors(complete(adapt))))
+        # on a two-way nest (OMLN3, FP64: a warning); with the Ferrier-Aligo microphysics there (proven apart only:
+        # OMLN3, FEN3) an error
+        nest = self.NEST + ("&physics sf_ocean_physics = 1, sf_sfclay_physics = 1, 1, sf_surface_physics = 2, 2, "
+                            "bl_pbl_physics = 1, 1 /\n")
+        t, sec = self.translate(nest)
+        self.assertEqual(t.errors, [])
+        self.assertEqual(sec["phys"]["sf_ocean_physics"], 1)
+        self.assertTrue(any("verified in FP64 only" in w for w in t.warnings), t.warnings)
+        errs = self.errors(complete(nest.replace("&physics ", "&physics mp_physics = 5, 5, ")))
+        self.assertTrue(any("sf_ocean_physics = 1 with nests and mp_physics = 5 (Ferrier-Aligo)" in e for e in errs),
+                        errs)
 
     def test_terrain_options(self):
         # topo_wind 1 / 2, slope_rad 1, topo_shading 1 (with shadlen) on one real-data domain; other values, nests and

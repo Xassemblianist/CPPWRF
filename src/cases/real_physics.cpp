@@ -385,6 +385,10 @@ void init_real_physics(const io::Config& cfg, Model& m) {
   o.sf_urban_physics = int(cfg.get_int("phys.sf_urban_physics", 0));  // 1: single-layer UCM (with Noah)
   o.use_wudapt_lcz = int(cfg.get_int("phys.use_wudapt_lcz", 0));      // 1: URBPARM_LCZ.TBL
   // on nests: without use_wudapt_lcz only (nest_driver refuses the rest)
+  // BEP (2) is proven at a fixed time step (suite case BP4): not with the adaptive time step
+  if (o.sf_urban_physics == 2 && cfg.get_bool("time.adaptive", false))
+    throw std::runtime_error("sf_urban_physics = 2 (BEP) with the adaptive time step (use_adaptive_time_step) is not "
+                             "supported (not proven)");
   // the lake model (module_sf_lake.F); on nests: the same lake options on every domain, in FP32 with Noah only
   // (nest_driver)
   o.sf_lake_physics = int(cfg.get_int("phys.sf_lake_physics", 0));

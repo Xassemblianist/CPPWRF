@@ -15,7 +15,8 @@ ocean mixed layer, the lightning diagnostics and the BEP multi-layer urban canop
   its static fields from its `wrfinput` and takes its state from the parent's interpolation, as WRF does. `FIS3`
   (3 parent steps and 1 h) matched WRF in CPU and CUDA FP64 and WRF real\*4 in CPU FP32 and CUDA FP32 identity;
   `FIS3` restarted at 30 minutes matched WRF's resumed run in CPU FP64. Refused on moving nests, in decomposed runs,
-  with the UCM, the lake model, land surface models other than the slab and Noah, MYNN and the aerosol-aware Thompson.
+  with the UCM, the lake model, land surface models other than the slab and Noah, MYNN, the aerosol-aware Thompson,
+  Ferrier-Aligo, the ocean mixed layer and the adaptive time step.
 - **Moving nests with WRF's CONUS and tropical suites**: the moved nest's new points get WRF's `phy_init` for
   Thompson, Tiedtke, New Tiedtke and MYJ / Eta. `MNC` (CONUS suite, `gwd_opt = 1` on domain 1) and `MNT` (tropical
   suite), MV1's four moves, matched WRF dmpar with one rank built with preset moves (`-r8 -fdefault-double-8`) on both
@@ -48,17 +49,22 @@ The exact suite comparisons used WRF v4.8.0 real\*8 and real\*4 references (gfor
 ## Known issues and limitations
 
 - The adaptive time step on nests: `adaptation_domain = 1` only, two domains, two-way feedback, one patch; the same
-  `use_adaptive_time_step` on both domains.
+  `use_adaptive_time_step` on both domains; not with a nest from input stream 2.
+- Nests from input stream 2: not on moving nests, in decomposed runs, with the UCM, the lake model, land surface
+  models other than the slab and Noah, MYNN, the aerosol-aware Thompson, Ferrier-Aligo, the ocean mixed layer or the
+  adaptive time step.
 - Moving nests with Thompson, Tiedtke, New Tiedtke or MYJ / Eta are FP64 only; `gwd_opt` stays refused on the moving
   nest itself.
-- Ferrier-Aligo with more than one nest (`max_dom` > 2) and with the adaptive time step is refused.
+- Ferrier-Aligo with more than one nest (`max_dom` > 2), with the adaptive time step, with the ocean mixed layer on
+  nests and on a nest from input stream 2 is refused.
 - The ocean mixed layer: not with other surface layers or land surface models, the lake model, `sst_update`,
-  `sst_skin`, the adaptive time step or moving nests; on nests only with `oml_hml0` > 0 and in FP64. The 3-D PWP ocean
+  `sst_skin`, the adaptive time step, moving nests or a nest from input stream 2; on nests only with `oml_hml0` > 0,
+  without Ferrier-Aligo and in FP64. The 3-D PWP ocean
   (`sf_ocean_physics = 2`) is not ported.
 - Lightning: not on nests, in FP32, with tiles or MPI ranks or the adaptive time step; `iccg_method` 1, 3, 4 are
   refused (WRF `-r8` stops with 1).
-- BEP: not with other PBL schemes (MYJ, BouLac), on nests, with `use_wudapt_lcz = 1`, NUDAPT morphology or a restart;
-  BEP+BEM (`sf_urban_physics = 3`) is not ported.
+- BEP: not with other PBL schemes (MYJ, BouLac), on nests, with the adaptive time step, `use_wudapt_lcz = 1`, NUDAPT
+  morphology or a restart; BEP+BEM (`sf_urban_physics = 3`) is not ported.
 - The other limits of 1.7.2 still apply (see below).
 
 ## Upgrading

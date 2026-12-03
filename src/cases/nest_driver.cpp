@@ -1370,6 +1370,21 @@ int run_nested(const io::Config& root_cfg, const std::string& out_dir) {
       throw std::runtime_error("time.adaptive (use_adaptive_time_step) with nests in a decomposed run (run.tiles, MPI "
                                "ranks) is not supported");
   }
+  // a nest started from input stream 2 (fine_input_stream = 2) is proven with the P4 physics at a fixed time step (FIS3,
+  // FIS3R); with the adaptive time step, the Ferrier-Aligo microphysics or the ocean mixed layer it is not (no case).
+  // A resumed run reads its restart files instead (WRF reads no input then), as with stream 0.
+  for (const NestDomainSpec& sp : specs) {
+    if (sp.fine_input_stream != 2 || !sp.cfg.get_string("run.restart_file", "").empty()) continue;
+    std::string bad;
+    if (adaptive) bad = "the adaptive time step (time.adaptive, use_adaptive_time_step)";
+    else if (sp.cfg.get_int("phys.mp_physics", 0) == 5 || root_cfg.get_int("phys.mp_physics", 0) == 5)
+      bad = "the Ferrier-Aligo microphysics (mp_physics = 5)";
+    else if (sp.cfg.get_int("phys.sf_ocean_physics", 0) != 0 || root_cfg.get_int("phys.sf_ocean_physics", 0) != 0)
+      bad = "the ocean mixed layer (sf_ocean_physics = 1)";
+    if (!bad.empty())
+      throw std::runtime_error(sp.tag + ": fine_input_stream = 2 with " + bad + " is not supported (not proven on a "
+                               "nest initialised from input stream 2)");
+  }
   // moving nests with prescribed moves (WRF built with -DMOVE_NESTS, cases/nest_move.hpp)
   nestmove::Moves moves = nestmove::parse_moves(root_cfg, max_dom);
   // verification tiers (io/option_tiers.hpp) of every domain's options, before any domain is built
@@ -1404,6 +1419,11 @@ int run_nested(const io::Config& root_cfg, const std::string& out_dir) {
       if (oc != 0 || oc0 != 0) {
         if (oc != oc0)
           throw std::runtime_error(sp.tag + ": sf_ocean_physics with nests is supported the same on every domain only");
+        // the Ferrier-Aligo microphysics on nests is proven without the ocean mixed layer (FEN3, FEN3R) and the ocean
+        // mixed layer on nests with the P4 physics (OMLN3): together they are not
+        if (sp.cfg.get_int("phys.mp_physics", 0) == 5 || c0.get_int("phys.mp_physics", 0) == 5)
+          throw std::runtime_error(sp.tag + ": sf_ocean_physics = 1 with nests and the Ferrier-Aligo microphysics "
+                                   "(mp_physics = 5) is not supported (not proven)");
         if (sp.cfg.get_double("phys.oml_hml0", 50.) <= 0.)
           throw std::runtime_error(sp.tag + ": sf_ocean_physics = 1 with nests is supported with oml_hml0 > 0 only");
         if (std::is_same_v<real, float>)

@@ -11,7 +11,9 @@ On N3s (configs/real_n3_steps.ini, d02 at (40, 30), ratio 3) with d02 moved one 
    Tiedtke (cu_physics = 16, proven against WRF -r8 -fdefault-double-8 only: MNT) the FP32 build refuses it ("supported
    in FP64 only (no real*4 reference)") and the FP64 build starts.
 With the adaptive time step: adaptation_domain 2, a one-way nest, d02 without use_adaptive_time_step and a decomposed
-run (run.tiles) are refused, the plain two-way nest runs. In the FP32 build also: a nest of a nest whose time step rounds differently from WRF real*4's (d01 dt 20 s, ratios
+run (run.tiles) are refused, the plain two-way nest runs. A nest from input stream 2 (d02.fine_input_stream = 2) with the
+adaptive time step, the Ferrier-Aligo microphysics or the ocean mixed layer is refused, as is the Ferrier-Aligo
+microphysics with the ocean mixed layer on nests. In the FP32 build also: a nest of a nest whose time step rounds differently from WRF real*4's (d01 dt 20 s, ratios
 3, 3) is refused; in the FP64 build that configuration passes the check (domain 3 is not opened here: the time step
 check is in the nest specification, before any input is read), also with d02's dt given as 6.666666667.
 
@@ -76,6 +78,17 @@ def main():
     expect("adapt_mixed", ad + ["d02.time_adaptive=false"], "time.adaptive differs from domain 1's")
     expect("adapt_tiles", ad + ["run.tiles=2x1"], "with nests in a decomposed run")
     expect("adapt_plain", ad, None)
+
+    # a nest from input stream 2 (fine_input_stream = 2) is proven with the P4 physics at a fixed time step (FIS3): with
+    # the adaptive time step, the Ferrier-Aligo microphysics or the ocean mixed layer it is refused before any domain
+    # is built; the Ferrier-Aligo microphysics with the ocean mixed layer on nests (proven apart: FEN3, OMLN3) too
+    fis = ["d02.fine_input_stream=2"]
+    fer = ["phys.mp_physics=5", "moist.species=qv,qc,qr,qi,qt"]
+    expect("fis_adapt", fis + ad, "fine_input_stream = 2 with the adaptive time step")
+    expect("fis_ferrier", fis + fer, "fine_input_stream = 2 with the Ferrier-Aligo microphysics")
+    expect("fis_ocean", fis + ["phys.sf_ocean_physics=1"], "fine_input_stream = 2 with the ocean mixed layer")
+    expect("ocean_ferrier", fer + ["phys.sf_ocean_physics=1"],
+           "sf_ocean_physics = 1 with nests and the Ferrier-Aligo microphysics (mp_physics = 5) is not supported")
 
     # the time step check (parse_nest_specs) needs no domain-3 input: it stops before reading any in the FP32 build;
     # in the FP64 build the run goes on and stops at the missing wrfinput_d03 instead

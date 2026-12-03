@@ -38,7 +38,8 @@ resumes across versions from WRF's wrfrst files.
   (data fis_data.tar). The
   translator accepts `fine_input_stream` 0 and 2 per domain and `io_form_auxinput2 = 2`, and stops as wrf.exe does on
   `fine_input_stream /= 0` without `io_form_auxinput2`. Not supported (refused): moving nests, decomposed runs, the
-  UCM, the lake model, land surface models other than the slab and Noah, the MYNN PBL, the aerosol-aware Thompson.
+  UCM, the lake model, land surface models other than the slab and Noah, the MYNN PBL, the aerosol-aware Thompson,
+  Ferrier-Aligo, the ocean mixed layer, the adaptive time step (model and translator; tests/verify/nest_guard_test.py).
 - Ferrier-Aligo microphysics (mp_physics 5) on two-way nests (max_dom = 2) in FP64, identical to WRF 4.8.0 -r8: fer_hires_init's
   CBFR (DTPH) is a module value in WRF, so every domain uses the time step of the domain initialised last (the
   parent on a fresh start, mediation_integrate.F's start_domain calls; the nest on a restart); WRF's RHgrd_out on
@@ -66,7 +67,7 @@ resumes across versions from WRF's wrfrst files.
   options on and stops on omlcall as WRF does.
 - Not ported: the 3-D PWP ocean (sf_ocean_physics = 2); the ocean mixed layer with other surface layers or land
   surface models, the lake model, sst_update, sst_skin, the adaptive time step, moving nests, on nests with
-  oml_hml0 <= 0 and on nests in FP32.
+  oml_hml0 <= 0, on nests with Ferrier-Aligo (mp_physics 5) and on nests in FP32.
 - Lightning diagnostics (lightning_option 1, 2, 3, 11; WRF 4.8.0 module_lightning_driver.F): the CRM Price and Rind
   1992 flash rates from the maximum vertical velocity (1) and from the reflectivity cloud top of REFL_10CM (2), the
   lightning potential index LPI (3) and the CPM flash rate from the Grell-3D cloud top KTOP_DEEP (11), with the IC:CG
@@ -84,8 +85,8 @@ resumes across versions from WRF's wrfrst files.
   3 minutes and 1 h) in CPU FP64 against WRF real\*8 and in CPU FP32 against WRF real\*4 (wrfref tag
   bep-20261202T2251Z; data bep_data.tar), with CUDA FP64 and FP32 identity twins; column test tests/phys/sf_bep and
   the BEP variant of tests/phys/suite (SUITE_URBAN=2). The translator translates sf_urban_physics = 2 with Noah and
-  YSU on one domain. BEP with MYJ (myjurb) or BouLac, on nests, with use_wudapt_lcz = 1, NUDAPT morphology or a
-  restart, and BEP+BEM (sf_urban_physics = 3) stay unsupported (refused by the model and the translator).
+  YSU on one domain. BEP with MYJ (myjurb) or BouLac, on nests, with the adaptive time step, use_wudapt_lcz = 1,
+  NUDAPT morphology or a restart, and BEP+BEM (sf_urban_physics = 3) stay unsupported (refused by the model and the translator).
 
 ## 1.7.2 (2026-12-03)
 

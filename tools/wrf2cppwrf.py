@@ -3632,6 +3632,10 @@ class WrfTranslator:
                 self.error("WRF slucm_distributed_drag = .true. with sf_urban_physics = 2: wrf.exe stops "
                            "(slucm_distributed_drag only works with urban options 1).")
                 ok = False
+            if self.get_opt("domains", "use_adaptive_time_step", False):
+                self.error("WRF sf_urban_physics = 2 (BEP) with use_adaptive_time_step is not supported by CPPWRF "
+                           "(not proven).")
+                ok = False
             if self.get_opt("time_control", "restart", False):
                 self.error("WRF restart = .true. with sf_urban_physics = 2 is not supported by CPPWRF (BEP's restart "
                            "state is not ported).")
@@ -3766,6 +3770,11 @@ class WrfTranslator:
                 if hml0 <= 0.0:
                     self.error(f"WRF sf_ocean_physics = 1 with oml_hml0 = {hml0} and nests is not supported by CPPWRF "
                                "(the nest's H0ML from the parent is not ported); use oml_hml0 > 0.")
+                    ok = False
+                elif 5 in self.get_opt_list("physics", "mp_physics")[:self._max_dom]:
+                    # Ferrier-Aligo on nests (FEN3) and the ocean mixed layer on nests (OMLN3) are proven apart only
+                    self.error("WRF sf_ocean_physics = 1 with nests and mp_physics = 5 (Ferrier-Aligo) is not "
+                               "supported by CPPWRF (not proven).")
                     ok = False
                 else:
                     self.warn("sf_ocean_physics = 1 with nests: verified in FP64 only; the FP32 builds stop.")
@@ -4129,6 +4138,17 @@ class WrfTranslator:
                     self.error(f"Domain {tag}: fine_input_stream = 2 with io_form_auxinput2 = "
                                f"{self.get_opt('time_control', 'io_form_auxinput2', 0)} is not supported; CPPWRF "
                                "reads NetCDF (io_form_auxinput2 = 2).")
+                # proven with the P4 physics at a fixed time step (FIS3, FIS3R); a restart reads no input stream
+                if d > 0 and fis == 2 and not self.get_opt("time_control", "restart", False):
+                    for bad, why in ((self.get_opt("domains", "use_adaptive_time_step", False),
+                                      "use_adaptive_time_step"),
+                                     (5 in self.get_opt_list("physics", "mp_physics"),
+                                      "mp_physics = 5 (Ferrier-Aligo)"),
+                                     (self.get_opt("physics", "sf_ocean_physics", 0) != 0,
+                                      "sf_ocean_physics = 1 (the ocean mixed layer)")):
+                        if bad:
+                            self.error(f"Domain {tag}: fine_input_stream = 2 with {why} is not supported by CPPWRF "
+                                       "(not proven on a nest initialised from input stream 2).")
                 if d == 0:
                     continue
 

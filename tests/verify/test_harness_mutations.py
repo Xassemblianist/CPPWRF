@@ -406,13 +406,19 @@ class HarnessMutations(ScratchMutationCase):
         self.assertEqual((Path(path).parent / "new.txt").read_text(), "current")
         self.assertFalse((Path(path).parent / "old.txt").exists())
 
-    def test_restart_interval_rejects_unsupported_seconds_and_handles_zero(self):
+    def test_restart_interval_adds_seconds_rejects_unsupported_begin_and_handles_zero(self):
         nl = self.root / "namelist.input"
         nl.write_text(RESUME_NAMELIST)
         self.assertEqual(wrf_suite.namelist_restart_interval(str(nl)), 60000)
         with self.subTest(interval="seconds"):
+            # set_timekeeping's one interval: restart_interval (minutes) plus restart_interval_s (translated since
+            # the restart audit)
             nl.write_text(RESUME_NAMELIST.replace("1000,", "1000, restart_interval_s=30,"))
-            with self.assertRaisesRegex(ValueError, "restart_interval_s"):
+            self.assertEqual(wrf_suite.namelist_restart_interval(str(nl)), 60030)
+        with self.subTest(interval="begin"):
+            # restart_begin_* is not supported: the translator's error reaches the caller
+            nl.write_text(RESUME_NAMELIST.replace("1000,", "1000, restart_begin_s=30,"))
+            with self.assertRaisesRegex(ValueError, "restart_begin_s"):
                 wrf_suite.namelist_restart_interval(str(nl))
         with self.subTest(interval="zero"):
             nl.write_text(RESUME_NAMELIST.replace("1000,", "0,"))
