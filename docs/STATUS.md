@@ -261,16 +261,16 @@ CPU, FP64 against WRF real\*8 (tolerance 0: every compared value identical):
 | LK2 / LK3 | LK1 with lakedepth_default 10 m / 0 (spval column) | 1 h |
 | LKV | V2 (Svalbard, polar night) with the CLM lake model | 1 h |
 | LKN | NMP1 (Noah-MP) with the CLM lake model | 1 h |
+| LTN1 / LTN2 | RADT (P6, Thompson, do_radar_ref 1) with lightning_option 1 / 2 (CRM Price and Rind 1992 from w_max / the reflectivity cloud top; IC_FLASHCOUNT, CG_FLASHCOUNT; LTN2 restarted at 30 min) | 3 steps, 1 h |
+| LTN1B | LTN1 with iccg_method 2 (IC:CG 2 / 3), flashrate_factor 0.5, lightning_dt 120 s from 300 s | 1 h |
+| LTN3 | P6 with lightning_option 3 (lightning potential index LPI) | 3 steps, 1 h |
+| LTN11 | P4 with Grell-3D and lightning_option 11 (CPM Price and Rind 1992 from KTOP_DEEP) | 3 steps, 1 h |
 | OML1 | P4 with the 1-D ocean mixed layer (sf_ocean_physics 1, oml_hml0 50 m, oml_gamma 0.14) | 1 h |
 | OML2 | OML1 with isftcflx 1, oml_hml0 20 m, oml_gamma 0.2, oml_relaxation_time 1 h | 1 h |
 | OML3 / OML4 | OML1 with oml_hml0 0 / -1 (the input's H0ML, TMOML: none), OML4 with isftcflx 2 | 1 h |
 | OMLV | V1 (Bay of Bengal) with the ocean mixed layer and isftcflx 1 | 1 h |
 | OMLNM | NMP1 (Noah-MP) with the ocean mixed layer | 1 h |
 | OMLN3 | N3 (two-way nest) with the ocean mixed layer on both domains | 1 h |
-| LTN1 / LTN2 | RADT (P6, Thompson, do_radar_ref 1) with lightning_option 1 / 2 (CRM Price and Rind 1992 from w_max / the reflectivity cloud top; IC_FLASHCOUNT, CG_FLASHCOUNT; LTN2 restarted at 30 min) | 3 steps, 1 h |
-| LTN1B | LTN1 with iccg_method 2 (IC:CG 2 / 3), flashrate_factor 0.5, lightning_dt 120 s from 300 s | 1 h |
-| LTN3 | P6 with lightning_option 3 (lightning potential index LPI) | 3 steps, 1 h |
-| LTN11 | P4 with Grell-3D and lightning_option 11 (CPM Price and Rind 1992 from KTOP_DEEP) | 3 steps, 1 h |
 | SLAB1 / SLAB4 | P1 / P4 with the 5-layer thermal diffusion land surface (sf_surface_physics 1; inputs from real.exe) | 1 h |
 | NMP1 | P1 with Noah-MP | 1 h |
 | RUC4 | P4 with the RUC LSM (sf_surface_physics 3, 9 levels) instead of Noah; restarted at 30 min | 1 h |
@@ -309,14 +309,14 @@ CPU, FP64 against WRF real\*8 (tolerance 0: every compared value identical):
 | N3T20 | N3T with d01 dt 20 s (d03 20 / 9 s); restarted at 15 min (N3T20R): every domain bit-identical with WRF (3 steps and 30 min), in FP32 with WRF real\*4 (d03 runs with real\*4's iterated grid%dt) | 30 min |
 | MV1 | N3 with d02 moved by one parent cell at 1, 2, 20 and 40 min ((+1, 0), (0, +1), (-1, -1), (+1, -1); num_moves, WRF dmpar with one MPI rank built with preset moves): both domains (3 parent steps and 1 h) | 1 h |
 | MV2 | N3 with two moves cancelled by the corral (corral_dist 39 on d02: the x part of the move at 1 min, the whole move at 2 min) | 3 parent steps |
+| ADN3 / ADN3B / ADN3R | the two-way nest N3 with the adaptive time step (adaptation_domain 1: the nest's step divides its parent's), default and per-domain target_cfl, target_hcfl, max_step_increase_pct, starting / max / min_time_step; ADN3R restarted at 30 min against WRF's resumed run | 3 min, 1 h |
+| FIS3 | N3 with the nest read through input stream 2 (fine_input_stream 2: the nest state interpolated from the parent, its static fields from wrfinput_d02); restarted at 30 min | 3 parent steps, 1 h |
+| MNC | MV1's four moves of d02 on N3 with WRF's CONUS suite (Thompson, Tiedtke, MYJ / Eta, Noah, RRTMG; gwd_opt 1 on d01; WRF dmpar with one MPI rank built with preset moves, -r8 -fdefault-double-8): both domains (3 parent steps and 1 h) | 1 h |
+| MNT | MV1's four moves of d02 on N3 with WRF's tropical suite (WSM6, New Tiedtke, YSU, sfclayrev, Noah, RRTMG; WRF dmpar with one MPI rank built with preset moves, -r8 -fdefault-double-8): both domains (3 parent steps and 1 h) | 1 h |
 | PLK2N3 | N3 with YSU on d01 and no PBL scheme on d02 (LES nest: diff_opt 2, km_opt 4, 2, the nest's 1.5-order TKE); restarted at 30 min (PLK2N3R) | 1 h |
 | PLN3 | PLK2N3 with km_opt 4, 3 (3-D Smagorinsky on the 5 km nest; WRF blows up later) | 3 parent steps |
 | PLT3 | N3T with bl_pbl_physics 1, 0, 0, cu_physics 1, 0, 0, diff_opt 2, km_opt 4, 2, 2; restarted at 30 min (PLT3R) | 1 h |
 | PLT3S / PLT3B | PLT3 with km_opt 4, 3, 3 (WRF's namelist.input.pbl-les layout) / N3T with bl_pbl_physics 1, 1, 0, km_opt 4, 4, 3 (WRF blows up later with km_opt 3 on these nests) | 3 parent steps |
-| MNC | MV1's four moves of d02 on N3 with WRF's CONUS suite (Thompson, Tiedtke, MYJ / Eta, Noah, RRTMG; gwd_opt 1 on d01; WRF dmpar with one MPI rank built with preset moves, -r8 -fdefault-double-8): both domains (3 parent steps and 1 h) | 1 h |
-| MNT | MV1's four moves of d02 on N3 with WRF's tropical suite (WSM6, New Tiedtke, YSU, sfclayrev, Noah, RRTMG; WRF dmpar with one MPI rank built with preset moves, -r8 -fdefault-double-8): both domains (3 parent steps and 1 h) | 1 h |
-| ADN3 / ADN3B / ADN3R | the two-way nest N3 with the adaptive time step (adaptation_domain 1: the nest's step divides its parent's), default and per-domain target_cfl, target_hcfl, max_step_increase_pct, starting / max / min_time_step; ADN3R restarted at 30 min against WRF's resumed run | 3 min, 1 h |
-| FIS3 | N3 with the nest read through input stream 2 (fine_input_stream 2: the nest state interpolated from the parent, its static fields from wrfinput_d02); restarted at 30 min | 3 parent steps, 1 h |
 | P4, P6, P9, N3 long runs | inputs from real.exe for 24 h / 72 h (wrfbdy every 6 h; 24-72 h from the GFS forecast through WPS), history every 3 h, CPPWRF restarted in the middle from its own wrfrst files | 24 h; 72 h (P4, P6, P9) |
 | D0, P4, G2, P8, NMP1, SR1, SLAB1, N3 chains | resumed from CPPWRF's wrfrst and native restart files (SR1: native only) between the radiation, PBL and cumulus calls (radt, bldt, cudt > dt): every later wrfout frame and wrfrst file equals the straight run's, and the straight and resumed runs equal WRF's run of the same configuration (every domain) at tolerance 0 | 15-20 min |
 | P4D16 | P4 with dt = 16 s and radt = 10 min on the 72 h inputs, history every hour (WRF's clock past one day: XTIME, coszen) | 30 h |
