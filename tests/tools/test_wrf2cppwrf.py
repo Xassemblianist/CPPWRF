@@ -1522,7 +1522,7 @@ class TestValidationAndWarnings(unittest.TestCase):
             self.assertEqual(sec["dyn"].get("gwd_diags"), want, diags)
         for frag, err in (
                 ("&physics sf_sfclay_physics = 1, sf_surface_physics = 2, bl_pbl_physics = 5 /\n"
-                 "&dynamics gwd_opt = 3 /", "bl_pbl_physics = 5"),
+                 "&dynamics gwd_opt = 3 /", "gwd_opt = 3 (NOAA/GSL drag) with bl_pbl_physics = 5"),
                 (ysu + "&dynamics gwd_opt = 3, gwd_diags = 2 /", "gwd_diags = 2")):
             t = WrfTranslator(parse_namelist(real_case(f"&time_control /\n&domains time_step = 60 /\n{frag}\n")))
             t.translate()
