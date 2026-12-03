@@ -2,9 +2,9 @@
 """The adaptive time step on the two-way nest N3 (use_adaptive_time_step with max_dom 2, adaptation_domain 1): domain 1
 adapts its step from its CFL numbers and steps to the history times; the nest adapts at its first step of each domain-1
 step (solve_em: dtbc ~ 0) and rounds its step down to one that divides domain 1's evenly (adapt_timestep's
-CEILING(parent%dt / dt), the parent's clock step / that count), keeping its lbc_fcx_gcx weights of the start (the
-parent's dt / parent_time_step_ratio); between those steps the physics run by their step counts (adapt_step_flag
-false). ADN3 (configs/real_adn3_r8.ini: d01 60 s from 4 * dx, max_step_increase_pct 5 / 51) and ADN3B
+CEILING(parent%dt / dt), the parent's clock step / that count), keeping its lbc_fcx_gcx weights of its first step's
+dt; the physics run by their activation times on every step (first_rk_step_part1 takes use_adaptive_time_step, not
+solve_em's adapt_step_flag). ADN3 (configs/real_adn3_r8.ini: d01 60 s from 4 * dx, max_step_increase_pct 5 / 51) and ADN3B
 (configs/real_adn3b_r8.ini: target_cfl 1.0 / 0.9, target_hcfl 0.84 / 0.7, max_step_increase_pct 25 / 51,
 starting_time_step 50 / 15, max_time_step 90 / 30, min_time_step 30 / 8: the nest's first step 12.5 s) against WRF
 v4.8.0 real*8 (wrfref, adtn_data.tar: run_ADN3_r8, run_ADN3B_r8) at tolerance 0 on both domains: 3 minutes with

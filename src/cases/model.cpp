@@ -201,19 +201,12 @@ static void init_ideal(const io::Config& cfg, Model& m, const std::string& cname
 }
 
 namespace {
-// the parent of the nest being built (AdaptNestScope) and its parent_time_step_ratio
+// the parent of the nest being built (AdaptNestScope)
 thread_local const AdaptTimeStep* t_adapt_parent = nullptr;
-thread_local int t_adapt_ratio = 1;
 }  // namespace
 
-AdaptNestScope::AdaptNestScope(const AdaptTimeStep* parent, int parent_time_step_ratio) {
-  t_adapt_parent = parent;
-  t_adapt_ratio = parent_time_step_ratio;
-}
-AdaptNestScope::~AdaptNestScope() {
-  t_adapt_parent = nullptr;
-  t_adapt_ratio = 1;
-}
+AdaptNestScope::AdaptNestScope(const AdaptTimeStep* parent) { t_adapt_parent = parent; }
+AdaptNestScope::~AdaptNestScope() { t_adapt_parent = nullptr; }
 
 // use_adaptive_time_step: start_em.F:932-1000 before phy_init (the physics take STEPRA, STEPBL, STEPCU from this dt)
 static void init_adaptive(const io::Config& cfg, Model& m, const std::string& cname) {
@@ -268,9 +261,10 @@ static void init_adaptive(const io::Config& cfg, Model& m, const std::string& cn
   g.dt = double(m.adapt->dt());
   m.run_length = wrf_time::make(std::llround(m.run_time));
   m.nsteps = m.run_time > 0 ? std::numeric_limits<long>::max() / 4 : 0;  // set when the last step is known
-  // start_em's lbc_fcx_gcx: domain 1 with its dt (adapt_timestep recomputes them with every new dt); a nest with
-  // set_timekeeping's grid%dt = parent%dt / parent_time_step_ratio (REAL), which it keeps
-  if (m.bc) m.bc->set_dt(nested ? double(parent->dt() / real(t_adapt_ratio)) : g.dt);
+  // start_em's lbc_fcx_gcx with the domain's dt after this start: domain 1's are recomputed with every new dt
+  // (adapt_timestep); a nest keeps those of its start (WRF's wrfrst FCX of ADN3B's nest: 0.1 / 15 s, its first
+  // step, not the parent's 30 s / parent_time_step_ratio of set_timekeeping: start_em runs again for the nest)
+  if (m.bc) m.bc->set_dt(g.dt);
 }
 
 void Model::set_dt(double dt) {
@@ -295,8 +289,10 @@ void Model::adapt_step(long n) {
   adapt->reset_cfl();  // solve_em.F:484-486, every step
   step_end = now + adapt->time_step();
   if (suite) {
+    // the physics drivers get config_flags%use_adaptive_time_step, not solve_em's adapt_step_flag
+    // (first_rk_step_part1's argument, solve_em.F:823): on every step of every domain they run by the activation times
     suite->adaptive = true;
-    suite->adapt_step_flag = adapt_step_flag;
+    suite->adapt_step_flag = true;
     suite->elapsed = elapsed;
     suite->run_now = now;
   }

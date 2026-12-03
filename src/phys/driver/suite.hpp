@@ -247,8 +247,9 @@ class PhysicsSuite : public dyn::ColumnPhysics {
   // use_adaptive_time_step: solve_em's adapt_step_flag (the drivers run by their activation times, not by the
   // step counts), the time of the step start since the simulation start (WRF's clock: XTIME, julian, curr_secs)
   // and the activation times RADTACTTIME, BLDTACTTIME, CUDTACTTIME (restart fields, WRF's REAL)
-  // (adaptive: use_adaptive_time_step, the clock below is the adaptive one; adapt_step_flag: solve_em called
-  // adapt_timestep this step, on a nest only at the first of its steps in a parent step)
+  // (adaptive: use_adaptive_time_step, the clock below is the adaptive one; adapt_step_flag: the drivers' flag,
+  // which first_rk_step_part1 takes from config_flags%use_adaptive_time_step, i.e. also true on a nest's steps that
+  // do not adapt)
   bool adaptive = false;
   bool adapt_step_flag = false;
   wrf_time::Interval elapsed;

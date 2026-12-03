@@ -379,7 +379,7 @@ WrfHistory::WrfHistory(const io::Config& cfg, const Model& m, std::string out_di
     const int w = std::max(1, wc_->integer("spec_bdy_width")), sz = wc_->integer("spec_zone"),
               rz = wc_->integer("relax_zone");
     std::vector<double> fcx(std::size_t(w), 0.0), gcx(std::size_t(w), 0.0);
-    // the weights' dt (an adaptive nest: its parent's grid%dt / parent_time_step_ratio, set_timekeeping.F:368)
+    // the weights' dt (an adaptive nest: its dt at its start)
     const real wdt = real(m_.bc ? m_.bc->dt() : g.dt);
     for (int loop = sz + 1; g.bc_x == BC::Specified && loop <= sz + rz - 1 && loop <= w; ++loop) {  // module_bc_em's order
       fcx[std::size_t(loop - 1)] = double(real(0.1) / wdt * real(sz + rz - loop) / real(rz - 1));

@@ -10,8 +10,9 @@ resumes across versions from WRF's wrfrst files.
 ### Added
 - The adaptive time step (use_adaptive_time_step) on two-way nests with adaptation_domain = 1 (dyn_em/adapt_timestep_em.F's
   nest branch: the nest adapts at its first step of each parent step and rounds its step down to one that divides its
-  parent's evenly, CEILING(parent%dt / dt); its lbc_fcx_gcx weights stay those of its start; between its adapting
-  steps the physics run by their step counts), per-domain target_cfl, target_hcfl, max_step_increase_pct and
+  parent's evenly, CEILING(parent%dt / dt); its lbc_fcx_gcx weights stay those of its start, at its first step's dt;
+  the physics run by their activation times on every step, as first_rk_step_part1 takes
+  use_adaptive_time_step rather than solve_em's adapt_step_flag), per-domain target_cfl, target_hcfl, max_step_increase_pct and
   starting / max / min_time_step (translator: [d0N] time_<key>, the nest's history interval [d0N]
   time_history_interval_s): suite cases ADN3 and ADN3B (3 minutes and 1 h, both domains) and ADN3R (restarted at 30
   min from its own wrfrst files against WRF's run resumed there, the wrfrst files against WRF's) in CPU and CUDA

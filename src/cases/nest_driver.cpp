@@ -1426,8 +1426,7 @@ int run_nested(const io::Config& root_cfg, const std::string& out_dir) {
     const auto scope = move_scope(i);
     // the adaptive time step: a nest's start_em adapts its step from its parent's (built before it)
     const NestDomainSpec& sp = doms[i].spec;
-    const AdaptNestScope adapt_scope(sp.parent_id > 0 ? doms[sp.parent_id - 1].model.adapt.get() : nullptr,
-                                     sp.parent_time_step_ratio);
+    const AdaptNestScope adapt_scope(sp.parent_id > 0 ? doms[sp.parent_id - 1].model.adapt.get() : nullptr);
     doms[i].model = Model::build(sp.cfg);
   }
   for (int i = 0; i < max_dom && moves.any(); ++i)

@@ -76,10 +76,9 @@ struct Model {
 };
 
 // The nest driver builds a nest's model inside this scope: with use_adaptive_time_step the nest's start_em adapts its
-// step from the parent's (adapt_timestep_em.F:213-227) and computes its lbc_fcx_gcx weights from the parent's grid%dt /
-// parent_time_step_ratio (set_timekeeping.F:368, start_em.F:365)
+// step from the parent's (adapt_timestep_em.F:213-227)
 struct AdaptNestScope {
-  AdaptNestScope(const AdaptTimeStep* parent, int parent_time_step_ratio);
+  explicit AdaptNestScope(const AdaptTimeStep* parent);
   ~AdaptNestScope();
   AdaptNestScope(const AdaptNestScope&) = delete;
   AdaptNestScope& operator=(const AdaptNestScope&) = delete;
