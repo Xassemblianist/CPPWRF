@@ -13,6 +13,11 @@
 #include <string>
 #include <type_traits>
 #include <vector>
+#if defined(CPPWRF_USE_CUDA) && defined(CPPWRF_SPLIT_PATHS)
+#include <optional>
+
+#include "core/vm_dump.hpp"
+#endif
 
 #include "phys/cu_bmj/bmj.hpp"
 #include "phys/cu_g3/g3.hpp"
@@ -536,8 +541,33 @@ std::size_t cumulus_work_bytes(int cu_physics, int nz) {
 }
 }  // namespace suite_detail
 
+#if defined(CPPWRF_USE_CUDA) && defined(CPPWRF_SPLIT_PATHS)
+// KF on a side stream beside the surface and PBL schemes (part1): only where nothing they run reads or writes what KF
+// reads or writes, and they leave the column work buffer to KF. KF reads prep's fields, w_2, qv, w0avg, nca and its
+// tables; writes w0avg, raincv, pratec, nca, cutop, cubot, shall, the r*cuten tendencies, cldfra_dp / sh, qc_cu,
+// qi_cu and the work buffer. Of those the surface layer (sfclayrev), slab / Noah LSM and YSU read only raincv, in
+// KSfcAlways, which runs before the fork. The schemes' arithmetic is unchanged; only their launches overlap.
+// CPPWRF_CU_OVERLAP=0: one stream as before. Off with the kernel timer, VM dumps and decomposed runs.
+bool PhysicsSuite::cu_side_ok() const {
+  static const bool env_on = [] {
+    const char* e = std::getenv("CPPWRF_CU_OVERLAP");
+    return !e || std::atoi(e) != 0;
+  }();
+  return env_on && o_.cu_physics == 1 && o_.bl_pbl_physics == 1 && o_.gwd_opt == 0 && o_.sf_sfclay_physics == 1 &&
+         (o_.sf_surface_physics == 1 || o_.sf_surface_physics == 2) && o_.sf_urban_physics == 0 &&
+         o_.sf_lake_physics == 0 && tile::in_step && !tile::hooks.multi && !tile::hooks.first_code &&
+         !ktime::on() && !vmdump::on();
+}
+#endif
+
 void PhysicsSuite::cumulus_driver(const dyn::State& s, const dyn::BaseState& b) {
   if (o_.cu_physics == 0) return;
+#if defined(CPPWRF_USE_CUDA) && defined(CPPWRF_SPLIT_PATHS)
+  if (cu_side_ == CuSide::Akpbl) {  // KF ran on the side stream (surface_driver): its KAkpbl, on the thread's stream
+    if (cu_side_ran_) column_for(g_.columns(), KAkpbl{kpbl.cview(), akpbl.view()});  // module_cumulus_driver.F:913-918
+    return;
+  }
+#endif
   // module_cumulus_driver.F:803-860: with the adaptive time step the first call sets cudtacttime, and the scheme
   // runs when curr_secs reaches it (then cudt minutes later) instead of every stepcu steps
   const real curr_secs = wrf_time::real_time<real>(elapsed);
@@ -549,6 +579,14 @@ void PhysicsSuite::cumulus_driver(const dyn::State& s, const dyn::BaseState& b) 
     cudtacttime = curr_secs + real(o_.cudt) * real(60);
   }
   if (!run_param) return;
+#if defined(CPPWRF_USE_CUDA) && defined(CPPWRF_SPLIT_PATHS)
+  // part1's side stream (cu_side_ok: KF): the scheme's launches below; KAkpbl after the PBL scheme (above)
+  std::optional<SideSection> side;
+  if (cu_side_ == CuSide::Kf) {
+    cu_side_ran_ = true;
+    side.emplace();
+  } else
+#endif
   column_for(g_.columns(), KAkpbl{kpbl.cview(), akpbl.view()});  // module_cumulus_driver.F:913-918
   using namespace wrfc;
   if (o_.cu_physics == 3) {

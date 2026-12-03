@@ -1636,13 +1636,28 @@ void PhysicsSuite::part1(dyn::State& s, const dyn::BaseState& b, dyn::Tendencies
   vmdump::dump("vm_phy_prep", 1,
                {&prep.th_phy, &prep.pi_phy, &prep.t_phy, &prep.p_hyd, &prep.p_hyd_w, &prep.p8w, &prep.t8w, &prep.rho,
                 &prep.dz8w, &prep.z, &prep.u_phy, &prep.v_phy, &prep.p_phy});
+#if defined(CPPWRF_USE_CUDA) && defined(CPPWRF_SPLIT_PATHS)
+  if (cu_side_ok()) {  // surface_driver launches KF on the side stream after KSfcAlways
+    cu_side_ = CuSide::Kf;
+    cu_side_ran_ = false;
+  }
+#endif
   surface_driver(s, b);
   vmdump::dump("vm_surface", 1, {},
                {&hfx, &qfx, &ust, &znt, &mol, &qsfc, &tsk, &flhc, &flqc, &br, &psim, &psih, &wspd, &u10, &v10, &t2,
                 &th2, &q2, &lh, &grdflx, &pblh, &regime, &zol, &fm, &fh, &rmol, &canwat});
   pbl_driver(s, b);
   vmdump::dump("vm_pbl", 1, {&pt.rublten, &pt.rvblten, &pt.rthblten, &pt.rqvblten, &exch_h}, {&pblh});
+#if defined(CPPWRF_USE_CUDA) && defined(CPPWRF_SPLIT_PATHS)
+  if (cu_side_ == CuSide::Kf) cu_side_ = CuSide::None;  // surface_driver did not launch it: as before
   cumulus_driver(s, b);
+  if (cu_side_ == CuSide::Akpbl) {
+    cu_side_ = CuSide::None;
+    side_join();
+  }
+#else
+  cumulus_driver(s, b);
+#endif
   vmdump::dump("vm_cu", 1, {&pt.rthcuten, &pt.rqvcuten, &pt.rqccuten, &pt.rqrcuten, &pt.rqicuten, &pt.rqscuten},
                {&raincv, &nca});
   if (o_.cu_physics == 3 || o_.cu_physics == 5) convtrans_prep(s);  // cu_diag = 1 (check_a_mundo)

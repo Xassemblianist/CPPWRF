@@ -879,6 +879,22 @@ void host_section_end_running();
 // waits for the thread's own stream only, so the other members' work runs on. Off (the default): the whole device.
 // CPU build: no effect.
 void set_thread_stream_sync(bool on);
+#if defined(CPPWRF_USE_CUDA)
+// A second stream of the calling thread (CUDA): the launches inside a SideSection go to it (gpu_launch_stream), after
+// everything queued on the thread's stream before the section; they may run beside the launches queued on the
+// thread's stream after it, until side_join() makes the thread's stream wait for them. In a captured step the fork
+// and the join are graph edges; a segment point (anything that waits for the device) joins first. Inside the
+// section nothing may wait for the device. Each launch computes what it computed on the one stream: the caller
+// keeps the side's reads and writes apart from those of the launches it runs beside.
+class SideSection {
+ public:
+  SideSection();
+  ~SideSection();
+  SideSection(const SideSection&) = delete;
+  SideSection& operator=(const SideSection&) = delete;
+};
+void side_join();  // the thread's stream waits for the last SideSection's launches (no-op without one pending)
+#endif
 // The fatal checks of the calling thread's launched segments are dropped unread and an open capture is ended (an
 // error is already being reported: the destructors that free device memory then wait for nothing that could raise)
 void discard_pending_checks() noexcept;

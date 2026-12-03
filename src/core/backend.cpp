@@ -80,6 +80,13 @@ void gpu_check_launch(const char* where) {
 // member's thread destroys its own at its end (release_thread_device)
 namespace {
 thread_local gpuStream_t t_stream = nullptr;
+#if defined(CPPWRF_USE_CUDA)
+// SideSection: the thread's second stream, its fork / join events, the thread's own stream while a section is open
+thread_local gpuStream_t t_side = nullptr;
+thread_local gpuStream_t t_main = nullptr;
+thread_local cudaEvent_t t_fork = nullptr, t_join = nullptr;
+thread_local bool t_side_pending = false;  // a section's launches the thread's stream has not waited for yet
+#endif
 }
 void* gpu_stream_raw() {
   if (!t_stream) ck(gpuStreamCreate(&t_stream), "gpuStreamCreate");  // blocking: orders with any work on the legacy stream 0
@@ -184,6 +191,8 @@ struct Graphs {
   void segment_point() {
     bool launched = false, ended = false;
 #if defined(CPPWRF_USE_CUDA)
+    if (t_main) throw std::logic_error("a device wait inside a SideSection");
+    side_join();  // a capture ends with the side stream joined; a wait covers the side's launches
     if (capturing) {
       cudaGraph_t g = nullptr;
       capturing = false;
@@ -373,6 +382,17 @@ void release_thread_device() noexcept {
     delete gs;
     t_graphs = nullptr;
   }
+#if defined(CPPWRF_USE_CUDA)
+  t_side_pending = false;
+  if (t_side) {
+    (void)gpuStreamSynchronize(t_side);
+    (void)gpuStreamDestroy(t_side);
+    (void)cudaEventDestroy(t_fork);
+    (void)cudaEventDestroy(t_join);
+    t_side = nullptr;
+    t_fork = t_join = nullptr;
+  }
+#endif
   if (t_stream) {
     (void)gpuStreamDestroy(t_stream);
     t_stream = nullptr;
@@ -513,6 +533,33 @@ namespace {
 thread_local bool stream_sync_only = false;  // set_thread_stream_sync
 }  // namespace
 void set_thread_stream_sync(bool on) { stream_sync_only = on; }
+#if defined(CPPWRF_USE_CUDA)
+SideSection::SideSection() {
+  if (t_main) throw std::logic_error("SideSection inside a SideSection");
+  gpuStream_t m = stream();
+  if (!t_side) {
+    ck(gpuStreamCreate(&t_side), "gpuStreamCreate");
+    ck(cudaEventCreateWithFlags(&t_fork, cudaEventDisableTiming), "cudaEventCreate");
+    ck(cudaEventCreateWithFlags(&t_join, cudaEventDisableTiming), "cudaEventCreate");
+  }
+  side_join();  // one section pending at a time
+  ck(cudaEventRecord(t_fork, m), "cudaEventRecord");
+  ck(cudaStreamWaitEvent(t_side, t_fork, 0), "cudaStreamWaitEvent");
+  t_main = m;
+  t_stream = t_side;
+}
+SideSection::~SideSection() {
+  t_stream = t_main;
+  t_main = nullptr;
+  if (cudaEventRecord(t_join, t_side) == cudaSuccess) t_side_pending = true;
+  else (void)cudaGetLastError();
+}
+void side_join() {
+  if (!t_side_pending) return;
+  t_side_pending = false;
+  ck(cudaStreamWaitEvent(stream(), t_join, 0), "cudaStreamWaitEvent");
+}
+#endif
 void dev_sync() {
   sync_begin();
   if (stream_sync_only) ck(gpuStreamSynchronize(stream()), "sync");
