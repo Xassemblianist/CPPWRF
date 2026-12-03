@@ -25,6 +25,8 @@ constexpr int kMaxSoil = noah::kMaxSoilLevels;
 std::size_t cumulus_work_bytes(int cu_physics, int nz);
 // pbl_driver.cpp: the same for the gravity wave drag (gwd_opt = 1)
 std::size_t gwdo_work_bytes();
+// pbl_driver.cpp: the same for the NOAA/GSL drag (gwd_opt = 3)
+std::size_t gwdo_gsl_work_bytes();
 
 inline C2 slice0(const Field3& f) { return C2{f.data(), int(f.layout().sj)}; }  // level k = 0 (WRF kts)
 

@@ -420,7 +420,8 @@ non-default value is an error unless it only concerns WPS / real.exe or I/O quil
 | `hybrid_opt`, `etac` | 0, 2 (real.exe makes the coordinate) |
 | `hypsometric_opt` | 1, 2 (ideal cases reset to 1, as WRF's `input_wrf` does) |
 | `epssm`, `smdiv`, `emdiv`, `time_step_sound`, `top_lid`, `base_temp`, `iso_temp` | any |
-| `gwd_opt` | 0, 1 (GWDO; the same on every domain where it is on) |
+| `gwd_opt` | 0, 1 (GWDO; the same on every domain where it is on), 3 (NOAA/GSL drag: one domain, with `bl_pbl_physics` 1) |
+| `gwd_diags` | 0, 1 (`gwd_opt` 3: the drag's parts DTAUX3D_LS ... DVSFCG_FD in wrfout and wrfrst) |
 | **&bdy_control** | |
 | `specified`, `spec_bdy_width`, `spec_zone`, `relax_zone` | real-data domain 1 (`spec_zone` 1, `relax_zone` = `spec_bdy_width` - 1) |
 | `periodic_x/y`, `open_xs/xe/ys/ye`, `symmetric_xs/xe/ys/ye` | ideal cases (symmetric: no wind across the walls) |

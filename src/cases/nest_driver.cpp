@@ -592,6 +592,14 @@ std::vector<NestDomainSpec> parse_nest_specs(const io::Config& root_cfg) {
   if (max_dom > 1 && root_cfg.get_int("phys.mp_physics", 0) == 5)
     throw std::runtime_error("nested runs with the Ferrier-Aligo microphysics (mp_physics = 5) are not supported "
                              "(proven on one domain only)");
+  // the NOAA/GSL drag (gwd_opt = 3) is proven on one domain only (its static fields' nest interpolation, gwd_used = 3
+  // on a nest with gwd_opt = 0: not proven)
+  if (max_dom > 1)
+    for (const std::string& k : root_cfg.keys())
+      if ((k == "dyn.gwd_opt" || (k.size() > 7 && k.compare(k.size() - 7, 7, "gwd_opt") == 0)) &&
+          root_cfg.get_int(k, 0) == 3)
+        throw std::runtime_error("nested runs with the NOAA/GSL drag (gwd_opt = 3) are not supported (proven on one "
+                                 "domain only)");
   const int def_feedback = static_cast<int>(root_cfg.get_int("domains.feedback", 1));
   const int def_smooth = static_cast<int>(root_cfg.get_int("domains.smooth_option", 2));  // WRF Registry default
   const int def_spec_bdy = static_cast<int>(root_cfg.get_int("domains.spec_bdy_width", 5));

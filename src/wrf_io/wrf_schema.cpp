@@ -215,6 +215,8 @@ void derive_config(WrfConfig& c, int max_dom, bool real_exe) {
     c.set("cu_used", cu ? "1" : "0");
     c.set("shcu_used", shcu ? "1" : "0");
     c.set("gwd_used", std::to_string(gwd));
+    // gwd_diags_used (module_check_a_mundo.F:1894-1898): 3 with gwd_used = 3 and gwd_diags = 1 (package gwd_diags_used_3)
+    c.set("gwd_diags_used", gwd == 3 && c.integer("gwd_diags") == 1 ? "3" : "0");
   }
   c.set("aercu_used", c.integer("aercu_opt") > 0 ? "1" : "0");
   c.set("fft_used", "0");

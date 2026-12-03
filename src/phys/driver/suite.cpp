@@ -21,6 +21,7 @@
 #include "phys/bl_acm/acm.hpp"
 #include "phys/bl_boulac/boulac.hpp"
 #include "phys/bl_gwdo/gwdo.hpp"
+#include "phys/bl_gwdo/gwdo_gsl.hpp"
 #include "phys/bl_myj/myjpbl.hpp"
 #include "phys/bl_qnse/mfshconv.hpp"
 #include "phys/bl_qnse/qnsepbl.hpp"
@@ -631,10 +632,17 @@ PhysicsSuite::PhysicsSuite(const Grid& g, const SuiteOptions& o)
   if ((o.bl_pbl_physics == 4 && g.nz > qnsepbl::kMaxLevels) ||
       (o.sf_sfclay_physics == 4 && g.nz > sf_qnsesfc::kMaxLevels))
     throw std::runtime_error("PhysicsSuite: nz exceeds the QNSE column limit");
-  if (o.gwd_opt != 0 && o.gwd_opt != 1)
-    throw std::runtime_error("PhysicsSuite: only gwd_opt=0 or 1 (GWDO)");
+  if (o.gwd_opt != 0 && o.gwd_opt != 1 && o.gwd_opt != 3)
+    throw std::runtime_error("PhysicsSuite: only gwd_opt=0, 1 (GWDO) or 3 (NOAA/GSL drag)");
   if (o.gwd_opt == 1 && g.nz > bl_gwdo::kMaxLevels)
     throw std::runtime_error("PhysicsSuite: nz exceeds the GWDO column limit");
+  if (o.gwd_opt == 3 && g.nz > bl_gwdo_gsl::kMaxLevels)
+    throw std::runtime_error("PhysicsSuite: nz exceeds the GSL drag column limit");
+  // gwd_opt = 3 is verified against WRF with the YSU PBL (its KPBL, PBLH and the surface layer's BR feed the drag)
+  if (o.gwd_opt == 3 && o.bl_pbl_physics != 1)
+    throw std::runtime_error("PhysicsSuite: gwd_opt=3 (NOAA/GSL drag) is supported with bl_pbl_physics=1 (YSU) only");
+  if (o.gwd_diags != 0 && o.gwd_diags != 1)
+    throw std::runtime_error("PhysicsSuite: gwd_diags must be 0 or 1");
   if ((o.cu_physics == 1 || o.cu_physics == 11) && g.nz > cu_kf::kMaxLevels)
     throw std::runtime_error("PhysicsSuite: nz exceeds the KF column limit");
   // MSKF (module_cu_mskf.F): aercu_opt = 0 and kf_edrates = 0 only (no configuration keys; tools/wrf2cppwrf.py rejects other values); the
@@ -836,6 +844,27 @@ PhysicsSuite::PhysicsSuite(const Grid& g, const SuiteOptions& o)
   // the cumulus scheme's column arrays in the GPU's work buffer
   column_work_reserve(g.columns(), suite_detail::cumulus_work_bytes(o.cu_physics, g.nz));
   if (o.gwd_opt == 1) column_work_reserve(g.columns(), suite_detail::gwdo_work_bytes());
+  if (o.gwd_opt == 3) {  // package gwd_used_3; gwd_diags = 1: gwd_diags_used_3
+    column_work_reserve(g.columns(), suite_detail::gwdo_gsl_work_bytes());
+    for (auto [f, n] : std::initializer_list<std::pair<Field2*, const char*>>{
+             {&var2dls, "var2dls"}, {&oc12dls, "oc12dls"}, {&oa1ls, "oa1ls"}, {&oa2ls, "oa2ls"}, {&oa3ls, "oa3ls"},
+             {&oa4ls, "oa4ls"}, {&ol1ls, "ol1ls"}, {&ol2ls, "ol2ls"}, {&ol3ls, "ol3ls"}, {&ol4ls, "ol4ls"},
+             {&var2dss, "var2dss"}, {&oa1ss, "oa1ss"}, {&oa2ss, "oa2ss"}, {&oa3ss, "oa3ss"}, {&oa4ss, "oa4ss"},
+             {&ol1ss, "ol1ss"}, {&ol2ss, "ol2ss"}, {&ol3ss, "ol3ss"}, {&ol4ss, "ol4ss"}})
+      *f = Field2(g, Stagger::M, n);
+    if (o.gwd_diags == 1) {
+      for (auto [f, n] : std::initializer_list<std::pair<Field2*, const char*>>{
+               {&dusfcg_ls, "dusfcg_ls"}, {&dvsfcg_ls, "dvsfcg_ls"}, {&dusfcg_bl, "dusfcg_bl"},
+               {&dvsfcg_bl, "dvsfcg_bl"}, {&dusfcg_ss, "dusfcg_ss"}, {&dvsfcg_ss, "dvsfcg_ss"},
+               {&dusfcg_fd, "dusfcg_fd"}, {&dvsfcg_fd, "dvsfcg_fd"}})
+        *f = Field2(g, Stagger::M, n);
+      for (auto [f, n] : std::initializer_list<std::pair<Field3*, const char*>>{
+               {&dtaux3d_ls, "dtaux3d_ls"}, {&dtauy3d_ls, "dtauy3d_ls"}, {&dtaux3d_bl, "dtaux3d_bl"},
+               {&dtauy3d_bl, "dtauy3d_bl"}, {&dtaux3d_ss, "dtaux3d_ss"}, {&dtauy3d_ss, "dtauy3d_ss"},
+               {&dtaux3d_fd, "dtaux3d_fd"}, {&dtauy3d_fd, "dtauy3d_fd"}})
+        *f = Field3(g, Stagger::M, n);
+    }
+  }
   if (o.cu_physics == 2) {  // bmjinit (module_cu_bmj.F:1813-2077): the tables, CLDEFI = AVGEFI, LOWLYR = 1
     using namespace wrfc;
     auto h_bmj = std::make_unique<cu_bmj::BmjTables<real>>();
@@ -1431,6 +1460,9 @@ std::vector<std::pair<std::string, Field2*>> PhysicsSuite::carried2() {
   if (o_.sf_surface_physics != 4) v.emplace_back("sfc_rs", &rs);
   if (o_.gwd_opt == 1)
     for (Field2* f : {&dusfcg, &dvsfcg}) v.emplace_back("sfc_" + f->name(), f);
+  if (o_.gwd_opt == 3 && o_.gwd_diags == 1)  // the GSL drag's DUSFCG_* / DVSFCG_* (rh)
+    for (Field2* f : {&dusfcg_ls, &dvsfcg_ls, &dusfcg_bl, &dvsfcg_bl, &dusfcg_ss, &dvsfcg_ss, &dusfcg_fd, &dvsfcg_fd})
+      v.emplace_back("sfc_" + f->name(), f);
   if (o_.cu_physics == 1) v.emplace_back("sfc_shall", &shall);
   if (o_.cu_physics != 0) v.emplace_back("sfc_akpbl", &akpbl);
   if (o_.topo_shading == 1) v.emplace_back("sfc_ht_shad", &topo_->ht_shad);
@@ -1510,6 +1542,10 @@ std::vector<std::pair<std::string, Field3*>> PhysicsSuite::carried3() {
   }
   if (o_.gwd_opt == 1)  // GWDO's DTAUX3D, DTAUY3D (rh): bl_gwdo's outputs of the last PBL call
     for (Field3* f : {&dtaux3d, &dtauy3d}) v.emplace_back("sfc_" + f->name(), f);
+  if (o_.gwd_opt == 3 && o_.gwd_diags == 1)  // the GSL drag's DTAUX3D_* / DTAUY3D_* (rh) of the last PBL call
+    for (Field3* f : {&dtaux3d_ls, &dtauy3d_ls, &dtaux3d_bl, &dtauy3d_bl, &dtaux3d_ss, &dtauy3d_ss, &dtaux3d_fd,
+                      &dtauy3d_fd})
+      v.emplace_back("sfc_" + f->name(), f);
   // O3RAD (Registry r, packages rrtmg_lw / rrtmg_sw): domain 1's ozone of the last radiation call, which a nest's
   // radiation reads (med_nest_force interpolates it to the nest)
   if (rad_ && (o_.rad.ra_lw_physics == 4 || o_.rad.ra_sw_physics == 4)) v.emplace_back("sfc_o3rad", &o3rad);
@@ -1826,6 +1862,11 @@ std::vector<const Field2*> PhysicsSuite::fields2() const {
                        &acc_qsevaxy, &eflxbxy, &acc_dwaterxy, &acc_prcpxy, &acc_ecanxy, &acc_etranxy, &acc_edirxy, &acc_glaflwxy, &fsatxy, &wsurfxy});
   }
   if (o_.gwd_opt == 1) v.insert(v.end(), {&dusfcg, &dvsfcg});
+  if (o_.gwd_opt == 3)
+    v.insert(v.end(), {&var2dls, &oc12dls, &oa1ls, &oa2ls, &oa3ls, &oa4ls, &ol1ls, &ol2ls, &ol3ls, &ol4ls, &var2dss,
+                       &oa1ss, &oa2ss, &oa3ss, &oa4ss, &ol1ss, &ol2ss, &ol3ss, &ol4ss});
+  if (o_.gwd_opt == 3 && o_.gwd_diags == 1)
+    v.insert(v.end(), {&dusfcg_ls, &dvsfcg_ls, &dusfcg_bl, &dvsfcg_bl, &dusfcg_ss, &dvsfcg_ss, &dusfcg_fd, &dvsfcg_fd});
   if (o_.sf_sfclay_physics == 5) v.push_back(&cqs);
   if (o_.bl_pbl_physics == 5 && o_.mynn.edmf > 0)  // package mynn_dmp_edmf1
     v.insert(v.end(), {&maxwidth, &maxmf, &ztop_plume, &excess_h, &excess_q});
@@ -1874,6 +1915,9 @@ std::vector<const Field3*> PhysicsSuite::fields3() const {
   }
   if (o_.sf_surface_physics == 3) v.insert(v.end(), {&smfr3d, &keepfr3dflag});
   if (o_.gwd_opt == 1) v.insert(v.end(), {&dtaux3d, &dtauy3d});
+  if (o_.gwd_opt == 3 && o_.gwd_diags == 1)
+    v.insert(v.end(), {&dtaux3d_ls, &dtauy3d_ls, &dtaux3d_bl, &dtauy3d_bl, &dtaux3d_ss, &dtauy3d_ss, &dtaux3d_fd,
+                       &dtauy3d_fd});
   if (o_.tmn_update == 1) v.push_back(&tlag);
   if (o_.bl_pbl_physics == 8) v.insert(v.end(), {&wu_tur, &wv_tur, &wt_tur, &wq_tur});
   if (o_.bl_pbl_physics == 4 && o_.mfshconv == 1) v.push_back(&rc_mf);

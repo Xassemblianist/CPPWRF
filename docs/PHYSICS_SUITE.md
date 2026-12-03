@@ -611,6 +611,24 @@ everywhere). The acceptance case therefore takes the wrfinput of P2 + gwd_opt 1 
 (6962 columns above 50 m; G2, `configs/real_g2_r8.ini`, run_G2_r8 and its steps/): CPU FP64 bit-identical in every wrfout
 variable over 3 h, with drag in 5342 columns.
 
+### 17b. NOAA/GSL orographic drag (gwd_opt = 3)
+
+Port: `src/phys/bl_gwdo/gwdo_gsl.hpp` = WRF 4.8.0 `phys/module_bl_gwdo_gsl.F` (`gwdo_gsl`, `gwdo2d`) for one
+column: large-scale gravity wave drag and flow blocking (tapered between dx 3 and 13 km), the small-scale gravity
+wave drag of the stable boundary layer and the topographic form drag (tapered between dx 1 and 12 km), all four
+parts on (WRF's parameters), no dissipation heating, no SPP. Driver glue `KGwdoGsl` in `pbl_driver.cpp` after the PBL
+scheme (module_pbl_driver.F's gwdo_gsl call: u_phy, v_phy, t_phy, qv, p_hyd, p_hyd_w, pi_phy, z, dz8w, PBLH, KPBL, BR,
+XLAND, sina / cosa, the domain's dx, dtbl; kpblmax from ZNU). Inputs from wrfinput: VARLS, CONLS, OA1LS-OA4LS,
+OL1LS-OL4LS, VARSS, OA1SS-OA4SS, OL1SS-OL4SS (missing fields stop the run). The tendencies go to RUBLTEN / RVBLTEN;
+with gwd_diags = 1 the parts DTAUX3D_LS / _BL / _SS / _FD, DTAUY3D_*, DUSFCG_* and DVSFCG_* go to wrfout and wrfrst.
+The form drag's level loop is vectorised in WRF's builds: its pow / exp take libmvec's lanes (`vm::`).
+
+Verified with the YSU PBL on one domain (the translator and the model refuse other PBL schemes and nests). WPS's
+low-resolution geographical data has no orogwd3 statistics, so the cases take G2's wrfinput with synthetic ones
+(tests/verify/refs/gslgwd_prep.sh: the large-scale set = WPS's VAR, CON, OA1-4, OL1-4; the small-scale set = half of
+VAR and OA1-4, CON, OL1-4): GS, GS0 (gwd_diags 0), GSR (restarted at 30 min) in CPU FP64 and CUDA FP64, GS in CPU FP32
+against WRF real\*4. Column test `tests/phys/bl_gwdo_gsl` (WRF's compiled gwdo_gsl, r8 and r4, dx 15 / 8 / 2 / 0.5 km).
+
 ## 18. Fractional sea ice (fractional_seaice = 1)
 
 The surface layer runs twice for the sea-ice points (XICE_THRESHOLD = 0.02 <= XICE <= 1): once for the

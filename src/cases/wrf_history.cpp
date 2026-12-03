@@ -198,6 +198,8 @@ WrfHistory::WrfHistory(const io::Config& cfg, const Model& m, std::string out_di
     c.set("sf_surface_physics", std::to_string(o.sf_surface_physics));
     c.set("bl_pbl_physics", std::to_string(o.bl_pbl_physics));
     c.set("mfshconv", std::to_string(o.mfshconv));  // the global attribute MFSHCONV
+    c.set("gwd_opt", std::to_string(o.gwd_opt));  // the global attribute GWD_OPT, packages gwd_used_*
+    c.set("gwd_diags", std::to_string(o.gwd_diags));  // gwd_diags_used_3
     c.set("cu_physics", std::to_string(o.cu_physics));
     c.set("ra_lw_physics", std::to_string(o.rad.ra_lw_physics));
     c.set("ra_sw_physics", std::to_string(o.rad.ra_sw_physics));

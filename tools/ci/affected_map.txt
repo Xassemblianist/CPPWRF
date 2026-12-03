@@ -71,6 +71,7 @@ src/phys/bl_qnse/**                  bl_pbl_physics=4
 src/phys/bl_mynn/**                  bl_pbl_physics=5
 src/phys/bl_acm/**                   bl_pbl_physics=7
 src/phys/bl_boulac/**                bl_pbl_physics=8
+src/phys/bl_gwdo/gwdo_gsl.hpp        dyn.gwd_opt=3
 src/phys/bl_gwdo/**                  dyn.gwd_opt=1
 src/phys/fogdes/**                   grav_settling>=1
 # --- surface layer (driver/surface_driver.cpp)

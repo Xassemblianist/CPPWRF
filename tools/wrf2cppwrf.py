@@ -2056,6 +2056,11 @@ class WrfTranslator:
         gwd_active = [d for d, v in enumerate(gwd_vals) if v != 0]
         gdx_vals = self.get_opt_list("dynamics", "gwd_dx_factor")[:max(1, self._max_dom)]
         gnh_vals = self.get_opt_list("dynamics", "gwd_if_nonhyd")[:max(1, self._max_dom)]
+        if gwd_vals[0] == 3:  # the NOAA/GSL drag in the PBL driver (needs VARLS ... OL4SS in wrfinput)
+            sections["dyn"]["gwd_opt"] = 3
+            gwd_diags = self.get_opt("dynamics", "gwd_diags", 0)
+            if gwd_diags == 1:
+                sections["dyn"]["gwd_diags"] = 1
         if gwd_vals[0] == 1:  # GWDO in the PBL driver (needs CON, OA1-4, OL1-4, ELVMAX in wrfinput)
             sections["dyn"]["gwd_opt"] = 1
             gdx = gdx_vals[0] if gdx_vals else 2.0
@@ -2302,8 +2307,22 @@ class WrfTranslator:
             self.error(f"WRF use_theta_m = {use_thm} is not supported; CPPWRF requires use_theta_m = 1.")
 
         gwd_opt = self.get_opt("dynamics", "gwd_opt", 0)
-        if gwd_opt not in (0, 1):
-            self.error(f"WRF gwd_opt = {gwd_opt} is not supported; CPPWRF supports 0 and 1 (GWDO).")
+        if gwd_opt not in (0, 1, 3):
+            self.error(f"WRF gwd_opt = {gwd_opt} is not supported; CPPWRF supports 0, 1 (GWDO) and 3 (NOAA/GSL drag).")
+        gwd_diags = self.get_opt("dynamics", "gwd_diags", 0)
+        if gwd_diags not in (0, 1):
+            self.error(f"WRF gwd_diags = {gwd_diags} is not supported; CPPWRF supports 0 and 1.")
+        elif gwd_diags == 1 and gwd_opt != 3:
+            self.notice("Option &dynamics.gwd_diags = 1: no effect without gwd_opt = 3 (WRF writes the drag's parts "
+                        "for the NOAA/GSL drag only).")
+        if gwd_opt == 3:  # verified against WRF on one domain with the YSU PBL
+            if self._max_dom > 1:
+                self.error("WRF gwd_opt = 3 (NOAA/GSL drag) on a nested run is not supported; CPPWRF proves it on "
+                           "one domain.")
+            bl0 = self.get_dom_opt("physics", "bl_pbl_physics", 0, 0)
+            if bl0 != 1:
+                self.error(f"WRF gwd_opt = 3 (NOAA/GSL drag) with bl_pbl_physics = {bl0} is not supported; CPPWRF "
+                           "supports it with bl_pbl_physics = 1 (YSU).")
         for d in range(1, self._max_dom):  # module_check_a_mundo.F: a nest has domain 1's gwd_opt or 0
             gwd_d = self.get_dom_opt("dynamics", "gwd_opt", d, 0)
             if gwd_d != gwd_opt and gwd_d != 0:

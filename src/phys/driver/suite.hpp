@@ -132,7 +132,8 @@ struct SuiteOptions {
   int cu_physics = 0;            // 0 = none, 1 = KFETASCHEME, 2 = BMJSCHEME, 3 = GFLSCHEME, 5 = G3SCHEME,
                                  // 6 = TIEDTKESCHEME, 16 = NTIEDTKESCHEME
   bool bmj_rad_feedback = false;  // BMJ: its convective clouds in the radiation (rad.bmj_feedback)
-  int gwd_opt = 0;                // 1 = KIM orographic gravity wave drag (bl_gwdo)
+  int gwd_opt = 0;                // 1 = KIM orographic gravity wave drag (bl_gwdo), 3 = NOAA/GSL drag (bl_gwdo_gsl)
+  int gwd_diags = 0;              // gwd_opt = 3: 1 = the drag's parts DTAUX3D_ls ... DVSFCG_fd (Registry rh)
   double gwd_dx_factor = 2.0;     // effective grid factor of the gwd stress (WRF gwd_dx_factor)
   bool gwd_if_nonhyd = true;      // nonhydrostatic effect (WRF gwd_if_nonhyd)
   int ishallow = 0;              // Grell-Freitas-Li shallow convection (WRF ishallow)
@@ -325,6 +326,13 @@ class PhysicsSuite : public dyn::ColumnPhysics {
   // gwd_opt = 1: subgrid orography statistics (wrfinput CON, OA1-4, OL1-4, ELVMAX) and the drag diagnostics
   Field2 oc12d, oa1, oa2, oa3, oa4, ol1, ol2, ol3, ol4, elvmax, dusfcg, dvsfcg;
   Field3 dtaux3d, dtauy3d;
+  // gwd_opt = 3 (package gwd_used_3): the large-scale and small-scale orography statistics (wrfinput VARls, CONls,
+  // OA1ls-OA4ls, OL1ls-OL4ls, VARss, OA1ss-OA4ss, OL1ss-OL4ss; CONss is not read by the drag); gwd_diags = 1
+  // (gwd_diags_used_3): the drag's parts
+  Field2 var2dls, oc12dls, oa1ls, oa2ls, oa3ls, oa4ls, ol1ls, ol2ls, ol3ls, ol4ls;
+  Field2 var2dss, oa1ss, oa2ss, oa3ss, oa4ss, ol1ss, ol2ss, ol3ss, ol4ss;
+  Field2 dusfcg_ls, dvsfcg_ls, dusfcg_bl, dvsfcg_bl, dusfcg_ss, dvsfcg_ss, dusfcg_fd, dvsfcg_fd;
+  Field3 dtaux3d_ls, dtauy3d_ls, dtaux3d_bl, dtauy3d_bl, dtaux3d_ss, dtauy3d_ss, dtaux3d_fd, dtauy3d_fd;
   // fractional_seaice = 1 or sst_update = 1: SST (the surface layer wrappers raise it to 271.4 under ice)
   // and TSK_SAVE; sst_update = 1: XICEM, the sea ice of the previous surface_driver call
   Field2 sst, tsk_save, xicem;
