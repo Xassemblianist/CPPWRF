@@ -14,7 +14,7 @@ resumes across versions from WRF's wrfrst files.
   refused with cu_rad_feedback, bmj_rad_feedback, the MYNN subgrid clouds (icloud_bl = 1), mp_physics 5 and on
   nests (model and translator). Suite cases ICL3 (3 minutes, 1 h and restarted at 30 min), ICL2 (3 minutes, 1 h):
   P4 at 06 UTC in CPU and CUDA FP64 against WRF -r8 and in CPU FP32 / CUDA FP32 identity against WRF real\*4
-  (aerrad_data.tar).
+  (aerrad_data.tar; AER1's Tegen climatology files in aerrad_tables.tar).
 - swint_opt = 1: the surface shortwave (SWDOWN, GSW, SWDDIR, SWDDNI, SWDDIF) interpolated in the cosine of the
   solar zenith angle on every step between the radiation steps (update_swinterp_parameters, interp_sw_radiation),
   its state BB, BX, GG, GX, COSZEN_REF, SWDOWN_REF and SWDDIR_REF in wrfrst; with the RRTMG shortwave, one domain

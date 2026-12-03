@@ -58,3 +58,5 @@ for _n in ("ICL3", "ICL2", "SWI1", "AER1"):
     ]
 CASES += _FP32
 DATA.update({c[0]: 'aerrad_data.tar' for c in _FP32})
+# AER1's run directories also need the Tegen climatology aerosol*.formatted (real copies, aerrad_tables.tar)
+DATA.update({n: 'aerrad_data.tar,aerrad_tables.tar' for n in DATA if '_aer1_' in n})
