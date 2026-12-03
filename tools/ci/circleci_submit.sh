@@ -31,9 +31,9 @@ STATE=${CPPWRF_SCRATCH:-$HOME/cppwrf_scratch}/circleci
 say() { echo "[circleci_submit] $*"; }
 api() {  # METHOD PATH [JSON]: the token goes in a header read from a file descriptor (not on the command line)
   [ -n "${CIRCLE_TOKEN:-}" ] || { say "CIRCLE_TOKEN is not set" >&2; exit 2; }
-  local a=(-fsS --retry 3 -X "$1" -H @<(printf 'Circle-Token: %s\n' "$CIRCLE_TOKEN") -H 'Content-Type: application/json')
+  local a=(-fsS --retry 3 -X "$1" -H 'Content-Type: application/json')
   [ $# -ge 3 ] && a+=(--data-binary "$3")
-  curl "${a[@]}" "$API$2"
+  curl "${a[@]}" -H @<(printf 'Circle-Token: %s\n' "$CIRCLE_TOKEN") "$API$2"
 }
 py() { python3 -I -c "$@"; }
 
