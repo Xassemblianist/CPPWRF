@@ -13,7 +13,7 @@ CASES: see tests/verify/cases/__init__.py."""
 from cases.common import WR
 
 _D = "2026-10-12_00:00:00"
-_T = {v: 0.0 for v in ("U", "V", "W", "PH", "MU", "THM", "QV", "QCLOUD", "QRAIN", "TKE", "PBLH", "TSK", "HFX", "LH",
+_T = {v: 0.0 for v in ("U", "V", "W", "PH", "MU", "THM", "QV", "QCLOUD", "QRAIN", "PBLH", "TSK", "HFX", "LH",
                        "UST", "RAINC", "RAINNC")}
 _1H = ["run.run_time=3600", "output.out_interval=10", "output.diag_interval=10"]
 

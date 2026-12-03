@@ -4,7 +4,8 @@
 # tests/verify/refs/sms3d_prep.sh. Data: suite_data.tar (run_P4_r8), v05_suite_refs.tar, fp32id_data.tar
 # (run_P4_cpu_sp). P4 = 15 km, WSM6, KF, RRTMG, Noah. Each reference: run_NAME (1 h, history every 10 min, wrfrst at
 # 30 and 60 min) and run_NAME/steps (3 steps, history every step); SMS1_r8 also rst_SMS1_r8 / rsm_SMS1_r8
-# (make_restart_refs.sh, make_resumed_refs.sh).
+# (make_restart_refs.sh, make_resumed_refs.sh). wrfref run 47114053686 (tag sms3d-20261203T131654Z, flavors r8 r8d8 r4,
+# restart_refs SMS1_r8, portable, src_ref df4069b58f).
 # SMS1: the revised MM5 surface layer (sf_sfclay_physics 1)
 SMS1_r8 wrf_runs/run_P4_r8 r8 physics.bl_pbl_physics=0 dynamics.diff_opt=2 dynamics.km_opt=5 time_control.run_seconds=3600 time_control.history_interval_s=600 time_control.restart_interval=30
 # SMS5: the MYNN surface layer (sf_sfclay_physics 5; -r8 -fdefault-double-8: MYNN's DOUBLE PRECISION)
