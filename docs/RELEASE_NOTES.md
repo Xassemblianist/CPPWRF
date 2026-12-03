@@ -1,3 +1,86 @@
+# CPPWRF 1.7.2 release notes
+
+CPPWRF 1.7.2 adds implicit-explicit vertical advection, digital filter initialisation, stochastic physics, LES nests
+without a PBL scheme under a PBL parent and restarts with the single-layer urban canopy model (UCM). It extends FP32
+identity to a three-domain case whose innermost time step WRF real\*4 rounds, and the nwp, pressure-level and
+height-level diagnostics to more configurations.
+
+## Added
+
+- **Implicit-explicit vertical advection** (`zadvect_implicit = 1`, WRF's `module_ieva_em.F`). CPU FP64 matched WRF
+  v4.8.0 `-r8` and CPU FP32 matched WRF real\*4 at tolerance 0 in `IEV` (the physics of WRF's
+  `namelist.input.IEVA.4km`, dt 180 s on 15 km, restarted at 30 minutes in `IEVR`) and `IEVK` (P4 physics), with
+  CUDA FP64 and CUDA FP32 identity counterparts. One real-data domain without nests, run as one patch.
+- **Digital filter initialisation** (`&dfi_control`, `dfi_opt = 2` DDFI and `3` TDFI). CPU and CUDA FP64 matched
+  WRF `-r8` in `DFI3` and `DFI2`, and CPU FP64 in `DFI3R` (restarted at 30 minutes). One domain, one process, with the physics WRF
+  initialises again for each stage; FP64 only. DFL (`dfi_opt = 1`) is refused.
+- **Stochastic physics** (`&stoch`: SKEBS, SPPT, `rand_perturb` and SPP). The patterns use gfortran's random numbers
+  and FFTPACK5's transforms as WRF's real\*4 build computes them, and are written to `wrfout` and `wrfrst` as WRF
+  writes them. CPU FP32 and CUDA FP32 identity matched WRF real\*4 at tolerance 0 in `STK`, `STKV`, `STP`, `STR`,
+  `SPP`, `STA`, `STAR` (restarted at 30 minutes) and a drop-in case. FP32 builds only: WRF's `-r8` build passes
+  8-byte arrays to FFTPACK5's 4-byte routines and has no valid patterns, so the FP64 build refuses `&stoch`.
+- **LES nests under a PBL parent.** A nest's `bl_pbl_physics` may be domain 1's value or 0, as WRF's
+  `namelist.input.pbl-les`: the nest mixes vertically through `diff_opt = 2` with its own `km_opt`. CPU and CUDA FP64
+  matched WRF `-r8` in `PLK2N3` (restarted at 30 minutes), `PLN3`, `PLT3` (three domains, restarted), `PLT3S` and
+  `PLT3B`; `PLK2N3` and `PLN3` also matched WRF real\*4 in FP32.
+- **Restarts with the single-layer UCM** (`sf_urban_physics = 1`, `URBPARM.TBL`) on one domain and on two-way nests.
+  A run resumed from WRF's `wrfrst` goes through WRF's urban restart initialisation and matches WRF's resumed run:
+  `U4R` and `UCN3R` in FP64 and FP32, and `U4` resumed from CPPWRF's own restart file.
+- **FP32 identity for N3T20**, three domains with d01 dt 20 s, where WRF real\*4 divides each nest's REAL time step
+  from its parent's (d03's is one ulp from 20 / 9 s). CPU FP32 matched WRF real\*4 at tolerance 0 on every domain
+  for 3 d01 steps and 30 minutes and restarted at 15 minutes (`N3T20R`).
+- **Diagnostics.** `nwp_diagnostics = 1` with Thompson (`NWPT`, `NWPTR`) and in runs with tiles or MPI ranks;
+  `p_lev_diags` and `z_lev_diags` on two-way nests (`DGN3`, `DGN3Z`) and in resumed single-domain runs (`PLZR`), and in
+  FP32 against WRF real\*4 (`PLZ`).
+
+## Fixed
+
+- A nest started from its own `wrfinput` file now takes its base state from WRF's recomputation from the nest's
+  terrain, not from the file's `MUB`, `PHB`, `PB` and `ALB`. Both agree when `real.exe` ran in the model's precision.
+- `km_opt = 2`: `bound_tke` returns +0 for a -0 TKE as WRF's compiled code does.
+- FP32, `km_opt = 3`: the deformation's square root follows WRF real\*4's compiled code (vector and scalar parts of
+  the loop).
+- The translator accepts the inactive `&dfi_control` and `&diags` keys of `dfi_opt = 0` and `p_lev_diags` /
+  `z_lev_diags = 0` as notices: WRF's `namelist.input.jan00`, `ndown_1` and `ndown_3` translate without errors.
+
+## 1.7.2 verification
+
+| Where | Result |
+|---|---|
+| CPU CI at the release commit | The full CPU CI passed (its run is linked in the GitHub release notes). |
+| GCP G4 at `2cfc7559` (NVIDIA RTX PRO 6000 Blackwell, sm_120, driver 590.48.01, nvcc 13.1.115) | CUDA FP64 passed 560/560 and CUDA FP32 identity passed 136/136 at tolerance 0. Fast CUDA FP32 passed 47/47: 46 against WRF at suite relative L2 tolerances and one bit-identical restart self-check. |
+
+`2cfc7559` has the device code of the release: the release commit after it changes only the version and the
+documentation. The exact suite comparisons used WRF v4.8.0 real\*8 and real\*4 references (gfortran 14.2, glibc
+2.41, one process).
+
+On the G4, `test_device_minmax`, `test_device_ieee`, `test_ntiedtke_minmax`, `test_ysu_lean` and `test_wsm6_lean`
+passed in the CUDA FP64 and FP32 identity builds, and the ctest tests passed in all three CUDA builds. Inspection of
+the three model binaries found no `FMNMX` or `DSETP.MIN/MAX` instruction with a zero operand.
+
+## Known issues and limitations
+
+- Implicit-explicit vertical advection refuses nests, tiles and MPI ranks. Digital filter initialisation runs on one
+  domain in one process, in FP64 only, with the physics listed in [STATUS.md](STATUS.md).
+- Stochastic physics runs in FP32 builds on one real-data domain only: not on nests, with tiles or MPI ranks, with
+  the adaptive time step, `multi_perturb`, `perturb_bdy` or `perturb_chem_bdy`; `spp_pbl` with MYNN or `gwd_opt = 3`
+  and `spp_lsm` with RUC are refused.
+- LES nests are refused under MYNN or EEPS, with the MYJ surface layer and on moving nests. WRF itself blows up within
+  the hour with `km_opt = 3` on these nests, so those cases run 3 parent steps.
+- `p_lev_diags` and `z_lev_diags` are refused on moving nests, with tiles or MPI ranks, in a resumed nested run and at
+  a restart time that is not a multiple of their interval. FP32 still refuses `nwp_diagnostics` and `tslist`.
+- The UCM still refuses restarts with `use_wudapt_lcz = 1`. The other limits of 1.7.1 still apply (see below).
+
+## Upgrading
+
+- Resume across versions from WRF-format `wrfrst` files. Native `restart_<step>.nc` files are tied to the commit
+  that wrote them.
+- Runs with `km_opt = 2` can differ from 1.7.1 in the sign of a zero TKE, now as in WRF.
+
+See [the 1.7.2 changelog](../CHANGELOG.md#172-2026-12-03) for case details. Cite with the
+[concept DOI 10.5281/zenodo.24442751](https://doi.org/10.5281/zenodo.24442751) for all versions.
+Project contact is `omer@cppwrf.org`.
+
 # CPPWRF 1.7.1 release notes
 
 CPPWRF 1.7.1 adds FP32 identity for the CLM lake model and the single-layer urban canopy model (UCM), on one

@@ -88,6 +88,16 @@ references. See [STATUS.md](STATUS.md) for FP64 and [FP32_ACCURACY.md](FP32_ACCU
 | `real_n3t20_fp32_cpu` | N3T20: three domains (N3T) with d01 dt 20 s, so d03's REAL grid%dt is real(real(20 / 3) / 3) | WRF real\*4 run_N3T20_r4/steps (3 d01 steps, history every d01 step) | every domain | identical |
 | `real_n3t20_fp32_cpu_30m` | N3T20 | WRF real\*4 run_N3T20_r4 (30 min) | every domain | identical |
 | `real_n3t20r_fp32_cpu_30m` | N3T20R: N3T20 restarted at 15 min from its own wrfrst files | WRF real\*4 run_N3T20_r4 (30 min, wrfrst at 15 min) | every domain, and the wrfrst files at 15 min | identical |
+| `real_plz_fp32_cpu_1h` | PLZ: P4 with p_lev_diags = 1 and z_lev_diags = 1 every 10 min | WRF real\*4 run_PLZ_r4 (1 h) | history and the auxhist23 / auxhist22 files | identical |
+| `real_iev_fp32_cpu{,_1h}` | IEV: implicit-explicit vertical advection (zadvect_implicit 1, w_crit_cfl 2) with the physics of WRF's namelist.input.IEVA.4km, dt 180 s | WRF real\*4 run_IEV_r4/steps (3 steps) and run_IEVH_r4 (1 h, history every 15 min) | history | identical |
+| `real_ievk_fp32_cpu{,_1h}` | IEVK: IEVA with the P4 physics | WRF real\*4 run_IEVK_r4/steps (3 steps) and run_IEVKH_r4 (1 h) | history | identical |
+| `real_plk2n3_fp32_cpu{,_1h}` | PLK2N3: N3 with YSU on d01 and no PBL scheme on d02 (LES nest: diff_opt 2, km_opt 4, 2) | WRF real\*4 run_PLK2N3_r4 (3 parent steps, 1 h) | both domains | identical |
+| `real_plk2n3r_fp32_cpu_1h` | PLK2N3R: PLK2N3 restarted at 30 min from its own wrfrst files | WRF real\*4 run_PLK2N3_r4 (1 h, wrfrst at 30 min) | both domains | identical |
+| `real_pln3_fp32_cpu` | PLN3: PLK2N3 with km_opt 4, 3 | WRF real\*4 run_PLN3_r4 (3 parent steps) | both domains | identical |
+| `real_stk_fp32_cpu{,_1h}`, `real_stkv_fp32_cpu{,_1h}` | STK / STKV: P4 with SKEBS (skebs = 1; STKV: skebs_vertstruc = 1, nens = 3) | WRF real\*4 run_STK_r4 / run_STKV_r4 (3 minutes, 1 h) | history incl. the patterns | identical |
+| `real_stp_fp32_cpu{,_1h}`, `real_str_fp32_cpu{,_1h}`, `real_spp_fp32_cpu{,_1h}` | STP / STR / SPP: P4 with SPPT / rand_perturb / the SPP patterns | WRF real\*4 run_STP_r4 / run_STR_r4 / run_SPP_r4 (3 minutes, 1 h) | history incl. the patterns | identical |
+| `real_sta_fp32_cpu{,_1h}`, `dropin_sta_fp32_cpu` | STA: P4 with all of the stochastic schemes (also through the drop-in launcher) | WRF real\*4 run_STA_r4 (3 minutes, 1 h) | history incl. the patterns | identical |
+| `real_star_fp32_cpu_1h_rst` | STAR: STA restarted at 30 min from its wrfrst file | WRF real\*4 run_STAR_r4 (1 h, resumed from its wrfrst at 30 min) | history | identical |
 | `real_kesskf_fp32_cpu` | KESSKF: P4 with Kessler (mp_physics 1) | WRF real\*4 run_KESSKF_cpu_sp/steps | 4 frames x 194 variables | identical |
 | `real_kesskf_fp32_cpu_1h` | KESSKF | WRF real\*4 run_KESSKF_cpu_sp (1 h) | 7 frames x 216 variables | identical |
 | `real_acm7_fp32_cpu` | ACM7: P4 with the ACM2 PBL over the Pleim-Xiu surface layer | WRF real\*4 run_ACM7_cpu_sp/steps | 4 frames x 197 variables | identical |

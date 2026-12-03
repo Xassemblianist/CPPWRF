@@ -5,7 +5,7 @@ a verified configuration, of a configuration key or of an output file is a new m
 restart files (`restart_<step>.nc`) are not a stable interface: they are bound to the commit that wrote them; a run
 resumes across versions from WRF's wrfrst files.
 
-## Unreleased
+## 1.7.2 (2026-12-03)
 
 ### Added
 - FP32 identity on nests of nests whose time step WRF real\*4 iterates: WRF divides a nest's REAL grid%dt from its
@@ -22,8 +22,8 @@ resumes across versions from WRF's wrfrst files.
   UTYPE_URB2D and FRC_URB2D again), so it matches WRF's resumed run, not the uninterrupted one. Suite cases U4R and
   UCN3R (restarted at 30 min, the wrfrst files identical to WRF's but FLXHUMVG_URB and FLXHUMT_URB, uninitialised locals in WRF)
   in CPU FP64 and FP32 against WRF 4.8.0 r8 / r4 run in two parts (wrfref run.segment; data ucmrst_data.tar), and U4
-  resumed from CPPWRF's own restart file against the uninterrupted run; CUDA twins defined, not yet run. Restarts
-  with use_wudapt_lcz = 1 stay refused (model and translator).
+  resumed from CPPWRF's own restart file against the uninterrupted run, each also a CUDA FP64 and a CUDA FP32 identity
+  case. Restarts with use_wudapt_lcz = 1 stay refused (model and translator).
 - Implicit-explicit vertical advection (IEVA, &dynamics zadvect_implicit = 1; WRF 4.8.0 dyn_em/module_ieva_em.F):
   WW_SPLIT, CALC_MUT_NEW and advect_{u,v,s,ph,w}_implicit on the last RK stage of rk_tendency and rk_scalar_tend,
   advect_scalar_mono's ieva_corr, and w_damp's threshold w_crit_cfl (WRF's W_DAMP with zadvect_implicit > 0);
