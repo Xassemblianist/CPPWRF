@@ -382,15 +382,6 @@ PhysicsSuite::PhysicsSuite(const Grid& g, const SuiteOptions& o)
     throw std::runtime_error("PhysicsSuite: bl_pbl_physics=11 with shinhong_scu_mixing = .true. and "
                              "shinhong_nonlocal_flux = .true. is not supported (WRF reads values of another column or "
                              "uninitialised ones there)");
-  // TKE_PBL: row j of a call starts from row j - 1's TKE (module_bl_shinhong.F's tke_hv; pbl_driver.cpp
-  // shinhong_rows), a chain through the rows that a decomposed run would cut at its patches
-  if (o.bl_pbl_physics == 11 && tile::count() > 1)
-    throw std::runtime_error("PhysicsSuite: bl_pbl_physics=11 (Shin-Hong) with tiles or MPI ranks is not supported "
-                             "(its TKE_PBL runs through the rows one after another)");
-  // proven against WRF -r8 (WRF real*4 stopped with a segmentation fault in the reference run): no real*4 reference
-  if (o.bl_pbl_physics == 11 && std::is_same_v<real, float>)
-    throw std::runtime_error("PhysicsSuite: bl_pbl_physics=11 (Shin-Hong) is supported in FP64 only (no real*4 "
-                             "reference)");
   // QNSEPBLSCHEME: 'use qnsesfc scheme for this pbl option' (isfc 4); QNSESFC is ported with the QNSE PBL only (the
   // other PBL schemes stop on isfc 4 in WRF, and no PBL scheme is unproven), with or without the EDKF mass flux
   // (mfshconv = 1 or 0: module_bl_mfshconvpbl.F before QNSEPBL) and without QNSESFC_SEAICE_WRAPPER
@@ -859,11 +850,8 @@ PhysicsSuite::PhysicsSuite(const Grid& g, const SuiteOptions& o)
     }
   }
   // SHINHONGSCHEME: shinhonginit is not called in WRF 4.8.0 (TKE_PBL starts at the Registry's 0); its column arrays
-  // in the GPU's work buffer (one row per launch: pbl_driver.cpp shinhong_rows)
-  if (o.bl_pbl_physics == 11) {
-    const Range2D c = g.columns();
-    column_work_reserve(Range2D{c.i0, c.i1, c.j0, c.j0 + 1}, suite_detail::shinhong_work_bytes());
-  }
+  // in the GPU's work buffer
+  if (o.bl_pbl_physics == 11) column_work_reserve(g.columns(), suite_detail::shinhong_work_bytes());
   if (o.bl_pbl_physics == 8) {  // boulacinit (not restart): TKE_PBL = 0.0001 (a restart reads it from wrfrst)
     tke_pbl.fill_host([](int, int, int) { return 0.0001; });
     mk3(wu_tur, g, "wu_tur"); mk3(wv_tur, g, "wv_tur"); mk3(wt_tur, g, "wt_tur"); mk3(wq_tur, g, "wq_tur");

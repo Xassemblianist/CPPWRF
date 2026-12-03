@@ -162,8 +162,10 @@ struct KGwdoGsl {
 // module_pbl_driver.F SHINHONGSCHEME: module_bl_shinhong.F shinhong -> bl_shinhong_run with U3D=u_phytmp,
 // V3D=v_phytmp, T3D=t_phy, QV3D / QC3D / QI3D = qv_curr / qc_curr / qi_curr (zero without qc / qi), P3D=p_phy
 // (grid%p_hyd), P3DI=p8w (grid%p_hyd_w), PI3D=pi_phy, DZ8W=dz8w, PSFC=psfc, PSIM=fm, PSIH=fhh, CORF=f, DX=dx2d,
-// UOCE / VOCE, CTOPO / CTOPO2, RTHRATEN, DT=dtbl. The input TKE of a column (the wrapper's tke_hv, which WRF does
-// not fill from TKE_PBL): see shinhong_rows
+// UOCE / VOCE, CTOPO / CTOPO2, RTHRATEN, DT=dtbl. The input TKE is the column's TKE_PBL, as in WRF with the fix of
+// wrf-model/WRF pull request 2376 (v4.8.1: tke_hv(i,k) = tke(i,k,j); el_hv, bl_shinhong_run's el_pbl, is set to 0
+// there before it is read). Stock WRF 4.8.0 passes its uninitialised local tke_hv instead, so its TKE_PBL / EL_PBL
+// depend on the tiling and the heap's contents
 struct KShinHong {
   int nz;
   bl_shinhong::ShinHongParams<real> prm;
@@ -173,8 +175,6 @@ struct KShinHong {
   V2 u10, v10, pblh, wstar, delta;
   View2<int> kpbl;
   V3 rublten, rvblten, rthblten, rqvblten, rqcblten, rqiblten, exch_h, exch_m, tke, el;
-  int j_prev = -1;  // >= 0: the input TKE is tke's row j_prev (the row computed before this one in WRF's j loop);
-                    // < 0: 0 (the first row of the call)
   ColumnWork work{};  // the GPU's column arrays (column_for_work)
   static constexpr std::size_t kWorkBytes = bl_shinhong::kWorkBytes<real>;
   CPPWRF_HD void operator()(int i, int j) const {
@@ -194,7 +194,7 @@ struct KShinHong {
       c.pi2d[k + 1] = pi3d(i, j, k);
       c.dz8w2d[k + 1] = dz8w(i, j, k);
       c.rthraten[k + 1] = rthraten(i, j, k);
-      c.tke[k + 1] = j_prev >= 0 ? tke(i, j_prev, k) : real(0);
+      c.tke[k + 1] = tke(i, j, k);
     }
     c.psfcpa = psfc(i, j); c.znt = znt(i, j); c.ust = ust(i, j); c.psim = psim(i, j); c.psih = psih(i, j);
     c.xland = xland(i, j); c.hfx = hfx(i, j); c.qfx = qfx(i, j); c.wspd = wspd(i, j); c.br = br(i, j);
@@ -217,17 +217,6 @@ struct KShinHong {
     delta(i, j) = c.delta;
   }
 };
-
-// module_bl_shinhong.F's tke_hv (bl_shinhong_run's input tke) is a local array of the wrapper that WRF never fills
-// from TKE_PBL: in its j loop row j reads what row j - 1 left there (its TKE output), the first row of a call the
-// array's memory as malloc hands it over. The rows run one after another, row j from row j - 1's TKE_PBL, the first
-// from 0
-void shinhong_rows(const Range2D& cols, KShinHong k) {
-  for (int j = cols.j0; j < cols.j1; ++j) {
-    k.j_prev = j == cols.j0 ? -1 : j - 1;
-    column_for_work(Range2D{cols.i0, cols.i1, j, j + 1}, k);
-  }
-}
 
 // module_bl_mynnedmf_driver.F90 mynnedmf_driver for one column (j = row): the surface-flux limits,
 // mynnedmf_pre_run, mynnedmf and mynnedmf_post_run (flag_qc = flag_qi = flag_qs = .true.); the model levels
@@ -652,7 +641,7 @@ void PhysicsSuite::pbl_driver(dyn::State& s, const dyn::BaseState& b) {
       column_for(cols, boulac::BoulacRunner<boulac::kMaxLevels>{kb});
   } else if (o_.bl_pbl_physics == 11) {
     // SHINHONGSCHEME (module_pbl_driver.F:1317-1385; module_bl_shinhong.F shinhong): the tendencies, EXCH_H / EXCH_M,
-    // PBLH, KPBL, WSTAR, DELTA, U10 / V10 do not depend on the input TKE; TKE_PBL and EL_PBL do (see shinhong_rows)
+    // PBLH, KPBL, WSTAR, DELTA, U10 / V10 do not depend on the input TKE; TKE_PBL and EL_PBL do (KShinHong)
     using namespace wrfc;
     KShinHong k{};
     k.nz = g_.nz;
@@ -673,7 +662,7 @@ void PhysicsSuite::pbl_driver(dyn::State& s, const dyn::BaseState& b) {
     k.rublten = pt.rublten.view(); k.rvblten = pt.rvblten.view(); k.rthblten = pt.rthblten.view();
     k.rqvblten = pt.rqvblten.view(); k.rqcblten = pt.rqcblten.view(); k.rqiblten = pt.rqiblten.view();
     k.exch_h = exch_h.view(); k.exch_m = exch_m.view(); k.tke = tke_pbl.view(); k.el = el_pbl.view();
-    shinhong_rows(cols, k);
+    column_for_work(cols, k);
   }
   if (o_.gwd_opt == 1) {
     using namespace wrfc;

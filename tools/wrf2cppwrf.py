@@ -466,7 +466,7 @@ SUPPORTED_OPTIONS = {
         5: "MYNN-EDMF planetary boundary layer",
         7: "ACM2 (Asymmetric Convective Model 2) planetary boundary layer",
         8: "BouLac (Bougeault-Lacarrere) TKE planetary boundary layer (without BEP urban)",
-        11: "Shin-Hong scale-aware planetary boundary layer (one domain, FP64)",
+        11: "Shin-Hong scale-aware planetary boundary layer (one domain)",
     },
     "cu_physics": {
         0: "None / off",
@@ -2927,7 +2927,8 @@ class WrfTranslator:
                     self.error("WRF sf_sfclay_physics = 4 with fractional_seaice = 1 (QNSESFC_SEAICE_WRAPPER) is not "
                                "supported by CPPWRF.")
                 # module_physics_init.F pbl_select: Shin-Hong needs isfc = 1 (sfclay; the old MM5 surface layer 91 is
-                # not ported); proven on one domain against WRF -r8 (no real*4 reference: WRF real*4 stopped)
+                # not ported); proven on one domain against WRF 4.8.0 with the fix of wrf-model/WRF PR 2376 (the input
+                # TKE from TKE_PBL), -r8 and real*4
                 if bl_pbl == 11:
                     if sf_sfclay != 1:
                         self.error("WRF bl_pbl_physics = 11 (Shin-Hong) needs sf_sfclay_physics = 1 "
@@ -2945,8 +2946,9 @@ class WrfTranslator:
                         self.error("WRF bl_pbl_physics = 11 with shinhong_scu_mixing = .true. and shinhong_nonlocal_flux "
                                    "= .true. is not supported by CPPWRF (WRF reads another column's or uninitialised "
                                    "values there).")
-                    self.warn("WRF bl_pbl_physics = 11 (Shin-Hong): CPPWRF matches WRF in FP64 only (the FP32 build "
-                              "refuses it: no real*4 reference), on one domain, without tiles or MPI ranks.")
+                    self.warn("WRF bl_pbl_physics = 11 (Shin-Hong): CPPWRF follows WRF's fix of the uninitialised "
+                              "input TKE (wrf-model/WRF PR 2376, in v4.8.1); stock WRF 4.8.0's TKE_PBL and EL_PBL "
+                              "differ (they depend on uninitialised memory there).")
                 # the Pleim-Xiu surface layer is ported with ACM2 and Noah (the combination with a WRF reference); its
                 # sea-ice wrapper (PXSFCLAY_SEAICE_WRAPPER) is not ported
                 if sf_sfclay == 7 and (bl_pbl != 7 or sf_surface not in (2, 7)):

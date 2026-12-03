@@ -20,8 +20,9 @@ namespace cppwrf::phys::bl_shinhong {
 inline constexpr int kMaxLevels = 100;
 inline constexpr int KM = kMaxLevels + 2;
 
-// the column: inputs ux .. rthraten (levels), p2di (interfaces 1 .. kte + 1), tke (in: the wrapper's tke_hv; out:
-// the new TKE), outputs utnp .. qitnp (ttnp: the theta tendency, divided by pi2d), exch_hx, exch_mx, el_pbl
+// the column: inputs ux .. rthraten (levels), p2di (interfaces 1 .. kte + 1), tke (in: TKE_PBL, the wrapper's tke_hv
+// with the fix of wrf-model/WRF PR 2376; out: the new TKE), outputs utnp .. qitnp (ttnp: the theta tendency, divided
+// by pi2d), exch_hx, exch_mx, el_pbl
 #define CPPWRF_SHINHONG_COLUMN(X)                                                                                \
   X(T, ux, KM) X(T, vx, KM) X(T, tx, KM) X(T, qvx, KM) X(T, qcx, KM) X(T, qix, KM) X(T, p2d, KM) X(T, p2di, KM)  \
   X(T, pi2d, KM) X(T, dz8w2d, KM) X(T, rthraten, KM) X(T, tke, KM) X(T, utnp, KM) X(T, vtnp, KM) X(T, ttnp, KM)  \
@@ -1034,7 +1035,7 @@ CPPWRF_HD inline void shinhong_run(ShinHongColumn<T>& c, int kte, const ShinHong
     ptke1[k] = T(1.0);
   }
   // uxk .. thvxk, zqk, qv1d / qc1d: the column's ux .. thvx, zq, qvx / qcxl themselves (copies in WRF)
-  for (int k = kts; k <= kte; ++k) q2xk[k] = c_max(T(0.0001), q2x[k]);
+  for (int k = kts; k <= kte; ++k) q2xk[k] = c_max_r4first(T(0.0001), q2x[k]);
   for (int k = kts; k <= kte - 1; ++k) {
     if (pblflg && k <= kpbl) {
       const T zfacdx = T(0.2) * c.hpbl / za[k];

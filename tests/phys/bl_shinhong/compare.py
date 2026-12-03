@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""compare.py WRF.bin CPP.bin --cols N --nz K: the Shin-Hong outputs at tolerance 0 (tests/phys/colcmp.py: NaN equals
-only NaN, -0 differs from +0)."""
+"""compare.py WRF.bin CPP.bin --cols N --nz K [--fp32]: the Shin-Hong outputs (float32 with --fp32) at tolerance 0
+(tests/phys/colcmp.py: NaN equals only NaN, -0 differs from +0)."""
 import argparse
 import os
 import sys
@@ -21,11 +21,13 @@ def main():
     ap.add_argument("cpp")
     ap.add_argument("--cols", type=int, required=True)
     ap.add_argument("--nz", type=int, required=True)
+    ap.add_argument("--fp32", action="store_true")
     a = ap.parse_args()
     n3, n2 = a.cols * a.nz, a.cols
     total = len(V3) * n3 + len(V2) * n2
-    f = colcmp.read_exact(a.wrf, "<f8", total)
-    c = colcmp.read_exact(a.cpp, "<f8", total)
+    dt = "<f4" if a.fp32 else "<f8"
+    f = colcmp.read_exact(a.wrf, dt, total)
+    c = colcmp.read_exact(a.cpp, dt, total)
     ok, off = True, 0
     for names, m in ((V3, n3), (V2, n2)):
         for nm in names:

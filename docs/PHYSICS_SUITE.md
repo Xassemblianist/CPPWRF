@@ -644,20 +644,26 @@ p_hyd_w, pi_phy, dz8w, PSFC, fm / fhh, BR, F, DX2D, UOCE / VOCE, RTHRATEN, dtbl)
 zfacentk loop: its pow takes libmvec's lanes (`vm::`). As in WRF, phy_init does not initialise TKE_PBL
 (`shinhonginit` is commented out).
 
-The input TKE: the wrapper passes its local array tke_hv, which WRF never fills from TKE_PBL. In its j loop row j
-therefore starts from row j - 1's TKE output; CPPWRF runs the rows of a call one after another the same way
-(`shinhong_rows`), the first row of a call from 0, and refuses tiles and MPI ranks with Shin-Hong (the chain would be cut
-at the patches). The tendencies, EXCH_H / EXCH_M, PBLH, KPBL, WSTAR, DELTA and U10 / V10 do not depend on the input TKE.
+The input TKE: Shin-Hong follows WRF's fix of the uninitialised input TKE (wrf-model/WRF PR #2376, in v4.8.1); stock WRF
+4.8.0 output of TKE_PBL and EL_PBL is not reproducible there, the verification references are WRF 4.8.0 with that one
+patch. WRF 4.8.0's wrapper passes its local array tke_hv, which it never fills from TKE_PBL (row j of its j loop starts
+from row j - 1's output, the first row from the heap's contents, so TKE_PBL / EL_PBL change with the tiling and with
+MALLOC_PERTURB_); the fix fills tke_hv from TKE_PBL (and el_hv from EL_PBL, which bl_shinhong_run sets to 0 before
+reading it). `KShinHong` reads the column's TKE_PBL, so the columns are independent (tiles and MPI ranks as for the
+other schemes). The tendencies, EXCH_H / EXCH_M, PBLH, KPBL, WSTAR, DELTA and U10 / V10 do not depend on the input TKE:
+stock 4.8.0 and the patched build agree in every other output.
 
-Refused: sf_sfclay_physics other than 1 (WRF: 1 or 91, the old MM5 surface layer is not ported), nests, the FP32 build
-(WRF real\*4 stopped with a segmentation fault in the reference run: no real\*4 reference), and
+Refused: sf_sfclay_physics other than 1 (WRF: 1 or 91, the old MM5 surface layer is not ported), nests, and
 shinhong_scu_mixing with shinhong_nonlocal_flux (a column whose PBL flag the Scu mixing sets without a positive surface
 buoyancy flux reads amf2 / bmf2 of an earlier column, or uninitialised ones, in WRF).
 
-Verified on P4's inputs (WRF -r8 references `tests/verify/refs/shinhong_refs.txt`, data shinhong_data.tar): SH (the
-defaults) and SHO (YSU-type flux, Scu mixing, dissipative heating, shinhong_tke_diag 1), 3 steps and 1 h, in CPU FP64
-and CUDA FP64, SHR (SH restarted at 30 min against WRF's run restarted there). Column test `tests/phys/bl_shinhong`
-(WRF's compiled bl_shinhong_run: every option, with and without qc / qi, dx 250 m to 30 km, 41 and 44 levels).
+Verified on P4's inputs (WRF 4.8.0 with the #2376 patch, wrfref flavors r8shfix and r4shfix,
+`tests/verify/refs/shinhong_refs.txt`, data shinhong_data.tar), every wrfout variable at tolerance 0: SH (the
+defaults) and SHO (YSU-type flux, Scu mixing, dissipative heating, shinhong_tke_diag 1), 3 steps and 1 h, in CPU FP64,
+CUDA FP64, CPU FP32 (against WRF real\*4 from run_P4_cpu_sp's inputs) and the CUDA FP32 identity build, SHR (SH
+restarted at 30 min against WRF's run restarted there), SH 1 h as 2x2 tiles and SHO as 3x1 tiles (CPU and CUDA FP64).
+Column test `tests/phys/bl_shinhong` (WRF's compiled bl_shinhong_run, -r8 and real\*4: every option, with and without
+qc / qi, dx 250 m to 30 km, 41 to 44 levels: vdifq's pow in 2-lane / 4-lane libmvec calls and their scalar tails).
 
 ## 18. Fractional sea ice (fractional_seaice = 1)
 

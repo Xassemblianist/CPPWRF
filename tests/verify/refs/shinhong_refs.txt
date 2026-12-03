@@ -1,10 +1,15 @@
 # WRF v4.8.0 reference runs of the Shin-Hong scale-aware PBL (bl_pbl_physics = 11, physics_mmm/bl_shinhong.F90;
-# tests/verify/cases/82_shinhong.py, data shinhong_data.tar) for the cppwrf-data wrfref workflow (flavor r8, data
-# suite_data.tar, portable, restart_refs none), on run_P4_r8's inputs. SH: the defaults, 1 h, history every 10 min,
-# wrfrst every 30 min (+ steps); SHO: shinhong_nonlocal_flux .false., shinhong_scu_mixing, shinhong_ke_dissipation,
-# shinhong_tke_diag 1 (+ steps); SHR: SH's first hour in two parts (WRF restarted at 30 min). No real*4 reference: WRF
-# real*4 (run_P4_cpu_sp's inputs with the real*4 RRTMG tables) stopped with a segmentation fault (wrfref run
-# 47108678264); the FP32 build refuses bl_pbl_physics 11.
-SH_r8 wrf_runs/run_P4_r8 r8 physics.bl_pbl_physics=11 time_control.run_seconds=3600 time_control.history_interval_s=600 time_control.restart_interval=30
-SHO_r8 wrf_runs/run_P4_r8 r8 physics.bl_pbl_physics=11 physics.shinhong_tke_diag=1 physics.shinhong_scu_mixing=.true. physics.shinhong_ke_dissipation=.true. physics.shinhong_nonlocal_flux=.false. time_control.run_seconds=3600 time_control.history_interval_s=600
-SHR_r8 wrf_runs/run_P4_r8 r8 physics.bl_pbl_physics=11 time_control.run_seconds=3600 time_control.history_interval_s=600 time_control.restart_interval=30 run.segment=1800 run.steps=0
+# tests/verify/cases/82_shinhong.py, data shinhong_data.tar) for the cppwrf-data wrfref workflow (data
+# suite_data.tar,fp32id_data.tar, portable, restart_refs none, prep tests/verify/refs/shinhong_prep.sh). The WRF
+# builds are WRF 4.8.0 with one patch, wrf-model/WRF pull request 2376 (in v4.8.1): module_bl_shinhong.F fills the
+# scheme's input TKE from TKE_PBL (stock 4.8.0 passes an uninitialised local array, so its TKE_PBL / EL_PBL depend on
+# the tiling and the heap's contents); flavors r8shfix (-r8) and r4shfix (WRF's default real*4). Every other output
+# of stock 4.8.0 is unchanged by the patch. SH: the defaults, 1 h, history every 10 min, wrfrst every 30 min
+# (+ steps); SHO: shinhong_nonlocal_flux .false., shinhong_scu_mixing, shinhong_ke_dissipation, shinhong_tke_diag 1
+# (+ steps); SHR: SH's first hour in two parts (WRF restarted at 30 min); SH_r4 / SHO_r4: SH / SHO in real*4 from
+# run_P4_cpu_sp's inputs (base_SHR4).
+SH_r8 wrf_runs/run_P4_r8 r8shfix physics.bl_pbl_physics=11 time_control.run_seconds=3600 time_control.history_interval_s=600 time_control.restart_interval=30
+SHO_r8 wrf_runs/run_P4_r8 r8shfix physics.bl_pbl_physics=11 physics.shinhong_tke_diag=1 physics.shinhong_scu_mixing=.true. physics.shinhong_ke_dissipation=.true. physics.shinhong_nonlocal_flux=.false. time_control.run_seconds=3600 time_control.history_interval_s=600
+SHR_r8 wrf_runs/run_P4_r8 r8shfix physics.bl_pbl_physics=11 time_control.run_seconds=3600 time_control.history_interval_s=600 time_control.restart_interval=30 run.segment=1800 run.steps=0
+SH_r4 base_SHR4 r4shfix physics.bl_pbl_physics=11 time_control.run_seconds=3600 time_control.history_interval_s=600
+SHO_r4 base_SHR4 r4shfix physics.bl_pbl_physics=11 physics.shinhong_tke_diag=1 physics.shinhong_scu_mixing=.true. physics.shinhong_ke_dissipation=.true. physics.shinhong_nonlocal_flux=.false. time_control.run_seconds=3600 time_control.history_interval_s=600

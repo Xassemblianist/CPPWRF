@@ -1552,6 +1552,7 @@ class TestValidationAndWarnings(unittest.TestCase):
             self.assertEqual(t.errors, [], opts)
             self.assertEqual(sec["phys"]["bl_pbl_physics"], 11)
             self.assertEqual({k: v for k, v in sec["phys"].items() if k.startswith("shinhong_")}, want, opts)
+            self.assertTrue(any("wrf-model/WRF PR 2376" in w for w in t.warnings), t.warnings)
         for frag, err in (
                 ("&physics sf_sfclay_physics = 5, sf_surface_physics = 2, bl_pbl_physics = 11 /",
                  "bl_pbl_physics = 11 (Shin-Hong) needs sf_sfclay_physics = 1"),

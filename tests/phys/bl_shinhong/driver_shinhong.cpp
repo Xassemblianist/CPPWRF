@@ -1,23 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The C++ Shin-Hong PBL (phys/bl_shinhong/shinhong.hpp) in double for the columns of generate_inputs.py; writes the
-// outputs in driver_shinhong.f90's order.
+// The C++ Shin-Hong PBL (phys/bl_shinhong/shinhong.hpp) for the columns of generate_inputs.py, in double, or in float
+// with --fp32 (the CPU FP32 build's kernel); writes the outputs in driver_shinhong.f90's order.
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <vector>
 
 #include "phys/bl_shinhong/shinhong.hpp"
 
 using namespace cppwrf;
 using namespace cppwrf::phys::bl_shinhong;
-using T = double;
 
-int main(int argc, char** argv) {
-  if (argc < 3) {
-    std::fprintf(stderr, "usage: driver_shinhong_cpu IN OUT\n");
-    return 2;
-  }
-  FILE* f = std::fopen(argv[1], "rb");
-  if (!f) return 1;
+template <typename T>
+int run(FILE* f, const char* out) {
   int32_t dims[2], flags[5];
   T dt, cst[10];
   if (std::fread(dims, 4, 2, f) != 2 || std::fread(&dt, sizeof(T), 1, f) != 1 || std::fread(flags, 4, 5, f) != 5 ||
@@ -64,10 +59,21 @@ int main(int argc, char** argv) {
     const T sf[6] = {c.hpbl, c.wstar, c.delta, T(c.kpbl), c.u10, c.v10};
     for (int m = 0; m < 6; ++m) o2[std::size_t(m) * n + i] = sf[m];
   }
-  FILE* o = std::fopen(argv[2], "wb");
+  FILE* o = std::fopen(out, "wb");
   if (!o) return 1;
   std::fwrite(o3.data(), sizeof(T), o3.size(), o);
   std::fwrite(o2.data(), sizeof(T), o2.size(), o);
   std::fclose(o);
   return 0;
+}
+
+int main(int argc, char** argv) {
+  if (argc < 3) {
+    std::fprintf(stderr, "usage: driver_shinhong_cpu IN OUT [--fp32]\n");
+    return 2;
+  }
+  FILE* f = std::fopen(argv[1], "rb");
+  if (!f) return 1;
+  const bool fp32 = argc > 3 && std::strcmp(argv[3], "--fp32") == 0;
+  return fp32 ? run<float>(f, argv[2]) : run<double>(f, argv[2]);
 }

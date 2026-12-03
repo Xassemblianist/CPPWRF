@@ -4,7 +4,8 @@
 convective, stable, marine, neutral, edge cases; clouds, radiative cooling, sea-surface currents), plus the Shin-Hong
 inputs: the grid size DX2D (250 m .. 30 km: the scale-aware functions over their range), the Coriolis parameter F,
 CTOPO / CTOPO2 and the input TKE (tke_hv: 0, tiny and 0 .. 4 m2 s-2).
-  generate_inputs.py --cols N --nz K --seed S --flags QC QI NONLOCAL SCU DISSIP --out FILE"""
+  generate_inputs.py --cols N --nz K --seed S --flags QC QI NONLOCAL SCU DISSIP --out FILE [--fp32]
+The reals in float64, or with --fp32 in float32 (WRF real*4's REAL; the same values rounded to float)."""
 import argparse
 import os
 import struct
@@ -25,6 +26,7 @@ def main():
     ap.add_argument("--seed", type=int, default=7)
     ap.add_argument("--flags", type=int, nargs=5, default=[1, 1, 1, 0, 0])
     ap.add_argument("--out", required=True)
+    ap.add_argument("--fp32", action="store_true")
     a = ap.parse_args()
     n, nz = a.cols, a.nz
     with tempfile.TemporaryDirectory(dir=os.path.dirname(os.path.abspath(a.out))) as d:
@@ -54,16 +56,17 @@ def main():
     dx = rng.choice(np.array([250., 500., 1000., 2000., 3000., 4000., 8000., 15000., 30000.]), n)
     ctopo = np.where(rng.random(n) < 0.7, 1.0, rng.uniform(0.3, 1.8, n))
     ctopo2 = np.where(rng.random(n) < 0.7, 1.0, rng.uniform(0.3, 1.8, n))
+    ft = "<f4" if a.fp32 else "<f8"
     with open(a.out, "wb") as f:
         f.write(struct.pack("<ii", n, nz))
-        f.write(struct.pack("<d", a.dt))
+        f.write(np.asarray([a.dt], dtype=ft).tobytes())
         f.write(struct.pack("<5i", *a.flags))
-        f.write(cst.astype("<f8").tobytes())
+        f.write(cst.astype(ft).tobytes())
         for x in arrs:
-            f.write(x.astype("<f8").tobytes())
-        f.write(tke.astype("<f8").tobytes())
+            f.write(x.astype(ft).tobytes())
+        f.write(tke.astype(ft).tobytes())
         for x in s2 + [corf, dx, ctopo, ctopo2]:
-            f.write(np.asarray(x, dtype="<f8").tobytes())
+            f.write(np.asarray(x, dtype="<f8").astype(ft).tobytes())
 
 
 if __name__ == "__main__":

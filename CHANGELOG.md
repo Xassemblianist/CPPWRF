@@ -16,10 +16,13 @@ resumes across versions from WRF's wrfrst files.
   passes gwd_opt 3 and gwd_diags 1; other PBL schemes and nests with gwd_opt 3 are refused (translator and model).
 - Shin-Hong scale-aware PBL (bl_pbl_physics = 11, phys/physics_mmm/bl_shinhong.F90) with the revised MM5 surface
   layer: shinhong_nonlocal_flux, shinhong_scu_mixing (not with the nonlocal flux), shinhong_ke_dissipation, the TKE
-  diagnostic TKE_PBL / EL_PBL; one domain, FP64, without tiles or MPI ranks. Suite cases SH, SHO (3 steps, 1 h) in CPU
-  FP64 and CUDA FP64, SHR (restarted at 30 min against WRF's restarted run) (data shinhong_data.tar), column test
-  tests/phys/bl_shinhong. The translator passes bl_pbl_physics 11 and its options; nests, other surface layers and the
-  FP32 build are refused.
+  diagnostic TKE_PBL / EL_PBL; one domain, FP64 and FP32, tiles and MPI ranks. Shin-Hong follows WRF's fix of the
+  uninitialised input TKE (wrf-model/WRF PR #2376, in v4.8.1); stock WRF 4.8.0 output of TKE_PBL and EL_PBL is not
+  reproducible there, the verification references are WRF 4.8.0 with that one patch (wrfref flavors r8shfix /
+  r4shfix). Suite cases SH, SHO (3 steps, 1 h) in CPU FP64, CUDA FP64, CPU FP32 against WRF real\*4 and the CUDA
+  FP32 identity build, SHR (restarted at 30 min against WRF's restarted run), SH / SHO as tiles (2x2, 3x1), every
+  wrfout variable at tolerance 0 (data shinhong_data.tar); column test tests/phys/bl_shinhong (WRF -r8 and real\*4).
+  The translator passes bl_pbl_physics 11 and its options; nests and other surface layers are refused.
 
 ## 1.7.1 (2026-12-02)
 

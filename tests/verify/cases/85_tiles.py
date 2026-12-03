@@ -55,6 +55,10 @@ _TILED = [
     ("real_px1_r8_fp64_cpu_1h", "2x2"),
     # the Ferrier-Aligo microphysics (column by column; RHgrd of domain 1)
     ("real_fer1_r8_fp64_cpu_1h", "2x2"),
+    # the Shin-Hong PBL (column by column; its input TKE is the column's TKE_PBL, as in WRF with the fix of
+    # wrf-model/WRF PR 2376, which makes WRF's output independent of the tiling)
+    ("real_sh_r8_fp64_cpu_1h", "2x2"),
+    ("real_sho_r8_fp64_cpu", "3x1"),
     # the Goddard 4-ice microphysics (column by column; the lanes of its vectorised loop from the tile's first column
     # of the whole domain, WRF's serial its)
     ("real_god1_r8_fp64_cpu_1h", "2x2"),

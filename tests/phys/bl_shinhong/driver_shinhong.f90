@@ -1,13 +1,13 @@
 ! SPDX-License-Identifier: GPL-3.0-or-later
-! WRF v4.8.0's bl_shinhong_run (physics_mmm/bl_shinhong.o of the -r8 build) for the columns of generate_inputs.py, as
-! module_bl_shinhong.F's shinhong calls it (nmix = 0, uox / vox = UOCE / VOCE, ctopo / ctopo2, flag_bep = .false.,
-! dxmeter = DX2D) with the generated TKE as its input tke; RTHBLTEN = the theta tendency / pi3d as the wrapper
-! (NEED_B4B_DURING_CCPP_TESTING). Writes RUBLTEN .. RQIBLTEN, EXCH_H, EXCH_M, TKE, EL_PBL, then HPBL, WSTAR, DELTA,
-! KPBL, U10, V10 (driver_shinhong.cpp's order).
+! WRF v4.8.0's bl_shinhong_run (physics_mmm/bl_shinhong.o of the -r8 or the real*4 build) for the columns of
+! generate_inputs.py, as module_bl_shinhong.F's shinhong calls it (nmix = 0, uox / vox = UOCE / VOCE, ctopo / ctopo2,
+! flag_bep = .false., dxmeter = DX2D) with the generated TKE as its input tke; RTHBLTEN = the theta tendency / pi3d as
+! the wrapper (NEED_B4B_DURING_CCPP_TESTING). Writes RUBLTEN .. RQIBLTEN, EXCH_H, EXCH_M, TKE, EL_PBL, then HPBL,
+! WSTAR, DELTA, KPBL, U10, V10 (driver_shinhong.cpp's order).
 program driver_shinhong_fortran
   use bl_shinhong, only: bl_shinhong_run
   implicit none
-  integer, parameter :: r8 = kind(1.0)  ! the build's REAL (-r8: 8 bytes)
+  integer, parameter :: r8 = kind(1.0)  ! the build's REAL (-r8: 8 bytes, real*4: 4)
   character(len=256) :: infile, outfile, errmsg
   integer :: n, nz, i, k, iunit, errflg
   integer :: flags(5)
