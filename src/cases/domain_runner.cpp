@@ -1790,10 +1790,12 @@ void DomainRunner::do_restart(long n, bool ring, bool wrfrst) {
   if (wrfout_) wrfout_->set_restart_ringing(ring ? 1 : 0);
   if (wrfout_ && wrfrst && m_.adapt) {
     // output_wrf.F:413-435: interval - (current time - PrevRingTime) in whole seconds; the history alarm rang at this
-    // step only when it is the last one (med_restart_out of a later step runs after med_hist_out turned it off)
+    // step only when it is the last one (med_restart_out of a later step runs after med_hist_out turned it off); a
+    // nest's files are written by its parent's med_restart_out before the nest's next med_before_solve_io turns the
+    // alarm off: still ringing at a history time (as the fixed time step's nests, WrfHistory's alarm attributes)
     const wrf_time::Interval t = t_end_[std::size_t(n - start_step)];
     wrfout_->set_exact_time(elapsed(n));
-    const bool hring = n == m_.nsteps && hist_due(n);
+    const bool hring = (n == m_.nsteps || m_.adapt->nested()) && hist_due(n);
     const long hsecs = hist_alarm_t_ ? long(hist_iv_t_.S - (t - hist_prev_t_).S) : 1700000000L;
     wrfout_->set_history_alarm(hring ? 1 : 0, hsecs);
     wrfout_->write_restart(n, time_s(n), 0.0, 0.0,
