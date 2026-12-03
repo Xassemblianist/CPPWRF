@@ -5,6 +5,14 @@ a verified configuration, of a configuration key or of an output file is a new m
 restart files (`restart_<step>.nc`) are not a stable interface: they are bound to the commit that wrote them; a run
 resumes across versions from WRF's wrfrst files.
 
+## Unreleased
+
+### Fixed
+- km_opt = 2 (tke_km): MAX(tke, tke_seed) returns the operand WRF's object code returns on a signed-zero tie (tke
+  -0.0 against tke_seed 0.0) or a NaN (the final RTL of the r8, r8d8 and r4 builds): tke with mix_isotropic = 0; with
+  mix_isotropic = 1 tke_seed in the vectorised loop's lanes and tke in its scalar remainder. Only the sign of a zero
+  XKMH / XKMV / XKHH / XKHV (mix_isotropic = 1) changes. Unit test test_tke_km_tie, on the host and the device.
+
 ## 1.7.1 (2026-12-02)
 
 ### Added
