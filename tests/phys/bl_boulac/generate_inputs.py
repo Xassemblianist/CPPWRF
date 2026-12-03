@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""generate_inputs.py --cols N --nz K --dt DT --out FILE [--qc 0|1] [--seed S]: random BouLac PBL columns (stable,
-neutral and convective profiles, surface fluxes of both signs, TKE from the minimum to a few m2 s-2) in the stream
-layout of driver_boulac.f90 / driver_boulac.cpp (int32 n, nz; float64 dt, cp, g; 3D arrays (i fastest) u, v, th, rho,
-qv, qc, dz8w, tke; 2D ust, hfx, qfx)."""
+"""generate_inputs.py --cols N --nz K --dt DT --out FILE [--qc 0|1] [--seed S] [--bep]: random BouLac PBL columns
+(stable, neutral and convective profiles, surface fluxes of both signs, TKE from the minimum to a few m2 s-2) in the
+stream layout of driver_boulac.f90 / driver_boulac.cpp (int32 n, nz, bep; float64 dt, cp, g; 3D arrays (i fastest) u,
+v, th, rho, qv, qc, dz8w, tke; 2D ust, hfx, qfx; with --bep (flag_bep: BEP's source terms) also 2D frc_urb2d and 3D
+a_u, a_v, a_t, a_q, a_e, b_u, b_v, b_t, b_q, b_e, dlg, dl_u, sf, vl of the BEP block)."""
 import argparse
 import numpy as np
 
@@ -14,6 +15,7 @@ p.add_argument("--dt", type=float, default=60.0)
 p.add_argument("--qc", type=int, default=1)
 p.add_argument("--seed", type=int, default=1)
 p.add_argument("--out", required=True)
+p.add_argument("--bep", action="store_true")
 a = p.parse_args()
 rng = np.random.default_rng(a.seed)
 n, nz = a.cols, a.nz
@@ -52,9 +54,31 @@ hfx[12:16] = 0.0
 qfx = rng.normal(5e-5, 6e-5, n)
 
 with open(a.out, "wb") as f:
-    np.array([n, nz], dtype="<i4").tofile(f)
+    np.array([n, nz, 1 if a.bep else 0], dtype="<i4").tofile(f)
     np.array([a.dt, 7.0 * 287.0 / 2.0, 9.81], dtype="<f8").tofile(f)
     for x in (u, v, th, rho, qv, qc, dz, tke):
         np.ascontiguousarray(x, dtype="<f8").tofile(f)
     for x in (ust, hfx, qfx):
         np.ascontiguousarray(x, dtype="<f8").tofile(f)
+    if a.bep:  # urban fractions 0 .. 1 and BEP-like source terms (the urban levels near the ground)
+        frc = np.where(rng.uniform(size=n) < 0.3, 0.0, rng.uniform(0.05, 1.0, n))
+        frc[:4] = 1.0
+        near = np.exp(-z / 60.0)
+        sh = (nz, n)
+        a_u = -rng.uniform(0.0, 3e-3, sh) * near * frc
+        a_v = -rng.uniform(0.0, 3e-3, sh) * near * frc
+        a_t = np.zeros(sh)
+        a_q = np.zeros(sh)
+        a_e = np.zeros(sh)
+        b_u = rng.normal(0.0, 1e-3, sh) * near
+        b_v = rng.normal(0.0, 1e-3, sh) * near
+        b_t = rng.normal(0.0, 2e-3, sh) * near
+        b_q = rng.normal(0.0, 1e-6, sh) * near
+        b_e = rng.uniform(0.0, 2e-3, sh) * near * frc
+        dlg = z * rng.uniform(0.3, 1.0, sh)
+        dl_u = np.where(near > 0.2, rng.uniform(1.0, 20.0, sh), 0.0) * frc
+        sf = 1.0 - rng.uniform(0.0, 0.5, sh) * near * frc
+        vl = 1.0 - rng.uniform(0.0, 0.5, sh) * near * frc
+        np.ascontiguousarray(frc, dtype="<f8").tofile(f)
+        for x in (a_u, a_v, a_t, a_q, a_e, b_u, b_v, b_t, b_q, b_e, dlg, dl_u, sf, vl):
+            np.ascontiguousarray(x, dtype="<f8").tofile(f)
