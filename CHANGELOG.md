@@ -89,6 +89,12 @@ resumes across versions from WRF's wrfrst files.
   NUDAPT morphology or a restart, and BEP+BEM (sf_urban_physics = 3) stay unsupported (refused by the model and the translator).
 
 ### Fixed
+- A nested run of zero length (run.run_time = 0) crashed in med_nest_initial, which read the time integration a
+  zero-step model does not build; it now ends after initialisation as WRF's does (nest_guard: in one patch and with
+  run.tiles 2x1).
+- Tests: a segmented adaptive WRF reference keeps each part's own history files (tools/gcp/wrf_ref_run.py), so the
+  restarted adaptive nest case ADN3R compares DT at tolerance 0 on the resumed leg too; the harness exception for
+  that leg's DT is removed (adtn_data.tar rebuilt, wrfref tag refsplice-20261203T124121Z).
 - Tests: the CUDA FP64 case real_kesskf_r8_fp64_cuda_t3x1 also fetches suite_data.tar, whose run_P4_r8/steps inputs
   it reads (it passed before only when that archive was staged for another case). nest_guard's deep_dt checks expect
   both builds to pass the nest time step checks (since 1.7.2 the FP32 build runs nests of nests with WRF

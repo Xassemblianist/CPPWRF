@@ -37,6 +37,13 @@ ocean mixed layer, the lightning diagnostics and the BEP multi-layer urban canop
   (3 minutes and 1 h) matched WRF real\*8 in CPU FP64 and WRF real\*4 in CPU FP32, with CUDA FP64 and CUDA FP32
   identity counterparts. The column test `tests/phys/sf_bep` compares SUBROUTINE BEP with WRF's object.
 
+## Fixed
+
+- A nested run of zero length (`run_time = 0`) crashed during nest initialisation; it now ends after initialisation as
+  WRF's does.
+- The restarted adaptive nest case `ADN3R` now compares the time step (`DT`) of the resumed run with WRF's resumed run
+  at tolerance 0, from references that keep each run segment's own history files.
+
 ## 1.7.3 verification
 
 | Where | Result |
