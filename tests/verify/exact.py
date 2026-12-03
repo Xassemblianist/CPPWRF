@@ -185,7 +185,8 @@ def frames(files, opened=None, duplicates=None, empty=None):
 
 def compare_stream(cfiles, wfiles, subset=False, until=None, global_atts=True, after=None, ignore_atts=(),
                    stats=None, common_only=False, *, continuation=(), split=None, required_times=(), wrf_reference=False,
-                   required_reference_times=(), optional_reference_times=(), waive=None, noise=None):
+                   required_reference_times=(), optional_reference_times=(), waive=None, noise=None,
+                   continuation_ignore_atts=()):
     """Compare values and metadata for one stream and domain, matching by Times.
 
     The coverage window includes `until` and excludes `after`. Shared frames after `until`
@@ -193,8 +194,9 @@ def compare_stream(cfiles, wfiles, subset=False, until=None, global_atts=True, a
     additional variables or frames. With common_only=True, reference frames outside the candidate's cadence
     are optional, and vice versa. Every
     required_times timestamp must exist on both sides. Duplicate Times within either stream fail, including
-    duplicates across input files. A continuation supplies frames strictly after the split. A WRF reference may
-    not identify itself as CPPWRF in TITLE.
+    duplicates across input files. A continuation supplies frames strictly after the split; its files' global
+    attributes are compared without continuation_ignore_atts. A WRF reference may not identify itself as CPPWRF in
+    TITLE.
     """
     opened, dup_c, dup_w, empty = [], [], [], []
     try:
@@ -211,13 +213,16 @@ def compare_stream(cfiles, wfiles, subset=False, until=None, global_atts=True, a
         if after is not None:
             A = {k: v for k, v in A.items() if k > after}
             B = {k: v for k, v in B.items() if k > after}
+        resumed = {ds: tuple(continuation_ignore_atts) for ds, _ in C.values()} if continuation_ignore_atts else {}
         bad, n = _compare_stream(A, B, subset, until, global_atts, ignore_atts, stats, common_only,
-                                 optional_reference_times=optional_reference_times, waive=waive, noise=noise)
+                                 optional_reference_times=optional_reference_times, waive=waive, noise=noise,
+                                 file_ignore_atts=resumed)
         if until is not None:
             extra = {k for k in A.keys() & B.keys() if k > until}
             if extra:
                 extra_bad, _ = _compare_stream({k: A[k] for k in extra}, {k: B[k] for k in extra},
-                                               subset, None, global_atts, ignore_atts, waive=waive, noise=noise)
+                                               subset, None, global_atts, ignore_atts, waive=waive, noise=noise,
+                                               file_ignore_atts=resumed)
                 for key, detail in extra_bad.items():
                     bad.setdefault(key, detail)
         if dup_c or dup_w:
@@ -249,7 +254,7 @@ def compare_stream(cfiles, wfiles, subset=False, until=None, global_atts=True, a
 
 
 def _compare_stream(A, B, subset, until, global_atts, ignore_atts=(), stats=None, common_only=False, *,
-                    optional_reference_times=(), waive=None, noise=None):
+                    optional_reference_times=(), waive=None, noise=None, file_ignore_atts=None):
     bad, nframes = {}, {}
     extra_c = sorted(A.keys() - B.keys()) if not (subset or common_only) else []
     if until is not None:
@@ -336,8 +341,8 @@ def _compare_stream(A, B, subset, until, global_atts, ignore_atts=(), stats=None
     for a, b in pairs:
         # CPPWRF_UNVERIFIED_OPTIONS: CPPWRF's mark of a run with options below the verified tier (data/option_tiers.txt;
         # a case that proves such an option sets cppwrf.allow_unverified), never in WRF's files
-        ignore = ("TITLE", "CPPWRF_UNVERIFIED_OPTIONS") + tuple(ignore_atts) if global_atts else \
-            set(a.ncattrs()) | set(b.ncattrs())
+        ignore = ("TITLE", "CPPWRF_UNVERIFIED_OPTIONS") + tuple(ignore_atts) + (file_ignore_atts or {}).get(a, ()) \
+            if global_atts else set(a.ncattrs()) | set(b.ncattrs())
         m = metadata(a, b, ignore, only=list(b.variables) if subset else None, grouped_records=True)
         meta += [x for x in m if x not in meta]
     if meta:
@@ -360,6 +365,8 @@ def _compare_stream(A, B, subset, until, global_atts, ignore_atts=(), stats=None
         for v, m in nan.items():
             stats["nan_by_var"][v] = stats["nan_by_var"].get(v, 0) + m
         stats.setdefault("ignored_atts", set()).update(ignore_atts if global_atts else ())
+        if global_atts and file_ignore_atts and any(a in file_ignore_atts for a, _ in pairs):
+            stats["ignored_atts"].update(f"{x} (resumed leg)" for x in set().union(*file_ignore_atts.values()))
     return bad, len(common)
 
 

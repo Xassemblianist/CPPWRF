@@ -315,6 +315,24 @@ class ExactMutations(unittest.TestCase):
                                          split=timestamp(1).tobytes().decode())
         self.assertFalse(differences)
 
+    def test_continuation_ignore_atts_spare_the_first_leg(self):
+        # an adaptive restart: the resumed leg's DT differs from the merged reference's; only there is it not compared
+        continuation = self.second.with_name("continuation.nc")
+        write_output(continuation, (2,))
+        with Dataset(continuation, "r+") as ds:
+            ds.setncattr("RUN_ID", "resumed")
+        split = timestamp(1).tobytes().decode()
+        differences, _ = compare_stream(self.cpp, self.wrf, continuation=[continuation], split=split)
+        self.assertIn("(metadata)", differences)
+        differences, _ = compare_stream(self.cpp, self.wrf, continuation=[continuation], split=split,
+                                         continuation_ignore_atts=("RUN_ID",))
+        self.assertFalse(differences)
+        with Dataset(self.cpp[0], "r+") as ds:
+            ds.setncattr("RUN_ID", "mutated")
+        differences, _ = compare_stream(self.cpp, self.wrf, continuation=[continuation], split=split,
+                                         continuation_ignore_atts=("RUN_ID",))
+        self.assertIn("(metadata)", differences)
+
     def test_extra_frame_with_duplicate_time(self):
         write_output(self.second, (1, 2, 2))
         differences, _ = compare_stream(self.cpp, self.wrf)

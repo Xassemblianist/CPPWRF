@@ -339,18 +339,20 @@ def auxhist3_check(sets, cfg=None):
 
 
 def exact_case(refs, out, t, sets, after=None, ignore_atts=(), *, cfg=None, required_times=None, split=None,
-               aux_schedules=None, reference_schedules=None):
+               aux_schedules=None, reference_schedules=None, resumed_ignore_atts=()):
     """Compare history and auxhist3 with WRF up to t, optionally requiring a specific history cadence.
 
     A list of two output directories gives the first and resumed legs of a restarted case. The first leg owns
-    records through the split, and the resumed leg owns later records.
+    records through the split, and the resumed leg owns later records; the resumed leg's files are compared without
+    the global attributes resumed_ignore_atts.
     """
     with _NC:
         return _exact_case(refs, out, t, sets, after, ignore_atts, cfg, required_times, split, aux_schedules,
-                           reference_schedules)
+                           reference_schedules, resumed_ignore_atts)
 
 
-def _exact_case(refs, out, t, sets, after, ignore_atts, cfg, required_times, split, aux_schedules, reference_schedules):
+def _exact_case(refs, out, t, sets, after, ignore_atts, cfg, required_times, split, aux_schedules, reference_schedules,
+                resumed_ignore_atts=()):
     import netCDF4
     import exact
     bad, stats, noise, no_nl = [], {}, set(), []
@@ -381,7 +383,7 @@ def _exact_case(refs, out, t, sets, after, ignore_atts, cfg, required_times, spl
                                       common_only=required_times is not None and split is None,
                                       continuation=continuation, split=split, required_times=scheduled, wrf_reference=True,
                                       required_reference_times=reference_times, optional_reference_times=optional_times,
-                                      waive=uninitialised, noise=noise)
+                                      waive=uninitialised, noise=noise, continuation_ignore_atts=resumed_ignore_atts)
         bad += [f"{d}.{k}: {v}" for k, v in dif.items()]
         # output_diagnostics: the auxhist3 files next to the reference wrfout, compared as the wrfout files
         require_aux, interval = auxhist3_settings(sets, cfg, d)
@@ -417,7 +419,7 @@ def _exact_case(refs, out, t, sets, after, ignore_atts, cfg, required_times, spl
                                           common_only=aux_schedules is not None and split is None,
                                           continuation=continuation, split=split, required_times=aux_required,
                                           required_reference_times=aux_ref, optional_reference_times=aux_optional,
-                                          wrf_reference=True)
+                                          wrf_reference=True, continuation_ignore_atts=resumed_ignore_atts)
             if not n:
                 dif.setdefault("(times)", "no auxhist3 frame in common")
             bad += [f"{d}.auxhist3.{k}: {v}" for k, v in dif.items()]
@@ -806,9 +808,13 @@ def restarted_case(b, cfg, sets, refs, t, mid, out, native=False, rst_waive=()):
                 bad += [f"{d} {path} auxhist3: {x}" for x in
                         history_inventory(stream_files(path, "auxhist3", d), due, origin, require_xtime=False)]
         aux_schedules[d] = end, aux_shared, aux_ref
+    # The adaptive DT attribute is the domain's step when a history file is first written (output_wrf.F:703, 913):
+    # WRF's resumed run opens its files at the first history time after the restart, but wrf_ref_run.py's segmented
+    # reference appends their frames to the first part's file, whose DT is the run start's step. The resumed leg's DT
+    # is therefore not compared (the first leg's is; run_ADN3S_r8/wrf_part1.log: dt 120 / 40 at 00:40, CPPWRF's).
     b2, what = exact_case(refs, [first, resumed], t, sets, cfg=cfg, split=split, required_times=shared,
                           ignore_atts=() if native else ("START_DATE",), aux_schedules=aux_schedules,
-                          reference_schedules=reference_schedules)
+                          reference_schedules=reference_schedules, resumed_ignore_atts=("DT",) if adaptive else ())
     detail = (f"wrfrst at {mid:g}s vs WRF's: {exact.summary(stats, [(noise, 'WRF leaves them uninitialised')])}"
               if seeds else f"native seed {os.path.basename(seed)}")
     return bad + b2, f"{what}, restarted at {mid:g}s; {detail}"
