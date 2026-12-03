@@ -609,6 +609,9 @@ void ScalarTransport::update(State& s, Tendencies& t, const BaseState& b, const 
       std::vector<Field3*> q1s;
       for (int m = 0; m < nb; ++m) {
         const int n = species(m);
+        // solve_em calls rk_update_scalar_pd for tke_1 with km_opt 2 only: with km_opt 5 (SMS-3DTKE) advect_scalar_pd
+        // (_mono, _wenopd) takes tke_1 as it is
+        if (n == s.P_TKE && dd_ && dd_->config().km_opt == 5) continue;
         pre.add(mr, KPreUpdatePD{s.q_1[n].view(), t.q_tendf[n].cview(), s.mu_1.cview(), b.mub.view(), c, dt_rk});
         q1s.push_back(&s.q_1[n]);
       }

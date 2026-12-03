@@ -1,0 +1,13 @@
+# WRF v4.8.0 reference runs of the SMS-3DTKE scale-adaptive 3-D TKE scheme (km_opt = 5 with diff_opt = 2 and
+# bl_pbl_physics = 0; tests/verify/cases/86_sms3d.py, data sms3d_data.tar), for the cppwrf-data wrfref workflow (lines
+# NAME BASE_RUN FLAVOR section.key=value ...; tools/gcp/wrf_ref_run.py) with the prep script
+# tests/verify/refs/sms3d_prep.sh. Data: suite_data.tar (run_P4_r8), v05_suite_refs.tar, fp32id_data.tar
+# (run_P4_cpu_sp). P4 = 15 km, WSM6, KF, RRTMG, Noah. Each reference: run_NAME (1 h, history every 10 min, wrfrst at
+# 30 and 60 min) and run_NAME/steps (3 steps, history every step); SMS1_r8 also rst_SMS1_r8 / rsm_SMS1_r8
+# (make_restart_refs.sh, make_resumed_refs.sh).
+# SMS1: the revised MM5 surface layer (sf_sfclay_physics 1)
+SMS1_r8 wrf_runs/run_P4_r8 r8 physics.bl_pbl_physics=0 dynamics.diff_opt=2 dynamics.km_opt=5 time_control.run_seconds=3600 time_control.history_interval_s=600 time_control.restart_interval=30
+# SMS5: the MYNN surface layer (sf_sfclay_physics 5; -r8 -fdefault-double-8: MYNN's DOUBLE PRECISION)
+SMS5_r8d8 wrf_runs/run_P4_r8 r8d8 physics.sf_sfclay_physics=5 physics.bl_pbl_physics=0 dynamics.diff_opt=2 dynamics.km_opt=5 time_control.run_seconds=3600 time_control.history_interval_s=600 time_control.restart_interval=30
+# SMS1 in real*4 (base_SMR4)
+SMS1_r4 /w/wrf_runs/base_SMR4 r4 physics.bl_pbl_physics=0 dynamics.diff_opt=2 dynamics.km_opt=5 time_control.run_seconds=3600 time_control.history_interval_s=600 time_control.restart_interval=30

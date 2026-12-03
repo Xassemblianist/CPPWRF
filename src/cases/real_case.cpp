@@ -366,7 +366,7 @@ void init_real_case(const io::Config& cfg, Model& m) {
     s.add_scalar(g, n, false);
     m.tend->add_scalar(g, n);
   }
-  if (cfg.get_int("dyn.km_opt", 1) == 2 && s.P_TKE < 0) {
+  if ((cfg.get_int("dyn.km_opt", 1) == 2 || cfg.get_int("dyn.km_opt", 1) == 5) && s.P_TKE < 0) {
     s.add_scalar(g, "tke", false);
     m.tend->add_scalar(g, "tke");
   }

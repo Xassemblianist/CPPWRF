@@ -474,6 +474,8 @@ extern "C" __m128d _ZGVbN2v_log10(__m128d);
 #define CPPWRF_HAVE_MVEC_F4 1
 #include "core/libmvec_f4.hpp"
 #endif
+// tanh / tanhf: libmvec's 2-lane and 4-lane SSE4 variants (core/libmvec_tanh.hpp), every build
+#include "core/libmvec_tanh.hpp"
 // the 4-lane functions in this compilation pass (CPU builds; the identity build's host and device passes)
 #if defined(CPPWRF_HAVE_MVEC_F4) && (!defined(CPPWRF_DEVICE_CODE) || defined(CPPWRF_FP32_IDENTITY))
 #define CPPWRF_MVEC_F4_PASS 1
@@ -592,6 +594,11 @@ CPPWRF_HD inline double log10(double a, int i, int n) {
 #endif
 }
 #endif
+// tanh in a vectorised loop: libmvec's _ZGVbN2v_tanh (its port, core/libmvec_tanh.hpp: the CPU builds and the CUDA
+// FP64 build alike), the scalar tanh in the odd last iteration and a 1-trip loop
+CPPWRF_HD inline double tanh(double a, int i, int n) {
+  return lane(i, n) ? ::cppwrf::mvec_tanh::tanh(a) : cppwrf::libm::tanh(a);
+}
 // float (FP32 builds): WRF's real*4 build vectorises the same loops with 4 floats per call (_ZGVbN4v_expf,
 // _ZGVbN4v_logf, _ZGVbN4vv_powf; sin / cos below: _ZGVbN4v_sinf, _ZGVbN4v_cosf): iterations 0 ... 4*(n/4)-1 of an n-trip loop through the vector function, the
 // remaining n mod 4 (and a loop of fewer than 4 trips) through the scalar libm. The CPU build computes those lanes
@@ -658,6 +665,15 @@ CPPWRF_HD inline float cos(float a, int i, int n) {
 #else
   return std::cos(a);
 #endif
+}
+// tanhf in a vectorised loop: _ZGVbN4v_tanhf (its port, core/libmvec_tanh.hpp) where the build computes the 4-lane
+// functions (CPU FP32, the GPU FP32 identity build), else the scalar tanhf
+CPPWRF_HD inline float tanh(float a, int i, int n) {
+#if defined(CPPWRF_MVEC_F4_PASS)
+  if (lane4(i, n)) return ::cppwrf::mvec_tanh::tanhf(a);
+#endif
+  (void)i; (void)n;
+  return cppwrf::libm::tanh(a);
 }
 CPPWRF_HD inline float log10(float a, int, int) {
 #if defined(CPPWRF_DEVICE_CODE) && defined(CPPWRF_FP32_IDENTITY)

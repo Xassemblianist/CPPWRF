@@ -145,7 +145,7 @@ static void init_ideal(const io::Config& cfg, Model& m, const std::string& cname
     m.st->add_scalar(g, n, false);
     m.tend->add_scalar(g, n);
   }
-  if (cfg.get_int("dyn.km_opt", 1) == 2 && m.st->P_TKE < 0) {
+  if ((cfg.get_int("dyn.km_opt", 1) == 2 || cfg.get_int("dyn.km_opt", 1) == 5) && m.st->P_TKE < 0) {
     m.st->add_scalar(g, "tke", false);
     m.tend->add_scalar(g, "tke");
   }

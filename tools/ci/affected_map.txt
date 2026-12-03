@@ -111,6 +111,9 @@ src/nest/**                          core short:domains.max_dom>=2
 src/cases/nest_driver.*              core short:domains.max_dom>=2
 src/cases/wrf_ideal.*                core cases:^ideal_
 src/cases/adapt_timestep.*           core time.adaptive=true
+# SMS-3DTKE (km_opt 5) and the vector tanh it alone calls
+src/dyn/diffusion/sms3dtke.hpp       dyn.km_opt=5 cases:^restart_sms1
+src/core/libmvec_tanh.hpp            dyn.km_opt=5
 src/dyn/**                           core
 src/core/**                          core
 src/io/**                            core

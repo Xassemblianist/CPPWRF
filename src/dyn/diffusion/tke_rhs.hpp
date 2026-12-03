@@ -7,6 +7,7 @@
 #include "core/field.hpp"
 #include "dyn/diffusion/diffusion_params.hpp"
 #include "dyn/diffusion/km_kh.hpp"
+#include "dyn/diffusion/sms3dtke.hpp"
 
 namespace cppwrf::dyn::diffusion {
 
@@ -15,6 +16,9 @@ namespace cppwrf::dyn::diffusion {
 //   tke_buoyancy (lines 6234-6379)
 //   tke_dissip   (lines 6384-6524)
 //   tke_shear    (lines 6529-6877)
+// km_opt 5 (SMS-3DTKE): tke_buoyancy takes the nonlocal heat flux nlflux off the buoyancy production above the
+// surface level (6315-6322); tke_dissip stores the dissipation length l_diss (6512-6516) for the implicit vertical
+// solver (vertical_diffusion_implicit) instead of adding the dissipation here
 
 struct KTkeRhs {
   View3<const real> defor11, defor22, defor33, defor12, defor13, defor23;
@@ -27,6 +31,10 @@ struct KTkeRhs {
   real dx, dy, dt, c_k, tke_drag_coefficient, tke_heat_flux;
   int isfflx, nz;
   View3<real> tendency;
+  int km_opt = 2;
+  View3<const real> nlflux, dlk;  // km_opt 5
+  View2<const real> hpbl;
+  View3<real> l_diss;
 
   CPPWRF_HD void operator()(int i, int j) const {
     constexpr real g       = real(9.81);
@@ -127,8 +135,16 @@ struct KTkeRhs {
     // -------------------------------------------------------------------------
     // 2. tke_buoyancy (lines 6234-6379)
     // -------------------------------------------------------------------------
-    for (int k = 1; k < nz; ++k) {
-      tendency(i, j, k) = tendency(i, j, k) - (c1(k) * mu(i, j) + c2(k)) * xkhv(i, j, k) * bn2(i, j, k);
+    if (km_opt == 5) {
+      for (int k = 1; k < nz; ++k) {
+        tendency(i, j, k) = tendency(i, j, k) - (c1(k) * mu(i, j) + c2(k)) *
+                                                    (xkhv(i, j, k) * bn2(i, j, k) -
+                                                     real(0.5) * (nlflux(i, j, k + 1) + nlflux(i, j, k)) * g / theta(i, j, k));
+      }
+    } else {
+      for (int k = 1; k < nz; ++k) {
+        tendency(i, j, k) = tendency(i, j, k) - (c1(k) * mu(i, j) + c2(k)) * xkhv(i, j, k) * bn2(i, j, k);
+      }
     }
     {
       const int k = 0;
@@ -158,8 +174,15 @@ struct KTkeRhs {
       real deltas = rpow(dx / msftx(i, j) * dy / msfty(i, j) / rdzw(i, j, k), real(0.33333333));
       real tketmp = tke(i, j, k) > real(1.0e-6) ? tke(i, j, k) : real(1.0e-6);
       real coefc  = (k == 0 || k == nz - 1) ? real(3.9) : (ce1 + ce2 * l_scale[k] / deltas);
-      tendency(i, j, k) = tendency(i, j, k) -
-                          (c1(k) * mu(i, j) + c2(k)) * coefc * rpow(tketmp, real(1.5)) / l_scale[k];
+      if (km_opt == 5) {
+        const real delxy = sms_delxy(dx, dy, msftx(i, j), msfty(i, j));
+        const real pu1 = sms_pu(delxy, hpbl(i, j));
+        const real coefc_m = real(0.3);
+        l_diss(i, j, k) = (real(1.0) - pu1) * l_scale[k] / coefc + pu1 * dlk(i, j, k) / coefc_m;
+      } else {
+        tendency(i, j, k) = tendency(i, j, k) -
+                            (c1(k) * mu(i, j) + c2(k)) * coefc * rpow(tketmp, real(1.5)) / l_scale[k];
+      }
     }
 
     // -------------------------------------------------------------------------
@@ -200,7 +223,9 @@ inline void tke_rhs(const DiffusionParams& p,
                     View2<const real> ust, bool has_ust,
                     View2<const real> hfx, bool has_hfx,
                     View3<real> tendency,
-                    int nx, int ny, int nz) {
+                    int nx, int ny, int nz,
+                    View3<const real> nlflux = {}, View3<const real> dlk = {}, View2<const real> hpbl = {},
+                    View3<real> l_diss = {}) {
   check_limit("tke_rhs", "nz", nz, kLScaleLevels);
   int i_start = (p.open_xs || p.specified || p.nested) ? 1 : 0;
   int i_end   = (p.open_xe || p.specified || p.nested) ? nx - 1 : nx;
@@ -217,7 +242,7 @@ inline void tke_rhs(const DiffusionParams& p,
                      qv, mu, ust, hfx, msftx, msfty, c1, c2,
                      has_qv, has_ust, has_hfx,
                      dx, dy, dt, p.c_k, p.tke_drag_coefficient, p.tke_heat_flux,
-                     p.isfflx, nz, tendency});
+                     p.isfflx, nz, tendency, p.km_opt, nlflux, dlk, hpbl, l_diss});
 }
 
 }  // namespace cppwrf::dyn::diffusion

@@ -497,6 +497,7 @@ SUPPORTED_OPTIONS = {
         2: "1.5-order prognostic TKE",
         3: "3D Smagorinsky",
         4: "2D horizontal Smagorinsky",
+        5: "SMS-3DTKE scale-adaptive 3D TKE (diff_opt 2, no PBL scheme)",
     },
     "damp_opt": {
         0: "None / off",
@@ -2131,13 +2132,38 @@ class WrfTranslator:
             if km_opt not in SUPPORTED_OPTIONS["km_opt"] and km_opt != 0:
                 self.error(f"WRF km_opt = {km_opt} is not supported; CPPWRF supports km_opt "
                            + ", ".join(str(k) for k in sorted(SUPPORTED_OPTIONS["km_opt"])) + ".")
+        if km_opt == 5:
+            # SMS-3DTKE: share/module_check_a_mundo.F:341-403 (diff_opt 2, bl_pbl_physics 0, sf_sfclay_physics 0, 1,
+            # 5 or 91; fatal otherwise) and 1366-1382 (not cu_physics 11); CPPWRF proves it on one real-data domain
+            # with sf_sfclay_physics 1 or 5 and isfflx 1
+            if diff_opt != 2:
+                self.error("WRF km_opt = 5 (SMS-3DTKE) needs diff_opt = 2: wrf.exe stops (check_a_mundo).")
+            if self.get_opt("physics", "bl_pbl_physics", 0) != 0:
+                self.error("WRF km_opt = 5 (SMS-3DTKE) needs bl_pbl_physics = 0: wrf.exe stops (check_a_mundo).")
+            sfc5 = self.get_opt("physics", "sf_sfclay_physics", 0)
+            if sfc5 not in (0, 1, 5, 91):
+                self.error(f"WRF km_opt = 5 (SMS-3DTKE) with sf_sfclay_physics = {sfc5}: wrf.exe stops (check_a_mundo: "
+                           "0, 1, 5 or 91).")
+            elif sfc5 not in (1, 5):
+                self.error(f"WRF km_opt = 5 (SMS-3DTKE) with sf_sfclay_physics = {sfc5} is not supported; CPPWRF "
+                           "supports SMS-3DTKE with sf_sfclay_physics 1 and 5.")
+            if self.get_opt("physics", "cu_physics", 0) == 11:
+                self.error("WRF km_opt = 5 (SMS-3DTKE) with cu_physics = 11: wrf.exe stops (\"cu_physics = 11 cannot "
+                           "work with 3DTKE scheme\", check_a_mundo).")
+            if self.get_opt("physics", "isfflx", 1) != 1:
+                self.error("WRF km_opt = 5 (SMS-3DTKE) is supported with isfflx = 1 only.")
+            if case_name != "real":
+                self.error("WRF km_opt = 5 (SMS-3DTKE) is supported for real-data cases only.")
+        if self._max_dom > 1 and any(self.get_dom_opt("dynamics", "km_opt", d, km_opt) == 5
+                                     for d in range(self._max_dom)):
+            self.error("WRF km_opt = 5 (SMS-3DTKE) in a nested run is not supported.")
 
         c_s = self.get_opt("dynamics", "c_s", None)
-        if c_s is not None and (km_opt in (3, 4) or float(c_s) != 0.25):
+        if c_s is not None and (km_opt in (3, 4, 5) or float(c_s) != 0.25):
             sections["dyn"]["c_s"] = c_s
 
         c_k = self.get_opt("dynamics", "c_k", None)
-        if c_k is not None and (km_opt == 2 or float(c_k) != 0.15):
+        if c_k is not None and (km_opt in (2, 5) or float(c_k) != 0.15):
             sections["dyn"]["c_k"] = c_k
 
         for key in ("mix_isotropic", "mix_upper_bound"):
@@ -2314,7 +2340,7 @@ class WrfTranslator:
         if tke_adv is not None:
             if tke_adv not in ADV_OPTS:
                 self.error(f"WRF tke_adv_opt = {tke_adv} is not supported; {ADV_OPTS_TEXT}")
-            elif km_opt == 2 or tke_adv != 1:
+            elif km_opt in (2, 5) or tke_adv != 1:
                 sections["dyn"]["tke_adv_opt"] = tke_adv
 
         # 10. Moisture Species [moist]
