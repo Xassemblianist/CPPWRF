@@ -2,7 +2,7 @@
 #pragma once
 // WRF phys/module_radiation_driver.F radiation_driver for ra_lw_physics = 4 (RRTMG) or 1 (RRTM, module_ra_rrtm.F)
 // with ra_sw_physics = 4 (RRTMG) or 1 (Dudhia, module_ra_sw.F) with o3input = 2 (CAM ozone), ghg_input = 1
-// (CAMtr_volume_mixing_ratio), aer_opt = 0, swint_opt = 0 / 1 (1 with RRTMG SW, one domain), icloud = 0 / 1 / 2 / 3 (2 and 3 with RRTMG LW and SW
+// (CAMtr_volume_mixing_ratio), aer_opt = 0 / 1 (1: the Tegen climatology, RRTMG SW, one domain), swint_opt = 0 / 1 (1 with RRTMG SW, one domain), icloud = 0 / 1 / 2 / 3 (2 and 3 with RRTMG LW and SW
 // only: src/phys/driver/cldfra.hpp), cldovrlp, idcor, cu_rad_feedback,
 // single domain; slope_rad / topo_shading: pre_radiation_driver's toposhad and the surface driver's
 // TOPO_RAD_ADJ_DRVR in src/phys/driver/topo.hpp (called from suite.cpp / surface_driver.cpp).
@@ -89,6 +89,7 @@ struct RadiationOutputs {
   Field2* swsfc[10] = {};
   // swint_opt = 1: its state (Registry rd, in wrfrst): BB, BX, GG, GX, COSZEN_REF, SWDOWN_REF, SWDDIR_REF
   Field2* swint[7] = {};
+  Field2* aodtot = nullptr;  // aer_opt = 1: aer_p_int's total AOD (Registry r, in wrfrst)
 };
 
 // grid%julian at the start of a step, the clock's time el since the simulation start (julyr, julday, gmt):

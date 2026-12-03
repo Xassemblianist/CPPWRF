@@ -287,7 +287,13 @@ update_swinterp_parameters fits SWDDIR and SWDOWN as X coszen**b (b clamped to [
 linear guess at coszen_loc) after RRTMG; then on every step interp_sw_radiation gives SWDDIR, SWDOWN, SWDDIF, SWDDNI and
 GSW at coszen_loc (0 where coszen_ref or coszen_loc <= 1e-4; DIFFUSE_FRAC keeps the radiation step's value). BB, BX,
 GG, GX, COSZEN_REF, SWDOWN_REF and SWDDIR_REF are restart fields (Registry rd). Suite cases SWI1 (radt = 7, restarted
-at 30 min between two radiation steps). Not yet: aer_opt, swint_opt = 2 (FARMS).
+at 30 min between two radiation steps). aer_opt = 1 (RRTMG SW, one domain, the fixed time step;
+`src/phys/ra_rrtmg_common/tegen_aerosol.*`, `src/phys/ra_rrtmg_sw/rrtmg_sw_aer.hpp`): aerosol_in at start (the six
+types' AOD per Pa on 12 levels, bilinear with interp_vec's periodic brackets), per radiation call aer_time_int (the CAM
+ozone's month weights) and aer_p_int (hPa brackets as ozn_p_int, extrapolation above / below, times the layer's p8w
+difference; AODTOT, a wrfrst field), RRTMG SW iaer = 6 (ztaua / zomga / zasya from swaerpr's rsrtaua, rsrpiza,
+rsrasya; the layer above the model top 0) in spcvmc_sw's clear and cloudy optical depths. Suite case AER1. Not yet:
+aer_opt = 2 / 3, swint_opt = 2 (FARMS).
 Acceptance (wrf_suite.py): real_p3_r8_fp64_cpu bit-identical (steps 1-3); real_p3_fp32_1h U 1.9e-4,
 THM 7.4e-7.
 

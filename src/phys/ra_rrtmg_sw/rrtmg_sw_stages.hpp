@@ -22,6 +22,7 @@
 #include "phys/ra_rrtmg_common/parkind.hpp"
 #include "phys/ra_rrtmg_common/strided.hpp"
 #include "phys/ra_rrtmg_lw/rrtmg_lw_stages.hpp"  // RrtmgLwConsts (retab, inirad ozone)
+#include "phys/ra_rrtmg_sw/rrtmg_sw_aer.hpp"
 #include "phys/ra_rrtmg_sw/rrtmg_sw_cldprmc.hpp"
 #include "phys/ra_rrtmg_sw/rrtmg_sw_reftra.hpp"
 #include "phys/ra_rrtmg_sw/rrtmg_sw_setcoef.hpp"
@@ -62,12 +63,18 @@ struct SwViews {
   SI gcld;   // [112] 1: the g-point's subcolumn has a cloudy layer (cfu, cfd, cfdd written), 0: clear (they equal
              // ccu, ccd, ccdd, which rrtmg_sw_level reads in their place)
   SD dscal;  // [0] prmu0, [1..4] asdir, asdif, aldir, aldif
+  // aer_opt = 1 (a layout with aer): rrtmg_sw's iaer = 6 ztaua, zomga, zasya [nl][14]; p == nullptr: no aerosols
+  // (aer_opt = 0: ztaua = 0, zomga = 1, zasya = 0)
+  SD2 aert, aerw, aerg;
 };
 
 struct SwLayout {
   int nl;
+  bool aer = false;  // the aerosol optical properties' arrays (aer_opt = 1)
   std::size_t nd = 0, ni = 0;
-  CPPWRF_HD explicit SwLayout(int nl_) : nl(nl_) { views(nullptr, nullptr, 0, 1, &nd, &ni); }
+  CPPWRF_HD explicit SwLayout(int nl_, bool aer_ = false) : nl(nl_), aer(aer_) {
+    views(nullptr, nullptr, 0, 1, &nd, &ni);
+  }
   CPPWRF_FORCEINLINE SwViews views(rb* d, int* ip, int col, int ncol, std::size_t* nd_out = nullptr,
                                    std::size_t* ni_out = nullptr) const {
     SwViews v{};
@@ -99,6 +106,11 @@ struct SwLayout {
     v.uvfd = v1(L1); v.uvfddir = v1(L1); v.nifd = v1(L1); v.nifddir = v1(L1);
     v.swhr = v1(L1); v.swhrc = v1(L1);
     v.dscal = v1(5);
+    if (aer) {
+      v.aert = v2(L, 14); v.aerw = v2(L, 14); v.aerg = v2(L, 14);
+    } else {
+      v.aert = v.aerw = v.aerg = SD2{nullptr, s, 14};
+    }
     v.jp = i1(L); v.jt = i1(L); v.jt1 = i1(L); v.indself = i1(L); v.indfor = i1(L); v.iscal = i1(6); v.solfr = i1(14); v.gcld = i1(112);
     if (nd_out) *nd_out = od;
     if (ni_out) *ni_out = oi;
@@ -115,6 +127,9 @@ struct SwColumnIn {
   // ice and the rain snow (QI1D = QC1D, QS1D = QR1D, QC1D = 0)
   SD qr3d;
   bool split3;
+  // aer_opt = 1: the six aerosol types' layer AODs at 0.55 um (aer_p_int's aerod), [ia * num_levels + k] bottom to
+  // top (ecaer; the layer above the model top 0); p == nullptr: none
+  SD ecaer;
 };
 
 // CAM relcalc (module_ra_rrtmg_sw.F) for one layer
@@ -182,6 +197,18 @@ CPPWRF_HD inline void rrtmg_sw_prep(const RrtmgSwCallConfig& c, const SwColumnIn
   if (in.coszen <= rb(0.0)) return;  // the sun below the horizon
   const int num_levels = c.num_levels, nlayers = c.nlayers;
   const rb xland = in.xland;
+  if (v.aert.p) {  // aer_opt = 1: rrtmg_sw's iaer = 6 properties from ecaer (0 above the model top)
+    const rb zero6[6] = {rb(0.), rb(0.), rb(0.), rb(0.), rb(0.), rb(0.)};
+    for (int ib = 0; ib < 14; ++ib)
+      for (int l = 0; l < nlayers; ++l) {
+        rb t, w, g;
+        if (l < num_levels && in.ecaer.p)
+          rrtmg_sw_aer_layer(ib, in.ecaer.p + std::ptrdiff_t(l) * in.ecaer.s, num_levels * in.ecaer.s, t, w, g);
+        else
+          rrtmg_sw_aer_layer(ib, zero6, 1, t, w, g);
+        v.aert[l][ib] = t; v.aerw[l][ib] = w; v.aerg[l][ib] = g;
+      }
+  }
   auto qc_of = [&](int k) { return in.has_qc ? in.qc3d[k] : rb(0.0); };
   auto qi_of = [&](int k) { return in.has_qi ? in.qi3d[k] : rb(0.0); };
   auto qs_of = [&](int k) { return in.has_qs ? in.qs3d[k] : rb(0.0); };
@@ -419,7 +446,7 @@ CPPWRF_FORCEINLINE void rrtmg_sw_gpoint_impl(const RrtmgSwCallConfig& c, int iw,
   constexpr rb od_lo = rb(0.06);
   constexpr rb pade = rb(0.278);
   constexpr rb bpade = rb(1.0) / pade;
-  constexpr rb ptaua = rb(0.0), pasya = rb(0.0), pomga = rb(1.0);  // aer_opt = 0
+  const bool aer = v.aert.p != nullptr;  // aer_opt = 1; else ztaua = 0, zasya = 0, zomga = 1
   const int klev = c.nlayers;
   const rb prmu0 = CSD(v.dscal)[0];
   const int inflag = CSI(v.iscal)[2], iceflag = CSI(v.iscal)[3], liqflag = CSI(v.iscal)[4];
@@ -451,6 +478,8 @@ CPPWRF_FORCEINLINE void rrtmg_sw_gpoint_impl(const RrtmgSwCallConfig& c, int iw,
     if (has_col_cld && CSD2(v.cldfmc)[ikl][iw] == rb(1.0)) any_cld = true;
     const rb taur_val = CSD2(v.taur)[ikl][iw];
     const rb taug_val = CSD2(v.taug)[ikl][iw];
+    const rb ptaua = aer ? v.aert[ikl][ibm] : rb(0.0), pasya = aer ? v.aerg[ikl][ibm] : rb(0.0),
+             pomga = aer ? v.aerw[ikl][ibm] : rb(1.0);
     rb ztauc = taur_val + taug_val + ptaua;
     rb zomcc = taur_val * rb(1.0) + ptaua * pomga;
     rb zgcc = (zomcc != rb(0.0)) ? pasya * pomga * ptaua / zomcc : rb(0.0);
@@ -504,6 +533,8 @@ CPPWRF_FORCEINLINE void rrtmg_sw_gpoint_impl(const RrtmgSwCallConfig& c, int iw,
     const rb cf = CSD2(v.cldfmc)[ikl][iw];
     const rb taur_val = CSD2(v.taur)[ikl][iw];
     const rb taug_val = CSD2(v.taug)[ikl][iw];
+    const rb ptaua = aer ? v.aert[ikl][ibm] : rb(0.0), pasya = aer ? v.aerg[ikl][ibm] : rb(0.0),
+             pomga = aer ? v.aerw[ikl][ibm] : rb(1.0);
     rb ztauc = taur_val + taug_val + ptaua;
 
     if (cf == rb(1.0)) {

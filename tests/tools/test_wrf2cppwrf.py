@@ -1627,7 +1627,7 @@ class TestValidationAndWarnings(unittest.TestCase):
             ("&physics ra_lw_physics = 4, ra_sw_physics = 2 /", "ra_sw_physics = 2 is not supported"),
             ("&physics ra_lw_physics = 4, ra_sw_physics = 1, cu_physics = 3, cu_rad_feedback = .true. /",
              "cu_rad_feedback with Grell-Freitas cumulus and the Dudhia shortwave"),
-            ("&physics ra_lw_physics = 4, ra_sw_physics = 4, aer_opt = 1 /", "aer_opt = 1"),
+            ("&physics ra_lw_physics = 4, ra_sw_physics = 4, aer_opt = 2 /", "aer_opt = 2"),
             ("&physics ra_lw_physics = 4, ra_sw_physics = 4, cldovrlp = 9 /", "cldovrlp = 9"),
             ("&physics ra_lw_physics = 4, ra_sw_physics = 4, cldovrlp = -1 /", "cldovrlp = -1"),
             ("&physics shcu_physics = 2 /", "shcu_physics"),
@@ -2805,6 +2805,27 @@ class TestWrfNamelistSemantics(unittest.TestCase):
         t, _ = self.translate(self.NEST + "&physics sf_sfclay_physics = 2*1, sf_surface_physics = 2*2, mp_physics = 2*6,"
                               " cu_physics = 1, 0, swint_opt = 1, ra_lw_physics = 4, 4, ra_sw_physics = 4, 4 /\n")
         self.assertTrue(any("swint_opt = 1 on nested domains" in e for e in t.errors), t.errors)
+
+    def test_aer_opt(self):
+        # aer_opt = 1 (Tegen climatology): RRTMG shortwave, one domain, the fixed time step; 2 and 3 are not ported
+        base = ("&time_control /\n&domains time_step = 60{dom} /\n&physics mp_physics = 6, sf_sfclay_physics = 1,"
+                " sf_surface_physics = 2, bl_pbl_physics = 1, cu_physics = 1, ra_lw_physics = 4,"
+                " ra_sw_physics = {sw}, aer_opt = {a} /\n")
+        def tr(sw=4, a=1, dom=""):
+            return self.translate(real_case(base.format(sw=sw, a=a, dom=dom)))
+        t, sec = tr()
+        self.assertEqual(t.errors, [])
+        self.assertEqual(sec["phys"]["aer_opt"], 1)
+        t, sec = tr(a=0)
+        self.assertNotIn("aer_opt", sec["phys"])
+        for kw, msg in (({"a": 2}, "aer_opt = 2 is not supported"), ({"a": 3}, "aer_opt = 3 is not supported"),
+                        ({"sw": 1}, "aer_opt = 1 is supported by CPPWRF with the RRTMG shortwave"),
+                        ({"dom": ", use_adaptive_time_step = .true."}, "aer_opt = 1 with use_adaptive_time_step")):
+            t, _ = tr(**kw)
+            self.assertTrue(any(msg in e for e in t.errors), (kw, t.errors))
+        t, _ = self.translate(self.NEST + "&physics sf_sfclay_physics = 2*1, sf_surface_physics = 2*2, mp_physics = 2*6,"
+                              " cu_physics = 1, 0, aer_opt = 1, ra_lw_physics = 4, 4, ra_sw_physics = 4, 4 /\n")
+        self.assertTrue(any("aer_opt = 1 on nested domains" in e for e in t.errors), t.errors)
 
     def test_mskf_icloud_and_cu_diag_order(self):
         # check_a_mundo:1390-1398 runs before L2198-2239: MSKF sets icloud = 1 and cu_rad_feedback = .true.

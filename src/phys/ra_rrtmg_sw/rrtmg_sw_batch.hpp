@@ -23,6 +23,7 @@ struct SwBatchInput {
   const rb *re_cloud, *re_ice, *re_snow;                    // nullptr: has_req* = 0
   const rb* qr = nullptr;  // split3: rain (WSM3's rain / snow), [nz*ncol]
   bool split3 = false;         // RRTMG's "MP option 3": no F_QI, not warm_rain (LwColumnIn::split3)
+  const rb* ecaer = nullptr;   // aer_opt = 1 (a batch made with aer): [(ia*nz + k)*ncol + col] layer AODs
 };
 
 struct SwBatchOutput {
@@ -39,7 +40,8 @@ struct SwBatchOutput {
 class RrtmgSwBatch {
  public:
   // ncol: the domain's columns (they set the chunk size, rrtmg_chunk_columns)
-  RrtmgSwBatch(const RrtmgSwTables& tables, int nlayers, int ncol);
+  // aer: the arrays of aer_opt = 1's aerosol optical properties (SwBatchInput::ecaer)
+  RrtmgSwBatch(const RrtmgSwTables& tables, int nlayers, int ncol, bool aer = false);
   ~RrtmgSwBatch();
   RrtmgSwBatch(const RrtmgSwBatch&) = delete;
   RrtmgSwBatch& operator=(const RrtmgSwBatch&) = delete;

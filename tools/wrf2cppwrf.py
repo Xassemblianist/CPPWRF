@@ -3349,8 +3349,17 @@ class WrfTranslator:
 
         if self.has_opt("physics", "aer_opt"):
             aer_opt = self.get_opt("physics", "aer_opt", 0)
-            if aer_opt != 0:
-                self.error(f"WRF aer_opt = {aer_opt} is not supported; CPPWRF supports aer_opt = 0 only.")
+            # aer_opt = 1: the Tegen climatology (aerosol*.formatted of the run directory) in the RRTMG shortwave
+            if aer_opt not in (0, 1):
+                self.error(f"WRF aer_opt = {aer_opt} is not supported; CPPWRF supports aer_opt = 0 and 1.")
+            elif aer_opt == 1 and ra_sw != 4:
+                self.error("WRF aer_opt = 1 is supported by CPPWRF with the RRTMG shortwave (ra_sw_physics = 4) only.")
+            elif aer_opt == 1 and self._max_dom > 1:
+                self.error("WRF aer_opt = 1 on nested domains is not supported by CPPWRF (one domain only).")
+            elif aer_opt == 1 and self.get_opt("domains", "use_adaptive_time_step", False) is True:
+                self.error("WRF aer_opt = 1 with use_adaptive_time_step is not supported by CPPWRF.")
+            elif aer_opt == 1:
+                sections.setdefault("phys", {})["aer_opt"] = 1
 
         # urban canopy: the single-layer UCM (sf_urban_physics = 1, module_sf_urban.F) with the Noah LSM on one domain
         # with URBPARM.TBL (use_wudapt_lcz = 0) or URBPARM_LCZ.TBL (1), on two-way nests with URBPARM.TBL only; BEP (2),

@@ -798,6 +798,7 @@ PhysicsSuite::PhysicsSuite(const Grid& g, const SuiteOptions& o)
     coszen_ref = Field2(g, Stagger::M, "coszen_ref"); swdown_ref = Field2(g, Stagger::M, "swdown_ref");
     swddir_ref = Field2(g, Stagger::M, "swddir_ref");
   }
+  if (o.rad.aer_opt == 1) aodtot = Field2(g, Stagger::M, "aodtot");
   if (o.bl_pbl_physics == 5) {
     mk3(qke, g, "qke"); mk3(tsq, g, "tsq"); mk3(qsq, g, "qsq"); mk3(cov, g, "cov"); mk3(sh3d, g, "sh3d");
     mk3(sm3d, g, "sm3d"); mk3(qc_bl, g, "qc_bl"); mk3(qi_bl, g, "qi_bl"); mk3(cldfra_bl, g, "cldfra_bl");
@@ -1398,6 +1399,7 @@ std::vector<std::pair<std::string, Field2*>> PhysicsSuite::carried2() {
   if (o_.rad.swint_opt == 1)
     for (Field2* f : {&swint_bb, &swint_bx, &swint_gg, &swint_gx, &coszen_ref, &swdown_ref, &swddir_ref})
       v.emplace_back("sfc_" + f->name(), f);
+  if (o_.rad.aer_opt == 1) v.emplace_back("sfc_aodtot", &aodtot);
   if (o_.bl_pbl_physics == 5)
     for (Field2* f : {&maxwidth, &maxmf, &ztop_plume, &excess_h, &excess_q}) v.emplace_back("sfc_" + f->name(), f);
   if (o_.fractional_seaice == 1 || o_.sst_update == 1) {
@@ -1633,6 +1635,7 @@ void PhysicsSuite::part1(dyn::State& s, const dyn::BaseState& b, dyn::Tendencies
       Field2* sw[7] = {&swint_bb, &swint_bx, &swint_gg, &swint_gx, &coszen_ref, &swdown_ref, &swddir_ref};
       std::copy(sw, sw + 7, ro.swint);
     }
+    if (o_.rad.aer_opt == 1) ro.aodtot = &aodtot;
     rad_->run(itimestep, xtime, julian, yr, ri, ro, adapt_step_flag, wrf_time::real_time<real>(elapsed), &radtacttime);
     vmdump::dump("vm_rad", 1, {&rthratenlw, &rthratensw, &cldfra}, {&glw, &gsw, &swdown, &coszen, &lwupb, &swupb, &olr});
   }
@@ -1842,6 +1845,7 @@ std::vector<const Field2*> PhysicsSuite::fields2() const {
   if (o_.sf_sfclay_physics == 5) v.push_back(&cqs);
   if (o_.rad.swint_opt == 1)
     v.insert(v.end(), {&swint_bb, &swint_bx, &swint_gg, &swint_gx, &coszen_ref, &swdown_ref, &swddir_ref});
+  if (o_.rad.aer_opt == 1) v.push_back(&aodtot);
   if (o_.bl_pbl_physics == 5 && o_.mynn.edmf > 0)  // package mynn_dmp_edmf1
     v.insert(v.end(), {&maxwidth, &maxmf, &ztop_plume, &excess_h, &excess_q});
   if (o_.fractional_seaice == 1 || o_.sst_update == 1) v.insert(v.end(), {&sst, &tsk_save});

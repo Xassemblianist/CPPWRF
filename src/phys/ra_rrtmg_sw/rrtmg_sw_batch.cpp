@@ -69,6 +69,7 @@ struct KSwPrep {
     x.re_cloud = in.re_cloud ? col_view(in.re_cloud, col, nc) : SD{nullptr, 0};
     x.re_ice = in.re_ice ? col_view(in.re_ice, col, nc) : SD{nullptr, 0};
     x.re_snow = in.re_snow ? col_view(in.re_snow, col, nc) : SD{nullptr, 0};
+    x.ecaer = in.ecaer ? col_view(in.ecaer, col, nc) : SD{nullptr, 0};
     rrtmg_sw_prep(c, x, ch.views(ci), *t, *k, false);
   }
 };
@@ -139,8 +140,8 @@ struct KSwFinish {
 
 }  // namespace
 
-RrtmgSwBatch::RrtmgSwBatch(const RrtmgSwTables& tables, int nlayers, int ncol)
-    : lay_(nlayers), chunk_(rrtmg_chunk_columns(ncol, lay_.nd * sizeof(rb) + lay_.ni * sizeof(int))) {
+RrtmgSwBatch::RrtmgSwBatch(const RrtmgSwTables& tables, int nlayers, int ncol, bool aer)
+    : lay_(nlayers, aer), chunk_(rrtmg_chunk_columns(ncol, lay_.nd * sizeof(rb) + lay_.ni * sizeof(int))) {
   if (nlayers > RRTMG_SW_COL_MAX) throw std::runtime_error("RRTMG SW: too many layers");
   d_tables_ = static_cast<RrtmgSwTables*>(rrtmg_shared_dev_copy(&tables, sizeof(RrtmgSwTables)));
   d_consts_ = static_cast<RrtmgLwConsts*>(rrtmg_shared_dev_copy(&rrtmg_lw_consts(), sizeof(RrtmgLwConsts)));

@@ -20,6 +20,11 @@ resumes across versions from WRF's wrfrst files.
   its state BB, BX, GG, GX, COSZEN_REF, SWDOWN_REF and SWDDIR_REF in wrfrst; with the RRTMG shortwave, one domain
   and the fixed time step. Suite case SWI1 (radt = 7; restarted at 30 min between two radiation steps), FP64 and
   FP32. swint_opt = 2 (FARMS) stays unsupported.
+- aer_opt = 1: the Tegen monthly climatology of six aerosol types (aerosol*.formatted of the run directory) in the
+  RRTMG shortwave: aerosol_in (bilinear in latitude / longitude once), aer_time_int and aer_p_int per radiation call
+  (the layer AODs and AODTOT, a wrfrst field), rrtmg_sw's iaer = 6 optical properties from swaerpr's band ratios in
+  spcvmc_sw (CPU column and GPU batch); RRTMG shortwave, one domain, fixed time step. Suite case AER1 (3 minutes, 1 h,
+  restarted at 30 min), FP64 and FP32. aer_opt = 2 and 3 stay unsupported.
 
 ## 1.7.1 (2026-12-02)
 
