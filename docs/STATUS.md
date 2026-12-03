@@ -208,6 +208,7 @@ CPU, FP64 against WRF real\*8 (tolerance 0: every compared value identical):
 | Q4M | Q4 with the EDKF mass flux of the QNSE PBL (mfshconv 1; restarted at 30 min) | 1 h |
 | U4 | P4 with the single-layer urban canopy model (sf_urban_physics 1, URBPARM.TBL) | 1 h |
 | U4L | U4 with use_wudapt_lcz 1 (URBPARM_LCZ.TBL) | 1 h |
+| BP4 | P4 with the multi-layer urban canopy model BEP (sf_urban_physics 2, URBPARM.TBL) | 1 h |
 | M4 | P4 with the multi-scale Kain-Fritsch (cu_physics 11) instead of KF; restarted at 30 min | 1 h |
 | M4C5 | M4 with cudt = 5 | 1 h |
 | M9 | P9 (MYJ, no microphysics) with the multi-scale Kain-Fritsch | 1 h |
