@@ -8,6 +8,7 @@
 #include "phys/cu_kf/kf_tables.hpp"
 #include <cmath>
 #include <cassert>
+#include <type_traits>
 
 namespace cppwrf::phys::cu_kf {
 
@@ -19,7 +20,12 @@ inline constexpr int kMaxLevels = 128;
 // build keeps the local arrays: kf.cpp contracts multiply-adds there, and the contraction follows the code around it
 // (in the buffer its P2 / P4 values differed); the HIP FP32 builds keep them too (CPPWRF_SPLIT_PATHS,
 // core/precision.hpp). CPU builds: local arrays either way (column_work.hpp).
-#if defined(CPPWRF_SPLIT_PATHS)
+#if defined(CPPWRF_SPLIT_PATHS) && defined(CPPWRF_DEVICE_CODE)
+// compute<..., Lin>: the column's arrays contiguous (ColumnSlotsLin) instead of warp-interleaved (ColumnSlots)
+#define CPPWRF_KF_ARRAY(T, name, n) const auto name = cppwrf_cw_.template take<T>(n);
+#define CPPWRF_KF_SLOTS(work, i, j) \
+    [[maybe_unused]] std::conditional_t<Lin, ::cppwrf::ColumnSlotsLin, ::cppwrf::ColumnSlots> cppwrf_cw_((work), (i), (j));
+#elif defined(CPPWRF_SPLIT_PATHS)
 #define CPPWRF_KF_ARRAY CPPWRF_COLUMN_ARRAY
 #define CPPWRF_KF_SLOTS(work, i, j) CPPWRF_COLUMN_SLOTS(work, i, j)
 #else
@@ -374,7 +380,7 @@ struct KFKernel {
 
     CPPWRF_HD void operator()(int i, int j) const { compute<kMaxLevels>(i, j); }
 
-    template <int MaxLevels = kMaxLevels, KFMode Mode = KFMode::Full>
+    template <int MaxLevels = kMaxLevels, KFMode Mode = KFMode::Full, bool Lin = false>
     CPPWRF_HD void compute(int i, int j) const {
         using std::sqrt;
         using std::exp;
@@ -1682,11 +1688,11 @@ struct KFKernel {
     }
 };
 
-template <typename T, int MaxLevels>
+template <typename T, int MaxLevels, bool Lin = false>
 struct KFRunner {
     KFKernel<T> k;
     static constexpr std::size_t kWorkBytes = kColumnBytes<T, MaxLevels>;
-    CPPWRF_HD void operator()(int i, int j) const { k.template compute<MaxLevels>(i, j); }
+    CPPWRF_HD void operator()(int i, int j) const { k.template compute<MaxLevels, KFMode::Full, Lin>(i, j); }
 #if defined(CPPWRF_SPLIT_PATHS)
     void set_work(const ColumnWork& w) { k.work = w; }
 #endif
@@ -1729,23 +1735,23 @@ struct KFPre {
     }
 };
 
-template <typename T, int MaxLevels>
+template <typename T, int MaxLevels, bool Lin>
 struct KFScreenRunner {
     KFKernel<T> k;
     static constexpr std::size_t kWorkBytes = kColumnBytes<T, MaxLevels>;
-    CPPWRF_HD void operator()(int i, int j) const { k.template compute<MaxLevels, KFMode::Screen>(i, j); }
+    CPPWRF_HD void operator()(int i, int j) const { k.template compute<MaxLevels, KFMode::Screen, Lin>(i, j); }
     void set_work(const ColumnWork& w) { k.work = w; }
 };
 
 // thread t of a launch over (t, 0), t in [t0, t1): the active list's entry t (none past its length); its work slots
 // are those of the launch's thread t - t0
-template <typename T, int MaxLevels>
+template <typename T, int MaxLevels, bool Lin>
 struct KFHeavyRunner {
     KFKernel<T> k;
     CPPWRF_HD void operator()(int t, int) const {
         if (t >= *k.stage_count) return;
         const int v = k.stage_list[t];
-        k.template compute<MaxLevels, KFMode::Heavy>(k.stage_i0 + (v & 0xffff), k.stage_j0 + (v >> 16));
+        k.template compute<MaxLevels, KFMode::Heavy, Lin>(k.stage_i0 + (v & 0xffff), k.stage_j0 + (v >> 16));
     }
 };
 #endif

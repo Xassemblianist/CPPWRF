@@ -16,6 +16,14 @@ bool staged_on() {
     }();
     return on;
 }
+// CPPWRF_KF_LIN=1: the column arrays contiguous per column (ColumnSlotsLin) instead of warp-interleaved
+bool lin_on() {
+    static const bool on = [] {
+        const char* e = std::getenv("CPPWRF_KF_LIN");
+        return e && std::atoi(e) != 0;
+    }();
+    return on;
+}
 // the calling thread's active list: [0] its length, then up to n entries (kf_reserve, outside the time loop)
 struct StageList {
     int* p = nullptr;
@@ -23,7 +31,7 @@ struct StageList {
 };
 thread_local StageList stage_list;
 
-template <typename T, int MaxLevels>
+template <typename T, int MaxLevels, bool Lin>
 void run_staged(KFKernel<T> kernel, const Range2D& r) {
     const tile::Whole whole;  // r is the worker's own columns already
     kernel.stage_count = stage_list.p;
@@ -31,7 +39,7 @@ void run_staged(KFKernel<T> kernel, const Range2D& r) {
     kernel.stage_i0 = r.i0;
     kernel.stage_j0 = r.j0;
     parallel_for(Range3D{r.i0, r.i1, r.j0, r.j1, 0, kernel.nz}, KFPre<T>{kernel});
-    column_for_work(r, KFScreenRunner<T, MaxLevels>{kernel});
+    column_for_work(r, KFScreenRunner<T, MaxLevels, Lin>{kernel});
     // the active columns in whole warps, in launches whose threads' work slots fit the buffer
     const int n = (r.i1 - r.i0) * (r.j1 - r.j0);
     const std::size_t bpc = detail::column_work_bpc(kColumnBytes<T, MaxLevels>);
@@ -43,7 +51,7 @@ void run_staged(KFKernel<T> kernel, const Range2D& r) {
         buf = detail::column_work_buffer(std::size_t(cb.x) * std::size_t(cb.y) * bpc, &have);
         cap = std::size_t(cb.x);
     }
-    KFHeavyRunner<T, MaxLevels> h{kernel};
+    KFHeavyRunner<T, MaxLevels, Lin> h{kernel};
     h.k.work = ColumnWork{buf, bpc};
     for (int t0 = 0; t0 < n; t0 += int(cap)) {
         const int t1 = n - t0 > int(cap) ? t0 + int(cap) : n;
@@ -71,9 +79,20 @@ void run_kf(KFKernel<T> kernel, const Range2D& range) {
     Range2D r{};
     if (staged_range(range, r)) {
         if (kernel.nz <= 48) {
-            run_staged<T, 48>(kernel, r);
+            if (lin_on()) run_staged<T, 48, true>(kernel, r);
+            else run_staged<T, 48, false>(kernel, r);
         } else {
-            run_staged<T, kMaxLevels>(kernel, r);
+            if (lin_on()) run_staged<T, kMaxLevels, true>(kernel, r);
+            else run_staged<T, kMaxLevels, false>(kernel, r);
+        }
+        fatal_check();
+        return;
+    }
+    if (lin_on()) {
+        if (kernel.nz <= 48) {
+            column_for_work(range, KFRunner<T, 48, true>{kernel});
+        } else {
+            column_for_work(range, KFRunner<T, kMaxLevels, true>{kernel});
         }
         fatal_check();
         return;

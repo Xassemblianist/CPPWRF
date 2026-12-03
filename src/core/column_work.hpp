@@ -102,6 +102,34 @@ class ColumnSlots {
   std::size_t off_ = 0;  // bytes per thread taken so far
 };
 
+// A thread's arrays one after another in its own bpc bytes at base + t bpc (thread t of the launch, numbered as in
+// ColumnSlots), level k of an array at p[k]: a column's values are contiguous (a kernel whose columns are mostly idle
+// lanes keeps a busy column's arrays in fewer cache lines than in the warp-interleaved layout). Same buffer size.
+template <class T>
+struct ColArrayLin {
+  T* p;
+  CPPWRF_FORCEINLINE T& operator[](int k) const { return p[k]; }
+};
+class ColumnSlotsLin {
+ public:
+  CPPWRF_HD ColumnSlotsLin(const ColumnWork& w, int, int) : base_(w.base) {
+#if defined(CPPWRF_DEVICE_CODE)
+    const unsigned t = ((blockIdx.y * gridDim.x + blockIdx.x) * blockDim.y + threadIdx.y) * blockDim.x + threadIdx.x;
+    base_ = w.base + std::size_t(t) * w.bpc;
+#endif
+  }
+  template <class T>
+  CPPWRF_FORCEINLINE ColArrayLin<T> take(int n) {
+    T* p = reinterpret_cast<T*>(base_ + off_);
+    off_ += std::size_t(n) * sizeof(T);
+    return ColArrayLin<T>{p};
+  }
+
+ private:
+  char* base_;
+  std::size_t off_ = 0;
+};
+
 #if defined(CPPWRF_DEVICE_CODE)
 #define CPPWRF_COLUMN_ARRAY(T, name, n) const ::cppwrf::ColArray<T> name = cppwrf_cw_.take<T>(n);
 #define CPPWRF_COLUMN_ARRAY2(T, name, n1, n2) const ::cppwrf::ColArray2<T, n2> name = cppwrf_cw_.take2<T, n2>(n1);
