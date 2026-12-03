@@ -554,6 +554,7 @@ SideSection::~SideSection() {
   if (cudaEventRecord(t_join, t_side) == cudaSuccess) t_side_pending = true;
   else (void)cudaGetLastError();
 }
+bool step_scope_open() { return graphs().in_step; }
 void side_join() {
   if (!t_side_pending) return;
   t_side_pending = false;

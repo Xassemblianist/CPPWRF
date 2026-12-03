@@ -2355,97 +2355,6 @@ struct Wsm6StageSed {
     }
 };
 
-#if defined(CPPWRF_USE_CUDA) && defined(CPPWRF_SPLIT_PATHS)
-// Wsm6StageSed<Real, MaxLevels, true> as two kernels that may run at once (wsm6_stages_impl, a SideSection): rain
-// (nislfv_rain_plm: denqrs1, fall(0), and on the first loop the zeroed rainncv ... sr) and snow + graupel
-// (nislfv_rain_plm6: denqrs2 / 3, fall(1 / 2)). The routines read and write disjoint values; a routine whose own sum
-// allold is <= 0 returns at once with a zero flux, which the kernel stores without calling it (allold summed as the
-// routine sums it). Each value is computed by the same operations as in Wsm6StageSed.
-template <typename Real, int MaxLevels>
-struct Wsm6SedRain {
-    Wsm6Params<Real> params;
-    Wsm6Work<Real> w;
-    Real dtcld;
-    int nz;
-    bool first;
-    View3<const Real> den, delz;
-    View2<Real> rainncv, snowncv, graupelncv, sr;
-    CPPWRF_HD void operator()(int i, int j) const {
-        if (first) {
-            rainncv(i, j) = wlit<Real>(0.0);
-            snowncv(i, j) = wlit<Real>(0.0);
-            graupelncv(i, j) = wlit<Real>(0.0);
-            sr(i, j) = wlit<Real>(0.0);
-        }
-        Real allr = wlit<Real>(0.0);
-        for (int k = 0; k < nz; ++k) allr += w(w.kDenqrs1, i, j, k);
-        if (allr <= wlit<Real>(0.0)) {
-            const Real dz0 = delz(i, j, 0), zero = wlit<Real>(0.0);
-            w.fall(0, i, j) = zero / dz0 / dtcld;
-            return;
-        }
-        Real den_c[MaxLevels], denfac[MaxLevels], dz[MaxLevels], workr[MaxLevels], denqrs1[MaxLevels];
-        for (int k = 0; k < nz; ++k) {
-            den_c[k] = den(i, j, k);
-            denfac[k] = std::sqrt((static_cast<Real>(1.0) / den_c[k]) * params.den0);
-            dz[k] = delz(i, j, k);
-            workr[k] = w(w.kWorkr, i, j, k);
-            denqrs1[k] = w(w.kDenqrs1, i, j, k);
-        }
-        Real plm_zi[MaxLevels + 1], plm_za[MaxLevels + 1], plm_dza[MaxLevels + 1], plm_qa[MaxLevels + 1];
-        Real plm_wi[MaxLevels + 1], plm_wd[MaxLevels + 1], plm_wa[MaxLevels], plm_was[MaxLevels];
-        Real delqrs1 = wlit<Real>(0.0);
-        // nislfv_rain_plm never reads t (den_c in its place)
-        params.template nislfv_rain_plm<true>(nz, den_c, denfac, den_c, dz, workr, denqrs1, delqrs1, dtcld, 1, 1,
-                                              plm_zi, plm_za, plm_dza, plm_qa, plm_wi, plm_wd, plm_wa, plm_was);
-        for (int k = 0; k < nz; ++k) w(w.kDenqrs1, i, j, k) = denqrs1[k];
-        w.fall(0, i, j) = delqrs1 / dz[0] / dtcld;
-    }
-};
-template <typename Real, int MaxLevels>
-struct Wsm6SedSG {
-    Wsm6Params<Real> params;
-    Wsm6Work<Real> w;
-    Real dtcld;
-    int nz;
-    View3<const Real> den, delz;
-    CPPWRF_HD void operator()(int i, int j) const {
-        Real allsg = wlit<Real>(0.0);
-        for (int k = 0; k < nz; ++k) allsg += w(w.kDenqrs2, i, j, k) + w(w.kDenqrs3, i, j, k);
-        if (allsg <= wlit<Real>(0.0)) {
-            const Real dz0 = delz(i, j, 0), zero = wlit<Real>(0.0);
-            w.fall(1, i, j) = zero / dz0 / dtcld;
-            w.fall(2, i, j) = zero / dz0 / dtcld;
-            return;
-        }
-        Real den_c[MaxLevels], denfac[MaxLevels], t[MaxLevels], dz[MaxLevels];
-        Real worka[MaxLevels], denqrs2[MaxLevels], denqrs3[MaxLevels];
-        for (int k = 0; k < nz; ++k) {
-            den_c[k] = den(i, j, k);
-            denfac[k] = std::sqrt((static_cast<Real>(1.0) / den_c[k]) * params.den0);
-            t[k] = w(w.kT, i, j, k);
-            dz[k] = delz(i, j, k);
-            worka[k] = w(w.kWorka, i, j, k);
-            denqrs2[k] = w(w.kDenqrs2, i, j, k);
-            denqrs3[k] = w(w.kDenqrs3, i, j, k);
-        }
-        Real plm_zi[MaxLevels + 1], plm_za[MaxLevels + 1], plm_dza[MaxLevels + 1], plm_qa[MaxLevels + 1];
-        Real plm_qa2[MaxLevels + 1], plm_wi[MaxLevels + 1], plm_wd[MaxLevels + 1], plm_wa[MaxLevels];
-        Real plm_was[MaxLevels];
-        Real delqrs2 = wlit<Real>(0.0), delqrs3 = wlit<Real>(0.0);
-        params.template nislfv_rain_plm6<true>(nz, den_c, denfac, t, dz, worka, denqrs2, denqrs3, delqrs2, delqrs3,
-                                               dtcld, 1, 1, plm_zi, plm_za, plm_dza, plm_qa, plm_qa2, plm_wi, plm_wd,
-                                               plm_wa, plm_was);
-        for (int k = 0; k < nz; ++k) {
-            w(w.kDenqrs2, i, j, k) = denqrs2[k];
-            w(w.kDenqrs3, i, j, k) = denqrs3[k];
-        }
-        w.fall(1, i, j) = delqrs2 / dz[0] / dtcld;
-        w.fall(2, i, j) = delqrs3 / dz[0] / dtcld;
-    }
-};
-#endif
-
 // kWorkr / kDenqrs1 then hold work1c / denqci, kWorka / kDenqrs2 rslope / rslope3 of rain before the melting
 template <typename Real>
 struct Wsm6StageB {
@@ -2605,17 +2514,6 @@ inline bool wsm6_lean_on() {
 }
 #endif
 
-#if defined(CPPWRF_USE_CUDA) && defined(CPPWRF_SPLIT_PATHS)
-// the lean sedimentation as rain beside snow + graupel (Wsm6SedRain, Wsm6SedSG); CPPWRF_WSM6_SPLIT=0: Wsm6StageSed
-inline bool wsm6_split_on() {
-    static const bool on = [] {
-        const char* e = std::getenv("CPPWRF_WSM6_SPLIT");
-        return !(e && std::strcmp(e, "0") == 0);
-    }();
-    return on;
-}
-#endif
-
 // Wsm6Kernel over the columns r in stages; work: Wsm6Work<Real>::size(r, nz) values. Lean: the column stages' lean
 // forms
 template <typename Real, int MaxLevels, bool Lean>
@@ -2637,18 +2535,6 @@ void wsm6_stages_impl(const Wsm6Params<Real>& params, Real dt, int nz, const Ran
     parallel_for(r3, Wsm6StageInit<Real>{params, w, cth, pii, cq, qc, qr, qi, qs, qg});
     for (int loop = 0; loop < loops; ++loop) {
         parallel_for(r3, Wsm6StageA<Real>{params, w, cq, cqr, cqs, cqg, den, p});
-#if defined(CPPWRF_USE_CUDA) && defined(CPPWRF_SPLIT_PATHS)
-        if (Lean && wsm6_split_on()) {  // rain beside snow + graupel (Wsm6SedRain, Wsm6SedSG)
-            column_for_reserve<Wsm6SedRain<Real, MaxLevels>>();
-            {
-                const SideSection side;
-                column_for(r, Wsm6SedRain<Real, MaxLevels>{params, w, dtcld, nz, loop == 0, den, delz, rainncv, snowncv,
-                                                           graupelncv, sr});
-            }
-            column_for(r, Wsm6SedSG<Real, MaxLevels>{params, w, dtcld, nz, den, delz});
-            side_join();
-        } else
-#endif
         column_for(r, Wsm6StageSed<Real, MaxLevels, Lean>{params, w, dtcld, nz, loop == 0, den, delz, rainncv,
                                                            snowncv, graupelncv, sr});
         parallel_for(r3, Wsm6StageB<Real>{params, w, dtcld, cqi, den, p, qr, qs, qg});

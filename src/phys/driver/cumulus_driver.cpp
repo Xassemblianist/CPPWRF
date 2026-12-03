@@ -547,7 +547,8 @@ std::size_t cumulus_work_bytes(int cu_physics, int nz) {
 // tables; writes w0avg, raincv, pratec, nca, cutop, cubot, shall, the r*cuten tendencies, cldfra_dp / sh, qc_cu,
 // qi_cu and the work buffer. Of those the surface layer (sfclayrev), slab / Noah LSM and YSU read only raincv, in
 // KSfcAlways, which runs before the fork. The schemes' arithmetic is unchanged; only their launches overlap.
-// CPPWRF_CU_OVERLAP=0: one stream as before. Off with the kernel timer, VM dumps and decomposed runs.
+// CPPWRF_CU_OVERLAP=0: one stream as before. Only inside a time step (KF's fatal check is then read at its end, no
+// wait in the section); off with the kernel timer, VM dumps and decomposed runs.
 bool PhysicsSuite::cu_side_ok() const {
   static const bool env_on = [] {
     const char* e = std::getenv("CPPWRF_CU_OVERLAP");
@@ -555,7 +556,7 @@ bool PhysicsSuite::cu_side_ok() const {
   }();
   return env_on && o_.cu_physics == 1 && o_.bl_pbl_physics == 1 && o_.gwd_opt == 0 && o_.sf_sfclay_physics == 1 &&
          (o_.sf_surface_physics == 1 || o_.sf_surface_physics == 2) && o_.sf_urban_physics == 0 &&
-         o_.sf_lake_physics == 0 && !tile::hooks.multi && !tile::hooks.first_code &&
+         o_.sf_lake_physics == 0 && step_scope_open() && !tile::hooks.multi && !tile::hooks.first_code &&
          !ktime::on() && !vmdump::on();
 }
 #endif

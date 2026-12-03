@@ -8,7 +8,6 @@
 #include "phys/cu_kf/kf_tables.hpp"
 #include <cmath>
 #include <cassert>
-#include <type_traits>
 
 namespace cppwrf::phys::cu_kf {
 
@@ -20,12 +19,7 @@ inline constexpr int kMaxLevels = 128;
 // build keeps the local arrays: kf.cpp contracts multiply-adds there, and the contraction follows the code around it
 // (in the buffer its P2 / P4 values differed); the HIP FP32 builds keep them too (CPPWRF_SPLIT_PATHS,
 // core/precision.hpp). CPU builds: local arrays either way (column_work.hpp).
-#if defined(CPPWRF_SPLIT_PATHS) && defined(CPPWRF_DEVICE_CODE)
-// compute<..., Lin>: the column's arrays contiguous (ColumnSlotsLin) instead of warp-interleaved (ColumnSlots)
-#define CPPWRF_KF_ARRAY(T, name, n) const auto name = cppwrf_cw_.template take<T>(n);
-#define CPPWRF_KF_SLOTS(work, i, j) \
-    [[maybe_unused]] std::conditional_t<Lin, ::cppwrf::ColumnSlotsLin, ::cppwrf::ColumnSlots> cppwrf_cw_((work), (i), (j));
-#elif defined(CPPWRF_SPLIT_PATHS)
+#if defined(CPPWRF_SPLIT_PATHS)
 #define CPPWRF_KF_ARRAY CPPWRF_COLUMN_ARRAY
 #define CPPWRF_KF_SLOTS(work, i, j) CPPWRF_COLUMN_SLOTS(work, i, j)
 #else
@@ -280,14 +274,6 @@ CPPWRF_HD inline void prof5(T eq, T& ee, T& ud) {
     ud = ud / fe;
 }
 
-// KFKernel::compute's forms. Full: kf_eta_cps for one column (every build). The staged GPU path (kf.cpp, CUDA FP64
-// and FP32 identity) splits it into KFPre (the W0AVG update and the zeroed outputs, one thread per point), Screen
-// (compute up to the first source layer whose parcel passes the trigger: such a column is put on the active list
-// and returns; every other column ends there as in Full) and Heavy (the active columns again from the start, without
-// the W0AVG update and the zeroing, packed into whole warps). Each column runs the same operations in the same order
-// as in Full.
-enum class KFMode { Full, Screen, Heavy };
-
 template <typename T>
 struct KFKernel {
     // WRF shall (WRFCuP): the shallow-convection flag of the last call per column (may be unset)
@@ -370,17 +356,10 @@ struct KFKernel {
     // the GPU's column arrays (column_for_work through KFRunner)
     ColumnWork work{};
 #endif
-#if defined(CPPWRF_SPLIT_PATHS) && defined(CPPWRF_USE_GPU)
-    // the staged path's active list (KFMode::Screen appends (i - i0) | (j - j0) << 16) and its length
-    int* stage_list = nullptr;
-    int* stage_count = nullptr;
-    int stage_i0 = 0;
-    int stage_j0 = 0;
-#endif
 
     CPPWRF_HD void operator()(int i, int j) const { compute<kMaxLevels>(i, j); }
 
-    template <int MaxLevels = kMaxLevels, KFMode Mode = KFMode::Full, bool Lin = false>
+    template <int MaxLevels = kMaxLevels>
     CPPWRF_HD void compute(int i, int j) const {
         using std::sqrt;
         using std::exp;
@@ -392,26 +371,24 @@ struct KFKernel {
         const int kl = nz;
         const T dxsq = dx * dx;
 
-        // 1. Running mean vertical velocity W0AVG (staged: KFPre)
-        if constexpr (Mode == KFMode::Full) {
-            const T ntst = static_cast<T>(stepcu);
-            const T tst = ntst * static_cast<T>(2.0);
-            T w0avgfctr, w0fctr, w0den;
-            if (adapt_step_flag) {  // module_cu_kfeta.F:222-225
-                const T m = cudt * static_cast<T>(60) > dt ? cudt * static_cast<T>(60) : dt;
-                w0avgfctr = static_cast<T>(2) * m - dt;
-                w0fctr = dt;
-                w0den = static_cast<T>(2) * m;
-            } else {
-                w0avgfctr = tst - static_cast<T>(1.0);
-                w0fctr = static_cast<T>(1.0);
-                w0den = tst;
-            }
+        // 1. Running mean vertical velocity W0AVG
+        const T ntst = static_cast<T>(stepcu);
+        const T tst = ntst * static_cast<T>(2.0);
+        T w0avgfctr, w0fctr, w0den;
+        if (adapt_step_flag) {  // module_cu_kfeta.F:222-225
+            const T m = cudt * static_cast<T>(60) > dt ? cudt * static_cast<T>(60) : dt;
+            w0avgfctr = static_cast<T>(2) * m - dt;
+            w0fctr = dt;
+            w0den = static_cast<T>(2) * m;
+        } else {
+            w0avgfctr = tst - static_cast<T>(1.0);
+            w0fctr = static_cast<T>(1.0);
+            w0den = tst;
+        }
 
-            for (int k = 0; k < kx; ++k) {
-                T w0 = static_cast<T>(0.5) * (w(i, j, k) + w(i, j, k + 1));
-                w0avg(i, j, k) = (w0avg(i, j, k) * w0avgfctr + w0 * w0fctr) / w0den;
-            }
+        for (int k = 0; k < kx; ++k) {
+            T w0 = static_cast<T>(0.5) * (w(i, j, k) + w(i, j, k + 1));
+            w0avg(i, j, k) = (w0avg(i, j, k) * w0avgfctr + w0 * w0fctr) / w0den;
         }
 
         // 2. Check NCA relaxation condition
@@ -420,20 +397,18 @@ struct KFKernel {
             return;
         }
 
-        // Initialize tendencies and outputs (staged: KFPre)
-        if constexpr (Mode == KFMode::Full) {
-            for (int k = 0; k < kx; ++k) {
-                rthcuten(i, j, k) = static_cast<T>(0.0);
-                rqvcuten(i, j, k) = static_cast<T>(0.0);
-                rqccuten(i, j, k) = static_cast<T>(0.0);
-                rqrcuten(i, j, k) = static_cast<T>(0.0);
-                if (flag_qi) rqicuten(i, j, k) = static_cast<T>(0.0);
-                if (flag_qs) rqscuten(i, j, k) = static_cast<T>(0.0);
-                cldfra_dp_kf(i, j, k) = static_cast<T>(0.0);
-                cldfra_sh_kf(i, j, k) = static_cast<T>(0.0);
-                qc_kf(i, j, k) = static_cast<T>(0.0);
-                qi_kf(i, j, k) = static_cast<T>(0.0);
-            }
+        // Initialize tendencies and outputs
+        for (int k = 0; k < kx; ++k) {
+            rthcuten(i, j, k) = static_cast<T>(0.0);
+            rqvcuten(i, j, k) = static_cast<T>(0.0);
+            rqccuten(i, j, k) = static_cast<T>(0.0);
+            rqrcuten(i, j, k) = static_cast<T>(0.0);
+            if (flag_qi) rqicuten(i, j, k) = static_cast<T>(0.0);
+            if (flag_qs) rqscuten(i, j, k) = static_cast<T>(0.0);
+            cldfra_dp_kf(i, j, k) = static_cast<T>(0.0);
+            cldfra_sh_kf(i, j, k) = static_cast<T>(0.0);
+            qc_kf(i, j, k) = static_cast<T>(0.0);
+            qi_kf(i, j, k) = static_cast<T>(0.0);
         }
         raincv(i, j) = static_cast<T>(0.0);
         pratec(i, j) = static_cast<T>(0.0);
@@ -660,12 +635,6 @@ struct KFKernel {
             }
 
             // Parcel buoyant
-            if constexpr (Mode == KFMode::Screen) {  // the column goes on the active list (Heavy computes it)
-#if defined(CPPWRF_DEVICE_CODE) && defined(CPPWRF_SPLIT_PATHS)
-                stage_list[atomicAdd(stage_count, 1)] = (i - stage_i0) | ((j - stage_j0) << 16);
-#endif
-                return;
-            }
             envirtht(*tables, pmix, tmix, qmix, theteu[k_lcl], aliq, bliq, cliq, dliq);
             T dttot = dtlcl + dtrh;
             if (dttot > static_cast<T>(1.0e-4)) {
@@ -1688,73 +1657,15 @@ struct KFKernel {
     }
 };
 
-template <typename T, int MaxLevels, bool Lin = false>
+template <typename T, int MaxLevels>
 struct KFRunner {
     KFKernel<T> k;
     static constexpr std::size_t kWorkBytes = kColumnBytes<T, MaxLevels>;
-    CPPWRF_HD void operator()(int i, int j) const { k.template compute<MaxLevels, KFMode::Full, Lin>(i, j); }
+    CPPWRF_HD void operator()(int i, int j) const { k.template compute<MaxLevels>(i, j); }
 #if defined(CPPWRF_SPLIT_PATHS)
     void set_work(const ColumnWork& w) { k.work = w; }
 #endif
 };
-
-#if defined(CPPWRF_SPLIT_PATHS) && defined(CPPWRF_USE_GPU)
-// The staged path (KFMode). KFPre: compute()'s W0AVG update and, where NCA < DT / 2, its zeroed outputs, one thread
-// per point (the same expressions); the thread of the range's first column at k = 0 also empties the active list.
-template <typename T>
-struct KFPre {
-    KFKernel<T> k;
-    CPPWRF_HD void operator()(int i, int j, int kk) const {
-        if (kk == 0 && i == k.stage_i0 && j == k.stage_j0) *k.stage_count = 0;
-        const T ntst = static_cast<T>(k.stepcu);
-        const T tst = ntst * static_cast<T>(2.0);
-        T w0avgfctr, w0fctr, w0den;
-        if (k.adapt_step_flag) {  // module_cu_kfeta.F:222-225
-            const T m = k.cudt * static_cast<T>(60) > k.dt ? k.cudt * static_cast<T>(60) : k.dt;
-            w0avgfctr = static_cast<T>(2) * m - k.dt;
-            w0fctr = k.dt;
-            w0den = static_cast<T>(2) * m;
-        } else {
-            w0avgfctr = tst - static_cast<T>(1.0);
-            w0fctr = static_cast<T>(1.0);
-            w0den = tst;
-        }
-        T w0 = static_cast<T>(0.5) * (k.w(i, j, kk) + k.w(i, j, kk + 1));
-        k.w0avg(i, j, kk) = (k.w0avg(i, j, kk) * w0avgfctr + w0 * w0fctr) / w0den;
-        if (k.nca(i, j) >= static_cast<T>(0.5) * k.dt) return;
-        k.rthcuten(i, j, kk) = static_cast<T>(0.0);
-        k.rqvcuten(i, j, kk) = static_cast<T>(0.0);
-        k.rqccuten(i, j, kk) = static_cast<T>(0.0);
-        k.rqrcuten(i, j, kk) = static_cast<T>(0.0);
-        if (k.flag_qi) k.rqicuten(i, j, kk) = static_cast<T>(0.0);
-        if (k.flag_qs) k.rqscuten(i, j, kk) = static_cast<T>(0.0);
-        k.cldfra_dp_kf(i, j, kk) = static_cast<T>(0.0);
-        k.cldfra_sh_kf(i, j, kk) = static_cast<T>(0.0);
-        k.qc_kf(i, j, kk) = static_cast<T>(0.0);
-        k.qi_kf(i, j, kk) = static_cast<T>(0.0);
-    }
-};
-
-template <typename T, int MaxLevels, bool Lin>
-struct KFScreenRunner {
-    KFKernel<T> k;
-    static constexpr std::size_t kWorkBytes = kColumnBytes<T, MaxLevels>;
-    CPPWRF_HD void operator()(int i, int j) const { k.template compute<MaxLevels, KFMode::Screen, Lin>(i, j); }
-    void set_work(const ColumnWork& w) { k.work = w; }
-};
-
-// thread t of a launch over (t, 0), t in [t0, t1): the active list's entry t (none past its length); its work slots
-// are those of the launch's thread t - t0
-template <typename T, int MaxLevels, bool Lin>
-struct KFHeavyRunner {
-    KFKernel<T> k;
-    CPPWRF_HD void operator()(int t, int) const {
-        if (t >= *k.stage_count) return;
-        const int v = k.stage_list[t];
-        k.template compute<MaxLevels, KFMode::Heavy, Lin>(k.stage_i0 + (v & 0xffff), k.stage_j0 + (v >> 16));
-    }
-};
-#endif
 
 // The GPU work buffer of run_kf over range (outside the time loop; CPU build: no-op)
 template <typename T>
