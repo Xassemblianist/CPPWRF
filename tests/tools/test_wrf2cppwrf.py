@@ -766,7 +766,7 @@ class TestValidationAndWarnings(unittest.TestCase):
 
     def test_boulac(self):
         # bl_pbl_physics = 8 (module_bl_boulac.F) over sf_sfclay_physics = 1 or 2 (module_physics_init: 'use sfclay or
-        # myjsfc scheme for this pbl option'); verified: no tier warning; Shin-Hong (11) is not ported
+        # myjsfc scheme for this pbl option'); verified: no tier warning; GBM (12) is not ported
         def phys(sfc, pbl, mp=0, extra=""):
             t = WrfTranslator(parse_namelist(real_case(f"""
             &time_control /
@@ -786,8 +786,8 @@ class TestValidationAndWarnings(unittest.TestCase):
         for sfc in (5, 7):
             err, _, _ = phys(sfc, 8)
             self.assertIn("needs sf_sfclay_physics = 1 or 2", " ".join(err))
-        err, _, _ = phys(1, 11)
-        self.assertIn("Shin-Hong", " ".join(err))
+        err, _, _ = phys(1, 12)  # GBM: no port
+        self.assertIn("bl_pbl_physics = 12 is not supported", " ".join(err))
 
     def test_qnse(self):
         # bl_pbl_physics = 4 (module_bl_qnsepbl.F) with sf_sfclay_physics = 4 (module_physics_init: 'use qnsesfc scheme
@@ -1537,6 +1537,34 @@ class TestValidationAndWarnings(unittest.TestCase):
                                                    "&dynamics gwd_opt = 1, gwd_diags = 1 /\n")))
         t.translate()
         self.assertTrue(any("gwd_diags = 1: no effect" in n for n in t.notices), t.notices)
+
+    def test_shinhong_pbl(self):
+        """bl_pbl_physics = 11 (Shin-Hong): with sf_sfclay_physics = 1 on one domain, its options passed on (the
+        defaults left out); refused with another surface layer, on nests, and with shinhong_scu_mixing and
+        shinhong_nonlocal_flux both .true."""
+        sh = "&physics sf_sfclay_physics = 1, sf_surface_physics = 2, bl_pbl_physics = 11"
+        for opts, want in (("", {}), (", shinhong_nonlocal_flux = .false., shinhong_scu_mixing = .true., "
+                                      "shinhong_ke_dissipation = .true., shinhong_tke_diag = 1",
+                                      {"shinhong_nonlocal_flux": False, "shinhong_scu_mixing": True,
+                                       "shinhong_ke_dissipation": True})):
+            t = WrfTranslator(parse_namelist(real_case(f"&time_control /\n&domains time_step = 60 /\n{sh}{opts} /\n")))
+            sec = t.translate()
+            self.assertEqual(t.errors, [], opts)
+            self.assertEqual(sec["phys"]["bl_pbl_physics"], 11)
+            self.assertEqual({k: v for k, v in sec["phys"].items() if k.startswith("shinhong_")}, want, opts)
+        for frag, err in (
+                ("&physics sf_sfclay_physics = 5, sf_surface_physics = 2, bl_pbl_physics = 11 /",
+                 "bl_pbl_physics = 11 (Shin-Hong) needs sf_sfclay_physics = 1"),
+                (sh + ", shinhong_scu_mixing = .true. /", "shinhong_scu_mixing = .true. and shinhong_nonlocal_flux")):
+            t = WrfTranslator(parse_namelist(real_case(f"&time_control /\n&domains time_step = 60 /\n{frag}\n")))
+            t.translate()
+            self.assertIn(err, " ".join(t.errors), frag)
+        doms = ("&domains time_step = 60, max_dom = 2, e_we = 100, 61, e_sn = 100, 61, e_vert = 45, 45,"
+                " parent_id = 0, 1, i_parent_start = 1, 30, j_parent_start = 1, 30,"
+                " parent_grid_ratio = 1, 3, parent_time_step_ratio = 1, 3 /\n")
+        t = WrfTranslator(parse_namelist(f"&time_control /\n{doms}{sh} /\n"))
+        t.translate()
+        self.assertTrue(any("bl_pbl_physics = 11 (Shin-Hong) on a nested run" in e for e in t.errors), t.errors)
 
     def test_nest_gwd_opt_equal_or_zero(self):
         """check_a_mundo: a nest's gwd_opt is domain 1's or 0."""

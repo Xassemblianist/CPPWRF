@@ -11,6 +11,7 @@
 #include "phys/bl_qnse/mfshconv.hpp"
 #include "phys/bl_qnse/qnsepbl.hpp"
 #include "phys/bl_mynn/mynnedmf.hpp"
+#include "phys/bl_shinhong/shinhong.hpp"
 #include "phys/bl_ysu/ysu.hpp"
 #include "phys/driver/wrf_constants.hpp"
 #include "phys/fogdes/fogdes.hpp"
@@ -157,6 +158,76 @@ struct KGwdoGsl {
     }
   }
 };
+
+// module_pbl_driver.F SHINHONGSCHEME: module_bl_shinhong.F shinhong -> bl_shinhong_run with U3D=u_phytmp,
+// V3D=v_phytmp, T3D=t_phy, QV3D / QC3D / QI3D = qv_curr / qc_curr / qi_curr (zero without qc / qi), P3D=p_phy
+// (grid%p_hyd), P3DI=p8w (grid%p_hyd_w), PI3D=pi_phy, DZ8W=dz8w, PSFC=psfc, PSIM=fm, PSIH=fhh, CORF=f, DX=dx2d,
+// UOCE / VOCE, CTOPO / CTOPO2, RTHRATEN, DT=dtbl. The input TKE of a column (the wrapper's tke_hv, which WRF does
+// not fill from TKE_PBL): see shinhong_rows
+struct KShinHong {
+  int nz;
+  bl_shinhong::ShinHongParams<real> prm;
+  C3 u, v, t, qv, qc, qi, p, p8w, pi3d, dz8w, rthraten;
+  C2 psfc, znt, ust, psim, psih, xland, hfx, qfx, wspd, br, dx, uoce, voce, ctopo, ctopo2;
+  BView2<const real> corf;  // the Coriolis parameter f (base state)
+  V2 u10, v10, pblh, wstar, delta;
+  View2<int> kpbl;
+  V3 rublten, rvblten, rthblten, rqvblten, rqcblten, rqiblten, exch_h, exch_m, tke, el;
+  int j_prev = -1;  // >= 0: the input TKE is tke's row j_prev (the row computed before this one in WRF's j loop);
+                    // < 0: 0 (the first row of the call)
+  ColumnWork work{};  // the GPU's column arrays (column_for_work)
+  static constexpr std::size_t kWorkBytes = bl_shinhong::kWorkBytes<real>;
+  CPPWRF_HD void operator()(int i, int j) const {
+    using T = real;  // the lists' element type
+    using bl_shinhong::KM;
+    CPPWRF_COLUMN_SLOTS(work, i, j)
+    CPPWRF_COLUMN_STRUCT(bl_shinhong::ShinHongColumn<real>, c, CPPWRF_SHINHONG_COLUMN)
+    for (int k = 0; k <= nz; ++k) c.p2di[k + 1] = p8w(i, j, k);
+    for (int k = 0; k < nz; ++k) {
+      c.ux[k + 1] = u(i, j, k);
+      c.vx[k + 1] = v(i, j, k);
+      c.tx[k + 1] = t(i, j, k);
+      c.qvx[k + 1] = qv(i, j, k);
+      c.qcx[k + 1] = qc(i, j, k);
+      c.qix[k + 1] = qi(i, j, k);
+      c.p2d[k + 1] = p(i, j, k);
+      c.pi2d[k + 1] = pi3d(i, j, k);
+      c.dz8w2d[k + 1] = dz8w(i, j, k);
+      c.rthraten[k + 1] = rthraten(i, j, k);
+      c.tke[k + 1] = j_prev >= 0 ? tke(i, j_prev, k) : real(0);
+    }
+    c.psfcpa = psfc(i, j); c.znt = znt(i, j); c.ust = ust(i, j); c.psim = psim(i, j); c.psih = psih(i, j);
+    c.xland = xland(i, j); c.hfx = hfx(i, j); c.qfx = qfx(i, j); c.wspd = wspd(i, j); c.br = br(i, j);
+    c.corf = corf(i, j); c.dxmeter = dx(i, j); c.uox = uoce(i, j); c.vox = voce(i, j); c.ctopo = ctopo(i, j);
+    c.ctopo2 = ctopo2(i, j); c.u10 = u10(i, j); c.v10 = v10(i, j);
+    bl_shinhong::shinhong_run<real>(c, nz, prm, cppwrf_cw_);
+    for (int k = 0; k < nz; ++k) {
+      rublten(i, j, k) = c.utnp[k + 1];
+      rvblten(i, j, k) = c.vtnp[k + 1];
+      rthblten(i, j, k) = c.ttnp[k + 1];
+      rqvblten(i, j, k) = c.qvtnp[k + 1];
+      rqcblten(i, j, k) = c.qctnp[k + 1];
+      rqiblten(i, j, k) = c.qitnp[k + 1];
+      exch_h(i, j, k) = c.exch_hx[k + 1];
+      exch_m(i, j, k) = c.exch_mx[k + 1];
+      tke(i, j, k) = c.tke[k + 1];
+      el(i, j, k) = c.el_pbl[k + 1];
+    }
+    u10(i, j) = c.u10; v10(i, j) = c.v10; pblh(i, j) = c.hpbl; kpbl(i, j) = c.kpbl; wstar(i, j) = c.wstar;
+    delta(i, j) = c.delta;
+  }
+};
+
+// module_bl_shinhong.F's tke_hv (bl_shinhong_run's input tke) is a local array of the wrapper that WRF never fills
+// from TKE_PBL: in its j loop row j reads what row j - 1 left there (its TKE output), the first row of a call the
+// array's memory as malloc hands it over. The rows run one after another, row j from row j - 1's TKE_PBL, the first
+// from 0
+void shinhong_rows(const Range2D& cols, KShinHong k) {
+  for (int j = cols.j0; j < cols.j1; ++j) {
+    k.j_prev = j == cols.j0 ? -1 : j - 1;
+    column_for_work(Range2D{cols.i0, cols.i1, j, j + 1}, k);
+  }
+}
 
 // module_bl_mynnedmf_driver.F90 mynnedmf_driver for one column (j = row): the surface-flux limits,
 // mynnedmf_pre_run, mynnedmf and mynnedmf_post_run (flag_qc = flag_qi = flag_qs = .true.); the model levels
@@ -399,10 +470,11 @@ struct KBlFogdes {
 }  // namespace
 
 // module_pbl_driver.F pbl_driver for YSUSCHEME / MYJPBLSCHEME / QNSEPBLSCHEME / MYNNPBLSCHEME / ACMPBLSCHEME /
-// BOULACSCHEME
+// BOULACSCHEME / SHINHONGSCHEME
 namespace suite_detail {
 std::size_t gwdo_work_bytes() { return KGwdo::kWorkBytes; }
 std::size_t gwdo_gsl_work_bytes() { return KGwdoGsl::kWorkBytes; }
+std::size_t shinhong_work_bytes() { return KShinHong::kWorkBytes; }
 }  // namespace suite_detail
 
 void PhysicsSuite::pbl_driver(dyn::State& s, const dyn::BaseState& b) {
@@ -578,6 +650,30 @@ void PhysicsSuite::pbl_driver(dyn::State& s, const dyn::BaseState& b) {
       column_for(cols, boulac::BoulacRunner<48>{kb});
     else
       column_for(cols, boulac::BoulacRunner<boulac::kMaxLevels>{kb});
+  } else if (o_.bl_pbl_physics == 11) {
+    // SHINHONGSCHEME (module_pbl_driver.F:1317-1385; module_bl_shinhong.F shinhong): the tendencies, EXCH_H / EXCH_M,
+    // PBLH, KPBL, WSTAR, DELTA, U10 / V10 do not depend on the input TKE; TKE_PBL and EL_PBL do (see shinhong_rows)
+    using namespace wrfc;
+    KShinHong k{};
+    k.nz = g_.nz;
+    k.prm.dt = dtbl; k.prm.cp = cp; k.prm.g = g; k.prm.rovcp = rcp; k.prm.rd = r_d; k.prm.ep1 = ep_1;
+    k.prm.ep2 = ep_2; k.prm.karman = karman; k.prm.xlv = xlv; k.prm.rv = r_v;
+    k.prm.f_qc = flag_qc; k.prm.f_qi = flag_qi; k.prm.nonlocal_flux = o_.shinhong_nonlocal_flux;
+    k.prm.scu_mixing = o_.shinhong_scu_mixing; k.prm.dissipative_heating = o_.shinhong_ke_dissipation;
+    k.u = u_phytmp.cview(); k.v = v_phytmp.cview(); k.t = prep.t_phy.cview(); k.qv = s.q_2[s.P_QV].cview();
+    k.qc = flag_qc ? s.q_2[s.P_QC].cview() : zero3_.cview(); k.qi = flag_qi ? s.q_2[s.P_QI].cview() : zero3_.cview();
+    k.p = prep.p_hyd.cview(); k.p8w = prep.p_hyd_w.cview(); k.pi3d = prep.pi_phy.cview(); k.dz8w = prep.dz8w.cview();
+    k.rthraten = pt.rthraten.cview();
+    k.psfc = psfc.cview(); k.znt = znt.cview(); k.ust = ust.cview(); k.psim = fm.cview(); k.psih = fh.cview();
+    k.xland = xland.cview(); k.hfx = hfx.cview(); k.qfx = qfx.cview(); k.wspd = wspd.cview(); k.br = br.cview();
+    k.corf = b.f.view(); k.dx = dx2d.cview(); k.uoce = uoce.cview(); k.voce = voce.cview(); k.ctopo = ctopo.cview();
+    k.ctopo2 = ctopo2.cview();
+    k.u10 = u10.view(); k.v10 = v10.view(); k.pblh = pblh.view(); k.wstar = wstar.view(); k.delta = delta.view();
+    k.kpbl = kpbl.view();
+    k.rublten = pt.rublten.view(); k.rvblten = pt.rvblten.view(); k.rthblten = pt.rthblten.view();
+    k.rqvblten = pt.rqvblten.view(); k.rqcblten = pt.rqcblten.view(); k.rqiblten = pt.rqiblten.view();
+    k.exch_h = exch_h.view(); k.exch_m = exch_m.view(); k.tke = tke_pbl.view(); k.el = el_pbl.view();
+    shinhong_rows(cols, k);
   }
   if (o_.gwd_opt == 1) {
     using namespace wrfc;

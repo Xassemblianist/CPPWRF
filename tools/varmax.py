@@ -1419,7 +1419,8 @@ def oracle(a):
 SOURCES = dict(maxlit.SOURCES)
 SOURCES.update({
     'phys/bl_acm': ['module_bl_acm'], 'phys/bl_gwdo': ['module_bl_gwdo', 'bl_gwdo'], 'phys/bl_myj': ['module_bl_myjpbl'],
-    'phys/bl_mynn': ['module_bl_mynnedmf'], 'phys/bl_ysu': ['module_bl_ysu', 'bl_ysu'], 'phys/cu_bmj': ['module_cu_bmj'],
+    'phys/bl_mynn': ['module_bl_mynnedmf'], 'phys/bl_shinhong': ['module_bl_shinhong', 'bl_shinhong'],
+    'phys/bl_ysu': ['module_bl_ysu', 'bl_ysu'], 'phys/cu_bmj': ['module_cu_bmj'],
     'phys/cu_kf': ['module_cu_kfeta'], 'phys/cu_ntiedtke': ['module_cu_ntiedtke', 'cu_ntiedtke'],
     'phys/fdda': ['module_fdda', 'module_fddagd', 'module_fddaobs'], 'phys/fogdes': ['module_bl_fogdes', 'module_sf_fogdes'],
     'phys/lsm_noah': ['module_sf_noahlsm', 'module_sf_noahdrv', 'module_sf_noah_seaice'], 'phys/lsm_slab': ['module_sf_slab'],

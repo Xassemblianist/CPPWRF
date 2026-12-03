@@ -629,6 +629,36 @@ low-resolution geographical data has no orogwd3 statistics, so the cases take G2
 VAR and OA1-4, CON, OL1-4): GS, GS0 (gwd_diags 0), GSR (restarted at 30 min) in CPU FP64 and CUDA FP64, GS in CPU FP32
 against WRF real\*4. Column test `tests/phys/bl_gwdo_gsl` (WRF's compiled gwdo_gsl, r8 and r4, dx 15 / 8 / 2 / 0.5 km).
 
+### 17c. Shin-Hong scale-aware PBL (bl_pbl_physics = 11)
+
+Port: `src/phys/bl_shinhong/shinhong.hpp` = WRF 4.8.0 `phys/physics_mmm/bl_shinhong.F90` (`bl_shinhong_run` with
+`mixlen`, `prodq2`, `vdifq`, `tridin_ysu`, `tridi2n` and the scale-dependency functions `pu`, `pq`, `pthnl`, `pthl`,
+`ptke`) for one column, as `phys/module_bl_shinhong.F` calls it (NEED_B4B_DURING_CCPP_TESTING: RTHBLTEN = the
+temperature tendency / pi): the SH15 nonlocal heat flux or YSU's counter-gradient form (`shinhong_nonlocal_flux`), the
+stratocumulus top-down mixing (`shinhong_scu_mixing`), the heating by the dissipated kinetic energy
+(`shinhong_ke_dissipation`), the scale-aware nonlocal and local transport (DX2D against the PBL height and the
+convective length scale), Hong (2010)'s stable boundary layer, the sea-surface currents and ctopo / ctopo2, no BEP
+urban forcing; the TKE diagnostic (the module's `if_tke_diag`; `shinhong_tke_diag` is not passed to the scheme). Driver
+glue `KShinHong` in `pbl_driver.cpp` (module_pbl_driver.F's call: u_phytmp, v_phytmp, t_phy, qv / qc / qi, p_hyd,
+p_hyd_w, pi_phy, dz8w, PSFC, fm / fhh, BR, F, DX2D, UOCE / VOCE, RTHRATEN, dtbl). WRF's build vectorises vdifq's
+zfacentk loop: its pow takes libmvec's lanes (`vm::`). As in WRF, phy_init does not initialise TKE_PBL
+(`shinhonginit` is commented out).
+
+The input TKE: the wrapper passes its local array tke_hv, which WRF never fills from TKE_PBL. In its j loop row j
+therefore starts from row j - 1's TKE output; CPPWRF runs the rows of a call one after another the same way
+(`shinhong_rows`), the first row of a call from 0, and refuses tiles and MPI ranks with Shin-Hong (the chain would be cut
+at the patches). The tendencies, EXCH_H / EXCH_M, PBLH, KPBL, WSTAR, DELTA and U10 / V10 do not depend on the input TKE.
+
+Refused: sf_sfclay_physics other than 1 (WRF: 1 or 91, the old MM5 surface layer is not ported), nests, the FP32 build
+(WRF real\*4 stopped with a segmentation fault in the reference run: no real\*4 reference), and
+shinhong_scu_mixing with shinhong_nonlocal_flux (a column whose PBL flag the Scu mixing sets without a positive surface
+buoyancy flux reads amf2 / bmf2 of an earlier column, or uninitialised ones, in WRF).
+
+Verified on P4's inputs (WRF -r8 references `tests/verify/refs/shinhong_refs.txt`, data shinhong_data.tar): SH (the
+defaults) and SHO (YSU-type flux, Scu mixing, dissipative heating, shinhong_tke_diag 1), 3 steps and 1 h, in CPU FP64
+and CUDA FP64, SHR (SH restarted at 30 min against WRF's run restarted there). Column test `tests/phys/bl_shinhong`
+(WRF's compiled bl_shinhong_run: every option, with and without qc / qi, dx 250 m to 30 km, 41 and 44 levels).
+
 ## 18. Fractional sea ice (fractional_seaice = 1)
 
 The surface layer runs twice for the sea-ice points (XICE_THRESHOLD = 0.02 <= XICE <= 1): once for the

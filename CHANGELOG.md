@@ -14,6 +14,12 @@ resumes across versions from WRF's wrfrst files.
   min against WRF's restarted run) in CPU FP64 and CUDA FP64, GS in CPU FP32 against WRF real\*4 (data
   gslgwd_data.tar; synthetic GSL statistics on G2's wrfinput), column test tests/phys/bl_gwdo_gsl. The translator
   passes gwd_opt 3 and gwd_diags 1; other PBL schemes and nests with gwd_opt 3 are refused (translator and model).
+- Shin-Hong scale-aware PBL (bl_pbl_physics = 11, phys/physics_mmm/bl_shinhong.F90) with the revised MM5 surface
+  layer: shinhong_nonlocal_flux, shinhong_scu_mixing (not with the nonlocal flux), shinhong_ke_dissipation, the TKE
+  diagnostic TKE_PBL / EL_PBL; one domain, FP64, without tiles or MPI ranks. Suite cases SH, SHO (3 steps, 1 h) in CPU
+  FP64 and CUDA FP64, SHR (restarted at 30 min against WRF's restarted run) (data shinhong_data.tar), column test
+  tests/phys/bl_shinhong. The translator passes bl_pbl_physics 11 and its options; nests, other surface layers and the
+  FP32 build are refused.
 
 ## 1.7.1 (2026-12-02)
 

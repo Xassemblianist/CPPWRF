@@ -27,6 +27,8 @@ std::size_t cumulus_work_bytes(int cu_physics, int nz);
 std::size_t gwdo_work_bytes();
 // pbl_driver.cpp: the same for the NOAA/GSL drag (gwd_opt = 3)
 std::size_t gwdo_gsl_work_bytes();
+// pbl_driver.cpp: the same for the Shin-Hong PBL (bl_pbl_physics = 11)
+std::size_t shinhong_work_bytes();
 
 inline C2 slice0(const Field3& f) { return C2{f.data(), int(f.layout().sj)}; }  // level k = 0 (WRF kts)
 
