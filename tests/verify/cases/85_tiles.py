@@ -125,5 +125,6 @@ DATA.update({f"{_CUDA_NAME[n]}_t{lay}": _BASE_DATA[n] for n, lay in _TILED_CUDA}
 DATA.update({f"{n}_wrst": _BASE_DATA[n] for n, _ in _WRST})
 DATA.update({_RST_NAME[n]: _BASE_DATA[n] for n, _, _ in _LAYOUT_RST})
 DATA.update({name: _BASE_DATA[n] for name, n, _, _ in _CHECKED})
-# the GPU runs take run_KESSKF_r8 from kesskf_data.tar (v05_files_data.tar's absolute links are for the CPU suite)
-DATA["real_kesskf_r8_fp64_cuda_t3x1"] = "kesskf_data.tar,v05_iofields.tar"
+# the GPU runs take run_KESSKF_r8 from kesskf_data.tar (v05_files_data.tar's absolute links are for the CPU suite);
+# the run also reads run_P4_r8/steps (wrfinput_d01 and the tables), which suite_data.tar holds
+DATA["real_kesskf_r8_fp64_cuda_t3x1"] = "suite_data.tar,kesskf_data.tar,v05_iofields.tar"

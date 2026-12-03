@@ -13,9 +13,10 @@ On N3s (configs/real_n3_steps.ini, d02 at (40, 30), ratio 3) with d02 moved one 
 With the adaptive time step: adaptation_domain 2, a one-way nest, d02 without use_adaptive_time_step and a decomposed
 run (run.tiles) are refused, the plain two-way nest runs. A nest from input stream 2 (d02.fine_input_stream = 2) with the
 adaptive time step, the Ferrier-Aligo microphysics or the ocean mixed layer is refused, as is the Ferrier-Aligo
-microphysics with the ocean mixed layer on nests. In the FP32 build also: a nest of a nest whose time step rounds differently from WRF real*4's (d01 dt 20 s, ratios
-3, 3) is refused; in the FP64 build that configuration passes the check (domain 3 is not opened here: the time step
-check is in the nest specification, before any input is read), also with d02's dt given as 6.666666667.
+microphysics with the ocean mixed layer on nests. A nest of a nest whose time step rounds differently from WRF real*4's
+(d01 dt 20 s, ratios 3, 3) passes the nest specification's time step checks in both builds (the FP32 build runs it with
+WRF's grid%dt, time.dt_wrf; suite case N3T20 proves the run), also with d02's dt given as 6.666666667: the run goes on
+to domain 3's input, here a file name no data holds, and stops there.
 
   nest_guard_test.py CPPWRF_BINARY WORK_DIR   (from the repository root; exit 77 without
                                               ${CPPWRF_WRF_RUNS}/run_N3s_r8/wrfinput_d01 or without NetCDF)
@@ -90,23 +91,28 @@ def main():
     expect("ocean_ferrier", fer + ["phys.sf_ocean_physics=1"],
            "sf_ocean_physics = 1 with nests and the Ferrier-Aligo microphysics (mp_physics = 5) is not supported")
 
-    # the time step check (parse_nest_specs) needs no domain-3 input: it stops before reading any in the FP32 build;
-    # in the FP64 build the run goes on and stops at the missing wrfinput_d03 instead
+    # the time step checks (parse_nest_specs) need no domain-3 input: both builds pass them (the FP32 refusal of a
+    # nest whose real*4 grid%dt differs from its exact step was lifted: the model runs with WRF's grid%dt) and stop
+    # at domain 3's wrfinput, a name no data tar holds, so the check does not depend on the data
+    absent = "nest_guard_absent_wrfinput_d03"
     deep = ["time.dt=20", "d02.dt=6.666666666666667", "domains.max_dom=3", "d03.parent_id=2",
             "d03.i_parent_start=10", "d03.j_parent_start=10", "d03.parent_grid_ratio=3",
-            "d03.parent_time_step_ratio=3", "d03.wrfinput=wrfinput_d03"]
+            "d03.parent_time_step_ratio=3", f"d03.wrfinput={absent}"]
     rc, out = run("deep_dt", deep)
     # the adaptive time step with more than two domains is refused before any domain-3 input is read
     expect("adapt_deep", deep + ad, "with more than two domains is not supported")
-    msg = "differs from WRF real*4's (the parent's real dt / parent_time_step_ratio)"
-    ok = (msg in out) == fp32 and rc != 0
+    def past_dt_checks(rc, out):
+        """the run stopped at the absent domain-3 input, not at a time step check"""
+        return rc != 0 and "failed to open" in out and absent in out and "parent_time_step_ratio" not in out
+
+    ok = past_dt_checks(rc, out)
     print(f"{'ok  ' if ok else 'FAIL'} deep_dt ({'FP32' if fp32 else 'FP64'}): exit {rc} "
           f"{out.strip().splitlines()[-1:] if out.strip() else []}")
     fails += not ok
-    # a [d02] dt equal to 20 / 3 within rounding (6.666666667): the exact quotient is kept, so the FP64 build does not
-    # stop with the FP32 build's time step error (it did: d02's dt replaced the quotient and d03's differed)
+    # a [d02] dt equal to 20 / 3 within rounding (6.666666667): the exact quotient is kept, so neither build
+    # stops with a time step error (it did: d02's dt replaced the quotient and d03's differed)
     rc, out = run("deep_dt_rounded", [s if not s.startswith("d02.dt=") else "d02.dt=6.666666667" for s in deep])
-    ok = (msg in out) == fp32 and rc != 0
+    ok = past_dt_checks(rc, out)
     print(f"{'ok  ' if ok else 'FAIL'} deep_dt_rounded ({'FP32' if fp32 else 'FP64'}): exit {rc} "
           f"{out.strip().splitlines()[-1:] if out.strip() else []}")
     fails += not ok

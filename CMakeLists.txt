@@ -532,8 +532,8 @@ if(TARGET cppwrf)
   set_tests_properties(restart_guard PROPERTIES LABELS unit SKIP_RETURN_CODE 77
                        ENVIRONMENT "OMP_NUM_THREADS=2;OMP_WAIT_POLICY=passive")
   # nest combinations refused instead of differing from WRF: moving nests with observation nudging or passive tracers,
-  # FP32 nests of nests off WRF real*4's time step (tests/verify/nest_guard_test.py; N3s, skipped without
-  # ${CPPWRF_WRF_RUNS}/run_N3s_r8)
+  # the adaptive time step's and input stream 2's unproven combinations; nests of nests off WRF real*4's time step pass
+  # the time step checks (tests/verify/nest_guard_test.py; N3s, skipped without ${CPPWRF_WRF_RUNS}/run_N3s_r8)
   add_test(NAME nest_guard COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/verify/nest_guard_test.py
            $<TARGET_FILE:cppwrf> ${CMAKE_BINARY_DIR}/nest_guard WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
   set_tests_properties(nest_guard PROPERTIES LABELS unit SKIP_RETURN_CODE 77
