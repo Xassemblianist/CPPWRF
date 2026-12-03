@@ -1,0 +1,95 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# The CPPWRF CPU suite on CircleCI (a second route next to the GitHub Actions workflow suite.yml of
+# github.com/Xassemblianist/cppwrf-data): the same Debian 13 container, the same plan.py, ci/job.sh and gate.py of that
+# repository, the same tools/gcp/suite_status.sh verdict. Started only through the API or the web app's "Trigger
+# Pipeline" with run=true and a commit (tools/ci/circleci_submit.sh); a push runs nothing (no workflow matches).
+#
+# This setup configuration plans the run (tools/ci/circleci_gen.py: plan.py with job sizes that fit CircleCI's Free
+# plan, 1 hour per job on 4-vCPU Linux VMs) and continues the pipeline with one job per matrix entry: build (CPU FP64
+# and FP32 binaries) -> work jobs (suite shards, checks, optionally files / idealfiles / diff) -> gate.
+version: 2.1
+setup: true
+
+parameters:
+  run: {type: boolean, default: false, description: "true: run the suite (false: nothing runs, e.g. on a push)"}
+  ref: {type: string, default: "", description: "CPPWRF commit (sha) to test"}
+  bundle: {type: string, default: "", description: "asset of cppwrf-data's jobs release holding an unpushed commit (git bundle)"}
+  cases: {type: string, default: "", description: "suite cases, comma-separated (at most 512 characters; longer lists: cases_asset)"}
+  cases_asset: {type: string, default: "", description: "asset of cppwrf-data's jobs release with the case list"}
+  shards: {type: string, default: "", description: "matrix jobs to keep (names or patterns, e.g. suite-0*,files-*); empty: all"}
+  kinds: {type: string, default: "suite,checks", description: "job kinds: suite, checks, files, idealfiles, diff"}
+  suite_jobs: {type: integer, default: 0, description: "number of suite jobs (0: the fewest whose estimates fit target_min)"}
+  target_min: {type: integer, default: 35, description: "longest estimated suite job, minutes (CircleCI Free: 60 per job)"}
+  max_gib: {type: integer, default: 60, description: "data per suite job, GiB (the VM disk is 150 GB)"}
+  mbps: {type: integer, default: 60, description: "data download rate assumed by the plan, MB/s"}
+  files_jobs: {type: integer, default: 4, description: "number of output files test jobs (kinds files)"}
+  diff_jobs: {type: integer, default: 4, description: "number of differential test jobs (kinds diff)"}
+  data: {type: string, default: "", description: "data tars instead of the cases' own"}
+  slow: {type: boolean, default: false, description: "also the slow cases"}
+  data_tag: {type: string, default: "data-v1", description: "release of Xassemblianist/cppwrf-data with the tars"}
+  ci_ref: {type: string, default: "main", description: "cppwrf-data commit or branch whose CI scripts run"}
+  ccache: {type: boolean, default: true, description: "keep a weekly ccache of the build (CircleCI cache storage)"}
+  tag: {type: string, default: "", description: "a name for the run"}
+
+jobs:
+  plan:
+    docker:
+      - image: cimg/python:3.13
+    resource_class: small
+    steps:
+      - checkout:
+          path: ~/cfg
+      - run:
+          name: source and CI scripts
+          environment:
+            REF: "<< pipeline.parameters.ref >>"
+            BUNDLE: "<< pipeline.parameters.bundle >>"
+            CI_REF: "<< pipeline.parameters.ci_ref >>"
+          command: |
+            set -euo pipefail
+            cd ~
+            git clone -q https://github.com/Xassemblianist/cppwrf-data ci && git -C ci checkout -q --detach "$CI_REF"
+            git clone -q https://github.com/Xassemblianist/CPPWRF src
+            if [ -n "$BUNDLE" ]; then
+              curl -fsSL --retry 5 -o job.bundle "https://github.com/Xassemblianist/cppwrf-data/releases/download/jobs/$BUNDLE"
+              git -C src bundle verify ../job.bundle
+              git -C src fetch -q ../job.bundle "refs/heads/ci:refs/heads/ci-under-test"
+            fi
+            git -C src checkout -q --detach "$REF"
+            git -C src log -1 --format='commit %H %s'
+            git -C ci log -1 --format='cppwrf-data %H %s'
+      - run:
+          name: plan and continue
+          environment:
+            CASES: "<< pipeline.parameters.cases >>"
+            CASES_ASSET: "<< pipeline.parameters.cases_asset >>"
+            BUNDLE: "<< pipeline.parameters.bundle >>"
+            SHARDS: "<< pipeline.parameters.shards >>"
+            KINDS: "<< pipeline.parameters.kinds >>"
+            SUITE_JOBS: "<< pipeline.parameters.suite_jobs >>"
+            TARGET_MIN: "<< pipeline.parameters.target_min >>"
+            MAX_GIB: "<< pipeline.parameters.max_gib >>"
+            MBPS: "<< pipeline.parameters.mbps >>"
+            FILES_JOBS: "<< pipeline.parameters.files_jobs >>"
+            DIFF_JOBS: "<< pipeline.parameters.diff_jobs >>"
+            DATA: "<< pipeline.parameters.data >>"
+            SLOW: "<< pipeline.parameters.slow >>"
+            DATA_TAG: "<< pipeline.parameters.data_tag >>"
+            CCACHE: "<< pipeline.parameters.ccache >>"
+            TAG: "<< pipeline.parameters.tag >>"
+          command: python3 ~/cfg/tools/ci/circleci_gen.py ~
+      - store_artifacts:
+          path: ~/plan
+          destination: plan
+      - store_artifacts:
+          path: ~/continue.json
+          destination: continue.json
+
+workflows:
+  cppwrf-suite:
+    when:
+      and:
+        - << pipeline.parameters.run >>
+        - << pipeline.parameters.ref >>
+    jobs:
+      - plan
