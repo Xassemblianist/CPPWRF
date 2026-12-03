@@ -266,6 +266,9 @@ adtn_files.tar
 # the 1-D ocean mixed layer (OML1-OML4, OMLV, OMLNM, OMLN3: WRF r8, OML1 also real*4 and rst_ / rsm_OML1_r8; the
 # base_OML* inputs with SF_OCEAN_PHYSICS = 1; wrfref tags ocean1 / ocean2, tests/verify/refs/ocean_refs.txt; feat/OCEAN)
 ocean_data.tar
+# BEP (sf_urban_physics = 2) with Noah and YSU against WRF real*8 and real*4 (BP4: run_BP4_r8, run_BP4_r4 with
+# base_BP4 / base_BP4R4, wrfref tag bep-20261202T2251Z; feat/BEP)
+bep_data.tar
 # not here: the slow cases' data (gcp_run.sh --slow --data ...,long_data.tar,long72_data.tar,long72n3_data.tar)
 # Moving nests with WRF's CONUS and tropical suites and their input files (MNC, MNT; one-rank WRF dmpar r8d8 built
 # with preset moves; tests/verify/refs/movephys_refs.txt)

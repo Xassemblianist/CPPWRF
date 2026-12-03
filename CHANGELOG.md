@@ -63,6 +63,17 @@ resumes across versions from WRF's wrfrst files.
   CG_FLASHCOUNT and LPI in the history, the flash rates and LTNGACTTIME in wrfrst. Suite cases LTN1, LTN1B, LTN2
   (restarted at 30 min), LTN3, LTN11 in CPU FP64 against WRF -r8 / -r8d8 (data sevdiag_data.tar), CUDA FP64 twins.
   One domain, one patch, fixed time step, FP64; the translator writes [phys] lightning_option and its settings.
+- The multi-layer urban canopy model BEP (sf_urban_physics = 2, module_sf_bep.F) with the Noah LSM and the YSU PBL
+  on one domain: urban_param_init's street and building-height entries of URBPARM.TBL, urban_var_init's BEP state
+  (TRB_URB4D, TW1_URB4D, TW2_URB4D, TGB_URB4D, SFW1_URB3D, SFW2_URB3D, SFR_URB3D, SFG_URB3D, TSK_RURAL), lsm's BEP
+  block (SUBROUTINE BEP at the urban points, the source terms weighted by the urban fraction with the rural fluxes,
+  the grid-cell fluxes, skin temperature, emissivity, albedo and UST), seaice_noah's level-1 terms, YSU's BEP source
+  terms (bepswitch = 1) and the surface driver's 2 m / 10 m values at the urban points. Suite case BP4 (P4 with BEP,
+  3 minutes and 1 h) in CPU FP64 against WRF real\*8 and in CPU FP32 against WRF real\*4 (wrfref tag
+  bep-20261202T2251Z; data bep_data.tar), with CUDA FP64 and FP32 identity twins; column test tests/phys/sf_bep and
+  the BEP variant of tests/phys/suite (SUITE_URBAN=2). The translator translates sf_urban_physics = 2 with Noah and
+  YSU on one domain. BEP with MYJ (myjurb) or BouLac, on nests, with use_wudapt_lcz = 1, NUDAPT morphology or a
+  restart, and BEP+BEM (sf_urban_physics = 3) stay unsupported (refused by the model and the translator).
 
 ## 1.7.2 (2026-12-03)
 

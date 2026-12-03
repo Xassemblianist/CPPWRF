@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "core/libm.hpp"  // the Macdonald lengths with the kernels' pow / exp (glibc's in the CUDA FP64 build)
+#include "phys/sf_urban/bep.hpp"
 
 namespace cppwrf::phys::urban {
 namespace {
@@ -58,7 +59,9 @@ std::vector<double> list_read(const std::string& rec, std::size_t n, const std::
 
 }  // namespace
 
-void read_urban_table(const std::string& path, int nl, int sf_urban_physics, UrbanTables& t, UrbanTableOptions& opt) {
+void read_urban_table(const std::string& path, int nl, int sf_urban_physics, UrbanTables& t, UrbanTableOptions& opt,
+                      bep::BepTable* bep_out) {
+  bep::BepTable bep_tbl;
   std::ifstream f(path);
   if (!f) throw std::runtime_error("Error opening " + path + ". Make sure the URBPARM table (found in run/) is linked "
                                    "to the running directory.");
@@ -167,6 +170,12 @@ void read_urban_table(const std::string& path, int nl, int sf_urban_physics, Urb
         const std::vector<double> v = list_read(s, 4, "STREET PARAMETERS");
         const int k = int(std::lround(v[0]));
         if (k < 1 || k > icate) throw std::runtime_error("URBPARM: STREET PARAMETERS category out of range");
+        int& nd = bep_tbl.numdir[k - 1];  // numdir_tbl(k) = numdir_tbl(k) + 1
+        if (nd >= bep::kMaxDirs) throw std::runtime_error("URBPARM: more than MAXDIRS = 3 street directions");
+        bep_tbl.street_direction[k - 1][nd] = real(v[1]);
+        bep_tbl.street_width[k - 1][nd] = real(v[2]);
+        bep_tbl.building_width[k - 1][nd] = real(v[3]);
+        ++nd;
       }
     } else if (name == "BUILDING HEIGHTS") {
       need(name);
@@ -179,6 +188,11 @@ void read_urban_table(const std::string& path, int nl, int sf_urban_physics, Urb
         if (s == "END BUILDING HEIGHTS") break;
         const std::vector<double> v = list_read(s, 2, "BUILDING HEIGHTS");
         hpct[std::size_t(k - 1)].push_back(v[1]);
+        int& nh = bep_tbl.numhgt[k - 1];
+        if (nh >= bep::kMaxHgts) throw std::runtime_error("URBPARM: more than MAXHGTS = 50 building heights");
+        bep_tbl.height_bin[k - 1][nh] = real(v[0]);
+        bep_tbl.hpercent_bin[k - 1][nh] = real(v[1]);
+        ++nh;
       }
       // pctsum = sum(hpercent_bin_tbl(:,k), mask=(hpercent_bin_tbl(:,k) > -1.E25)): Fortran SUM in order
       real pctsum = real(0);
@@ -198,6 +212,7 @@ void read_urban_table(const std::string& path, int nl, int sf_urban_physics, Urb
     }
   }
   if (icate <= 0) throw std::runtime_error(path + ": no 'Number of urban categories'");
+  if (bep_out) *bep_out = bep_tbl;
   if (roof_width.empty() || road_width.empty())
     throw std::runtime_error(path + ": ROOF_WIDTH and ROAD_WIDTH are needed (WRF deallocates them unallocated)");
   if (!have_dzr || !have_dzb || !have_dzg) throw std::runtime_error(path + ": DDZR, DDZB and DDZG are needed");

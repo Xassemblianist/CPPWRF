@@ -441,7 +441,35 @@ CONTAINS
       CALL m3(tag,n,'RUBLTEN',grid%rublten)     ; CALL m3(tag,n,'RVBLTEN',grid%rvblten)
       CALL m3(tag,n,'RTHBLTEN',grid%rthblten)   ; CALL m3(tag,n,'RQVBLTEN',grid%rqvblten)
       CALL m3(tag,n,'RTHRATEN',grid%rthraten)
+      IF ( config_flags%sf_urban_physics == 2 ) THEN   ! BEP (run_test.sh SUITE_URBAN=2)
+         CALL w2(tag,n,'TSK_RURAL',grid%tsk_rural,ie,je) ; CALL w2(tag,n,'FRC_URB2D',grid%frc_urb2d,ie,je)
+         CALL w2i(tag,n,'UTYPE_URB2D',grid%utype_urb2d) ; CALL w2(tag,n,'TS_URB2D',grid%ts_urb2d,ie,je)
+         CALL w2(tag,n,'SH_URB2D',grid%sh_urb2d,ie,je) ; CALL w2(tag,n,'LH_URB2D',grid%lh_urb2d,ie,je)
+         CALL w2(tag,n,'G_URB2D',grid%g_urb2d,ie,je)   ; CALL w2(tag,n,'RN_URB2D',grid%rn_urb2d,ie,je)
+         CALL u3(tag,n,'TRB_URB4D',grid%trb_urb4d,config_flags%urban_map_zrd)
+         CALL u3(tag,n,'TW1_URB4D',grid%tw1_urb4d,config_flags%urban_map_zwd)
+         CALL u3(tag,n,'TW2_URB4D',grid%tw2_urb4d,config_flags%urban_map_zwd)
+         CALL u3(tag,n,'TGB_URB4D',grid%tgb_urb4d,config_flags%urban_map_gd)
+         CALL u3(tag,n,'SFW1_URB3D',grid%sfw1_urb3d,config_flags%urban_map_zd)
+         CALL u3(tag,n,'SFW2_URB3D',grid%sfw2_urb3d,config_flags%urban_map_zd)
+         CALL u3(tag,n,'SFR_URB3D',grid%sfr_urb3d,config_flags%urban_map_zdf)
+         CALL u3(tag,n,'SFG_URB3D',grid%sfg_urb3d,config_flags%num_urban_ndm)
+         CALL m3(tag,n,'A_U_BEP',grid%a_u_bep) ; CALL m3(tag,n,'A_V_BEP',grid%a_v_bep)
+         CALL m3(tag,n,'A_T_BEP',grid%a_t_bep) ; CALL m3(tag,n,'A_Q_BEP',grid%a_q_bep)
+         CALL m3(tag,n,'A_E_BEP',grid%a_e_bep) ; CALL m3(tag,n,'B_U_BEP',grid%b_u_bep)
+         CALL m3(tag,n,'B_V_BEP',grid%b_v_bep) ; CALL m3(tag,n,'B_T_BEP',grid%b_t_bep)
+         CALL m3(tag,n,'B_Q_BEP',grid%b_q_bep) ; CALL m3(tag,n,'B_E_BEP',grid%b_e_bep)
+         CALL m3(tag,n,'DLG_BEP',grid%dlg_bep) ; CALL m3(tag,n,'DL_U_BEP',grid%dl_u_bep)
+         CALL m3(tag,n,'VL_BEP',grid%vl_bep)   ; CALL wl3(tag,n,'SF_BEP',grid%sf_bep)
+      END IF
    END SUBROUTINE dump_surface
+
+   SUBROUTINE u3(tag, n, nm, a, nk)               ! urban 3D (ims:ime, 1:nk, jms:jme)
+      CHARACTER(LEN=*), INTENT(IN) :: tag, nm
+      INTEGER, INTENT(IN) :: n, nk
+      REAL, INTENT(IN) :: a(ims:ime,1:nk,jms:jme)
+      CALL w3(tag, n, nm, a(ids:ide-1,1:nk,jds:jde-1), ide-1, nk, jde-1, 1)
+   END SUBROUTINE u3
 
    SUBROUTINE dump_state(tag, n)
       CHARACTER(LEN=*), INTENT(IN) :: tag

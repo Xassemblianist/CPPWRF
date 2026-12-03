@@ -8,6 +8,7 @@
 // the surface state carried over by the C++ suite itself. Writes suite_cpp.bin with the same
 // record names (P1_n after part1, P2_n after part2, OUTn after after_rk) for compare.py.
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <map>
@@ -147,6 +148,8 @@ int main(int argc, char** argv) {
   SuiteOptions o;
   o.table_dir = tables;
   o.num_soil_layers = nsoil;
+  // run_test.sh SUITE_URBAN=2: BEP (sf_urban_physics = 2) on the urban category points of the tile
+  if (const char* u = std::getenv("CPPWRF_SUITE_URBAN")) o.sf_urban_physics = std::atoi(u);
   PhysicsSuite su(g, o);
   su.wrf_t1_lag = false;  // T_1 below is WRF's grid%t_1 itself
   for (int k = 0; k < nsoil; ++k) su.dzs[k] = rec("IN1:DZS").a[k];
@@ -180,6 +183,27 @@ int main(int argc, char** argv) {
   for (auto& [n, f] : fsoil) put3(*f, rec("IN1:" + n));
   for (auto& [n, f] : fm3) put3(*f, rec("IN1:" + n));
   for (auto& [n, f] : fi) put_int(*f, rec("IN1:" + n));
+  // phy_init's urban_var_init (FRC_URB2D and HGT_URB2D not in the input: the table's fraction)
+  if (su.urb_) su.init_urban({}, {});
+  std::map<std::string, Field2*> furb2;
+  std::map<std::string, std::pair<Field3*, int>> furb3;
+  IntField2* futype = nullptr;
+  if (su.bep_) {
+    auto& u = *su.urb_;
+    auto& b = *su.bep_;
+    furb2 = {{"TSK_RURAL", &b.tsk_rural}, {"FRC_URB2D", &u.frc_urb2d}, {"TS_URB2D", &u.ts_urb2d},
+             {"SH_URB2D", &u.sh_urb2d}, {"LH_URB2D", &u.lh_urb2d}, {"G_URB2D", &u.g_urb2d}, {"RN_URB2D", &u.rn_urb2d}};
+    furb3 = {{"TRB_URB4D", {&b.trb_urb4d, 360}}, {"TW1_URB4D", {&b.tw1_urb4d, 360}},
+             {"TW2_URB4D", {&b.tw2_urb4d, 360}}, {"TGB_URB4D", {&b.tgb_urb4d, 20}},
+             {"SFW1_URB3D", {&b.sfw1_urb3d, 36}}, {"SFW2_URB3D", {&b.sfw2_urb3d, 36}},
+             {"SFR_URB3D", {&b.sfr_urb3d, 36}}, {"SFG_URB3D", {&b.sfg_urb3d, 2}}, {"A_U_BEP", {&b.a_u_bep, nz}},
+             {"A_V_BEP", {&b.a_v_bep, nz}}, {"A_T_BEP", {&b.a_t_bep, nz}}, {"A_Q_BEP", {&b.a_q_bep, nz}},
+             {"A_E_BEP", {&b.a_e_bep, nz}}, {"B_U_BEP", {&b.b_u_bep, nz}}, {"B_V_BEP", {&b.b_v_bep, nz}},
+             {"B_T_BEP", {&b.b_t_bep, nz}}, {"B_Q_BEP", {&b.b_q_bep, nz}}, {"B_E_BEP", {&b.b_e_bep, nz}},
+             {"DLG_BEP", {&b.dlg_bep, nz}}, {"DL_U_BEP", {&b.dl_u_bep, nz}}, {"VL_BEP", {&b.vl_bep, nz}},
+             {"SF_BEP", {&b.sf_bep, nz + 1}}};
+    futype = &u.utype_urb2d;
+  }
 
   Writer w(out);
   auto dump_surface = [&](const std::string& tag) {
@@ -187,6 +211,9 @@ int main(int argc, char** argv) {
     for (auto& [n, f] : fsoil) w.rec(tag + n, 3, nx, nsoil, ny, get3(*f, nx, nsoil, ny));
     for (auto& [n, f] : fm3) w.rec(tag + n, 3, nx, nz, ny, get3(*f, nx, nz, ny));
     for (auto& [n, f] : fi) w.rec(tag + n, 2, nx, ny, 1, get_int(*f, nx, ny));
+    for (auto& [n, f] : furb2) w.rec(tag + n, 2, nx, ny, 1, get2(*f, nx, ny));
+    for (auto& [n, f] : furb3) w.rec(tag + n, 3, nx, f.second, ny, get3(*f.first, nx, f.second, ny));
+    if (futype) w.rec(tag + "UTYPE_URB2D", 2, nx, ny, 1, get_int(*futype, nx, ny));
   };
 
   for (int n = 1; n <= 3; ++n) {

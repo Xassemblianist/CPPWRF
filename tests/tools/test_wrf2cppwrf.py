@@ -1942,7 +1942,22 @@ class TestWrfNamelistSemantics(unittest.TestCase):
         t, sec = self.translate(noah.replace("&physics ", "&physics sf_urban_physics = 1, "))
         self.assertEqual(t.errors, [])
         self.assertNotIn("use_wudapt_lcz", sec["phys"])
-        for extra, msg in (("sf_urban_physics = 2", "BEP urban canopy"), ("sf_urban_physics = 3", "BEP+BEM"),
+        # BEP (sf_urban_physics = 2) with Noah and YSU on one domain; with another PBL, use_wudapt_lcz or a restart
+        # an error
+        t, sec = self.translate(noah.replace("&physics ", "&physics sf_urban_physics = 2, "))
+        self.assertEqual(t.errors, [])
+        self.assertEqual(sec["phys"]["sf_urban_physics"], 2)
+        for extra, msg in (("sf_urban_physics = 2, use_wudapt_lcz = 1", "BEP) with use_wudapt_lcz = 1"),
+                           ("sf_urban_physics = 2, slucm_distributed_drag = .true.", "slucm_distributed_drag")):
+            errs = self.errors(complete(noah.replace("&physics ", "&physics " + extra + ", ")))
+            self.assertTrue(any(msg in e for e in errs), (extra, errs))
+        boulac = noah.replace("bl_pbl_physics = 1,", "bl_pbl_physics = 8,")
+        errs = self.errors(complete(boulac.replace("&physics ", "&physics sf_urban_physics = 2, ")))
+        self.assertTrue(any("BEP) with bl_pbl_physics = 8" in e for e in errs), errs)
+        rst = noah.replace("&physics ", "&physics sf_urban_physics = 2, ").replace("&time_control /",
+                                                                                  "&time_control restart = .true. /")
+        self.assertTrue(any("restart = .true. with sf_urban_physics = 2" in e for e in self.errors(complete(rst))))
+        for extra, msg in (("sf_urban_physics = 3", "BEP+BEM"),
                            ("sf_urban_physics = 1, slucm_distributed_drag = .true.", "slucm_distributed_drag"),
                            ("sf_urban_physics = 1, use_wudapt_lcz = 2", "use_wudapt_lcz = 2"),
                            ("use_wudapt_lcz = 1", "use_wudapt_lcz")):
