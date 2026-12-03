@@ -414,7 +414,7 @@ non-default value is an error unless it only concerns WPS / real.exe or I/O quil
 | `time_step`, `time_step_fract_num/den` | any stable step |
 | `max_dom`, `e_we`, `e_sn`, `e_vert`, `dx`, `dy`, `parent_id`, `i_parent_start`, `j_parent_start`, `parent_grid_ratio`, `parent_time_step_ratio` | static nests (section 6) |
 | `feedback`, `smooth_option` | 0, 1; 0, 1, 2 |
-| `use_adaptive_time_step`, `target_cfl`, `target_hcfl`, `max_step_increase_pct`, `starting_time_step`, `max_time_step`, `min_time_step` (and `_den`), `step_to_output_time` | single-domain real-data runs without `sst_update` |
+| `use_adaptive_time_step`, `target_cfl`, `target_hcfl`, `max_step_increase_pct`, `starting_time_step`, `max_time_step`, `min_time_step` (and `_den`), `step_to_output_time` | real-data runs without `sst_update`: one domain, or two domains with two-way feedback and `adaptation_domain = 1` (the nest's step divides its parent's; per-domain values in [d02] `time_<key>`), in one patch |
 | `p_top_requested`, `eta_levels`, `auto_levels_opt`, `dzbot`, `dzstretch_*`, `num_metgrid_*` | real.exe / cppwrf_real |
 | **&dynamics** | |
 | `rk_ord` | 3 |

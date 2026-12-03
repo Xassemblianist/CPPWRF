@@ -248,6 +248,10 @@ class PhysicsSuite : public dyn::ColumnPhysics {
   // use_adaptive_time_step: solve_em's adapt_step_flag (the drivers run by their activation times, not by the
   // step counts), the time of the step start since the simulation start (WRF's clock: XTIME, julian, curr_secs)
   // and the activation times RADTACTTIME, BLDTACTTIME, CUDTACTTIME (restart fields, WRF's REAL)
+  // (adaptive: use_adaptive_time_step, the clock below is the adaptive one; adapt_step_flag: the drivers' flag,
+  // which first_rk_step_part1 takes from config_flags%use_adaptive_time_step, i.e. also true on a nest's steps that
+  // do not adapt)
+  bool adaptive = false;
   bool adapt_step_flag = false;
   wrf_time::Interval elapsed;
   // solve_em's curr_secs2 (the step start since this run's start): itimestep - run_start_step - 1 steps, or the
@@ -260,15 +264,15 @@ class PhysicsSuite : public dyn::ColumnPhysics {
   // from which grid%xtime and grid%julian come) and since this run's start (solve_em's curr_secs2); the adaptive time
   // step's elapsed / run_now, else itimestep - 1 (- run_start_step) clock steps
   wrf_time::Interval clock_since_start() const {
-    return adapt_step_flag ? elapsed : dt_clock_ * int(itimestep - 1);
+    return adaptive ? elapsed : dt_clock_ * int(itimestep - 1);
   }
   wrf_time::Interval clock_since_run_start() const {
-    return adapt_step_flag ? run_now : dt_clock_ * int(itimestep - run_start_step - 1);
+    return adaptive ? run_now : dt_clock_ * int(itimestep - run_start_step - 1);
   }
   // grid%xtime (minutesSinceSimulationStart) of the step start; the FP32 build keeps the fixed time step's in double
   double clock_xtime() const {
     const wrf_time::Interval t = clock_since_start();
-    return adapt_step_flag ? double(wrf_time::minutes<real>(t)) : wrf_time::minutes<double>(t);
+    return adaptive ? double(wrf_time::minutes<real>(t)) : wrf_time::minutes<double>(t);
   }
   real radtacttime = 0, bldtacttime = 0, cudtacttime = 0;
   // the large step of the coming step (adaptive time step)

@@ -659,6 +659,7 @@ std::vector<NestDomainSpec> parse_nest_specs(const io::Config& root_cfg) {
       // real(20 / 9) != real(real(20 / 3) / 3)) gets WRF's grid%dt as time.dt_wrf, the model's dt (Grid::dt; the
       // clock keeps time.dt, Grid::clock_dt)
       wrf_dt[id - 1] = (sp.parent_id == 1 ? real(parent_dt) : wrf_dt[sp.parent_id - 1]) / real(sp.parent_time_step_ratio);
+      // (the adaptive time step: each nest's dt comes from adapt_timestep, AdaptNestScope)
       if (wrf_dt[id - 1] != real(child_dt) && !root_cfg.get_bool("time.adaptive", false)) {
         std::ostringstream oss;
         oss.precision(17);
@@ -746,6 +747,8 @@ std::vector<NestDomainSpec> parse_nest_specs(const io::Config& root_cfg) {
         ov.push_back("domain." + sub + "=" + val);
       else if (sub.rfind("phys_", 0) == 0)  // per-domain physics (WRF max_domains options: cu_physics, radt, ...)
         ov.push_back("phys." + sub.substr(5) + "=" + val);
+      else if (sub.rfind("time_", 0) == 0)  // per-domain adaptive time step options ([d0N] time_target_cfl, ...)
+        ov.push_back("time." + sub.substr(5) + "=" + val);
       else if (sub.rfind("fdda_", 0) == 0)  // per-domain grid nudging (&fdda max_domains options)
         ov.push_back("fdda." + sub.substr(5) + "=" + val);
       else if (sub.find('.') != std::string::npos)
@@ -1230,11 +1233,33 @@ int run_nested(const io::Config& root_cfg, const std::string& out_dir) {
   // A decomposed run: a domain's launches are clipped to the worker's patch of that domain (tile::Use); tiles run
   // the host code one at a time (tile::Serial), released for the time steps.
   tile::Serial serial;
-  // adapt_timestep's nest branches (the child's dt from the parent's, adaptation_domain) are not ported
-  if (root_cfg.get_bool("time.adaptive", false))
-    throw std::runtime_error("time.adaptive (WRF use_adaptive_time_step) with nests is not supported");
   std::vector<NestDomainSpec> specs = parse_nest_specs(root_cfg);
   const int max_dom = static_cast<int>(specs.size());
+  // use_adaptive_time_step with nests: each nest's step from its parent's (adaptation_domain = 1, adapt_timestep's
+  // CEILING branch), proven on two domains with two-way feedback (suite cases ADN3, ADN3B, ADN3R). Not ported:
+  // adaptation_domain > 1 (the parent's step from the nest's, adapt_step_using_child); not proven: more than two
+  // domains, one-way nests, a decomposed run (tiles, MPI ranks)
+  const bool adaptive = root_cfg.get_bool("time.adaptive", false);
+  for (const NestDomainSpec& sp : specs)
+    if (sp.cfg.get_bool("time.adaptive", false) != adaptive)
+      throw std::runtime_error(sp.tag + ": time.adaptive differs from domain 1's (WRF's use_adaptive_time_step is one "
+                               "value for every domain)");
+  if (adaptive) {
+    if (root_cfg.has("time.adaptation_domain") && root_cfg.get_int("time.adaptation_domain") != 1)
+      throw std::runtime_error("time.adaptation_domain = " + root_cfg.get_string("time.adaptation_domain") +
+                               " (the parent's step from the nest's, adapt_step_using_child) is not supported: "
+                               "adaptation_domain = 1 only");
+    if (max_dom > 2)
+      throw std::runtime_error("time.adaptive (use_adaptive_time_step) with more than two domains is not supported "
+                               "(proven on two domains)");
+    for (const NestDomainSpec& sp : specs)
+      if (sp.parent_id > 0 && sp.feedback == 0)
+        throw std::runtime_error(sp.tag + ": time.adaptive (use_adaptive_time_step) with a one-way nest (feedback = 0) "
+                                 "is not supported (proven with two-way feedback)");
+    if (tile::tiled() || tile::options(root_cfg.get_string("run.tiles", "1")).on())
+      throw std::runtime_error("time.adaptive (use_adaptive_time_step) with nests in a decomposed run (run.tiles, MPI "
+                               "ranks) is not supported");
+  }
   // moving nests with prescribed moves (WRF built with -DMOVE_NESTS, cases/nest_move.hpp)
   nestmove::Moves moves = nestmove::parse_moves(root_cfg, max_dom);
   // verification tiers (io/option_tiers.hpp) of every domain's options, before any domain is built
@@ -1422,7 +1447,10 @@ int run_nested(const io::Config& root_cfg, const std::string& out_dir) {
   // first step, before its t = 0 output). Deeper nests open at their parent's first step (open_children below).
   for (int i = 0; i < max_dom; ++i) {
     const auto scope = move_scope(i);
-    doms[i].model = Model::build(doms[i].spec.cfg);
+    // the adaptive time step: a nest's start_em adapts its step from its parent's (built before it)
+    const NestDomainSpec& sp = doms[i].spec;
+    const AdaptNestScope adapt_scope(sp.parent_id > 0 ? doms[sp.parent_id - 1].model.adapt.get() : nullptr);
+    doms[i].model = Model::build(sp.cfg);
   }
   for (int i = 0; i < max_dom && moves.any(); ++i)
     if (doms[i].model.adapt) throw std::runtime_error("moving nests with the adaptive time step are not supported");
@@ -1501,6 +1529,9 @@ int run_nested(const io::Config& root_cfg, const std::string& out_dir) {
       // med_restart_out: domain 1's restart alarm writes every domain's restart files, after the nests' feedback and
       // moves (advance_domain); this nest's step n ends at domain 1's step m when n * dt = m * dt1
       doms[i].runner->set_restart_by_parent([&doms, i](long n) {
+        if (doms[i].model.adapt)  // the adaptive clocks: the nest's step n ends with domain 1's current step
+          return doms[i].runner->step_end_time(n) == doms[0].model.sim_offset + doms[0].model.step_end &&
+                 doms[0].runner->restart_files_due(doms[0].step);
         const double t = double(n) * doms[i].model.g.clock_dt(), dt1 = doms[0].model.g.clock_dt();
         const long m = std::lround(t / dt1);
         return std::abs(double(m) * dt1 - t) <= 1e-6 * doms[i].model.g.clock_dt() && doms[0].runner->restart_files_due(m);
@@ -1716,9 +1747,17 @@ int run_nested(const io::Config& root_cfg, const std::string& out_dir) {
         c.started = true;
         c.step = c.runner->start_step;
       }
-      const int ratio = c.spec.parent_time_step_ratio;
-      for (int sub = 0; sub < ratio; ++sub) {
-        if (!advance_domain(c_idx)) return false;
+      if (c.model.adapt) {
+        // integrate: the nest steps until its clock reaches the parent's (stop_subtime, domain_clockisstopsubtime);
+        // its steps divide the parent's step evenly (adapt_timestep)
+        const wrf_time::Interval stop = d.model.sim_offset + d.model.step_end;
+        while (c.model.sim_offset + c.model.now < stop)
+          if (!advance_domain(c_idx)) return false;
+      } else {
+        const int ratio = c.spec.parent_time_step_ratio;
+        for (int sub = 0; sub < ratio; ++sub) {
+          if (!advance_domain(c_idx)) return false;
+        }
       }
       if (stop_time) feedback(d, c);
       // integrate.F's should_do_last_io: domain 1 is at its stop time, so a nest of a nest runs med_nest_feedback and
@@ -1767,8 +1806,8 @@ int run_nested(const io::Config& root_cfg, const std::string& out_dir) {
       }
     }
   } else {
-    const long total_root_steps = doms[0].model.nsteps;
-    while (doms[0].step < total_root_steps) {
+    // (the adaptive time step: domain 1's last step is known when its clock reaches the stop time, adapt_before_step)
+    while (doms[0].step < doms[0].model.nsteps) {
       if (!advance_domain(0)) return 3;
     }
   }

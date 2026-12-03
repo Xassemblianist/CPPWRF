@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 // WRF's adaptive time step (use_adaptive_time_step): dyn_em/adapt_timestep_em.F adapt_timestep and calc_dt, and
-// the adaptive block of dyn_em/start_em.F, for a single domain (the nest branches are not ported).
+// the adaptive block of dyn_em/start_em.F: domain 1 and a nest adapted from its parent (adaptation_domain = 1: the
+// nest's step divides its parent's evenly; adapt_step_using_child, adaptation_domain > 1, is not ported).
 #include "core/precision.hpp"
 #include "core/wrf_time.hpp"
 
@@ -22,6 +23,11 @@ struct AdaptOptions {  // &domains (Registry defaults) and the &time_control / &
 class AdaptTimeStep {
  public:
   explicit AdaptTimeStep(const AdaptOptions& o) : o_(o) {}
+
+  // a nest (grid%nested, adapt_step_using_child = .false.): its parent's grid%dt and clock step decide the nest's
+  // step (adapt_timestep_em.F:213-227); set before start_em
+  void set_parent(const AdaptTimeStep* parent) { parent_ = parent; }
+  bool nested() const { return parent_ != nullptr; }
 
   // start_em.F:932-1000 before phy_init: the unset starting / max / min steps from dx, dy, grid%dt = the starting
   // step, the CFL memory zeroed, max_msftx / max_msfty (MAXVAL of the map factors); then (not a restart) the first
@@ -58,6 +64,7 @@ class AdaptTimeStep {
  private:
   void adapt_timestep(long itimestep, const wrf_time::Interval& now, real dtbc, bool first);
   AdaptOptions o_;
+  const AdaptTimeStep* parent_ = nullptr;
   real dt_ = 0;
   real max_msftx_ = 0, max_msfty_ = 0;
   wrf_time::Interval timestep_;

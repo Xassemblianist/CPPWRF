@@ -84,6 +84,14 @@ inline void set_wrf_dt(const io::Config& cfg, Grid& g) {
   g.dt_exact = g.dt;
   g.dt = cfg.get_double("time.dt_wrf");
 }
+// The nest driver builds a nest's model inside this scope: with use_adaptive_time_step the nest's start_em adapts its
+// step from the parent's (adapt_timestep_em.F:213-227)
+struct AdaptNestScope {
+  explicit AdaptNestScope(const AdaptTimeStep* parent);
+  ~AdaptNestScope();
+  AdaptNestScope(const AdaptNestScope&) = delete;
+  AdaptNestScope& operator=(const AdaptNestScope&) = delete;
+};
 
 // case = real: grid, base and initial state, boundaries from wrfinput/wrfbdy (src/cases/real_case.cpp)
 void init_real_case(const io::Config& cfg, Model& m);
