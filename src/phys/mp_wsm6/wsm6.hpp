@@ -1461,7 +1461,6 @@ struct Wsm6Params {
                                       Real rslope[3], Real rslopeb[3], Real rslope2[3], Real rslope3[3],
                                       Real vt[3]) const {
         Real supcol = t0c - t;
-        Real n0sfac = CPPWRF_STD_MAX(static_cast<Real>(1.0), CPPWRF_STD_MIN(libm::exp(alpha * supcol), n0smax / n0s));  // varmax: F90 mp_wsm6:1559
 
         // Rain
         if (qr <= qcrmin) {
@@ -1484,6 +1483,8 @@ struct Wsm6Params {
             rslope2[1] = rslopes2max;
             rslope3[1] = rslopes3max;
         } else {
+            // n0sfac (read here only): computed where it is read
+            Real n0sfac = CPPWRF_STD_MAX(static_cast<Real>(1.0), CPPWRF_STD_MIN(libm::exp(alpha * supcol), n0smax / n0s));  // varmax: F90 mp_wsm6:1559
             Real lamdas = std::sqrt(std::sqrt(pidn0s * n0sfac / (qs * den)));
             rslope[1] = wlit<Real>(1.0) / lamdas;
             rslopeb[1] = libm::pow(rslope[1], bvts);
@@ -1593,11 +1594,12 @@ struct Wsm6Params {
         slope_level(qr, qs, qg, den, denfac, t, rslope, rslopeb, rslope2, rslope3, vt);
         {
             Real supcol = t0c - t;
-            Real n0sfac_val = CPPWRF_STD_MAX(static_cast<Real>(1.0), CPPWRF_STD_MIN(libm::exp(alpha * supcol), n0smax / n0s));  // varmax: F90 mp_wsm6:667
             if (t > t0c) {
                 Real xlf = xlf0;
                 Real work2_val = venfac(p, t, den);
                 if (qs > wlit<Real>(0.0)) {
+                    // n0sfac_val (read here only, t still that of supcol): computed where it is read
+                    Real n0sfac_val = CPPWRF_STD_MAX(static_cast<Real>(1.0), CPPWRF_STD_MIN(libm::exp(alpha * supcol), n0smax / n0s));  // varmax: F90 mp_wsm6:667
                     Real coeres = rslope2[1] * std::sqrt(rslope[1] * rslopeb[1]);
                     Real psmlt_val = xka(t, den) / xlf * (t0c - t) * (pi / wlit<Real>(2.0))
                         * n0sfac_val * (precs1 * rslope2[1] + precs2 * work2_val * coeres) / den;
@@ -1720,7 +1722,16 @@ struct Wsm6Params {
             }
 
             Real supcol = t0c - t;
-            Real n0sfac_val = CPPWRF_STD_MAX(static_cast<Real>(1.0), CPPWRF_STD_MIN(libm::exp(alpha * supcol), n0smax / n0s));
+            // n0sfac_val (read under snow only), eacrs and vt2i (read under ice): each computed where first read
+            Real n0sfac_c = wlit<Real>(0.0);
+            bool n0sfac_have = false;
+            const auto n0sfac_val = [&]() {
+                if (!n0sfac_have) {
+                    n0sfac_c = CPPWRF_STD_MAX(static_cast<Real>(1.0), CPPWRF_STD_MIN(libm::exp(alpha * supcol), n0smax / n0s));
+                    n0sfac_have = true;
+                }
+                return n0sfac_c;
+            };
             Real supsat_ice = CPPWRF_STD_MAX(q, qmin) - qsat[1];
             Real satdt_ice = supsat_ice / dtcld;
             int ifsat = 0;
@@ -1728,11 +1739,9 @@ struct Wsm6Params {
             Real temp = den * CPPWRF_STD_MAX(qi, qmin);
             temp = std::sqrt(std::sqrt(temp * temp * temp));
             xni = CPPWRF_STD_MIN(static_cast<Real>(1.0e6), CPPWRF_STD_MAX(static_cast<Real>(1.0e3), static_cast<Real>(5.38e7) * temp));
-            Real eacrs = libm::exp(wlit<Real>(0.07) * (-supcol));
 
             Real xmi = den * qi / xni;
             Real diameter = CPPWRF_STD_MIN(dicon * std::sqrt(xmi), dimax);
-            Real vt2i = wlit<Real>(1.49e4) * libm::pow(diameter, static_cast<Real>(1.31));
             Real vt2r = pvtr * rslopeb[0] * denfac;
             Real vt2s = pvts * rslopeb[1] * denfac;
             Real vt2g = pvtg * rslopeb[2] * denfac;
@@ -1747,6 +1756,7 @@ struct Wsm6Params {
             Real pgaci = wlit<Real>(0.0);
 
             if (supcol > wlit<Real>(0.0) && qi > qmin) {
+                const Real vt2i = wlit<Real>(1.49e4) * libm::pow(diameter, static_cast<Real>(1.31));
                 if (qr > qcrmin) {
                     Real acrfac = wlit<Real>(2.0) * rslope3[0] + wlit<Real>(2.0) * diameter * rslope2[0]
                         + diameter * diameter * rslope[0];
@@ -1765,7 +1775,8 @@ struct Wsm6Params {
                 if (qs > qcrmin) {
                     Real acrfac = wlit<Real>(2.0) * rslope3[1] + wlit<Real>(2.0) * diameter * rslope2[1]
                         + diameter * diameter * rslope[1];
-                    psaci = pi * qi * eacrs * n0s * n0sfac_val * std::abs(vt2ave - vt2i) * acrfac / wlit<Real>(4.0);
+                    const Real eacrs = libm::exp(wlit<Real>(0.07) * (-supcol));
+                    psaci = pi * qi * eacrs * n0s * n0sfac_val() * std::abs(vt2ave - vt2i) * acrfac / wlit<Real>(4.0);
                     psaci = CPPWRF_STD_MIN(psaci, qi / dtcld);
                 }
                 if (qg > qcrmin) {
@@ -1780,7 +1791,7 @@ struct Wsm6Params {
             Real psacw = wlit<Real>(0.0);
             if (qs > qcrmin && qc > qmin) {
                 Real eff = CPPWRF_STD_MIN(static_cast<Real>(1.0), CPPWRF_STD_MAX(static_cast<Real>(0.0), qs / qc));
-                psacw = CPPWRF_STD_MIN(qc / dtcld, pacrc * n0sfac_val * rslope3[1] * rslopeb[1]
+                psacw = CPPWRF_STD_MIN(qc / dtcld, pacrc * n0sfac_val() * rslope3[1] * rslopeb[1]
                     * (eff * eff) * qc * denfac);
             }
 
@@ -1803,7 +1814,7 @@ struct Wsm6Params {
                     Real acrfac = wlit<Real>(5.0) * rslope3[1] * rslope3[1] * rslope[0]
                         + wlit<Real>(2.0) * rslope3[1] * rslope2[1] * rslope2[0]
                         + wlit<Real>(0.5) * rslope2[1] * rslope2[1] * rslope3[0];
-                    pracs = (pi * pi) * n0r * n0s * n0sfac_val * std::abs(vt2r - vt2ave)
+                    pracs = (pi * pi) * n0r * n0s * n0sfac_val() * std::abs(vt2r - vt2ave)
                         * (dens / den) * acrfac;
                     Real eff = CPPWRF_STD_MIN(static_cast<Real>(1.0), CPPWRF_STD_MAX(static_cast<Real>(0.0), qr / qs));
                     pracs = pracs * (eff * eff);
@@ -1812,7 +1823,7 @@ struct Wsm6Params {
                 Real acrfac = wlit<Real>(5.0) * rslope3[0] * rslope3[0] * rslope[1]
                     + wlit<Real>(2.0) * rslope3[0] * rslope2[0] * rslope2[1]
                     + wlit<Real>(0.5) * rslope2[0] * rslope2[0] * rslope3[1];
-                psacr = (pi * pi) * n0r * n0s * n0sfac_val * std::abs(vt2ave - vt2r)
+                psacr = (pi * pi) * n0r * n0s * n0sfac_val() * std::abs(vt2ave - vt2r)
                     * (denr / den) * acrfac;
                 Real eff = CPPWRF_STD_MIN(static_cast<Real>(1.0), CPPWRF_STD_MAX(static_cast<Real>(0.0), qs / qr));
                 psacr = psacr * (eff * eff);
@@ -1865,7 +1876,7 @@ struct Wsm6Params {
 
                 if (qs > wlit<Real>(0.0) && ifsat != 1) {
                     Real coeres = rslope2[1] * std::sqrt(rslope[1] * rslopeb[1]);
-                    psdep = (rh[1] - wlit<Real>(1.0)) * n0sfac_val * (precs1 * rslope2[1]
+                    psdep = (rh[1] - wlit<Real>(1.0)) * n0sfac_val() * (precs1 * rslope2[1]
                         + precs2 * work2_k * coeres) / work1_1;
                     Real supice = satdt_ice - prevp - pidep;
                     if (psdep < wlit<Real>(0.0)) {
@@ -1915,7 +1926,7 @@ struct Wsm6Params {
             if (supcol < wlit<Real>(0.0)) {
                 if (qs > wlit<Real>(0.0) && rh[0] < wlit<Real>(1.0)) {
                     Real coeres = rslope2[1] * std::sqrt(rslope[1] * rslopeb[1]);
-                    psevp = (rh[0] - wlit<Real>(1.0)) * n0sfac_val * (precs1 * rslope2[1]
+                    psevp = (rh[0] - wlit<Real>(1.0)) * n0sfac_val() * (precs1 * rslope2[1]
                         + precs2 * work2_k * coeres) / work1_0;
                     psevp = CPPWRF_STD_MIN(static_cast<Real>(0.0), CPPWRF_STD_MAX(psevp, -qs / dtcld));
                 }
