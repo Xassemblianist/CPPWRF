@@ -1862,7 +1862,7 @@ class TestWrfNamelistSemantics(unittest.TestCase):
 
     def test_urban_canopy(self):
         # sf_urban_physics = 1 (single-layer UCM) with Noah on one domain, URBPARM.TBL or URBPARM_LCZ.TBL
-        # (use_wudapt_lcz = 1); BEP / BEP+BEM, other land surfaces, distributed drag,
+        # (use_wudapt_lcz = 1); BEP / BEP+BEM with another PBL, other land surfaces, distributed drag,
         # nests and restarts are errors
         noah = self.FULL.replace("bl_pbl_physics = 0,", "bl_pbl_physics = 1,").replace(
             "sf_sfclay_physics = 0, sf_surface_physics = 0", "sf_sfclay_physics = 1, sf_surface_physics = 2")
@@ -1889,7 +1889,16 @@ class TestWrfNamelistSemantics(unittest.TestCase):
         rst = noah.replace("&physics ", "&physics sf_urban_physics = 2, ").replace("&time_control /",
                                                                                   "&time_control restart = .true. /")
         self.assertTrue(any("restart = .true. with sf_urban_physics = 2" in e for e in self.errors(complete(rst))))
-        for extra, msg in (("sf_urban_physics = 3", "BEP+BEM"),
+        # BEP+BEM (3) likewise
+        t, sec = self.translate(noah.replace("&physics ", "&physics sf_urban_physics = 3, "))
+        self.assertEqual(t.errors, [])
+        self.assertEqual(sec["phys"]["sf_urban_physics"], 3)
+        errs = self.errors(complete(boulac.replace("&physics ", "&physics sf_urban_physics = 3, ")))
+        self.assertTrue(any("BEP+BEM) with bl_pbl_physics = 8" in e for e in errs), errs)
+        rst3 = noah.replace("&physics ", "&physics sf_urban_physics = 3, ").replace("&time_control /",
+                                                                                   "&time_control restart = .true. /")
+        self.assertTrue(any("restart = .true. with sf_urban_physics = 3" in e for e in self.errors(complete(rst3))))
+        for extra, msg in (("sf_urban_physics = 4", "sf_urban_physics = 4"),
                            ("sf_urban_physics = 1, slucm_distributed_drag = .true.", "slucm_distributed_drag"),
                            ("sf_urban_physics = 1, use_wudapt_lcz = 2", "use_wudapt_lcz = 2"),
                            ("use_wudapt_lcz = 1", "use_wudapt_lcz")):

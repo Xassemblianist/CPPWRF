@@ -4,8 +4,8 @@
 // phy_prep_part2 for
 //   sf_sfclay_physics = 1 (sfclayrev), sf_surface_physics = 2 (Noah, 4 soil layers),
 //   bl_pbl_physics = 1 (YSU), mp/cu/ra = 0, isfflx = 1, fractional_seaice = 0, use_theta_m = 1,
-//   real data (specified boundaries), sf_urban_physics = 0, 1 (single-layer UCM with Noah) or 2 (BEP with Noah and
-//   YSU), sf_lake_physics = 0 or 1,
+//   real data (specified boundaries), sf_urban_physics = 0, 1 (single-layer UCM with Noah), 2 (BEP with Noah and
+//   YSU) or 3 (BEP+BEM with Noah and YSU), sf_lake_physics = 0 or 1,
 //   no SST update.
 // Statement-by-statement port of the WRF driver path (call map: docs/PHYSICS_SUITE.md); the
 // column schemes are the verified ports in src/phys/{sf_sfclayrev,lsm_noah,bl_ysu}.
@@ -33,6 +33,7 @@
 #include "phys/cu_kf/kf.hpp"
 #include "phys/cu_kf/kf_tables.hpp"
 #include "phys/sf_urban/bep.hpp"
+#include "phys/sf_urban/bep_bem.hpp"
 #include "phys/sf_urban/urban.hpp"
 #include "phys/driver/obs_nudging.hpp"
 #include "phys/driver/phy_prep.hpp"
@@ -386,17 +387,29 @@ class PhysicsSuite : public dyn::ColumnPhysics {
   // TGB_URB4D, SFW1_URB3D, SFW2_URB3D, SFR_URB3D, SFG_URB3D on the collapsed urban levels as BEP indexes them;
   // TSK_RURAL), the source terms BEP gives the PBL (grid% a_u_bep ... vl_bep: state without I/O; sf_bep on the w
   // levels) and the locals of lsm's BEP block (EMISS_URB, RL_UP_URB, RS_ABS_URB, GRDFLX_URB)
+  // sf_urban_physics = 3 (bem): the state of BEP_BEM on its urban dimensions (num_urban_nbui = 15 building types:
+  // TW1/TW2_URB4D, SFW1/SFW2_URB3D per type) and BEM's (TLEV_URB3D, QLEV_URB3D, TW1LEV_URB3D, TW2LEV_URB3D,
+  // TGLEV_URB3D, TFLEV_URB3D, SFWIN1/2_URB3D, T_PV_URB3D, LFR_URB3D, LFG_URB3D, DG_URB3D, DGR_URB3D) and its
+  // diagnostics (SF_AC_URB3D, LF_AC_URB3D, CM_AC_URB3D, SFVENT_URB3D, LFVENT_URB3D, EP_PV_URB3D; the green-roof
+  // ones DRAINGR_URB3D, QGR_URB3D, TGR_URB3D)
   struct BepFields {
-    explicit BepFields(const Grid& g);
+    BepFields(const Grid& g, bool bem);
+    bool bem = false;
     Field3 trb_urb4d, tw1_urb4d, tw2_urb4d, tgb_urb4d, sfw1_urb3d, sfw2_urb3d, sfr_urb3d, sfg_urb3d;
     Field2 tsk_rural;
     Field3 a_u_bep, a_v_bep, a_t_bep, a_q_bep, a_e_bep, b_u_bep, b_v_bep, b_t_bep, b_q_bep, b_e_bep, dlg_bep,
         dl_u_bep, sf_bep, vl_bep;
     Field2 rl_up_urb, rs_abs_urb, emiss_urb, grdflx_urb;
+    Field3 tlev_urb3d, qlev_urb3d, tw1lev_urb3d, tw2lev_urb3d, tglev_urb3d, tflev_urb3d, sfwin1_urb3d, sfwin2_urb3d,
+        t_pv_urb3d, lfr_urb3d, lfg_urb3d, dg_urb3d, dgr_urb3d;
+    Field2 sf_ac_urb3d, lf_ac_urb3d, cm_ac_urb3d, sfvent_urb3d, lfvent_urb3d, ep_pv_urb3d, draingr_urb3d, qgr_urb3d,
+        tgr_urb3d;
   };
   std::unique_ptr<BepFields> bep_;
   std::vector<bep::BepClass> bep_classes_;    // init_para / icBEP / param / icBEP_XY per urban class (host)
   bep::BepClass* d_bep_classes_ = nullptr;     // device copy
+  std::vector<bepbem::BemClass> bem_classes_;  // sf_urban_physics = 3: BEP's and BEM's class parameters (host)
+  bepbem::BemClass* d_bem_classes_ = nullptr;  // device copy
   // sf_lake_physics = 1 (allocated then): the Registry package simple_lake (lake2d aside: no I/O, not read by Lake),
   // grid% names; levels 1..10 (lake_sll), -4..10 (lake_ssl: k = level + 4), -5..10 (lake_intl: k = level + 5); XLAT
   // (Lake's XLAT_URB2D)

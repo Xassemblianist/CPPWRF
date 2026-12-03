@@ -313,13 +313,13 @@ struct KLsmPre {
       swc(i, j, ns) = sh2o(i, j, ns);
     }
     if ((sneq != real(0.) && snwh == real(0.)) || (snwh <= sneq)) snwh = real(5.) * sneq;
-    // sf_urban_physics = 0: urban (and LCZ) points use the urban vegetation category; 1 (UCM), 2 (BEP): the natural
-    // surface of the urban point is VEGPARM.TBL's NATURAL category, SFLX sees the rural skin temperature (BEP: the
-    // TSK_RURAL lsm kept from the point's last SFLX)
+    // sf_urban_physics = 0: urban (and LCZ) points use the urban vegetation category; 1 (UCM), 2 (BEP), 3 (BEP+BEM):
+    // the natural surface of the urban point is VEGPARM.TBL's NATURAL category, SFLX sees the rural skin temperature
+    // (BEP, BEP+BEM: the TSK_RURAL lsm kept from the point's last SFLX)
     bool urb = vtyp == isurban;
     for (int n = 0; n < 11; ++n) urb = urb || vtyp == lcz[n];
     if (sf_urban_physics == 0 && urb) vtyp = isurban;
-    if ((sf_urban_physics == 1 || sf_urban_physics == 2) && urb) {
+    if ((sf_urban_physics == 1 || sf_urban_physics == 2 || sf_urban_physics == 3) && urb) {
       vtyp = natural;
       shdf = shdtbl_natural;
       albbrd(i, j) = real(0.2);
@@ -675,7 +675,12 @@ struct KLsmBep {
       emiss_u = o.emiss;
       grdflx_u = o.grdflx_urb;
     }
-    // the source terms of the grid cell (module_sf_noahdrv.F:1717-1757)
+    blend(i, j, f, hfx_r, qfx_r, emiss_r, tsk_r, alb_r, grd_r, rl_up_u, rs_abs_u, emiss_u, grdflx_u);
+  }
+  // the source terms of the grid cell and the blended surface values (lsm's BEP block after the BEP call)
+  CPPWRF_HD void blend(int i, int j, real f, real hfx_r, real qfx_r, real emiss_r, real tsk_r, real alb_r, real grd_r,
+                       real rl_up_u, real rs_abs_u, real emiss_u, real grdflx_u) const {
+    using wrfc::cp;
     real umom_u = real(0.), vmom_u = real(0.), hfx_u = real(0.), qfx_u = real(0.);
     for (int k = 0; k < nz; ++k) {
       a_u(i, j, k) = a_u(i, j, k) * f;
@@ -736,6 +741,90 @@ struct KLsmBep {
       g_u(i, j) = real(0.);
       rn_u(i, j) = real(0.);
     }
+  }
+};
+
+// lsm's BEP_BEM block (module_sf_noahdrv.F:1673-1714, sf_urban_physics = 3): as KLsmBep with SUBROUTINE BEP_BEM
+// (module_sf_bep_bem.F:95-1162) at the urban points: BEP with the building energy model, its humidity source b_q,
+// the state of the building types (bepbem::BemState) and the air-conditioning diagnostics SF_AC_URB3D ...
+struct KLsmBem : KLsmBep {
+  C3 qv;
+  C2 swddir, swddif, rainbl, xlat;
+  V3 tlev, qlev, tw1lev, tw2lev, tglev, tflev, sfwin1, sfwin2, t_pv, lfr, lfg, dg, dgr;
+  V2 sf_ac, lf_ac, cm_ac, sfvent, lfvent, ep_pv, draingr, qgr, tgr;
+  const bepbem::BemClass* bcls;
+  CPPWRF_HD void operator()(int i, int j) const {
+    const bool water = (xland(i, j) - real(1.5)) >= real(0.);
+    if (!water && ice(i, j) != 1) tsk_rural(i, j) = t1(i, j);  // TSK_RURAL_BEP(I,J) = T1
+    const real f = frc(i, j);
+    if (f > real(0.) && (water || ice(i, j) == 1)) {
+      raise_fatal(kFatalUrbanSurface);
+      return;
+    }
+    const real hfx_r = hfx(i, j), qfx_r = qfx(i, j), emiss_r = emiss(i, j), tsk_r = tsk(i, j), alb_r = albedo(i, j),
+               grd_r = grdflx(i, j);
+    real emiss_u = real(0.), rl_up_u = real(0.), rs_abs_u = real(0.), grdflx_u = real(0.);
+    for (int k = 0; k < nz; ++k) b_q(i, j, k) = real(0.);
+    if (f > real(0.)) {
+      bepbem::BemState st;
+      st.trb = trb; st.tw1 = tw1; st.tw2 = tw2; st.tgb = tgb; st.tlev = tlev; st.qlev = qlev; st.tw1lev = tw1lev;
+      st.tw2lev = tw2lev; st.tglev = tglev; st.tflev = tflev; st.sfwin1 = sfwin1; st.sfwin2 = sfwin2;
+      st.sfw1 = sfw1; st.sfw2 = sfw2; st.sfr = sfr; st.sfg = sfg; st.t_pv = t_pv; st.lfr = lfr; st.lfg = lfg;
+      st.dg = dg; st.dgr = dgr;
+      st.i = i;
+      st.j = j;
+      real z[bep::kMaxLev + 1], ua[bep::kMaxLev], va[bep::kMaxLev], pt[bep::kMaxLev], da[bep::kMaxLev],
+          pr[bep::kMaxLev], q[bep::kMaxLev];
+      z[0] = real(0.);
+      for (int k = 1; k <= nz; ++k) z[k] = z[k - 1] + dz8w(i, j, k - 1);
+      for (int k = 0; k < nz; ++k) {
+        ua[k] = u_phy(i, j, k);
+        va[k] = v_phy(i, j, k);
+        pt[k] = th_phy(i, j, k);
+        da[k] = rho(i, j, k);
+        pr[k] = p_phy(i, j, k);
+        q[k] = qv(i, j, k);
+      }
+      bepbem::BemOut o;
+      // zr1D = ACOS(COSZ_URB2D), deltar1D = DECLIN_URB, ah1D = OMG_URB2D
+      const int stop = bepbem::bep_bem1d(bcls[utype(i, j) - 1], nz, z, dt, ua, va, pt, da, pr, q,
+                                         libm::acos(coszen(i, j)), declin, hrang(i, j), swdown(i, j), glw(i, j),
+                                         xlat(i, j), swddir(i, j), swddif(i, j), rainbl(i, j), f, st, o);
+      if (stop != 0) {
+        raise_fatal(stop);
+        return;
+      }
+      sf_ac(i, j) = o.sf_ac;
+      lf_ac(i, j) = o.lf_ac;
+      cm_ac(i, j) = o.cm_ac;
+      ep_pv(i, j) = o.ep_pv;
+      sfvent(i, j) = o.sfvent;
+      lfvent(i, j) = o.lfvent;
+      draingr(i, j) = real(0.);
+      qgr(i, j) = real(0.);
+      tgr(i, j) = real(0.);
+      for (int k = 0; k < nz; ++k) {
+        sf(i, j, k) = o.sf[k];
+        vl(i, j, k) = o.vl[k];
+        a_u(i, j, k) = o.a_u[k];
+        a_v(i, j, k) = o.a_v[k];
+        a_t(i, j, k) = o.a_t[k];
+        a_e(i, j, k) = o.a_e[k];
+        b_u(i, j, k) = o.b_u[k];
+        b_v(i, j, k) = o.b_v[k];
+        b_t(i, j, k) = o.b_t[k];
+        b_e(i, j, k) = o.b_e[k];
+        b_q(i, j, k) = o.b_q[k];
+        dlg(i, j, k) = o.dlg[k];
+        dl_u(i, j, k) = o.dl_u[k];
+      }
+      sf(i, j, nz) = o.sf[nz];
+      rl_up_u = o.rl_up;
+      rs_abs_u = o.rs_abs;
+      emiss_u = o.emiss;
+      grdflx_u = o.grdflx_urb;
+    }
+    blend(i, j, f, hfx_r, qfx_r, emiss_r, tsk_r, alb_r, grd_r, rl_up_u, rs_abs_u, emiss_u, grdflx_u);
   }
 };
 
@@ -2174,10 +2263,10 @@ void PhysicsSuite::surface_driver(const dyn::State& s, const dyn::BaseState& b) 
       post.smois = smois.view(); post.tslb = tslb.view(); post.sh2o = sh2o.view(); post.smcrel = smcrel.view();
       post.dt = dtbl; post.nsoil = nsoil;
       column_for(cols, post);
-      if (bep_) {  // lsm's BEP block (sf_urban_physics = 2)
+      if (bep_) {  // lsm's BEP block (sf_urban_physics = 2) or BEP_BEM block (3)
         UrbanFields& u = *urb_;
         BepFields& bf = *bep_;
-        KLsmBep kb{};
+        KLsmBem kb{};
         kb.ice = n_ice.cview(); kb.utype = u.utype_urb2d.cview();
         kb.xland = xland.cview(); kb.t1 = n_t1.cview(); kb.frc = u.frc_urb2d.cview(); kb.swdown = swdown.cview();
         kb.glw = glw.cview(); kb.coszen = coszen.cview(); kb.hrang = hrang.cview();
@@ -2198,7 +2287,22 @@ void PhysicsSuite::surface_driver(const dyn::State& s, const dyn::BaseState& b) 
         kb.nz = g_.nz;
         kb.dt = dtbl;
         kb.declin = real(rad_ ? rad_->declin() : 0.0);  // DECLIN_URB: grid%declin of the last radiation call
-        column_for(cols, kb);
+        if (bf.bem) {
+          kb.qv = s.q_2[s.P_QV].cview(); kb.swddir = swddir.cview(); kb.swddif = swddif.cview();
+          kb.rainbl = rainbl.cview(); kb.xlat = u.xlat_urb.cview();
+          kb.tlev = bf.tlev_urb3d.view(); kb.qlev = bf.qlev_urb3d.view(); kb.tw1lev = bf.tw1lev_urb3d.view();
+          kb.tw2lev = bf.tw2lev_urb3d.view(); kb.tglev = bf.tglev_urb3d.view(); kb.tflev = bf.tflev_urb3d.view();
+          kb.sfwin1 = bf.sfwin1_urb3d.view(); kb.sfwin2 = bf.sfwin2_urb3d.view(); kb.t_pv = bf.t_pv_urb3d.view();
+          kb.lfr = bf.lfr_urb3d.view(); kb.lfg = bf.lfg_urb3d.view(); kb.dg = bf.dg_urb3d.view();
+          kb.dgr = bf.dgr_urb3d.view(); kb.sf_ac = bf.sf_ac_urb3d.view(); kb.lf_ac = bf.lf_ac_urb3d.view();
+          kb.cm_ac = bf.cm_ac_urb3d.view(); kb.sfvent = bf.sfvent_urb3d.view(); kb.lfvent = bf.lfvent_urb3d.view();
+          kb.ep_pv = bf.ep_pv_urb3d.view(); kb.draingr = bf.draingr_urb3d.view(); kb.qgr = bf.qgr_urb3d.view();
+          kb.tgr = bf.tgr_urb3d.view();
+          kb.bcls = d_bem_classes_;
+          column_for(cols, kb);
+        } else {
+          column_for(cols, static_cast<const KLsmBep&>(kb));
+        }
         fatal_check();
       }
       if (urb_ && !bep_) {  // lsm's UCM call block (sf_urban_physics = 1)
