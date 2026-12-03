@@ -27,6 +27,7 @@
 #include "phys/bl_qnse/mfshconv.hpp"
 #include "phys/bl_qnse/qnsepbl.hpp"
 #include "phys/bl_mynn/mynnedmf.hpp"
+#include "phys/bl_shinhong/shinhong.hpp"
 #include "phys/bl_ysu/ysu.hpp"
 #include "phys/cu_bmj/bmj_tables.hpp"
 #include "phys/cu_g3/g3.hpp"
@@ -330,9 +331,9 @@ PhysicsSuite::PhysicsSuite(const Grid& g, const SuiteOptions& o)
        o.sf_sfclay_physics != 7) ||
       (o.sf_surface_physics < 1 || (o.sf_surface_physics > 4 && o.sf_surface_physics != 7)) ||
       (o.bl_pbl_physics != 0 && o.bl_pbl_physics != 1 && o.bl_pbl_physics != 2 && o.bl_pbl_physics != 4 &&
-       o.bl_pbl_physics != 5 && o.bl_pbl_physics != 7 && o.bl_pbl_physics != 8))
+       o.bl_pbl_physics != 5 && o.bl_pbl_physics != 7 && o.bl_pbl_physics != 8 && o.bl_pbl_physics != 11))
     throw std::runtime_error("PhysicsSuite: only sf_sfclay_physics=1|2|4|5|7, sf_surface_physics=1|2|3|4|7, "
-                             "bl_pbl_physics=0|1|2|4|5|7|8");
+                             "bl_pbl_physics=0|1|2|4|5|7|8|11");
   // module_physics_init: MYNNPBLSCHEME needs mynnsfc, sfclay or myjsfc (isfc 5, 1 or 2: all of the above).
   // The sea-ice wrappers of sfclayrev / MYJSFC are verified with YSU / MYJ only (no MYNN reference with sea ice)
   if (o.bl_pbl_physics == 5 && o.fractional_seaice == 1)
@@ -373,6 +374,15 @@ PhysicsSuite::PhysicsSuite(const Grid& g, const SuiteOptions& o)
     throw std::runtime_error("PhysicsSuite: bl_pbl_physics=1 (YSU) needs sf_sfclay_physics=1, as WRF");
   if (o.bl_pbl_physics == 2 && o.sf_sfclay_physics != 2)
     throw std::runtime_error("PhysicsSuite: bl_pbl_physics=2 (MYJ) needs sf_sfclay_physics=2, as WRF");
+  // SHINHONGSCHEME: isfc = 1 (sfclay or the old MM5 surface layer 91, not ported), as YSU
+  if (o.bl_pbl_physics == 11 && o.sf_sfclay_physics != 1)
+    throw std::runtime_error("PhysicsSuite: bl_pbl_physics=11 (Shin-Hong) needs sf_sfclay_physics=1, as WRF");
+  // the SH15 nonlocal flux with the Scu mixing: bl_shinhong_run's amf2 / bmf2 of a column whose PBL flag the Scu
+  // mixing sets without a positive surface buoyancy flux are a former column's values (or uninitialised) in WRF
+  if (o.bl_pbl_physics == 11 && o.shinhong_nonlocal_flux && o.shinhong_scu_mixing)
+    throw std::runtime_error("PhysicsSuite: bl_pbl_physics=11 with shinhong_scu_mixing = .true. and "
+                             "shinhong_nonlocal_flux = .true. is not supported (WRF reads values of another column or "
+                             "uninitialised ones there)");
   // QNSEPBLSCHEME: 'use qnsesfc scheme for this pbl option' (isfc 4); QNSESFC is ported with the QNSE PBL only (the
   // other PBL schemes stop on isfc 4 in WRF, and no PBL scheme is unproven), with or without the EDKF mass flux
   // (mfshconv = 1 or 0: module_bl_mfshconvpbl.F before QNSEPBL) and without QNSESFC_SEAICE_WRAPPER
@@ -647,6 +657,8 @@ PhysicsSuite::PhysicsSuite(const Grid& g, const SuiteOptions& o)
     throw std::runtime_error("PhysicsSuite: nz exceeds the ACM2 column limit");
   if (o.bl_pbl_physics == 8 && g.nz > boulac::kMaxLevels)
     throw std::runtime_error("PhysicsSuite: nz exceeds the BouLac column limit");
+  if (o.bl_pbl_physics == 11 && (g.nz > bl_shinhong::kMaxLevels || g.nz < 3))
+    throw std::runtime_error("PhysicsSuite: nz exceeds the Shin-Hong column limit (3 .. 100 levels)");
   if (o.bl_pbl_physics == 2 && g.nz > myjpbl::kMaxLevels)
     throw std::runtime_error("PhysicsSuite: nz exceeds the MYJ column limit");
   if (o.sf_sfclay_physics == 2 && g.nz > sf_myjsfc::kMaxLevels)
@@ -873,6 +885,9 @@ PhysicsSuite::PhysicsSuite(const Grid& g, const SuiteOptions& o)
       mk3(rc_mf, g, "rc_mf");
     }
   }
+  // SHINHONGSCHEME: shinhonginit is not called in WRF 4.8.0 (TKE_PBL starts at the Registry's 0); its column arrays
+  // in the GPU's work buffer
+  if (o.bl_pbl_physics == 11) column_work_reserve(g.columns(), suite_detail::shinhong_work_bytes());
   if (o.bl_pbl_physics == 8) {  // boulacinit (not restart): TKE_PBL = 0.0001 (a restart reads it from wrfrst)
     tke_pbl.fill_host([](int, int, int) { return 0.0001; });
     mk3(wu_tur, g, "wu_tur"); mk3(wv_tur, g, "wv_tur"); mk3(wt_tur, g, "wt_tur"); mk3(wq_tur, g, "wq_tur");
@@ -1721,6 +1736,10 @@ std::vector<std::pair<std::string, Field3*>> PhysicsSuite::carried3() {
     v.emplace_back("sfc_" + f->name(), f);
   if (o_.tmn_update == 1) v.emplace_back("sfc_tlag", &tlag);
   if (myj_family(o_)) {
+    v.emplace_back("sfc_tke_pbl", &tke_pbl);
+    v.emplace_back("sfc_el_pbl", &el_pbl);
+  }
+  if (o_.bl_pbl_physics == 11) {  // Shin-Hong: TKE_PBL and EL_PBL (outputs of every call; wrfrst has them)
     v.emplace_back("sfc_tke_pbl", &tke_pbl);
     v.emplace_back("sfc_el_pbl", &el_pbl);
   }

@@ -124,7 +124,11 @@ struct SuiteOptions {
   int pxlsm_smois_init = 1, pxlsm_modis_veg = 0, pxlsm_soil_nudge = 0;
   int num_land_cat = 21, num_soil_cat = 16;
   int bl_pbl_physics = 1;        // 1 = YSUSCHEME, 2 = MYJPBLSCHEME, 4 = QNSEPBLSCHEME, 5 = MYNNPBLSCHEME,
-                                 // 7 = ACMPBLSCHEME, 8 = BOULACSCHEME
+                                 // 7 = ACMPBLSCHEME, 8 = BOULACSCHEME, 11 = SHINHONGSCHEME
+  // Shin-Hong (bl_pbl_physics = 11): the SH15 nonlocal heat flux (.false.: YSU's counter-gradient form), the Scu
+  // top-down mixing (Wilson and Fovell 2018), the heating by the dissipated kinetic energy (Registry defaults);
+  // shinhong_tke_diag is not read by WRF 4.8.0 (the TKE is always diagnosed)
+  bool shinhong_nonlocal_flux = true, shinhong_scu_mixing = false, shinhong_ke_dissipation = false;
   int mfshconv = 1;              // QNSE's EDKF mass flux (WRF's default 1: module_bl_mfshconvpbl.F; or 0)
   int icloud_bl = 1;             // MYNN subgrid clouds in the radiation (CLDFRA_BL, QC_BL, QI_BL)
   mynnedmf::Options mynn;        // bl_mynn_* options of the MYNN-EDMF PBL

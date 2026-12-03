@@ -641,6 +641,10 @@ std::vector<NestDomainSpec> parse_nest_specs(const io::Config& root_cfg) {
           root_cfg.get_int(k, 0) == 3)
         throw std::runtime_error("nested runs with the NOAA/GSL drag (gwd_opt = 3) are not supported (proven on one "
                                  "domain only)");
+  // the Shin-Hong PBL (bl_pbl_physics = 11) is proven on one domain only
+  if (max_dom > 1 && root_cfg.get_int("phys.bl_pbl_physics", 0) == 11)
+    throw std::runtime_error("nested runs with the Shin-Hong PBL (bl_pbl_physics = 11) are not supported (proven on "
+                             "one domain only)");
   const int def_feedback = static_cast<int>(root_cfg.get_int("domains.feedback", 1));
   const int def_smooth = static_cast<int>(root_cfg.get_int("domains.smooth_option", 2));  // WRF Registry default
   const int def_spec_bdy = static_cast<int>(root_cfg.get_int("domains.spec_bdy_width", 5));

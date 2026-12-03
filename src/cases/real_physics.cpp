@@ -417,6 +417,9 @@ void init_real_physics(const io::Config& cfg, Model& m) {
     throw std::runtime_error("slope_rad / topo_shading with the adaptive time step (use_adaptive_time_step) are not "
                              "supported");
   o.ysu_topdown_pblmix = int(cfg.get_int("phys.ysu_topdown_pblmix", 1));
+  o.shinhong_nonlocal_flux = cfg.get_bool("phys.shinhong_nonlocal_flux", true);
+  o.shinhong_scu_mixing = cfg.get_bool("phys.shinhong_scu_mixing", false);
+  o.shinhong_ke_dissipation = cfg.get_bool("phys.shinhong_ke_dissipation", false);
   o.kim_tofd = cfg.get_bool("phys.kim_tofd", false);
   o.isftcflx = int(cfg.get_int("phys.isftcflx", 0));  // sfclayrev: z0t / z0q and roughness over water
   // phys.shalwater_z0 and phys.scm_force_flux: refused in build_model's option checks (model.cpp)

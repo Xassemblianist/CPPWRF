@@ -466,6 +466,7 @@ SUPPORTED_OPTIONS = {
         5: "MYNN-EDMF planetary boundary layer",
         7: "ACM2 (Asymmetric Convective Model 2) planetary boundary layer",
         8: "BouLac (Bougeault-Lacarrere) TKE planetary boundary layer (without BEP urban)",
+        11: "Shin-Hong scale-aware planetary boundary layer (one domain)",
     },
     "cu_physics": {
         0: "None / off",
@@ -737,6 +738,12 @@ NO_EFFECT_OPTIONS = {
     "do_coriolis": "not used by wrf.exe", "do_curvature": "not used by wrf.exe", "do_gradp": "not used by wrf.exe",
     "coriolis2d": "not used by wrf.exe", "top_radiation": "not used by wrf.exe",
     "chem_adv_opt": "WRF-Chem only (not used by wrf.exe without WRF_CHEM)",
+    # the Shin-Hong PBL (bl_pbl_physics = 11) only; shinhong_tke_diag is not passed to it by module_pbl_driver.F
+    # (bl_shinhong.F90 always diagnoses the TKE)
+    "shinhong_nonlocal_flux": "read by the Shin-Hong PBL (bl_pbl_physics = 11) only",
+    "shinhong_scu_mixing": "read by the Shin-Hong PBL (bl_pbl_physics = 11) only",
+    "shinhong_ke_dissipation": "read by the Shin-Hong PBL (bl_pbl_physics = 11) only",
+    "shinhong_tke_diag": "not read by wrf.exe 4.8.0 (the Shin-Hong PBL always diagnoses the TKE)",
     # swinit only (Dudhia shortwave, translated with ra_sw_physics = 1)
     "swrad_scat": "read by the Dudhia shortwave scheme only",
     # adaptive time step only (translated with use_adaptive_time_step = .true.); max_time_step also by
@@ -3215,9 +3222,29 @@ class WrfTranslator:
                 if sf_sfclay == 4 and fsi == 1:
                     self.error("WRF sf_sfclay_physics = 4 with fractional_seaice = 1 (QNSESFC_SEAICE_WRAPPER) is not "
                                "supported by CPPWRF.")
+                # module_physics_init.F pbl_select: Shin-Hong needs isfc = 1 (sfclay; the old MM5 surface layer 91 is
+                # not ported); proven on one domain against WRF 4.8.0 with the fix of wrf-model/WRF PR 2376 (the input
+                # TKE from TKE_PBL), -r8 and real*4
                 if bl_pbl == 11:
-                    self.error("WRF bl_pbl_physics = 11 (Shin-Hong scale-aware PBL, physics_mmm/bl_shinhong.F90) is "
-                               "not supported by CPPWRF.")
+                    if sf_sfclay != 1:
+                        self.error("WRF bl_pbl_physics = 11 (Shin-Hong) needs sf_sfclay_physics = 1 "
+                                   "(module_physics_init: 'Use sf_sfclay_physics= 1 or 91 for this pbl option').")
+                    if self._max_dom > 1:
+                        self.error("WRF bl_pbl_physics = 11 (Shin-Hong) on a nested run is not supported; CPPWRF proves "
+                                   "it on one domain.")
+                    sh = {}
+                    for key, dflt in (("shinhong_nonlocal_flux", True), ("shinhong_scu_mixing", False),
+                                      ("shinhong_ke_dissipation", False)):
+                        sh[key] = bool(self.get_opt("physics", key, dflt))
+                        if sh[key] != dflt:
+                            sections["phys"][key] = sh[key]
+                    if sh["shinhong_nonlocal_flux"] and sh["shinhong_scu_mixing"]:
+                        self.error("WRF bl_pbl_physics = 11 with shinhong_scu_mixing = .true. and shinhong_nonlocal_flux "
+                                   "= .true. is not supported by CPPWRF (WRF reads another column's or uninitialised "
+                                   "values there).")
+                    self.warn("WRF bl_pbl_physics = 11 (Shin-Hong): CPPWRF follows WRF's fix of the uninitialised "
+                              "input TKE (wrf-model/WRF PR 2376, in v4.8.1); stock WRF 4.8.0's TKE_PBL and EL_PBL "
+                              "differ (they depend on uninitialised memory there).")
                 # the Pleim-Xiu surface layer is ported with ACM2 and Noah (the combination with a WRF reference); its
                 # sea-ice wrapper (PXSFCLAY_SEAICE_WRAPPER) is not ported
                 if sf_sfclay == 7 and (bl_pbl != 7 or sf_surface not in (2, 7)):

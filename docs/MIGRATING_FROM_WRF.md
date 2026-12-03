@@ -167,7 +167,7 @@ Each option accepts these values; any other value stops `cppwrf-wrf` (and the tr
 | `mp_physics` | 0: None / off; 1: Kessler warm-rain; 2: Purdue Lin; 3: WSM3 3-class simple ice; 4: WSM5 5-class single-moment; 5: Ferrier-Aligo (FER_MP_HIRES; max_dom <= 2); 6: WSM6 6-class single-moment; 7: Goddard 4-ice (NUWRF4ICESCHEME; one domain, RRTMG, FP64 only); 8: Thompson; 10: Morrison two-moment (morr_rimed_ice 0 / 1, constant droplet number: progn = 0); 14: WDM5 5-class double-moment warm rain (ccn_conc); 16: WDM6 6-class double-moment warm rain (hail_opt 0 / 1, ccn_conc); 28: Thompson aerosol-aware (aer_init_opt = 0, wif_input_opt 0 / 1); 17: NSSL 2-moment with hail (as mp_physics = 18 with its defaults); 18: NSSL 2-moment with hail, CCN and graupel / hail volume (WRF's defaults of the nssl_* options); 50: P3, one ice category, constant droplet number; 51: P3, one ice category, predicted droplet number |
 | `sf_sfclay_physics` | 0: None / off; 1: Revised MM5 surface layer (sfclayrev); 2: Eta similarity surface layer (MYJ); 4: QNSE surface layer (with the QNSE PBL); 5: MYNN surface layer; 7: Pleim-Xiu surface layer (with the ACM2 PBL and Noah or the Pleim-Xiu LSM) |
 | `sf_surface_physics` | 0: None / off; 1: 5-layer thermal diffusion land surface (slab); 2: Unified Noah land surface model (4 soil layers); 3: RUC land surface model (6 or 9 soil levels); 4: Noah-MP land surface model (v5.1.2, 4 soil layers); 7: Pleim-Xiu land surface model (2 soil layers; with the Pleim-Xiu surface layer and ACM2, no soil nudging) |
-| `bl_pbl_physics` | 0: None / off; 1: YSU (Yonsei University) planetary boundary layer; 2: MYJ (Mellor-Yamada-Janjic) planetary boundary layer; 4: QNSE (quasi-normal scale elimination) planetary boundary layer (mfshconv 0, 1); 5: MYNN-EDMF planetary boundary layer; 7: ACM2 (Asymmetric Convective Model 2) planetary boundary layer; 8: BouLac (Bougeault-Lacarrere) TKE planetary boundary layer (without BEP urban) |
+| `bl_pbl_physics` | 0: None / off; 1: YSU (Yonsei University) planetary boundary layer; 2: MYJ (Mellor-Yamada-Janjic) planetary boundary layer; 4: QNSE (quasi-normal scale elimination) planetary boundary layer (mfshconv 0, 1); 5: MYNN-EDMF planetary boundary layer; 7: ACM2 (Asymmetric Convective Model 2) planetary boundary layer; 8: BouLac (Bougeault-Lacarrere) TKE planetary boundary layer (without BEP urban); 11: Shin-Hong scale-aware planetary boundary layer (one domain) |
 | `cu_physics` | 0: None / off; 1: Kain-Fritsch cumulus parameterization; 2: Betts-Miller-Janjic cumulus parameterization; 3: Grell-Freitas cumulus parameterization; 5: Grell 3D ensemble cumulus parameterization; 6: Tiedtke cumulus parameterization; 11: Multi-scale Kain-Fritsch cumulus parameterization; 16: New Tiedtke cumulus parameterization |
 | `ra_lw_physics` | 0: None / off; 1: RRTM longwave radiation; 4: RRTMG longwave radiation |
 | `ra_sw_physics` | 0: None / off; 1: Dudhia shortwave radiation; 4: RRTMG shortwave radiation |
@@ -528,6 +528,10 @@ WRF reads them but they do not change the run here (WPS / real.exe options, infr
 | `sgfdda_interval_s` | surface analysis nudging (grid_sfdda) only |
 | `sgfdda_interval_y` | surface analysis nudging (grid_sfdda) only |
 | `shallowcu_forced_ra` | KF-CuP (cu_physics = 10) only |
+| `shinhong_ke_dissipation` | read by the Shin-Hong PBL (bl_pbl_physics = 11) only |
+| `shinhong_nonlocal_flux` | read by the Shin-Hong PBL (bl_pbl_physics = 11) only |
+| `shinhong_scu_mixing` | read by the Shin-Hong PBL (bl_pbl_physics = 11) only |
+| `shinhong_tke_diag` | not read by wrf.exe 4.8.0 (the Shin-Hong PBL always diagnoses the TKE) |
 | `skebs_vertstruc` | stochastic physics (skebs / sppt / rand_perturb / spp) only |
 | `smdiv` | Acoustic divergence damping parameter (default 0.1) |
 | `smooth_cg_topo` | real.exe only |

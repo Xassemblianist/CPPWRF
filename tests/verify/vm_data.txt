@@ -273,6 +273,9 @@ bep_data.tar
 # the NOAA/GSL drag references (GS, GS0, GSR, GS r4: gwd_opt 3, tests/verify/cases/81_gslgwd.py; base_GS / base_GSR4: G2's
 # inputs with synthetic GSL statistics, tests/verify/refs/gslgwd_prep.sh)
 gslgwd_data.tar
+# the Shin-Hong PBL references (SH, SHO, SHR r8, SH / SHO r4: bl_pbl_physics 11 on P4's inputs, WRF 4.8.0 with the
+# fix of wrf-model/WRF PR 2376; tests/verify/cases/82_shinhong.py, tests/verify/refs/shinhong_refs.txt)
+shinhong_data.tar
 # not here: the slow cases' data (gcp_run.sh --slow --data ...,long_data.tar,long72_data.tar,long72n3_data.tar)
 # Moving nests with WRF's CONUS and tropical suites and their input files (MNC, MNT; one-rank WRF dmpar r8d8 built
 # with preset moves; tests/verify/refs/movephys_refs.txt)

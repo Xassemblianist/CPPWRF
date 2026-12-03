@@ -150,6 +150,7 @@ foreach(t "kessler;mp_kessler;${PHYS_BIN}"
           "sf_mynn;sf_mynn;${PHYS_BIN}/sf_mynn_test"
           "bl_boulac;bl_boulac;${PHYS_BIN}/bl_boulac_test"
           "bl_gwdo_gsl;bl_gwdo_gsl;${PHYS_BIN}/bl_gwdo_gsl_test"
+          "bl_shinhong;bl_shinhong;${PHYS_BIN}/bl_shinhong_test"
           "bl_qnse;bl_qnse;${PHYS_BIN}/bl_qnse_test"
           "bl_mfshconv;bl_mfshconv;${PHYS_BIN}/bl_mfshconv_test"
           "sf_urban;sf_urban;${PHYS_BIN}/sf_urban_test"
@@ -178,8 +179,8 @@ foreach(t "kessler;mp_kessler;${PHYS_BIN}"
     set_tests_properties(test_phys_${name} PROPERTIES RESOURCE_LOCK phys_${name}_dir)
   endif()
 endforeach()
-# the QNSE, EDKF and lake drivers build with the parent's -march choice (CPPWRF_NATIVE)
-set_tests_properties(test_phys_bl_qnse test_phys_bl_mfshconv test_phys_sf_lake PROPERTIES ENVIRONMENT
+# the QNSE, EDKF, lake and Shin-Hong drivers build with the parent's -march choice (CPPWRF_NATIVE)
+set_tests_properties(test_phys_bl_qnse test_phys_bl_mfshconv test_phys_sf_lake test_phys_bl_shinhong PROPERTIES ENVIRONMENT
                      "CPPWRF_TEST_MARCH=${CPPWRF_TEST_MARCH};CPPWRF_LIBMVEC_VENDOR=${CPPWRF_LIBMVEC_VENDOR}")
 set_tests_properties(test_phys_bl_qnse_negzero PROPERTIES ENVIRONMENT
                      "CPPWRF_TEST_MARCH=${CPPWRF_TEST_MARCH};CPPWRF_LIBMVEC_VENDOR=${CPPWRF_LIBMVEC_VENDOR};CPPWRF_NEGZERO=mix;PYTHONPATH=${CPPWRF_ROOT}/tests/phys/negzero")
