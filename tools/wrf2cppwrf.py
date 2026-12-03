@@ -592,8 +592,6 @@ DEFAULT_ONLY_OPTIONS = {
     ("physics", "sf_surface_mosaic"): (0, "Noah mosaic land use"),
     ("physics", "mosaic_lu"): (0, "RUC LSM mosaic land use"),
     ("physics", "mosaic_soil"): (0, "RUC LSM mosaic soil"),
-    ("physics", "sf_ocean_physics"): (0, "ocean mixed layer / 3-D ocean model"),
-    ("physics", "omlcall"): (0, "ocean mixed layer"),
     ("physics", "aercu_opt"): (0, "aerosol-aware cumulus"),
     ("physics", "windfarm_opt"): (0, "wind farm parameterisation"),
     ("physics", "sf_surf_irr_scheme"): (0, "irrigation"),
@@ -3648,6 +3646,64 @@ class WrfTranslator:
                     if val != dflt:
                         self.notice(f"Option &physics.{key} = {val}: no effect with sf_lake_physics = 0.")
 
+        # ocean mixed layer: sf_ocean_physics = 1 (phys/module_sf_oml.F: omlinit, OML1D at the water points after the
+        # land surface model) with the revised MM5 surface layer and Noah / Noah-MP, a fixed time step, without the
+        # lake model, sst_update and sst_skin; on two-way nests (FP64) with oml_hml0 > 0. omlcall (the option's old
+        # name) stops WRF (check_a_mundo); the 3-D PWP ocean (2) is not ported
+        if self.get_opt("physics", "omlcall", 0) not in (0, False):
+            self.error("WRF omlcall has been renamed: replace \"omlcall\" with \"sf_ocean_physics\" (WRF stops in "
+                       "check_a_mundo).")
+        ocean = self.get_opt("physics", "sf_ocean_physics", 0)
+        oml_keys = (("oml_hml0", 50.0), ("oml_gamma", 0.14), ("oml_relaxation_time", 0.0))
+        if ocean not in (0, 1):
+            self.error(f"WRF sf_ocean_physics = {ocean} is not supported by CPPWRF; CPPWRF supports 0 and 1 (the 1-D "
+                       "ocean mixed layer; the 3-D PWP ocean is not ported).")
+        elif ocean == 1:
+            ok = True
+            ph0 = sections.get("phys", {})
+            sfc = ph0.get("sf_sfclay_physics", self.get_opt("physics", "sf_sfclay_physics", 0))
+            sfs = ph0.get("sf_surface_physics", self.get_opt("physics", "sf_surface_physics", 0))
+            if sfc != 1 or sfs not in (2, 4):
+                self.error(f"WRF sf_ocean_physics = 1 with sf_sfclay_physics = {sfc} and sf_surface_physics = {sfs} is "
+                           "not supported by CPPWRF; the ocean mixed layer is ported with sf_sfclay_physics = 1 and "
+                           "Noah (2) or Noah-MP (4).")
+                ok = False
+            for key in ("sf_lake_physics", "sst_update", "sst_skin"):
+                kv = ph0.get(key, self.get_opt("physics", key, 0))
+                if kv not in (0, False):
+                    self.error(f"WRF sf_ocean_physics = 1 with {key} = {kv} is not supported by CPPWRF.")
+                    ok = False
+            if self.get_opt("domains", "use_adaptive_time_step", False):
+                self.error("WRF sf_ocean_physics = 1 with use_adaptive_time_step is not supported by CPPWRF.")
+                ok = False
+            hml0 = float(self.get_opt("physics", "oml_hml0", 50.0))
+            if max(1, self._max_dom) > 1:
+                if hml0 <= 0.0:
+                    self.error(f"WRF sf_ocean_physics = 1 with oml_hml0 = {hml0} and nests is not supported by CPPWRF "
+                               "(the nest's H0ML from the parent is not ported); use oml_hml0 > 0.")
+                    ok = False
+                else:
+                    self.warn("sf_ocean_physics = 1 with nests: verified in FP64 only; the FP32 builds stop.")
+            if ok:
+                ph = sections.setdefault("phys", {})
+                ph["sf_ocean_physics"] = 1
+                for key, dflt in oml_keys:
+                    ph[key] = float(self.get_opt("physics", key, dflt))
+        if ocean in (0, 1):
+            # the 3-D PWP ocean's options (omdt, ocean_levels, ocean_z / t / s: ocean_driver's DPWP, real.exe's OM_*)
+            for grp, key in (("physics", "omdt"), ("domains", "ocean_levels"), ("domains", "ocean_z"),
+                             ("domains", "ocean_t"), ("domains", "ocean_s")):
+                if self.has_opt(grp, key):
+                    self.notice(f"Option &{grp}.{key} = {self.get_opt(grp, key)}: no effect with sf_ocean_physics = "
+                                f"{ocean} (the 3-D PWP ocean's option).")
+        if ocean == 0:
+            # sf_ocean_physics = 0: the ocean options have no effect (WRF reads them in omlinit / OML1D only)
+            for key, dflt in oml_keys:
+                if self.has_opt("physics", key):
+                    val = self.get_opt("physics", key, dflt)
+                    if val != dflt:
+                        self.notice(f"Option &physics.{key} = {val}: no effect with sf_ocean_physics = 0.")
+
         # terrain options (src/phys/driver/topo.hpp): topo_wind 1 / 2 (start_em's CTOPO / CTOPO2 for YSU), slope_rad
         # = 1 (surface_driver's TOPO_RAD_ADJ_DRVR) and topo_shading = 1 (pre_radiation_driver's toposhad, shadlen) on
         # a real-data domain without nests; slope_rad and topo_shading with a fixed time step
@@ -4330,7 +4386,7 @@ class WrfTranslator:
         """The physics start_domain's phy_init runs on a moved nest's new points (dyn_em/start_em.F:1007-1101 with
         grid%moved): CPPWRF ports it (src/cases/real_physics.cpp phy_init_moved / check_phy_init_moved) with the column
         physics suite for mp_physics 0 / 6 / 8, cu_physics 0 / 1 / 6 / 16, bl_pbl_physics 0 / 1 / 2, sf_sfclay_physics
-        0 / 1 / 2, sf_surface_physics 0 / 2, ra_lw / ra_sw_physics 0 / 4, without urban, the lake model,
+        0 / 1 / 2, sf_surface_physics 0 / 2, ra_lw / ra_sw_physics 0 / 4, without urban, the lake model, the ocean mixed layer,
         fractional_seaice, sst_update, tmn_update, usemonalb, gwd_opt on the moving nest (domain 1's is fine), the
         terrain options and grid_fdda (fg_init's fddagdinit). The model checks the same before the first step; Thompson,
         Tiedtke, New Tiedtke and MYJ on a moving nest are proven against WRF -r8 -fdefault-double-8 only (the FP32 build
@@ -4341,7 +4397,7 @@ class WrfTranslator:
                    "ra_sw_physics": (0, 4)}
         # proven against WRF -r8 -fdefault-double-8 (the moving-nest cases MNC / MNT) only
         fp64_only = {"mp_physics": (8,), "cu_physics": (6, 16), "bl_pbl_physics": (2,), "sf_sfclay_physics": (2,)}
-        off = ("sf_urban_physics", "sf_lake_physics", "fractional_seaice", "sst_update", "tmn_update", "usemonalb", "topo_wind",
+        off = ("sf_urban_physics", "sf_lake_physics", "sf_ocean_physics", "fractional_seaice", "sst_update", "tmn_update", "usemonalb", "topo_wind",
                "slope_rad", "topo_shading")
         for mid in sorted(self._moving_ids):
             tag = f"d{mid:02d}"
@@ -4371,8 +4427,8 @@ class WrfTranslator:
                 self.error(f"WRF moving nest {tag} with {', '.join(bad)} is not supported by CPPWRF: phy_init of a "
                            "moved nest is ported for mp_physics 0 / 6 / 8, cu_physics 0 / 1 / 6 / 16, bl_pbl_physics "
                            "0 / 1 / 2, sf_sfclay_physics 0 / 1 / 2, sf_surface_physics 0 / 2, ra_lw / ra_sw_physics 0 / "
-                           "4 without urban, the lake model, fractional_seaice, sst_update, tmn_update, usemonalb, "
-                           "gwd_opt on the moving nest, the terrain options and grid_fdda.")
+                           "4 without urban, the lake model, the ocean mixed layer, fractional_seaice, sst_update, tmn_update, "
+                           "usemonalb, gwd_opt on the moving nest, the terrain options and grid_fdda.")
             fp64 = [f"{k} = {vals[k]}" for k, v in fp64_only.items() if vals[k] in v]
             if fp64:
                 self.warn(f"WRF moving nest {tag} with {', '.join(fp64)}: CPPWRF matches WRF in FP64 only (the FP32 "

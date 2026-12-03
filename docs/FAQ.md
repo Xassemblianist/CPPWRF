@@ -86,6 +86,8 @@ silently. `physics_suite` and its `-1` values (take the suite's scheme) work as 
 - the urban canopy models other than the single-layer UCM (`sf_urban_physics = 1` with Noah); the lake model
   (`sf_lake_physics = 1`) with land surface models other than Noah / Noah-MP, on FP32 nests with an LSM other than Noah, or with
   WRF's lake depth in use (`LAKE_DEPTH_FLAG = 1` and `use_lakedepth = 1`); the lake model and the UCM on moving nests;
+- the 3-D PWP ocean (`sf_ocean_physics = 2`); the 1-D ocean mixed layer runs with the revised MM5 surface layer and
+  Noah / Noah-MP, on nests in FP64 with `oml_hml0` > 0;
 - the schemes outside the ported list; Goddard 4-ice and the Pleim-Xiu LSM only in FP64 on one domain; Ferrier-Aligo with more than one nest;
 - Noah-MP's options outside the listed values;
 - spectral nudging in FP64, on nests or with domain decomposition; observation nudging on grids other than Lambert

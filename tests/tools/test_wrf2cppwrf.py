@@ -1997,6 +1997,41 @@ class TestWrfNamelistSemantics(unittest.TestCase):
         self.assertTrue(any("sf_lake_physics = 1 with use_adaptive_time_step" in e
                             for e in self.errors(complete(adapt))))
 
+    def test_ocean_mixed_layer(self):
+        # sf_ocean_physics = 1 (the 1-D ocean mixed layer) with sfclayrev and Noah / Noah-MP: the OML options pass on;
+        # the 3-D PWP ocean (2), omlcall (renamed in WRF), other surface schemes, the lake model, SST update / skin SST,
+        # the adaptive time step and oml_hml0 <= 0 with nests are errors
+        noah = self.FULL.replace("bl_pbl_physics = 0,", "bl_pbl_physics = 1,").replace(
+            "sf_sfclay_physics = 0, sf_surface_physics = 0", "sf_sfclay_physics = 1, sf_surface_physics = 2")
+        t, sec = self.translate(noah.replace("&physics ", "&physics sf_ocean_physics = 1, oml_hml0 = 20., "
+                                                          "oml_gamma = 0.2, oml_relaxation_time = 3600., omdt = 1., "))
+        self.assertEqual(t.errors, [])
+        ph = sec["phys"]
+        self.assertEqual((ph["sf_ocean_physics"], ph["oml_hml0"], ph["oml_gamma"], ph["oml_relaxation_time"]),
+                         (1, 20.0, 0.2, 3600.0))
+        t, sec = self.translate(noah.replace("&physics ", "&physics sf_ocean_physics = 1, "))
+        self.assertEqual(t.errors, [])
+        self.assertEqual((sec["phys"]["oml_hml0"], sec["phys"]["oml_gamma"], sec["phys"]["oml_relaxation_time"]),
+                         (50.0, 0.14, 0.0))
+        # without the ocean model its options have no effect
+        t, sec = self.translate(noah.replace("&physics ", "&physics oml_hml0 = 20., oml_gamma = 0.2, "))
+        self.assertEqual(t.errors, [])
+        self.assertFalse(any(k in sec.get("phys", {}) for k in ("sf_ocean_physics", "oml_hml0", "oml_gamma")))
+        for extra, msg in (("sf_ocean_physics = 2", "sf_ocean_physics = 2 is not supported"),
+                           ("omlcall = 1", "omlcall has been renamed"),
+                           ("sf_ocean_physics = 1, sf_lake_physics = 1, use_lakedepth = 0", "sf_lake_physics = 1"),
+                           ("sf_ocean_physics = 1, sst_update = 1", "sst_update = 1"),
+                           ("sf_ocean_physics = 1, sst_skin = 1", "sst_skin = 1")):
+            errs = self.errors(complete(noah.replace("&physics ", "&physics " + extra + ", ")))
+            self.assertTrue(any(msg in e for e in errs), (extra, errs))
+        slab = self.FULL.replace("sf_sfclay_physics = 0, sf_surface_physics = 0", "sf_sfclay_physics = 1, "
+                                 "sf_surface_physics = 1").replace("&physics ", "&physics sf_ocean_physics = 1, ")
+        self.assertTrue(any("Noah (2) or Noah-MP (4)" in e for e in self.errors(complete(slab))))
+        adapt = noah.replace("&physics ", "&physics sf_ocean_physics = 1, ").replace(
+            "&domains ", "&domains use_adaptive_time_step = .true., ")
+        self.assertTrue(any("sf_ocean_physics = 1 with use_adaptive_time_step" in e
+                            for e in self.errors(complete(adapt))))
+
     def test_terrain_options(self):
         # topo_wind 1 / 2, slope_rad 1, topo_shading 1 (with shadlen) on one real-data domain; other values, nests and
         # slope_rad / topo_shading with the adaptive time step are errors
@@ -3151,8 +3186,10 @@ class TestWrfNamelistSemantics(unittest.TestCase):
 
     def test_non_max_domains_array_options_checked_beyond_index_0(self):
         # Non-max_domains array options (max_plevs, max_zlevs, max_ocean) must check every supplied element
+        # ocean_z (max_ocean): the 3-D PWP ocean's profile, read only with sf_ocean_physics = 2 (not ported)
         t, _ = self.translate(self.FULL.replace("&domains ", "&domains ocean_z = -1, 10., 20., "))
-        self.assertTrue(any("ocean_z" in e and "is not supported" in e for e in t.errors), t.errors)
+        self.assertEqual(t.errors, [])
+        self.assertTrue(any("ocean_z" in n and "no effect" in n for n in t.notices), t.notices)
         t, _ = self.translate(self.FULL + "&diags z_levels = 0, 0, 0 /\n")
         self.assertEqual(t.errors, [])
         # the levels of p_lev_diags / z_lev_diags = 0 are inactive (wrf.exe reads them only with the diagnostics on):

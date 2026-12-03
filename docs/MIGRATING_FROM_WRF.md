@@ -243,8 +243,6 @@ CPPWRF runs these features only at WRF's default value (another value is an erro
 | `&physics.sf_surface_mosaic` | `0` | Noah mosaic land use |
 | `&physics.mosaic_lu` | `0` | RUC LSM mosaic land use |
 | `&physics.mosaic_soil` | `0` | RUC LSM mosaic soil |
-| `&physics.sf_ocean_physics` | `0` | ocean mixed layer / 3-D ocean model |
-| `&physics.omlcall` | `0` | ocean mixed layer |
 | `&physics.aercu_opt` | `0` | aerosol-aware cumulus |
 | `&physics.windfarm_opt` | `0` | wind farm parameterisation |
 | `&physics.sf_surf_irr_scheme` | `0` | irrigation |

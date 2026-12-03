@@ -259,6 +259,9 @@ stoch_data.tar
 # references; wrfref tag adtn; feat/ADTN); adtn_files.tar: the files test adn3 (run, rst_, rsm_ directories)
 adtn_data.tar
 adtn_files.tar
+# the 1-D ocean mixed layer (OML1-OML4, OMLV, OMLNM, OMLN3: WRF r8, OML1 also real*4 and rst_ / rsm_OML1_r8; the
+# base_OML* inputs with SF_OCEAN_PHYSICS = 1; wrfref tags ocean1 / ocean2, tests/verify/refs/ocean_refs.txt; feat/OCEAN)
+ocean_data.tar
 # not here: the slow cases' data (gcp_run.sh --slow --data ...,long_data.tar,long72_data.tar,long72n3_data.tar)
 # Moving nests with WRF's CONUS and tropical suites and their input files (MNC, MNT; one-rank WRF dmpar r8d8 built
 # with preset moves; tests/verify/refs/movephys_refs.txt)

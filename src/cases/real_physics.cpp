@@ -394,6 +394,16 @@ void init_real_physics(const io::Config& cfg, Model& m) {
   if (o.sf_lake_physics != 0 && cfg.get_bool("time.adaptive", false))
     throw std::runtime_error("sf_lake_physics = " + std::to_string(o.sf_lake_physics) +
                              " with the adaptive time step (use_adaptive_time_step) is not supported");
+  // the 1-D ocean mixed layer (module_sf_oml.F); omlcall (its old name) stops WRF in check_a_mundo
+  o.sf_ocean_physics = int(cfg.get_int("phys.sf_ocean_physics", 0));
+  o.oml_hml0 = cfg.get_double("phys.oml_hml0", 50.);
+  o.oml_gamma = cfg.get_double("phys.oml_gamma", 0.14);
+  o.oml_relaxation_time = cfg.get_double("phys.oml_relaxation_time", 0.);
+  if (cfg.get_int("phys.omlcall", 0) != 0)
+    throw std::runtime_error("phys.omlcall has been renamed: use phys.sf_ocean_physics (module_check_a_mundo.F)");
+  if (o.sf_ocean_physics != 0 && cfg.get_bool("time.adaptive", false))
+    throw std::runtime_error("sf_ocean_physics = " + std::to_string(o.sf_ocean_physics) +
+                             " with the adaptive time step (use_adaptive_time_step) is not supported");
   // terrain options (start_em, pre_radiation_driver, surface_driver): one domain, a fixed time step
   o.topo_wind = int(cfg.get_int("phys.topo_wind", 0));
   o.slope_rad = int(cfg.get_int("phys.slope_rad", 0));
@@ -844,6 +854,19 @@ void init_real_physics(const io::Config& cfg, Model& m) {
     put2(su.imperv, rd2("IMPERV"));
     put2(su.canfra, rd2("CANFRA"));
   }
+  if (su.oml_) {
+    // input_wrf.F:775-795: the wrfinput's SF_OCEAN_PHYSICS attribute (when present) must equal the namelist's value
+    const double att = in.att_num("SF_OCEAN_PHYSICS", -1.0);
+    if (att >= 0 && int(att) != o.sf_ocean_physics)
+      throw std::runtime_error("---- ERROR: Mismatch between namelist and global attribute SF_OCEAN_PHYSICS "
+                               "(namelist " + std::to_string(o.sf_ocean_physics) + ", wrfinput " +
+                               std::to_string(int(att)) + ")");
+    // H0ML, TMOML: Registry i012rhd (the input's values; zero when the input has none); bl_init's omlinit after the
+    // land surface model's init
+    if (in.has("H0ML")) put2(su.oml_->h0ml, rd2("H0ML"));
+    if (in.has("TMOML")) put2(su.oml_->tmoml, rd2("TMOML"));
+    su.init_ocean();
+  }
   if (su.lake_) {
     // bl_init's lakeini after the land surface model's init. The proven inputs: LAKEFLAG = 1 (real.exe with the ISLAKE
     // category: LAKEMASK from LU_INDEX) and no lake depth data in use (LAKE_DEPTH_FLAG = 0, or use_lakedepth = 0)
@@ -1010,6 +1033,9 @@ void phy_init_after_feedback(const io::Config& cfg, Model& m) {
   // (the UCM state is fed back too, from the same nest point, so this gives the fed-back state again: kept as WRF does)
   if (su.urb_)
     su.init_urban(get2(su.urb_->frc_urb2d), in.has("HGT_URB2D") ? in.var("HGT_URB2D", n2) : std::vector<double>());
+  // bl_init's omlinit (not a restart) on the fed-back TSK: TML, T0ML = TSK, TMOML = TSK - 5 of every point again
+  // (oml_hml0 > 0 with nests: HML, H0ML = oml_hml0, HUML, HVML = 0; nest_driver refuses the rest)
+  if (su.oml_) su.init_ocean();
   // bl_init's lakeini (not a restart) on the fed-back LAKEMASK, TSK, SNOW, XICE, IVGTYP, ISLTYP and XLAND: the lake
   // state of every point again (defval off the lakes), IVGTYP / XLAND / XICE at the lake points. HT and LAKE_DEPTH
   // are not used: LAKEFLAG = 1 and no lake depth data in use (init_real_physics refuses the rest)
@@ -1102,13 +1128,14 @@ void check_phy_init_moved(const io::Config& cfg, const Model& m, const std::stri
   if (!in(mp, {0, 6, 8}) || !in(o.cu_physics, {0, 1, 6, 16}) || !in(o.bl_pbl_physics, {0, 1, 2}) ||
       !in(o.sf_sfclay_physics, {0, 1, 2}) || !in(o.sf_surface_physics, {0, 2}) || !in(o.rad.ra_lw_physics, {0, 4}) ||
       !in(o.rad.ra_sw_physics, {0, 4}) || o.sf_urban_physics != 0 || su.urb_ || o.sf_lake_physics != 0 ||
+      o.sf_ocean_physics != 0 || su.oml_ ||
       su.lake_ || o.fractional_seaice != 0 || o.sst_update != 0 || o.tmn_update != 0 || o.usemonalb ||
       o.topo_wind != 0 || o.slope_rad != 0 || o.topo_shading != 0 || o.gwd_opt != 0)
     throw std::runtime_error(tag + ": moving nests: phy_init of a moved nest is ported for mp_physics 0 / 6 / 8, "
                              "cu_physics 0 / 1 / 6 / 16, bl_pbl_physics 0 / 1 / 2, sf_sfclay_physics 0 / 1 / 2, "
                              "sf_surface_physics 0 / 2, ra_lw / ra_sw_physics 0 / 4 without urban, the lake model, "
-                             "fractional_seaice, sst_update, tmn_update, usemonalb, gwd_opt on the moving nest and the "
-                             "terrain options");
+                             "the ocean mixed layer, fractional_seaice, sst_update, tmn_update, usemonalb, gwd_opt on "
+                             "the moving nest and the terrain options");
   // proven against WRF -r8 -fdefault-double-8 only (MNC, MNT): no real*4 reference of a moving nest with them
   if (std::is_same_v<real, float> &&
       (mp == 8 || in(o.cu_physics, {6, 16}) || o.bl_pbl_physics == 2 || o.sf_sfclay_physics == 2))

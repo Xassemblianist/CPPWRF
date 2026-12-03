@@ -43,6 +43,19 @@ resumes across versions from WRF's wrfrst files.
   is set. Suite cases FER1 (3 minutes, 1 h, restarted at 30 min), FEN3 and FEN3R in CPU FP32 against WRF real\*4 (data
   fern_data.tar), each also a CUDA FP32 identity case. Ferrier-Aligo with more than one nest (max_dom > 2) stays
   refused (model and translator).
+- The 1-D ocean mixed layer (sf_ocean_physics = 1, phys/module_sf_oml.F; Pollard, Rhines and Thompson 1973):
+  omlinit (oml_hml0 > 0, 0 and < 0) and OML1D at the water points after the land surface model (TML, T0ML, HML,
+  H0ML, HUML, HVML, TMOML; TSK = TML), oml_gamma and oml_relaxation_time, with the revised MM5 surface layer
+  (isftcflx 0-2) and Noah or Noah-MP; restart fields; tiles / MPI ranks; two-way nests with oml_hml0 > 0 (omlinit on
+  the nest and again on the parent after the initial feedback, the OML fields fed back). The model checks the
+  wrfinput's SF_OCEAN_PHYSICS attribute as WRF does. Suite cases OML1, OML2, OML3, OML4 (P4), OMLV (V1, Bay of
+  Bengal, isftcflx 1), OMLNM (Noah-MP), OMLN3 (two-way nest), restart_oml1 and OML1 restarted at 30 min in CPU / CUDA
+  FP64 against WRF -r8; OML1 (3 minutes, 1 h and restarted) in CPU FP32 against WRF real\*4 and CUDA FP32 identity
+  (wrfref tags ocean1 / ocean2; data ocean_data.tar). The translator passes sf_ocean_physics = 1 and the oml_\*
+  options on and stops on omlcall as WRF does.
+- Not ported: the 3-D PWP ocean (sf_ocean_physics = 2); the ocean mixed layer with other surface layers or land
+  surface models, the lake model, sst_update, sst_skin, the adaptive time step, moving nests, on nests with
+  oml_hml0 <= 0 and on nests in FP32.
 
 ## 1.7.2 (2026-12-03)
 
