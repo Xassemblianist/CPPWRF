@@ -42,6 +42,9 @@ height-level diagnostics to more configurations.
 
 ## Fixed
 
+- Tiled runs with nests: a check added during this release cycle read the shared configuration from every tile
+  thread at once, which could crash or hang about 5 % of such runs. It runs inside the nest driver's serial section
+  again, and the configuration records its keys under a lock.
 - A nest started from its own `wrfinput` file now takes its base state from WRF's recomputation from the nest's
   terrain, not from the file's `MUB`, `PHB`, `PB` and `ALB`. Both agree when `real.exe` ran in the model's precision.
 - `km_opt = 2`: `bound_tke` returns +0 for a -0 TKE as WRF's compiled code does.
@@ -57,8 +60,8 @@ height-level diagnostics to more configurations.
 | CPU CI at the release commit | The full CPU CI passed (its run is linked in the GitHub release notes). |
 | GCP G4 at `2cfc7559` (NVIDIA RTX PRO 6000 Blackwell, sm_120, driver 590.48.01, nvcc 13.1.115) | CUDA FP64 passed 560/560 and CUDA FP32 identity passed 136/136 at tolerance 0. Fast CUDA FP32 passed 47/47: 46 against WRF at suite relative L2 tolerances and one bit-identical restart self-check. |
 
-`2cfc7559` has the device code of the release: the release commit after it changes only the version and the
-documentation. The exact suite comparisons used WRF v4.8.0 real\*8 and real\*4 references (gfortran 14.2, glibc
+`2cfc7559` has the device code of the release: the commits after it change the version, the documentation and
+host-side code (the tiled-nest fix), not GPU kernels. The exact suite comparisons used WRF v4.8.0 real\*8 and real\*4 references (gfortran 14.2, glibc
 2.41, one process).
 
 On the G4, `test_device_minmax`, `test_device_ieee`, `test_ntiedtke_minmax`, `test_ysu_lean` and `test_wsm6_lean`
