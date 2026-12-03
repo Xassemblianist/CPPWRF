@@ -61,9 +61,10 @@ struct ShinHongParams {
   bool f_qc, f_qi, nonlocal_flux, scu_mixing, dissipative_heating;
 };
 
-// tridin_ysu / tridi2n of bl_shinhong.F90 (cl(k) of the Fortran, k = kts+1 .. kte, is al(k-1))
-template <typename T, class A, class B>
-CPPWRF_HD inline void sh_tridin(const A& cl, const A& cm, const A& cu, const A& r2, B& aul, A& f2, int n) {
+// tridin_ysu / tridi2n of bl_shinhong.F90 (cl(k) of the Fortran, k = kts+1 .. kte, is al(k-1)); the column arrays
+// are T[] on the host and ColArray<T> (work buffer) on the GPU
+template <typename T, class CL, class CM, class CU, class R2, class AU, class F2>
+CPPWRF_HD inline void sh_tridin(const CL& cl, const CM& cm, const CU& cu, const R2& r2, AU&& aul, F2&& f2, int n) {
   for (int k = 1; k <= n; ++k) aul[k] = T(0.);
   T fk = T(1.) / cm[1];
   aul[1] = fk * cu[1];
@@ -78,9 +79,9 @@ CPPWRF_HD inline void sh_tridin(const A& cl, const A& cm, const A& cu, const A& 
   for (int k = n - 1; k >= 1; --k) f2[k] = f2[k] - aul[k] * f2[k + 1];
 }
 
-template <typename T, class A>
-CPPWRF_HD inline void sh_tridi2n(const A& cl, const A& cm, const A& cm1, const A& cu, const A& r1, const A& r2, A& au,
-                                 A& f1, A& f2, int n) {
+template <typename T, class CL, class CM, class CM1, class CU, class R1, class R2, class AU, class F1, class F2>
+CPPWRF_HD inline void sh_tridi2n(const CL& cl, const CM& cm, const CM1& cm1, const CU& cu, const R1& r1, const R2& r2,
+                                 AU&& au, F1&& f1, F2&& f2, int n) {
   T fk = T(1.) / cm[1];
   au[1] = fk * cu[1];
   f1[1] = fk * r1[1];
