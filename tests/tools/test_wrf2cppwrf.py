@@ -2697,6 +2697,42 @@ class TestWrfNamelistSemantics(unittest.TestCase):
         t, _ = run("nwp_diagnostics = 1", physics="&physics mp_physics = 2*6 /\n")
         self.assertTrue(any("nwp_diagnostics = 1 needs the column physics" in e for e in t.errors), t.errors)
 
+    def test_lightning_option(self):
+        # lightning_option 1, 2, 3, 11 (module_lightning_driver.F): [phys] lightning_option and the settings away
+        # from WRF's defaults; lightning_init's checks, the unported combinations are errors
+        one = ("&time_control /\n&domains time_step = 60, dx = 12000, dy = 12000 /\n&bdy_control specified = .true. /\n"
+               "&physics sf_sfclay_physics = 1, sf_surface_physics = 2, bl_pbl_physics = 1, ")
+
+        def run(physics):
+            return self.translate(one + physics + " /\n")
+        t, sec = run("mp_physics = 8, do_radar_ref = 1, lightning_option = 2")
+        self.assertEqual(t.errors, [])
+        self.assertEqual(sec["phys"]["lightning_option"], 2)
+        self.assertNotIn("lightning_dt", sec["phys"])
+        self.assertTrue(any("lightning_option" in w and "FP64 only" in w for w in t.warnings), t.warnings)
+        t, sec = run("mp_physics = 8, do_radar_ref = 1, lightning_option = 1, iccg_method = 2, iccg_prescribed_num = 2.,"
+                     " flashrate_factor = 0.5, lightning_dt = 120., lightning_start_seconds = 600.")
+        self.assertEqual(t.errors, [])
+        self.assertEqual((sec["phys"]["iccg_method"], sec["phys"]["iccg_prescribed_num"], sec["phys"]["flashrate_factor"],
+                          sec["phys"]["lightning_dt"], sec["phys"]["lightning_start_seconds"]), (2, 2.0, 0.5, 120.0, 600.0))
+        t, sec = run("mp_physics = 8, lightning_option = 3")
+        self.assertEqual((t.errors, sec["phys"]["lightning_option"]), ([], 3))
+        t, sec = run("mp_physics = 6, cu_physics = 5, lightning_option = 11")
+        self.assertEqual((t.errors, sec["phys"]["lightning_option"]), ([], 11))
+        for physics, err in (("mp_physics = 8, lightning_option = 2", "do_radar_ref = 1"),
+                             ("mp_physics = 8, do_radar_ref = 1, lightning_option = 4", "lightning_option = 4"),
+                             ("mp_physics = 6, cu_physics = 1, lightning_option = 11", "Grell-3D"),
+                             ("mp_physics = 8, do_radar_ref = 1, lightning_option = 2, iccg_method = 3", "iccg_method = 3"),
+                             ("mp_physics = 8, do_radar_ref = 1, lightning_option = 2, iccg_method = 1", "80 characters"),
+                             ("mp_physics = 8, do_radar_ref = 1, lightning_option = 2, iccg_prescribed_den = 0.",
+                              "0 / 0")):
+            t, _ = run(physics)
+            self.assertTrue(any(err in e for e in t.errors), (physics, t.errors))
+        text = self.NEST + ("&physics mp_physics = 2*8, sf_sfclay_physics = 2*1, sf_surface_physics = 2*2,"
+                            " bl_pbl_physics = 2*1, do_radar_ref = 1, lightning_option = 2*2 /\n")
+        t, _ = self.translate(text)
+        self.assertTrue(any("lightning_option with nests" in e for e in t.errors), t.errors)
+
     def test_mynn_options_of_every_domain(self):
         text = self.NEST + ("&physics mp_physics = 2*8, sf_sfclay_physics = 2*5, sf_surface_physics = 2*2, bl_pbl_physics = 2*5,"
                             " bl_mynn_edmf_dd = 0, 1 /\n")

@@ -266,6 +266,10 @@ CPU, FP64 against WRF real\*8 (tolerance 0: every compared value identical):
 | OMLV | V1 (Bay of Bengal) with the ocean mixed layer and isftcflx 1 | 1 h |
 | OMLNM | NMP1 (Noah-MP) with the ocean mixed layer | 1 h |
 | OMLN3 | N3 (two-way nest) with the ocean mixed layer on both domains | 1 h |
+| LTN1 / LTN2 | RADT (P6, Thompson, do_radar_ref 1) with lightning_option 1 / 2 (CRM Price and Rind 1992 from w_max / the reflectivity cloud top; IC_FLASHCOUNT, CG_FLASHCOUNT; LTN2 restarted at 30 min) | 3 steps, 1 h |
+| LTN1B | LTN1 with iccg_method 2 (IC:CG 2 / 3), flashrate_factor 0.5, lightning_dt 120 s from 300 s | 1 h |
+| LTN3 | P6 with lightning_option 3 (lightning potential index LPI) | 3 steps, 1 h |
+| LTN11 | P4 with Grell-3D and lightning_option 11 (CPM Price and Rind 1992 from KTOP_DEEP) | 3 steps, 1 h |
 | SLAB1 / SLAB4 | P1 / P4 with the 5-layer thermal diffusion land surface (sf_surface_physics 1; inputs from real.exe) | 1 h |
 | NMP1 | P1 with Noah-MP | 1 h |
 | RUC4 | P4 with the RUC LSM (sf_surface_physics 3, 9 levels) instead of Noah; restarted at 30 min | 1 h |

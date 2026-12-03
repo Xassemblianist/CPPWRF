@@ -619,6 +619,11 @@ std::vector<NestDomainSpec> parse_nest_specs(const io::Config& root_cfg) {
   if (max_dom > 1 && root_cfg.get_int("dyn.zadvect_implicit", 0) > 0)
     throw std::runtime_error("nested runs with dyn.zadvect_implicit = 1 (IEVA) are not supported (proven on one domain "
                              "only)");
+  // the lightning diagnostics are proven on one domain only (suite cases LTN*)
+  if (max_dom > 1)
+    for (const std::string& k : root_cfg.keys())
+      if (k.size() >= 16 && k.compare(k.size() - 16, 16, "lightning_option") == 0 && root_cfg.get_int(k, 0) != 0)
+        throw std::runtime_error("nested runs with lightning_option are not supported (proven on one domain only)");
   if (max_dom > 1 && root_cfg.get_int("phys.mp_physics", 0) == 7)
     throw std::runtime_error("nested runs with the Goddard 4-ice microphysics (mp_physics = 7) are not supported "
                              "(proven on one domain only)");

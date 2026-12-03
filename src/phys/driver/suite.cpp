@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "phys/driver/suite.hpp"
 #include "phys/driver/diag_nwp.hpp"
+#include "phys/driver/lightning.hpp"
 #include "core/constants.hpp"
 #include "dyn/diffusion_driver.hpp"
 #include "dyn/physics_coupling.hpp"
@@ -927,6 +928,20 @@ PhysicsSuite::PhysicsSuite(const Grid& g, const SuiteOptions& o)
     nwp_zy0_ = Field3(gp, Stagger::V, "nwp_zy0");
     nwp_rdzw0_ = Field3(g, Stagger::M, "nwp_rdzw0");  // also the zero REFL_10CM of a run without one
   }
+  if (o.lightning_option != 0) {  // lightning_init: the flash arrays 0, LTNGACTTIME = lightning_start_seconds
+    ltng_ = {&ic_flashcount, &ic_flashrate, &cg_flashcount, &cg_flashrate};
+    static const char* const names[] = {"ic_flashcount", "ic_flashrate", "cg_flashcount", "cg_flashrate"};
+    for (std::size_t k = 0; k < ltng_.size(); ++k) *ltng_[k] = Field2(g, Stagger::M, names[k]);
+    if (o.lightning_option == 3) {  // package ltng_lpi
+      lpi = Field2(g, Stagger::M, "lpi");
+      ltng_.push_back(&lpi);
+    }
+    ltng_xlat = Field2(g, Stagger::M, "ltng_xlat");
+    ltng_xlong = Field2(g, Stagger::M, "ltng_xlong");
+    ltng_work_ = Buffer(ltng::work_size(g.nz));
+    ltngacttime = real(o.lightning_start_seconds);
+  }
+  if (o.cu_physics == 5) ktop_deep = IntField2(g, "ktop_deep");  // G3DRV's KTOP_DEEP (package g3tave: cu_diag = 1)
 }
 
 PhysicsSuite::OceanFields::OceanFields(const Grid& g) {
@@ -1516,6 +1531,7 @@ std::vector<std::pair<std::string, Field2*>> PhysicsSuite::carried2() {
   }
   for (Field2* f : clwrf_) v.emplace_back("sfc_" + f->name(), f);  // output_diagnostics (Registry rh3)
   for (Field2* f : nwp_) v.emplace_back("sfc_" + f->name(), f);  // nwp_diagnostics (Registry r)
+  for (Field2* f : ltng_) v.emplace_back("sfc_" + f->name(), f);  // lightning_option (Registry r)
   if (o_.fdda.grid_fdda >= 1)  // fdda2d members (Registry i{10}r)
     for (Field2* f : {&mu_ndg_old, &mu_ndg_new}) v.emplace_back("sfc_" + f->name(), f);
   if (o_.cu_physics == 2)  // package bmjscheme and CLDEFI (Registry r)
@@ -1989,6 +2005,72 @@ void PhysicsSuite::nwp_diagnostics(const dyn::State& s, const dyn::BaseState& b,
   column_for(g.columns(), k);
 }
 
+// lightning_driver (module_lightning_driver.F), the first package of diagnostics_driver at the end of the step, when
+// the activation time LTNGACTTIME lies in [curr_secs, curr_secs + dt] (curr_secs: the step start since the simulation
+// start, REAL); then LTNGACTTIME advances by lightning_dt past curr_secs + dt. One patch (model.cpp refuses tiles and
+// ranks: the CRM options take the patch's cell counts and maxima)
+void PhysicsSuite::lightning(const dyn::State& s, const dyn::BaseState& b, const dyn::PhysicsCoupling* mp) {
+  if (o_.lightning_option == 0) return;
+  const Grid& g = g_;
+  const real dt = real(g.dt);
+  // lightning_init: nl_set_lightning_dt( id, dt ) when lightning_dt <= 0
+  const real ltng_dt = real(o_.lightning_dt) <= real(0.) ? dt : real(o_.lightning_dt);
+  const double curr_secs = double(wrf_time::real_time<real>(clock_since_start()));  // REAL(curr_secs, 8)
+  const double next_time = curr_secs + double(dt);
+  const double act = double(ltngacttime);
+  if (!(act >= curr_secs && act <= next_time)) return;
+  ltng::LtngIn in{};
+  in.z_prep = prep.z.cview(); in.th_prep = prep.th_phy.cview(); in.pi_prep = prep.pi_phy.cview();
+  in.dz_prep = prep.dz8w.cview();
+  in.z_mp = in.z_prep; in.th_mp = in.th_prep; in.pi_mp = in.pi_prep; in.dz_mp = in.dz_prep;
+  if (mp && mp->params().mp_physics != 0) {
+    const Range2D box = mp->mp_columns();
+    in.z_mp = mp->mp_z().cview(); in.th_mp = mp->mp_th_phy().cview(); in.pi_mp = mp->mp_pii().cview();
+    in.dz_mp = mp->mp_dz8w().cview();
+    in.mi0 = box.i0; in.mi1 = box.i1; in.mj0 = box.j0; in.mj1 = box.j1;
+  }
+  const int opt = o_.lightning_option;
+  if (opt == 3) {  // calclpi (F_QG; model.cpp refuses microphysics without graupel)
+    ltng::KLpi k{};
+    k.w = s.w_2.cview();
+    k.qc = s.q_2[std::size_t(s.P_QC)].cview(); k.qr = s.q_2[std::size_t(s.P_QR)].cview();
+    k.qi = s.q_2[std::size_t(s.P_QI)].cview(); k.qs = s.q_2[std::size_t(s.P_QS)].cview();
+    k.qg = s.q_2[std::size_t(s.P_QG)].cview();
+    k.in = in;
+    k.lpi = lpi.view();
+    k.nz = g.nz;
+    column_for(g.columns(), k);
+  } else {
+    const Field3* refl = mp && mp->refl_10cm.layout().total > 0 ? &mp->refl_10cm : nullptr;
+    real* work = ltng_work_.get();
+    if (opt == 1 || opt == 2) {  // countCells, then ltng_crmpr92w / ltng_crmpr92z
+      ltng::KCountCells kc{};
+      kc.refl = refl ? refl->cview() : prep.t_phy.cview();
+      kc.has_refl = refl != nullptr;
+      kc.w = s.w_2.cview(); kc.work = work; kc.nx = g.nx; kc.ny = g.ny; kc.nz = g.nz;
+      parallel_for(Range3D{0, 1, 0, 1, 0, g.nz + 1}, kc);
+      ltng::KCrmTotal kt{};
+      kt.refl = kc.refl; kt.t = prep.t_phy.cview(); kt.in = in; kt.ht = b.ht.view(); kt.xland = xland.cview();
+      kt.work = work; kt.nx = g.nx; kt.ny = g.ny; kt.nz = g.nz; kt.option = opt;
+      parallel_for(Range3D{0, 1, 0, 1, 0, 1}, kt);
+    }
+    ltng::KFlash kf{};
+    kf.refl = refl ? refl->cview() : prep.t_phy.cview();
+    kf.t = prep.t_phy.cview(); kf.in = in; kf.ht = b.ht.view(); kf.xland = xland.cview();
+    kf.xlat = ltng_xlat.cview(); kf.xlong = ltng_xlong.cview();
+    kf.ktop_deep = opt == 11 ? ktop_deep.cview() : View2<const int>{};
+    kf.work = work;
+    kf.ic_rate = ic_flashrate.view(); kf.cg_rate = cg_flashrate.view();
+    kf.ic_count = ic_flashcount.view(); kf.cg_count = cg_flashcount.view();
+    kf.nz = g.nz; kf.option = opt;
+    kf.dx = real(g.dx); kf.dy = real(g.dy); kf.cldtop_adjustment = real(o_.cldtop_adjustment);
+    kf.iccg_num = real(o_.iccg_prescribed_num); kf.iccg_den = real(o_.iccg_prescribed_den);
+    kf.factor = real(o_.flashrate_factor); kf.ltng_dt = ltng_dt;
+    column_for(g.columns(), kf);
+  }
+  while (double(ltngacttime) <= next_time) ltngacttime = ltngacttime + ltng_dt;
+}
+
 std::vector<const Field2*> PhysicsSuite::fields2() const {
   std::vector<const Field2*> v = {&lwcf, &swcf, &hrang, &uratx, &vratx, &tratx, &ra, &rs, &shall, &lwupt, &lwuptc, &lwdnt, &lwdntc, &lwupb, &lwupbc, &lwdnb, &lwdnbc, &swupt, &swuptc, &swdnt, &swdntc, &swupb, &swupbc, &swdnb, &swdnbc, &swvisdir, &swvisdif, &swnirdir, &swnirdif, &swddir, &swddni, &swddif, &swddirc, &swddnic, &diffuse_frac, &aclwupt, &aclwuptc, &aclwdnt, &aclwdntc, &aclwupb, &aclwupbc, &aclwdnb, &aclwdnbc, &acswupt, &acswuptc, &acswdnt, &acswdntc, &acswupb, &acswupbc, &acswdnb, &acswdnbc, &olr, &tsk, &xland, &xice, &lakemask, &water_depth, &mavail, &tmn, &vegfra, &shdmin, &shdmax, &snoalb, &albbck, &albedo, &emiss, &embck, &znt, &z0, &ust, &ustm, &mol, &rmol, &pblh, &hfx, &qfx, &lh, &grdflx, &qsfc, &flhc, &flqc, &wspd, &br, &fm, &fh, &zol, &regime, &u10, &v10, &t2, &th2, &q2, &psfc, &ch, &snow, &snowh, &snowc, &canwat, &lai, &snotime, &qz0, &rainbl, &raincv, &raincv_a, &raincv_b, &rainncv, &rainshv, &rainc, &rainsh, &pratec, &pratesh, &nca, &htop, &hbot, &cutop, &cubot, &cuppt, &sr, &glw, &swdown, &gsw, &smstav, &smstot, &sfcrunoff, &udrunoff, &acsnom, &acsnow, &snopcx, &potevp, &noahres, &sfcevp, &sfcexc, &achfx, &aclhf, &acgrdflx, &dx2d, &var2d, &uoce, &voce, &ctopo, &ctopo2, &ck, &cka, &cd, &cda, &wstar, &delta, &hol, &thz0, &uz0, &vz0, &akhs, &akms, &ct, &tshltr, &th10, &qshltr, &q10, &pshltr, &u10e, &v10e, &mixht};
   if (o_.sf_surface_physics == 4) {
@@ -2016,6 +2098,7 @@ std::vector<const Field2*> PhysicsSuite::fields2() const {
   if (o_.prec_acc_opt) v.insert(v.end(), {&prec_acc_c, &prec_acc_nc, &snow_acc_nc});
   v.insert(v.end(), clwrf_.begin(), clwrf_.end());
   v.insert(v.end(), nwp_.begin(), nwp_.end());
+  v.insert(v.end(), ltng_.begin(), ltng_.end());
   if (o_.sf_surface_physics == 1) v.push_back(&capg);  // THC: phy_init's landuse_init value (WrfHistory)
   if (o_.sf_surface_physics == 7)  // CAPG, package pxlsmscheme (IMPERV / CANFRA: the input's)
     v.insert(v.end(), {&capg, &vegf_px, &lai_px, &wwlt_px, &wfc_px, &wsat_px, &clay_px, &csand_px, &fmsand_px,

@@ -130,6 +130,11 @@ class PhysicsCoupling {
     return Range2D{si, g_.nx - si, sz, g_.ny - sz};
   }
   const Field3& mp_rho() const { return rho; }  // moist_physics_prep_em's rho (grid%rho) over mp_columns
+  // moist_physics_prep_em's z (grid%z), pi_phy, dz8w and th_phy (after the microphysics) over mp_columns
+  const Field3& mp_z() const { return z; }
+  const Field3& mp_pii() const { return pii; }
+  const Field3& mp_dz8w() const { return dz8w; }
+  const Field3& mp_th_phy() const { return th_phy; }
   // solve_em's ke_diag: the whole column (the history alarm rings) or kms only (diag_flag set by nwp_diagnostics)
   bool diag_full = false;
 
