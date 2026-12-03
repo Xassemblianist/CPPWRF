@@ -1157,6 +1157,12 @@ template <class K> void column_for(const Range2D& r0, const K& k) {
   gpu_check_launch("column_for");
   if (kt) ktime::end(typeid(K).name());
 }
+#if !defined(CPPWRF_HIP_KSLOT)
+// column_for<K>'s local-memory reservation made now (it may wait for the device): before a SideSection that launches K
+template <class K> void column_for_reserve() {
+  detail::reserve_local_memory(reinterpret_cast<const void*>(&detail::k2d<K>), typeid(K).name());
+}
+#endif
 #endif  // CPPWRF_GPUCC
 #else   // ---- CPU / OpenMP ----
 template <class K> void parallel_for(const Range3D& r0, const K& k) {
