@@ -740,6 +740,8 @@ const char* fatal_message(int code) {
     case kFatalBepGaussj: return "singular matrix in gaussj";
     case kFatalBepTemperature:
       return "in upward_rad: a roof, wall or road layer temperature below 100 K (module_sf_bep.F stops)";
+    case kFatalBemGaussj: return "singular matrix in gaussjbem";
+    case kFatalBemTemperature: return "in upward_rad: a roof temperature below 100 K (module_sf_bep_bem.F stops)";
     case kFatalRucVilka: return " crash in surface energy budget ";
     case kFatalObsRegime: return "fddaobs_driver: compute_VIH STOP (Unknown regime type)";
     case kFatalObsKpblObs:

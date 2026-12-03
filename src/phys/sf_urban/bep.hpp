@@ -694,6 +694,17 @@ struct BepTable {
        building_width[urban::kMaxUrbCat][kMaxDirs] = {};
   int numhgt[urban::kMaxUrbCat] = {};
   real height_bin[urban::kMaxUrbCat][kMaxHgts] = {}, hpercent_bin[urban::kMaxUrbCat][kMaxHgts] = {};
+  // BEM's entries (sf_urban_physics = 3): COP ... PV_FRAC_ROOF per category, HSEQUIP and IRHO per hour, GR_FLAG,
+  // GR_TYPE; has_bem: every one of them was in the table
+  real cop[urban::kMaxUrbCat] = {}, bldac_frc[urban::kMaxUrbCat] = {}, cooled_frc[urban::kMaxUrbCat] = {},
+       pwin[urban::kMaxUrbCat] = {}, beta[urban::kMaxUrbCat] = {}, time_on[urban::kMaxUrbCat] = {},
+       time_off[urban::kMaxUrbCat] = {}, targtemp[urban::kMaxUrbCat] = {}, gaptemp[urban::kMaxUrbCat] = {},
+       targhum[urban::kMaxUrbCat] = {}, gaphum[urban::kMaxUrbCat] = {}, perflo[urban::kMaxUrbCat] = {},
+       hsesf[urban::kMaxUrbCat] = {}, pv_frac_roof[urban::kMaxUrbCat] = {}, gr_frac_roof[urban::kMaxUrbCat] = {};
+  int sw_cond[urban::kMaxUrbCat] = {};
+  real hsequip[24] = {}, irho[24] = {};
+  int gr_flag = 0, gr_type = 0;
+  bool has_bem = false;
 };
 
 // The class parameters (init_para, icBEP, param, icBEP_XY) of the nurbm classes of the table (host). Throws where WRF
