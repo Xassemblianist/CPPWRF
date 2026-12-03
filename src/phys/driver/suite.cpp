@@ -450,23 +450,28 @@ PhysicsSuite::PhysicsSuite(const Grid& g, const SuiteOptions& o)
     throw std::runtime_error("PhysicsSuite: nz exceeds the New Tiedtke column limit");
   if (o.opt_thcnd != 1 && o.opt_thcnd != 2)
     throw std::runtime_error("PhysicsSuite: opt_thcnd must be 1 or 2");
-  // urban canopy with Noah (module_sf_noahdrv.F): the single-layer UCM (1) and the multi-layer BEP (2) with the YSU
-  // PBL; BEP+BEM (3), BEP with MYJ (myjurb) or BouLac, the UCM under Noah-MP (noahmp_urban) and the other
-  // land-surface models are not ported
-  if (o.sf_urban_physics != 0 && o.sf_urban_physics != 1 && o.sf_urban_physics != 2)
+  // urban canopy with Noah (module_sf_noahdrv.F): the single-layer UCM (1), the multi-layer BEP (2) with the YSU or
+  // BouLac PBL and BEP+BEM (3) with the YSU PBL; BEP with MYJ (myjurb), BEP+BEM with BouLac (not proven), the UCM
+  // under Noah-MP (noahmp_urban) and the other land-surface models are not ported
+  if (o.sf_urban_physics < 0 || o.sf_urban_physics > 3)
     throw std::runtime_error("PhysicsSuite: sf_urban_physics = " + std::to_string(o.sf_urban_physics) +
-                             " is not supported (0, 1: the single-layer urban canopy model, 2: BEP)");
+                             " is not supported (0, 1: the single-layer urban canopy model, 2: BEP, 3: BEP+BEM)");
   if (o.sf_urban_physics != 0 && o.sf_surface_physics != 2)
     throw std::runtime_error("PhysicsSuite: sf_urban_physics = " + std::to_string(o.sf_urban_physics) +
                              " is supported with the Noah LSM (sf_surface_physics = 2) only");
   if (o.sf_urban_physics != 0 && o.num_soil_layers != 4)
     throw std::runtime_error("PhysicsSuite: sf_urban_physics = " + std::to_string(o.sf_urban_physics) +
                              " needs num_soil_layers = 4 (the 4 roof, wall and road layers of URBPARM.TBL)");
-  if (o.sf_urban_physics == 2 && o.bl_pbl_physics != 1)
-    throw std::runtime_error("PhysicsSuite: sf_urban_physics = 2 (BEP) is supported with the YSU PBL "
-                             "(bl_pbl_physics = 1) only (MYJ's myjurb and BouLac's BEP terms are not ported)");
-  if (o.sf_urban_physics == 2 && o.use_wudapt_lcz != 0)
-    throw std::runtime_error("PhysicsSuite: sf_urban_physics = 2 (BEP) with use_wudapt_lcz = 1 is not supported");
+  if (o.sf_urban_physics == 2 && o.bl_pbl_physics != 1 && o.bl_pbl_physics != 8)
+    throw std::runtime_error("PhysicsSuite: sf_urban_physics = 2 (BEP) is supported with the YSU (bl_pbl_physics = 1) "
+                             "and BouLac (8) PBL only (MYJ's myjurb is not ported)");
+  if (o.sf_urban_physics == 3 && o.bl_pbl_physics != 1)
+    throw std::runtime_error("PhysicsSuite: sf_urban_physics = 3 (BEP+BEM) is supported with the YSU PBL "
+                             "(bl_pbl_physics = 1) only (MYJ's myjurb is not ported, BouLac with BEP+BEM is not "
+                             "proven)");
+  if (o.sf_urban_physics >= 2 && o.use_wudapt_lcz != 0)
+    throw std::runtime_error("PhysicsSuite: sf_urban_physics = " + std::to_string(o.sf_urban_physics) +
+                             " (BEP / BEP+BEM) with use_wudapt_lcz = 1 is not supported");
   // the lake model with the land surface models whose drivers leave the water points alone (Noah, Noah-MP; RUC
   // skips lake points in its own driver and the slab is not proven), no SST update / skin SST / fractional sea ice
   // (their lake branches in surface_driver are not ported)
@@ -733,20 +738,28 @@ PhysicsSuite::PhysicsSuite(const Grid& g, const SuiteOptions& o)
       urban::read_urban_table(path, o.num_soil_layers, 1, urban_tables_, uo);
       urban::check_urban_table_options(uo, path);
       urb_ = std::make_unique<UrbanFields>(g, gs_);
-    } else if (o.sf_urban_physics == 2) {  // urban_param_init (Z0R from the table) and BEP's class parameters
+    } else if (o.sf_urban_physics == 2 || o.sf_urban_physics == 3) {
+      // urban_param_init (Z0R from the table) and BEP's (2) or BEP+BEM's (3) class parameters
       const std::string path = o.table_dir + "/URBPARM.TBL";
       urban::UrbanTableOptions uo;
       bep::BepTable bt;
-      urban::read_urban_table(path, o.num_soil_layers, 2, urban_tables_, uo, &bt);
+      urban::read_urban_table(path, o.num_soil_layers, o.sf_urban_physics, urban_tables_, uo, &bt);
       // lsm stops at every land point with IRI_SCHEME = 1 under BEP (module_sf_noahdrv.F:1051); AOASIS stays 1.0
       if (uo.iri_scheme == 1)
         throw std::runtime_error("Urban irrigation option is for SF_URBAN_PHYSICS == 1 only (" + path +
                                  ": IRI_SCHEME = 1; WRF stops)");
-      bep_classes_ = bep::bep_classes(urban_tables_, bt, 3);  // nurbm = 3 (use_wudapt_lcz = 0)
-      d_bep_classes_ = static_cast<bep::BepClass*>(dev_alloc(sizeof(bep::BepClass) * bep_classes_.size()));
-      copy_to_dev(d_bep_classes_, bep_classes_.data(), sizeof(bep::BepClass) * bep_classes_.size());
+      if (o.sf_urban_physics == 2) {
+        bep_classes_ = bep::bep_classes(urban_tables_, bt, 3);  // nurbm = 3 (use_wudapt_lcz = 0)
+        d_bep_classes_ = static_cast<bep::BepClass*>(dev_alloc(sizeof(bep::BepClass) * bep_classes_.size()));
+        copy_to_dev(d_bep_classes_, bep_classes_.data(), sizeof(bep::BepClass) * bep_classes_.size());
+      } else {
+        bem_classes_ = bepbem::bem_classes(urban_tables_, bt, 3);
+        d_bem_classes_ =
+            static_cast<bepbem::BemClass*>(dev_alloc(sizeof(bepbem::BemClass) * bem_classes_.size()));
+        copy_to_dev(d_bem_classes_, bem_classes_.data(), sizeof(bepbem::BemClass) * bem_classes_.size());
+      }
       urb_ = std::make_unique<UrbanFields>(g, gs_);
-      bep_ = std::make_unique<BepFields>(g);
+      bep_ = std::make_unique<BepFields>(g, o.sf_urban_physics == 3);
     }
   } else if (o.sf_surface_physics == 3) {
     soilt1 = Field2(g, Stagger::M, "soilt1"); tsnav = Field2(g, Stagger::M, "tsnav");
@@ -1219,30 +1232,77 @@ struct KUrbanInit {
     for (int k = 0; k < nsoil; ++k) tgl(i, j, k) = tslb(i, j, k) + real(0.);
   }
 };
-// urban_var_init's multi-layer part (module_sf_urban.F:3904-3920, 3966-3983; sf_urban_physics = 2, not a restart)
+// urban_var_init's multi-layer part (module_sf_urban.F:3904-3920, 3966-3983; sf_urban_physics = 2 or 3, not a
+// restart) and BEP+BEM's (3922-3964; the green-roof state is not kept: green roofs are refused)
 struct KBepInit {
   CI2 utype;
-  C3 tslb;
+  C3 tslb, smois;
   V3 trb, tw1, tw2, tgb, sfw1, sfw2, sfr, sfg, a_u, a_v, a_t, a_q, a_e, b_u, b_v, b_t, b_q, b_e, dlg, dl_u, sf, vl;
   V2 tsk_rural;
   real tblend[urban::kMaxUrbCat];
-  int nz;
+  int nz, nzrd, nzwd, nzd, nzdf;
+  bool bem;
+  V3 tlev, qlev, tw1lev, tw2lev, tglev, tflev, sfwin1, sfwin2, t_pv, lfr, lfg, dg, dgr;
+  V2 sf_ac, lf_ac, cm_ac, sfvent, lfvent, ep_pv, draingr, qgr, tgr;
+  V3 trv, qr, drain, sfrv, lfrv;  // the green-roof state (GR_FLAG = 0: never changed after this)
   CPPWRF_HD void operator()(int i, int j) const {
     const int ut = utype(i, j);
     const real t1 = tslb(i, j, 0);
     const real tw = ut > 0 ? tblend[ut - 1] : t1;
-    for (int m = 0; m < bep::kMapZwd; ++m) {
-      trb(i, j, m) = tw;
+    for (int m = 0; m < nzrd; ++m) trb(i, j, m) = tw;
+    for (int m = 0; m < nzwd; ++m) {
       tw1(i, j, m) = tw;
       tw2(i, j, m) = tw;
     }
     for (int m = 0; m < bep::kMapGd; ++m) tgb(i, j, m) = t1;
-    for (int m = 0; m < bep::kMapZd; ++m) {
+    for (int m = 0; m < nzd; ++m) {
       sfw1(i, j, m) = real(0.);
       sfw2(i, j, m) = real(0.);
-      sfr(i, j, m) = real(0.);
     }
+    for (int m = 0; m < nzdf; ++m) sfr(i, j, m) = real(0.);
     for (int m = 0; m < bep::kNdm; ++m) sfg(i, j, m) = real(0.);
+    if (bem) {
+      sf_ac(i, j) = real(0.);
+      lf_ac(i, j) = real(0.);
+      cm_ac(i, j) = real(0.);
+      sfvent(i, j) = real(0.);
+      lfvent(i, j) = real(0.);
+      ep_pv(i, j) = real(0.);
+      for (int m = 0; m < bepbem::kMapZdf; ++m) {
+        t_pv(i, j, m) = t1;
+        dgr(i, j, m) = real(0.);
+        lfr(i, j, m) = real(0.);
+      }
+      for (int m = 0; m < bep::kNdm; ++m) {
+        dg(i, j, m) = real(0.);
+        lfg(i, j, m) = real(0.);
+      }
+      const real sm1 = smois(i, j, 0);  // SMOIS_URB(1) (grid%smois)
+      for (int m = 0; m < bepbem::kMapZgrd; ++m) {
+        trv(i, j, m) = tw;
+        qr(i, j, m) = sm1;
+      }
+      for (int m = 0; m < bepbem::kMapZdf; ++m) {
+        drain(i, j, m) = real(0.);
+        sfrv(i, j, m) = real(0.);
+        lfrv(i, j, m) = real(0.);
+      }
+      qgr(i, j) = sm1;  // QGR_URB3D = SMOIS_URB(1) (0 after BEP_BEM's first call at an urban point)
+      tgr(i, j) = real(0.);  // TGR_URB3D = tlayer0_urb(1), then 0 in urban_var_init itself
+      draingr(i, j) = real(0.);
+      for (int m = 0; m < bepbem::kMapBd; ++m) {
+        tlev(i, j, m) = t1;
+        qlev(i, j, m) = real(0.01);
+      }
+      for (int m = 0; m < bepbem::kMapWd; ++m) {
+        tw1lev(i, j, m) = t1;
+        tw2lev(i, j, m) = t1;
+        sfwin1(i, j, m) = real(0.);
+        sfwin2(i, j, m) = real(0.);
+      }
+      for (int m = 0; m < bepbem::kMapGbd; ++m) tglev(i, j, m) = t1;
+      for (int m = 0; m < bepbem::kMapFbd; ++m) tflev(i, j, m) = t1;
+    }
     for (int k = 0; k <= nz; ++k) sf(i, j, k) = real(1.);
     for (int k = 0; k < nz; ++k) {
       vl(i, j, k) = real(1.);
@@ -1431,10 +1491,10 @@ void PhysicsSuite::urban_var_init(bool restart) {
   column_for(g_.columns(), k);
   fatal_check();
   u.u10_urb.fill_host([](int, int, int) { return 0.0; });
-  if (bep_) {
+  if (bep_ && !restart) {  // urban_var_init's IF (.not.restart) block: the multi-layer and BEM state
     BepFields& b = *bep_;
     KBepInit kb{};
-    kb.utype = u.utype_urb2d.cview(); kb.tslb = tslb.cview();
+    kb.utype = u.utype_urb2d.cview(); kb.tslb = tslb.cview(); kb.smois = smois.cview();
     kb.trb = b.trb_urb4d.view(); kb.tw1 = b.tw1_urb4d.view(); kb.tw2 = b.tw2_urb4d.view(); kb.tgb = b.tgb_urb4d.view();
     kb.sfw1 = b.sfw1_urb3d.view(); kb.sfw2 = b.sfw2_urb3d.view(); kb.sfr = b.sfr_urb3d.view();
     kb.sfg = b.sfg_urb3d.view();
@@ -1444,6 +1504,22 @@ void PhysicsSuite::urban_var_init(bool restart) {
     kb.sf = b.sf_bep.view(); kb.vl = b.vl_bep.view(); kb.tsk_rural = b.tsk_rural.view();
     for (int c = 0; c < urban::kMaxUrbCat; ++c) kb.tblend[c] = urban_tables_.tblend[c];
     kb.nz = g_.nz;
+    kb.bem = b.bem;
+    kb.nzrd = b.bem ? bepbem::kMapZrd : bep::kMapZwd;
+    kb.nzwd = b.bem ? bepbem::kMapZwd : bep::kMapZwd;
+    kb.nzd = b.bem ? bepbem::kMapZd : bep::kMapZd;
+    kb.nzdf = b.bem ? bepbem::kMapZdf : bep::kMapZd;
+    if (b.bem) {
+      kb.tlev = b.tlev_urb3d.view(); kb.qlev = b.qlev_urb3d.view(); kb.tw1lev = b.tw1lev_urb3d.view();
+      kb.tw2lev = b.tw2lev_urb3d.view(); kb.tglev = b.tglev_urb3d.view(); kb.tflev = b.tflev_urb3d.view();
+      kb.sfwin1 = b.sfwin1_urb3d.view(); kb.sfwin2 = b.sfwin2_urb3d.view(); kb.t_pv = b.t_pv_urb3d.view();
+      kb.lfr = b.lfr_urb3d.view(); kb.lfg = b.lfg_urb3d.view(); kb.dg = b.dg_urb3d.view(); kb.dgr = b.dgr_urb3d.view();
+      kb.sf_ac = b.sf_ac_urb3d.view(); kb.lf_ac = b.lf_ac_urb3d.view(); kb.cm_ac = b.cm_ac_urb3d.view();
+      kb.sfvent = b.sfvent_urb3d.view(); kb.lfvent = b.lfvent_urb3d.view(); kb.ep_pv = b.ep_pv_urb3d.view();
+      kb.draingr = b.draingr_urb3d.view(); kb.qgr = b.qgr_urb3d.view(); kb.tgr = b.tgr_urb3d.view();
+      kb.trv = b.trv_urb4d.view(); kb.qr = b.qr_urb4d.view(); kb.drain = b.drain_urb4d.view();
+      kb.sfrv = b.sfrv_urb3d.view(); kb.lfrv = b.lfrv_urb3d.view();
+    }
     column_for(g_.columns(), kb);
   }
   // phy_init after urban_var_init (module_physics_init.F:3519-3532): MAXVAL(UTYPE_URB2D) over the domain; the LCZ
@@ -1538,6 +1614,7 @@ void PhysicsSuite::init_noahmp(bool fndsnowh) {
 PhysicsSuite::~PhysicsSuite() {
   if (d_noah_tables_) dev_free(d_noah_tables_);
   if (d_bep_classes_) dev_free(d_bep_classes_);
+  if (d_bem_classes_) dev_free(d_bem_classes_);
   if (d_noahmp_tables_) dev_free(d_noahmp_tables_);
   if (d_ruc_tables_) dev_free(d_ruc_tables_);
   if (d_px_tables_) dev_free(d_px_tables_);
@@ -1585,20 +1662,23 @@ PhysicsSuite::UrbanFields::UrbanFields(const Grid& g, const Grid& gs) {
   is_urb = IntField2(g, "is_urb");
 }
 
-PhysicsSuite::BepFields::BepFields(const Grid& g) {
+PhysicsSuite::BepFields::BepFields(const Grid& g, bool bem_) : bem(bem_) {
   auto lev = [&g](int nz) {
     Grid gl = g;
     gl.nz = nz;
     return gl;
   };
-  const Grid gzwd = lev(bep::kMapZwd), ggd = lev(bep::kMapGd), gzd = lev(bep::kMapZd), gndm = lev(bep::kNdm);
-  trb_urb4d = Field3(gzwd, Stagger::M, "trb_urb4d");
+  // BEP's (sf_urban_physics = 2) or BEP_BEM's (3) collapsed urban dimensions (module_check_a_mundo.F)
+  const Grid gzrd = lev(bem ? bepbem::kMapZrd : bep::kMapZwd), gzwd = lev(bem ? bepbem::kMapZwd : bep::kMapZwd),
+             ggd = lev(bep::kMapGd), gzd = lev(bem ? bepbem::kMapZd : bep::kMapZd),
+             gzdf = lev(bem ? bepbem::kMapZdf : bep::kMapZd), gndm = lev(bep::kNdm);
+  trb_urb4d = Field3(gzrd, Stagger::M, "trb_urb4d");
   tw1_urb4d = Field3(gzwd, Stagger::M, "tw1_urb4d");
   tw2_urb4d = Field3(gzwd, Stagger::M, "tw2_urb4d");
   tgb_urb4d = Field3(ggd, Stagger::M, "tgb_urb4d");
   sfw1_urb3d = Field3(gzd, Stagger::M, "sfw1_urb3d");
   sfw2_urb3d = Field3(gzd, Stagger::M, "sfw2_urb3d");
-  sfr_urb3d = Field3(gzd, Stagger::M, "sfr_urb3d");
+  sfr_urb3d = Field3(gzdf, Stagger::M, "sfr_urb3d");
   sfg_urb3d = Field3(gndm, Stagger::M, "sfg_urb3d");
   tsk_rural = Field2(g, Stagger::M, "tsk_rural");
   for (auto [f, n] : std::initializer_list<std::pair<Field3*, const char*>>{
@@ -1611,6 +1691,33 @@ PhysicsSuite::BepFields::BepFields(const Grid& g) {
   for (auto [f, n] : std::initializer_list<std::pair<Field2*, const char*>>{
            {&rl_up_urb, "rl_up_urb"}, {&rs_abs_urb, "rs_abs_urb"}, {&emiss_urb, "emiss_urb"},
            {&grdflx_urb, "grdflx_urb"}})
+    *f = Field2(g, Stagger::M, n);
+  if (!bem) return;
+  const Grid gbd = lev(bepbem::kMapBd), gwd = lev(bepbem::kMapWd), ggbd = lev(bepbem::kMapGbd),
+             gfbd = lev(bepbem::kMapFbd);
+  tlev_urb3d = Field3(gbd, Stagger::M, "tlev_urb3d");
+  qlev_urb3d = Field3(gbd, Stagger::M, "qlev_urb3d");
+  tw1lev_urb3d = Field3(gwd, Stagger::M, "tw1lev_urb3d");
+  tw2lev_urb3d = Field3(gwd, Stagger::M, "tw2lev_urb3d");
+  tglev_urb3d = Field3(ggbd, Stagger::M, "tglev_urb3d");
+  tflev_urb3d = Field3(gfbd, Stagger::M, "tflev_urb3d");
+  sfwin1_urb3d = Field3(gwd, Stagger::M, "sfwin1_urb3d");
+  sfwin2_urb3d = Field3(gwd, Stagger::M, "sfwin2_urb3d");
+  t_pv_urb3d = Field3(gzdf, Stagger::M, "t_pv_urb3d");
+  lfr_urb3d = Field3(gzdf, Stagger::M, "lfr_urb3d");
+  dgr_urb3d = Field3(gzdf, Stagger::M, "dgr_urb3d");
+  lfg_urb3d = Field3(gndm, Stagger::M, "lfg_urb3d");
+  dg_urb3d = Field3(gndm, Stagger::M, "dg_urb3d");
+  const Grid gzgrd = lev(bepbem::kMapZgrd);
+  trv_urb4d = Field3(gzgrd, Stagger::M, "trv_urb4d");
+  qr_urb4d = Field3(gzgrd, Stagger::M, "qr_urb4d");
+  drain_urb4d = Field3(gzdf, Stagger::M, "drain_urb4d");
+  sfrv_urb3d = Field3(gzdf, Stagger::M, "sfrv_urb3d");
+  lfrv_urb3d = Field3(gzdf, Stagger::M, "lfrv_urb3d");
+  for (auto [f, n] : std::initializer_list<std::pair<Field2*, const char*>>{
+           {&sf_ac_urb3d, "sf_ac_urb3d"}, {&lf_ac_urb3d, "lf_ac_urb3d"}, {&cm_ac_urb3d, "cm_ac_urb3d"},
+           {&sfvent_urb3d, "sfvent_urb3d"}, {&lfvent_urb3d, "lfvent_urb3d"}, {&ep_pv_urb3d, "ep_pv_urb3d"},
+           {&draingr_urb3d, "draingr_urb3d"}, {&qgr_urb3d, "qgr_urb3d"}, {&tgr_urb3d, "tgr_urb3d"}})
     *f = Field2(g, Stagger::M, n);
 }
 
@@ -1716,6 +1823,14 @@ std::vector<std::pair<std::string, Field2*>> PhysicsSuite::carried2() {
                       &u.chr_sfcdif, &u.cmc_sfcdif, &u.chc_sfcdif, &u.tgr_urb2d, &u.tvg_urb2d, &u.tt_urb2d})
       v.emplace_back("sfc_" + f->name(), f);
   }
+  if (bep_) {  // BEP / BEP+BEM (Registry r): TSK_RURAL; BEP+BEM's diagnostics (QGR_URB4D, TGR_URB4D: wrf_names)
+    BepFields& b = *bep_;
+    v.emplace_back("sfc_tsk_rural", &b.tsk_rural);
+    if (b.bem)
+      for (Field2* f : {&b.sf_ac_urb3d, &b.lf_ac_urb3d, &b.cm_ac_urb3d, &b.sfvent_urb3d, &b.lfvent_urb3d,
+                        &b.ep_pv_urb3d, &b.draingr_urb3d, &b.qgr_urb3d, &b.tgr_urb3d})
+        v.emplace_back("sfc_" + f->name(), f);
+  }
   if (lake_)  // package simple_lake (Registry i012rhd)
     for (Field2* f : {&lake_->lakedepth2d, &lake_->savedtke12d, &lake_->snowdp2d, &lake_->h2osno2d, &lake_->snl2d,
                       &lake_->t_grnd2d})
@@ -1810,6 +1925,18 @@ std::vector<std::pair<std::string, Field3*>> PhysicsSuite::carried3() {
     for (Field3* f : {&urb_->trl_urb3d, &urb_->tbl_urb3d, &urb_->tgl_urb3d, &urb_->tgrl_urb3d, &urb_->tvgl_urb3d,
                       &urb_->smr_urb3d, &urb_->smg_urb3d})
       v.emplace_back("sfc_" + f->name(), f);
+  if (bep_) {  // BEP's and BEP+BEM's state on the collapsed urban levels (Registry r; DG_URB4D: wrf_names)
+    BepFields& b = *bep_;
+    for (Field3* f : {&b.trb_urb4d, &b.tw1_urb4d, &b.tw2_urb4d, &b.tgb_urb4d, &b.sfw1_urb3d, &b.sfw2_urb3d,
+                      &b.sfr_urb3d, &b.sfg_urb3d})
+      v.emplace_back("sfc_" + f->name(), f);
+    if (b.bem)
+      for (Field3* f : {&b.tlev_urb3d, &b.qlev_urb3d, &b.tw1lev_urb3d, &b.tw2lev_urb3d, &b.tglev_urb3d,
+                        &b.tflev_urb3d, &b.sfwin1_urb3d, &b.sfwin2_urb3d, &b.t_pv_urb3d, &b.lfr_urb3d, &b.lfg_urb3d,
+                        &b.dg_urb3d, &b.dgr_urb3d, &b.trv_urb4d, &b.qr_urb4d, &b.drain_urb4d, &b.sfrv_urb3d,
+                        &b.lfrv_urb3d})
+        v.emplace_back("sfc_" + f->name(), f);
+  }
   if (lake_) {
     LakeFields& l = *lake_;
     for (Field3* f : {&l.t_lake3d, &l.lake_icefrac3d, &l.z_lake3d, &l.dz_lake3d, &l.t_soisno3d, &l.h2osoi_ice3d,
@@ -2288,6 +2415,13 @@ std::vector<const Field2*> PhysicsSuite::fields2() const {
                        &u.ts_urb2d, &u.frc_urb2d, &u.flxhumr_urb2d, &u.flxhumb_urb2d, &u.flxhumg_urb2d, &u.cmr_sfcdif,
                        &u.chr_sfcdif, &u.cmc_sfcdif, &u.chc_sfcdif, &u.tgr_urb2d, &u.tvg_urb2d, &u.tt_urb2d});
   }
+  if (bep_) {  // BEP / BEP+BEM (Registry varnames tsk_rural, sf_ac_urb3d, ..., qgr_urb3d, tgr_urb3d, draingr_urb3d)
+    const BepFields& b = *bep_;
+    v.push_back(&b.tsk_rural);
+    if (b.bem)
+      v.insert(v.end(), {&b.sf_ac_urb3d, &b.lf_ac_urb3d, &b.cm_ac_urb3d, &b.sfvent_urb3d, &b.lfvent_urb3d,
+                         &b.ep_pv_urb3d, &b.draingr_urb3d, &b.qgr_urb3d, &b.tgr_urb3d});
+  }
   if (topo_) v.insert(v.end(), {&topo_->ht_shad, &topo_->swnorm});  // HGT_SHAD, SWNORM (0 without the option)
   if (lake_) {
     const LakeFields& l = *lake_;
@@ -2332,6 +2466,18 @@ std::vector<const Field3*> PhysicsSuite::fields3() const {
     const UrbanFields& u = *urb_;
     v.insert(v.end(), {&u.trl_urb3d, &u.tbl_urb3d, &u.tgl_urb3d, &u.tgrl_urb3d, &u.tvgl_urb3d, &u.smr_urb3d,
                        &u.smg_urb3d});
+  }
+  if (bep_) {  // BEP / BEP+BEM state (Registry names: the history / wrfrst variables by varname)
+    const BepFields& b = *bep_;
+    v.insert(v.end(), {&b.trb_urb4d, &b.tw1_urb4d, &b.tw2_urb4d, &b.tgb_urb4d, &b.sfw1_urb3d, &b.sfw2_urb3d,
+                       &b.sfr_urb3d, &b.sfg_urb3d, &b.a_u_bep, &b.a_v_bep, &b.a_t_bep, &b.a_q_bep, &b.a_e_bep,
+                       &b.b_u_bep, &b.b_v_bep, &b.b_t_bep, &b.b_q_bep, &b.b_e_bep, &b.dlg_bep, &b.dl_u_bep,
+                       &b.sf_bep, &b.vl_bep});
+    if (b.bem)
+      v.insert(v.end(), {&b.tlev_urb3d, &b.qlev_urb3d, &b.tw1lev_urb3d, &b.tw2lev_urb3d, &b.tglev_urb3d,
+                         &b.tflev_urb3d, &b.sfwin1_urb3d, &b.sfwin2_urb3d, &b.t_pv_urb3d, &b.lfr_urb3d, &b.lfg_urb3d,
+                         &b.dg_urb3d, &b.dgr_urb3d, &b.trv_urb4d, &b.qr_urb4d, &b.drain_urb4d, &b.sfrv_urb3d,
+                         &b.lfrv_urb3d});
   }
   if (lake_) {
     const LakeFields& l = *lake_;

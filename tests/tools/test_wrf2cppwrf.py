@@ -2001,7 +2001,7 @@ class TestWrfNamelistSemantics(unittest.TestCase):
 
     def test_urban_canopy(self):
         # sf_urban_physics = 1 (single-layer UCM) with Noah on one domain, URBPARM.TBL or URBPARM_LCZ.TBL
-        # (use_wudapt_lcz = 1); BEP / BEP+BEM, other land surfaces, distributed drag,
+        # (use_wudapt_lcz = 1); BEP / BEP+BEM with another PBL, other land surfaces, distributed drag,
         # nests and restarts are errors
         noah = self.FULL.replace("bl_pbl_physics = 0,", "bl_pbl_physics = 1,").replace(
             "sf_sfclay_physics = 0, sf_surface_physics = 0", "sf_sfclay_physics = 1, sf_surface_physics = 2")
@@ -2023,17 +2023,32 @@ class TestWrfNamelistSemantics(unittest.TestCase):
             errs = self.errors(complete(noah.replace("&physics ", "&physics " + extra + ", ")))
             self.assertTrue(any(msg in e for e in errs), (extra, errs))
         boulac = noah.replace("bl_pbl_physics = 1,", "bl_pbl_physics = 8,")
-        errs = self.errors(complete(boulac.replace("&physics ", "&physics sf_urban_physics = 2, ")))
-        self.assertTrue(any("BEP) with bl_pbl_physics = 8" in e for e in errs), errs)
+        t, sec = self.translate(boulac.replace("&physics ", "&physics sf_urban_physics = 2, "))
+        self.assertEqual(t.errors, [])
+        self.assertEqual(sec["phys"]["sf_urban_physics"], 2)
+        myj = noah.replace("bl_pbl_physics = 1,", "bl_pbl_physics = 2,")
+        errs = self.errors(complete(myj.replace("&physics ", "&physics sf_urban_physics = 2, ")))
+        self.assertTrue(any("BEP) with bl_pbl_physics = 2" in e for e in errs), errs)
+        # restarts resume (WRF's wrfrst files: suite cases BP4R, BM4R)
         rst = noah.replace("&physics ", "&physics sf_urban_physics = 2, ").replace("&time_control /",
                                                                                   "&time_control restart = .true. /")
-        self.assertTrue(any("restart = .true. with sf_urban_physics = 2" in e for e in self.errors(complete(rst))))
-        # BEP is proven at a fixed time step only (BP4)
-        adapt = noah.replace("&physics ", "&physics sf_urban_physics = 2, ").replace(
-            "&domains ", "&domains use_adaptive_time_step = .true., ")
-        self.assertTrue(any("sf_urban_physics = 2 (BEP) with use_adaptive_time_step" in e
-                            for e in self.errors(complete(adapt))))
-        for extra, msg in (("sf_urban_physics = 3", "BEP+BEM"),
+        self.assertFalse(any("restart = .true. with sf_urban_physics" in e for e in self.errors(complete(rst))))
+        # BEP+BEM (3) likewise
+        t, sec = self.translate(noah.replace("&physics ", "&physics sf_urban_physics = 3, "))
+        self.assertEqual(t.errors, [])
+        self.assertEqual(sec["phys"]["sf_urban_physics"], 3)
+        errs = self.errors(complete(boulac.replace("&physics ", "&physics sf_urban_physics = 3, ")))
+        self.assertTrue(any("BEP+BEM) with bl_pbl_physics = 8" in e for e in errs), errs)
+        rst3 = noah.replace("&physics ", "&physics sf_urban_physics = 3, ").replace("&time_control /",
+                                                                                   "&time_control restart = .true. /")
+        self.assertFalse(any("restart = .true. with sf_urban_physics" in e for e in self.errors(complete(rst3))))
+        # BEP and BEP+BEM are proven at a fixed time step only (BP4, BM4)
+        for su, nm in ((2, "BEP"), (3, "BEP+BEM")):
+            adapt = noah.replace("&physics ", f"&physics sf_urban_physics = {su}, ").replace(
+                "&domains ", "&domains use_adaptive_time_step = .true., ")
+            self.assertTrue(any(f"sf_urban_physics = {su} ({nm}) with use_adaptive_time_step" in e
+                                for e in self.errors(complete(adapt))), su)
+        for extra, msg in (("sf_urban_physics = 4", "sf_urban_physics = 4"),
                            ("sf_urban_physics = 1, slucm_distributed_drag = .true.", "slucm_distributed_drag"),
                            ("sf_urban_physics = 1, use_wudapt_lcz = 2", "use_wudapt_lcz = 2"),
                            ("use_wudapt_lcz = 1", "use_wudapt_lcz")):

@@ -157,9 +157,13 @@ void read_urban_table(const std::string& path, int nl, int sf_urban_physics, Urb
     } else if (name == "TTscheme") {
       opt.ttscheme = ival("TTscheme");
     } else if (name == "HSEQUIP" || name == "IRHO") {
-      list_read(rest, 24, name);
+      const std::vector<double> v = list_read(rest, 24, name);
+      real* dst = name == "HSEQUIP" ? bep_tbl.hsequip : bep_tbl.irho;
+      for (int h = 0; h < 24; ++h) dst[h] = real(v[std::size_t(h)]);
+      per[name] = v;
     } else if (name == "GR_FLAG" || name == "GR_TYPE") {
-      ival(name.c_str());
+      (name == "GR_FLAG" ? bep_tbl.gr_flag : bep_tbl.gr_type) = ival(name.c_str());
+      per[name] = {0.};
     } else if (name == "STREET PARAMETERS") {
       need(name);
       while (std::getline(f, s)) {
@@ -212,6 +216,33 @@ void read_urban_table(const std::string& path, int nl, int sf_urban_physics, Urb
     }
   }
   if (icate <= 0) throw std::runtime_error(path + ": no 'Number of urban categories'");
+  // BEM's entries (read into the BEP / BEM table; sf_urban_physics = 3 needs every one of them)
+  bep_tbl.has_bem = true;
+  for (const char* k : {"COP", "BLDAC_FRC", "COOLED_FRC", "PWIN", "BETA", "SW_COND", "TIME_ON", "TIME_OFF", "TARGTEMP",
+                        "GAPTEMP", "TARGHUM", "GAPHUM", "PERFLO", "HSEQUIP_SCALE_FACTOR", "PV_FRAC_ROOF",
+                        "GR_FRAC_ROOF", "HSEQUIP", "IRHO", "GR_FLAG", "GR_TYPE"})
+    if (!per.count(k)) bep_tbl.has_bem = false;
+  if (bep_tbl.has_bem) {
+    auto put = [&](const char* k, real* dst) {
+      for (int lc = 0; lc < icate; ++lc) dst[lc] = real(per[k][std::size_t(lc)]);
+    };
+    put("COP", bep_tbl.cop);
+    put("BLDAC_FRC", bep_tbl.bldac_frc);
+    put("COOLED_FRC", bep_tbl.cooled_frc);
+    put("PWIN", bep_tbl.pwin);
+    put("BETA", bep_tbl.beta);
+    put("TIME_ON", bep_tbl.time_on);
+    put("TIME_OFF", bep_tbl.time_off);
+    put("TARGTEMP", bep_tbl.targtemp);
+    put("GAPTEMP", bep_tbl.gaptemp);
+    put("TARGHUM", bep_tbl.targhum);
+    put("GAPHUM", bep_tbl.gaphum);
+    put("PERFLO", bep_tbl.perflo);
+    put("HSEQUIP_SCALE_FACTOR", bep_tbl.hsesf);
+    put("PV_FRAC_ROOF", bep_tbl.pv_frac_roof);
+    put("GR_FRAC_ROOF", bep_tbl.gr_frac_roof);
+    for (int lc = 0; lc < icate; ++lc) bep_tbl.sw_cond[lc] = int(std::lround(per["SW_COND"][std::size_t(lc)]));
+  }
   if (bep_out) *bep_out = bep_tbl;
   if (roof_width.empty() || road_width.empty())
     throw std::runtime_error(path + ": ROOF_WIDTH and ROAD_WIDTH are needed (WRF deallocates them unallocated)");

@@ -276,6 +276,9 @@ gslgwd_data.tar
 # the Shin-Hong PBL references (SH, SHO, SHR r8, SH / SHO r4: bl_pbl_physics 11 on P4's inputs, WRF 4.8.0 with the
 # fix of wrf-model/WRF PR 2376; tests/verify/cases/82_shinhong.py, tests/verify/refs/shinhong_refs.txt)
 shinhong_data.tar
+# BEP+BEM (sf_urban_physics = 3) with Noah and YSU against WRF real*8 and real*4 (BM4: run_BM4_r8, run_BM4_r4 with
+# base_BM4 / base_BM4R4, wrfref tag bep-20261202T2251Z; feat/BEM)
+bem_data.tar
 # not here: the slow cases' data (gcp_run.sh --slow --data ...,long_data.tar,long72_data.tar,long72n3_data.tar)
 # Moving nests with WRF's CONUS and tropical suites and their input files (MNC, MNT; one-rank WRF dmpar r8d8 built
 # with preset moves; tests/verify/refs/movephys_refs.txt)

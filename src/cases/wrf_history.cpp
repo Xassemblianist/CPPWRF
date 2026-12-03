@@ -211,6 +211,21 @@ WrfHistory::WrfHistory(const io::Config& cfg, const Model& m, std::string out_di
     c.set("num_soil_layers", std::to_string(o.num_soil_layers));
     c.set("sf_urban_physics", std::to_string(o.sf_urban_physics));  // the UCM fields (feedback), SF_URBAN_PHYSICS
     c.set("use_wudapt_lcz", std::to_string(o.use_wudapt_lcz));
+    if (o.sf_urban_physics == 2 || o.sf_urban_physics == 3) {
+      // check_a_mundo's urban dimensions (module_check_a_mundo.F:466-486, 3305-3339): BEP's (bep_ndm, ...) or BEP_BEM's
+      // (the floors, ground below the buildings, building types, green-roof layers too); 1 otherwise (Registry)
+      const bool bem = o.sf_urban_physics == 3;
+      const long ndm = 2, nz = 18, ng = 10, nwr = 10, nf = bem ? 10 : 1, ngb = bem ? 10 : 1, nbui = bem ? 15 : 1,
+                 ngr = bem ? 10 : 1;
+      for (const auto& [k, v] : std::initializer_list<std::pair<const char*, long>>{
+               {"num_urban_ndm", ndm}, {"num_urban_nz", nz}, {"num_urban_ng", ng}, {"num_urban_nwr", nwr},
+               {"num_urban_nf", nf}, {"num_urban_ngb", ngb}, {"num_urban_nbui", nbui}, {"num_urban_ngr", ngr},
+               {"urban_map_zrd", ndm * nwr * nz}, {"urban_map_zwd", ndm * nwr * nz * nbui}, {"urban_map_gd", ndm * ng},
+               {"urban_map_zd", ndm * nz * nbui}, {"urban_map_zdf", ndm * nz}, {"urban_map_bd", nz * nbui},
+               {"urban_map_wd", ndm * nz * nbui}, {"urban_map_gbd", ndm * ngb * nbui},
+               {"urban_map_fbd", ndm * (nz - 1) * nf * nbui}, {"urban_map_zgrd", ndm * ngr * nz}})
+        c.set(k, std::to_string(v));
+    }
     c.set("sf_lake_physics", std::to_string(o.sf_lake_physics));  // package simple_lake, SF_LAKE_PHYSICS
     c.set("sf_ocean_physics", std::to_string(o.sf_ocean_physics));  // package omlscheme, SF_OCEAN_PHYSICS
     c.set("oml_hml0", str(o.oml_hml0)); c.set("oml_gamma", str(o.oml_gamma));
@@ -928,7 +943,7 @@ bool WrfHistory::value(const std::string& name, const std::string& varname, cons
     // urban_var_init zeroes the morphology at every point without NUDAPT input (HGT_URB2D > 0 is refused)
     const std::string uv = to_lower(varname);  // BUILD_AREA_FRACTION, BUILD_SURF_RATIO, BUILD_HEIGHT, MH_URB2D, ...
     if (uv == "lp_urb2d" || uv == "lb_urb2d" || uv == "hgt_urb2d" || uv == "mh_urb2d" || uv == "stdh_urb2d" ||
-        uv == "lf_urb2d") {
+        uv == "lf_urb2d" || uv == "hi_urb2d") {
       out.assign(n, 0.0);
       return true;
     }

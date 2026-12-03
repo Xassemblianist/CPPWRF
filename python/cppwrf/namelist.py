@@ -123,12 +123,10 @@ def restart_errors(nml: Namelist) -> List[str]:
     if io_rst != 2:  # input_restart reads the wrfrst file in io_form_restart
         errs.append(f"WRF io_form_restart = {io_rst} with restart = .true. is not supported; CPPWRF reads NetCDF "
                     "wrfrst files (2).")
-    urban = [v for v in nml.get("physics", {}).get("sf_urban_physics", []) if v not in (0, None)]
-    if any(v != 1 for v in urban):
-        errs.append("WRF restart = .true. with sf_urban_physics = 2 is not supported by CPPWRF (BEP's restart state is "
-                    "not ported).")
-    # the UCM resumes with URBPARM.TBL (verified: suite cases U4R, UCN3R), not with URBPARM_LCZ.TBL
-    elif urban and any(v not in (0, None) for v in nml.get("physics", {}).get("use_wudapt_lcz", [])):
+    # the UCM resumes with URBPARM.TBL (verified: suite cases U4R, UCN3R), not with URBPARM_LCZ.TBL; BEP and BEP+BEM
+    # (on one domain with URBPARM.TBL only) resume (suite cases BP4R, BM4R)
+    if any(v not in (0, None) for v in nml.get("physics", {}).get("sf_urban_physics", [])) and \
+            any(v not in (0, None) for v in nml.get("physics", {}).get("use_wudapt_lcz", [])):
         errs.append("WRF restart = .true. with sf_urban_physics = 1 and use_wudapt_lcz = 1 is not supported by "
                     "CPPWRF.")
     return errs

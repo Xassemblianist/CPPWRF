@@ -23,6 +23,27 @@ resumes across versions from WRF's wrfrst files.
   FP32 identity build, SHR (restarted at 30 min against WRF's restarted run), SH / SHO as tiles (2x2, 3x1), every
   wrfout variable at tolerance 0 (data shinhong_data.tar); column test tests/phys/bl_shinhong (WRF -r8 and real\*4).
   The translator passes bl_pbl_physics 11 and its options; nests and other surface layers are refused.
+- BEP with the building energy model, BEP+BEM (sf_urban_physics = 3, module_sf_bep_bem.F and module_sf_bem.F), with
+  the Noah LSM and the YSU PBL on one domain: BEM's URBPARM.TBL entries (COP ... PV_FRAC_ROOF, HSEQUIP, GR_FLAG),
+  the window albedo of init_para, urban_var_init's BEP+BEM state (the building types' walls, windows, floors, ground,
+  indoor air temperature and humidity, the road and roof water depths), lsm's BEP_BEM block (BEP1D with windows,
+  direct and diffuse shortwave, road and roof moisture fluxes, BEM's rooms, ventilation and air conditioning, the
+  humidity source b_q_bep, the SF_AC / LF_AC / CM_AC / SFVENT / LFVENT diagnostics). Green roofs (GR_FLAG = 1) and
+  roof photovoltaic panels (PV_FRAC_ROOF > 0) are refused. Suite case BM4 (P4 with BEP+BEM, 3 minutes and 1 h) in CPU
+  FP64 against WRF real\*8 and in CPU FP32 against WRF real\*4 (wrfref tag bep-20261202T2251Z; data bem_data.tar),
+  CUDA FP64 and FP32 identity twins; the column test tests/phys/sf_bep runs SUBROUTINE BEP_BEM against bep_bem1d
+  (-r8 and real\*4, every output and state value of 24 points over 6 steps, three seeds) and tests/phys/suite has
+  the SUITE_URBAN=3 variant. The translator translates sf_urban_physics = 3 with Noah and YSU on one domain.
+- BEP with the BouLac PBL (bl_pbl_physics = 8): BOULAC's flag_bep terms (the urban TKE sources, length scales,
+  surfaces and volumes, the BEP source terms of momentum, heat and moisture, dlg_bep written back). Suite case BPL4
+  (BP4 with BouLac, 3 minutes and 1 h) in CPU FP64 against WRF real\*8, with CUDA FP64 twins. BEP+BEM with BouLac
+  stays refused (no reference).
+- Restarts with BEP and BEP+BEM: their state (Registry r: TRB_URB4D ... LFG_URB3D, TSK_RURAL and the green-roof state
+  urban_var_init sets) in CPPWRF's restart files and read from WRF's wrfrst files (DG_URB4D, QGR_URB4D, TGR_URB4D by
+  their stream names; HEIGHT_HISTOGRAMS written as 0 without NUDAPT morphology); a wrfrst resume goes through
+  urban_var_init's restart path, which leaves the multi-layer state as the file has it. Suite cases BP4R (CPU FP64
+  and FP32) and BM4R (CPU FP64) restarted at 30 min against WRF run in two parts, BP4 and BM4 resumed from CPPWRF's
+  own restart file (CPU FP64 and FP32) against the uninterrupted runs; CUDA twins.
 
 ## 1.7.3 (2026-12-03)
 

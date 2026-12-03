@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""compare.py WRF.bin CPP.bin --cols N --nz K: the BouLac outputs bit for bit (NaN equals only NaN, -0 differs from
-+0); exit 1 on any difference."""
+"""compare.py WRF.bin CPP.bin --cols N --nz K [--bep]: the BouLac outputs (--bep: and dlg_bep) bit for bit (NaN
+equals only NaN, -0 differs from +0); exit 1 on any difference."""
 import argparse
 import sys
 import numpy as np
@@ -13,17 +13,21 @@ p.add_argument("fortran")
 p.add_argument("cpp")
 p.add_argument("--cols", type=int, required=True)
 p.add_argument("--nz", type=int, required=True)
+p.add_argument("--bep", action="store_true")
 a = p.parse_args()
 f = np.fromfile(a.fortran, dtype="<f8")
 c = np.fromfile(a.cpp, dtype="<f8")
 n3 = a.cols * a.nz
-if f.size != c.size or f.size != len(NAMES) * n3 + a.cols:
-    print(f"ERROR: sizes {f.size} / {c.size}, expected {len(NAMES) * n3 + a.cols}")
+want = len(NAMES) * n3 + a.cols + (n3 if a.bep else 0)
+if f.size != c.size or f.size != want:
+    print(f"ERROR: sizes {f.size} / {c.size}, expected {want}")
     sys.exit(1)
 ok = True
-for idx, name in enumerate(NAMES + ["pblh"]):
-    lo = idx * n3
-    hi = lo + (n3 if idx < len(NAMES) else a.cols)
+fields = [(nm, idx * n3, n3) for idx, nm in enumerate(NAMES)] + [("pblh", len(NAMES) * n3, a.cols)]
+if a.bep:
+    fields.append(("dlg_bep", len(NAMES) * n3 + a.cols, n3))
+for name, lo, size in fields:
+    hi = lo + size
     x, y = f[lo:hi], c[lo:hi]
     diff = x.view("<u8") != y.view("<u8")
     nd = int(diff.sum())

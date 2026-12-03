@@ -189,6 +189,9 @@ WRF_DIR=/path/to/wrfref/WRF tests/phys/suite/run_test.sh [--markdown]
 # the same tile with BEP (sf_urban_physics = 2) on its urban category points: lsm's BEP block, seaice_noah's BEP
 # terms and YSU's BEP source terms, the BEP state and source terms compared as well
 SUITE_URBAN=2 WRF_DIR=/path/to/wrfref/WRF tests/phys/suite/run_test.sh
+# and with BEP+BEM (sf_urban_physics = 3): lsm's BEP_BEM block, its humidity source in YSU, the BEM state (indoor air,
+# windows, floors, ground below the buildings) and the air-conditioning diagnostics compared as well
+SUITE_URBAN=3 WRF_DIR=/path/to/wrfref/WRF tests/phys/suite/run_test.sh
 ```
 
 Pass criterion: every element bit-identical or `|c - f| <= 1e-12 max(|c|,|f|)`.

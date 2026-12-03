@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "phys/sf_urban/bep.hpp"
 
+#include <cmath>
+
 #include <stdexcept>
 #include <string>
 
 #include "core/libm.hpp"
+#include "phys/sf_urban/bep_bem.hpp"
 
 namespace cppwrf::phys::bep {
 namespace {
@@ -193,3 +196,117 @@ std::vector<BepClass> bep_classes(const urban::UrbanTables& t, const BepTable& b
 }
 
 }  // namespace cppwrf::phys::bep
+
+// ---- BEP+BEM (sf_urban_physics = 3, module_sf_bep_bem.F) ----
+namespace cppwrf::phys::bepbem {
+namespace {
+
+// foncs (module_sf_bep_bem.F:5441-5453)
+real foncs(real x, real aa, real bb, real cc, real alf, real delt, real gam) {
+  constexpr real pi = C::pi;
+  return (((aa * (libm::pow(x, alf))) / (libm::pow(pi, alf))) + ((bb * (libm::pow(x, delt))) / (libm::pow(pi, delt))) +
+          ((cc * (libm::pow(x, gam))) / (libm::pow(pi, gam)))) *
+         libm::sin(x);
+}
+
+// albwindow (5361-5436): the albedo of the windows (p_num = 2 panes, q_num = 4 standard glass)
+real albwindow() {
+  constexpr int p_num = 2, q_num = 4;
+  constexpr real pi = C::pi, epsilon = real(1.e-07), n1 = real(1.), n2 = real(1.5);
+  const real g0 = real(4.) * n1 * n2 / ((n1 + n2) * (n1 + n2));
+  const real a = real(8.);
+  const real b = real(0.25) / real(q_num);
+  const real c = real(1.) - a - b;
+  const real alfa = real(5.2) + (real(0.7) * real(q_num));
+  const real delta = real(2.);
+  const real gama = (real(5.26) + real(0.06) * real(p_num)) + (real(0.73) + real(0.04) * real(p_num)) * real(q_num);
+  int intg = 1;
+  for (;;) {
+    real asup = real(0.), ainf = real(0.);
+    for (int k = 1; k <= intg; ++k)
+      asup = asup + (pi / real(intg)) * foncs((pi * real(k) / real(intg)), a, b, c, alfa, delta, gama);
+    intg = intg + 1;
+    for (int k = 1; k <= intg; ++k)
+      ainf = ainf + (pi / real(intg)) * foncs((pi * real(k) / real(intg)), a, b, c, alfa, delta, gama);
+    if (std::abs(asup - ainf) < epsilon) return real(1) - g0 + (g0 / real(2.)) * asup;
+    if (intg > 100000000) throw std::runtime_error("BEP+BEM: albwindow does not converge");
+  }
+}
+
+}  // namespace
+
+std::vector<BemClass> bem_classes(const urban::UrbanTables& t, const bep::BepTable& bt, int nurbm) {
+  if (!bt.has_bem)
+    throw std::runtime_error("BEP+BEM: the URBPARM table lacks BEM's entries (COP, BLDAC_FRC, COOLED_FRC, PWIN, BETA, "
+                             "SW_COND, TIME_ON, TIME_OFF, TARGTEMP, GAPTEMP, TARGHUM, GAPHUM, PERFLO, HSEQUIP, "
+                             "HSEQUIP_SCALE_FACTOR, IRHO, PV_FRAC_ROOF, GR_FRAC_ROOF, GR_FLAG, GR_TYPE)");
+  if (bt.gr_flag == 1)
+    throw std::runtime_error("BEP+BEM: green roofs (GR_FLAG = 1 in URBPARM.TBL) are not supported");
+  for (int iu = 0; iu < nurbm; ++iu)
+    if (bt.pv_frac_roof[iu] > real(0.))
+      throw std::runtime_error("BEP+BEM: roof photovoltaic panels (PV_FRAC_ROOF > 0 in URBPARM.TBL) are not supported");
+  const std::vector<bep::BepClass> base = bep::bep_classes(t, bt, nurbm);
+  const real albwin = albwindow();  // init_para: albwin_u(iu) for every class
+  // param's layer sizes (dzgb, dzr, dzw, dzf)
+  const real dzgb[kNgb] = {real(0.2),  real(0.12), real(0.08), real(0.05),  real(0.03),
+                           real(0.02), real(0.02), real(0.01), real(0.005), real(0.0025)};
+  const real dzr[kNwr] = {real(0.02), real(0.02), real(0.02), real(0.02),  real(0.02),
+                          real(0.02), real(0.02), real(0.01), real(0.005), real(0.0025)};
+  std::vector<BemClass> out(base.size());
+  for (std::size_t iu = 0; iu < base.size(); ++iu) {
+    BemClass& k = out[iu];
+    k = BemClass{};
+    k.c = base[iu];
+    const bep::BepClass& c = k.c;
+    if (c.nd != kNdm)
+      throw std::runtime_error("BEP+BEM: urban class " + std::to_string(iu + 1) + " has " + std::to_string(c.nd) +
+                               " street directions; BEP_BEM needs 2 (its BEM takes the building widths of both)");
+    bem::BemParams& p = k.p;
+    p.bw = c.bs[0];
+    p.bl = c.bs[1];
+    p.albwal = c.albw;
+    p.albwin = albwin;
+    p.albrof = c.albr;
+    p.emrof = c.emr;
+    p.emwal = c.emw;
+    p.emwin = real(0.9);
+    p.pwin = bt.pwin[iu];
+    p.cop = bt.cop[iu];
+    p.beta = bt.beta[iu];
+    p.sw_cond = bt.sw_cond[iu];
+    p.timeon = bt.time_on[iu];
+    p.timeoff = bt.time_off[iu];
+    p.targtemp = bt.targtemp[iu];
+    p.gaptemp = bt.gaptemp[iu];
+    p.targhum = bt.targhum[iu];
+    p.gaphum = bt.gaphum[iu];
+    p.perflo = bt.perflo[iu];
+    p.hsesf = bt.hsesf[iu];
+    for (int h = 0; h < 24; ++h) p.hsequip[h] = bt.hsequip[h];
+    // param: csgb / alagb (ground below the building), csf / alaf (floors), csr / alar (roofs), csw / alaw (walls):
+    // the heat capacities and the conductivities (capacity x diffusivity) at the layers and their faces
+    for (int l = 0; l < bem::kNLayer; ++l) {
+      p.dzgrd[l] = dzgb[l];
+      p.dzrof[l] = dzr[l];
+      p.dzwal[l] = dzr[l];
+      p.dzflo[l] = real(0.02);
+      p.csgrd[l] = c.csg;
+      p.csflo[l] = c.csw;
+      p.csrof[l] = c.csr;
+      p.cswal[l] = c.csw;
+    }
+    for (int l = 0; l <= bem::kNLayer; ++l) {
+      p.kgrd[l] = c.csg * c.alag;
+      p.kflo[l] = c.csw * c.alaw;
+      p.krof[l] = c.csr * c.alar;
+      p.kwal[l] = c.csw * c.alaw;
+    }
+    k.gr_frac_roof = bt.gr_frac_roof[iu];
+    k.pv_frac_roof = bt.pv_frac_roof[iu];
+    k.bldac_frc = bt.bldac_frc[iu];
+    k.cooled_frc = bt.cooled_frc[iu];
+  }
+  return out;
+}
+
+}  // namespace cppwrf::phys::bepbem

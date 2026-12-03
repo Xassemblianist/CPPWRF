@@ -3646,48 +3646,51 @@ class WrfTranslator:
 
         # urban canopy: the single-layer UCM (sf_urban_physics = 1, module_sf_urban.F) with the Noah LSM on one domain
         # with URBPARM.TBL (use_wudapt_lcz = 0) or URBPARM_LCZ.TBL (1), on two-way nests with URBPARM.TBL only; the
-        # multi-layer BEP (2, module_sf_bep.F) with Noah and the YSU PBL on one domain with URBPARM.TBL; BEP with MYJ
-        # (myjurb) or BouLac, BEP+BEM (3), slucm_distributed_drag and restarts with BEP are not ported
-        # (src/phys/sf_urban); UCM restarts with use_wudapt_lcz = 1 are not verified
+        # multi-layer BEP (2, module_sf_bep.F) with Noah and the YSU or BouLac PBL and BEP+BEM (3, module_sf_bep_bem.F,
+        # without green roofs and roof photovoltaic panels) with Noah and YSU, on one domain with URBPARM.TBL; BEP with
+        # MYJ (myjurb), BEP+BEM with BouLac and slucm_distributed_drag are not ported (src/phys/sf_urban); restarts
+        # with use_wudapt_lcz = 1 are not verified
         sf_urban = self.get_opt("physics", "sf_urban_physics", 0)
-        if sf_urban not in (0, 1, 2):
-            self.error(f"WRF sf_urban_physics = {sf_urban} ({'BEP+BEM' if sf_urban == 3 else 'unknown'}"
-                       f" urban canopy) is not supported by CPPWRF; CPPWRF supports 0, 1 (single-layer UCM) and 2 "
-                       f"(BEP).")
-        elif sf_urban == 2:
+        if sf_urban not in (0, 1, 2, 3):
+            self.error(f"WRF sf_urban_physics = {sf_urban} (unknown urban canopy) is not supported by CPPWRF; CPPWRF "
+                       f"supports 0, 1 (single-layer UCM), 2 (BEP) and 3 (BEP+BEM).")
+        elif sf_urban in (2, 3):
             ok = True
+            nm = "BEP" if sf_urban == 2 else "BEP+BEM"
             sfs = self.get_opt("physics", "sf_surface_physics", 0)
             pbl = self.get_opt("physics", "bl_pbl_physics", 0)
             if sfs != 2:
-                self.error(f"WRF sf_urban_physics = 2 (BEP) with sf_surface_physics = {sfs} is not supported by "
-                           "CPPWRF; BEP is ported with the Noah LSM (sf_surface_physics = 2) only.")
+                self.error(f"WRF sf_urban_physics = {sf_urban} ({nm}) with sf_surface_physics = {sfs} is not supported "
+                           f"by CPPWRF; {nm} is ported with the Noah LSM (sf_surface_physics = 2) only.")
                 ok = False
-            if pbl != 1:
+            if sf_urban == 2 and pbl not in (1, 8):
                 self.error(f"WRF sf_urban_physics = 2 (BEP) with bl_pbl_physics = {pbl} is not supported by CPPWRF; "
-                           "BEP is ported with the YSU PBL (bl_pbl_physics = 1) only (MYJ's myjurb and BouLac's BEP "
-                           "terms are not ported).")
+                           "BEP is ported with the YSU (bl_pbl_physics = 1) and BouLac (8) PBL only (MYJ's myjurb is "
+                           "not ported).")
+                ok = False
+            if sf_urban == 3 and pbl != 1:
+                self.error(f"WRF sf_urban_physics = 3 (BEP+BEM) with bl_pbl_physics = {pbl} is not supported by "
+                           "CPPWRF; BEP+BEM is ported with the YSU PBL (bl_pbl_physics = 1) only (MYJ's myjurb is not "
+                           "ported, BouLac with BEP+BEM is not proven).")
                 ok = False
             if max(1, self._max_dom) > 1:
-                self.error("WRF sf_urban_physics = 2 (BEP) with nests is not supported by CPPWRF.")
+                self.error(f"WRF sf_urban_physics = {sf_urban} ({nm}) with nests is not supported by CPPWRF.")
                 ok = False
             if self.get_opt("physics", "use_wudapt_lcz", 0) != 0:
-                self.error("WRF sf_urban_physics = 2 (BEP) with use_wudapt_lcz = 1 is not supported by CPPWRF.")
+                self.error(f"WRF sf_urban_physics = {sf_urban} ({nm}) with use_wudapt_lcz = 1 is not supported by "
+                           "CPPWRF.")
                 ok = False
             if self.get_opt("physics", "slucm_distributed_drag", False):
                 # check_a_mundo stops slucm_distributed_drag with urban options other than 1
-                self.error("WRF slucm_distributed_drag = .true. with sf_urban_physics = 2: wrf.exe stops "
+                self.error(f"WRF slucm_distributed_drag = .true. with sf_urban_physics = {sf_urban}: wrf.exe stops "
                            "(slucm_distributed_drag only works with urban options 1).")
                 ok = False
             if self.get_opt("domains", "use_adaptive_time_step", False):
-                self.error("WRF sf_urban_physics = 2 (BEP) with use_adaptive_time_step is not supported by CPPWRF "
-                           "(not proven).")
-                ok = False
-            if self.get_opt("time_control", "restart", False):
-                self.error("WRF restart = .true. with sf_urban_physics = 2 is not supported by CPPWRF (BEP's restart "
-                           "state is not ported).")
+                self.error(f"WRF sf_urban_physics = {sf_urban} ({nm}) with use_adaptive_time_step is not supported "
+                           "by CPPWRF (not proven).")
                 ok = False
             if ok:
-                sections.setdefault("phys", {})["sf_urban_physics"] = 2
+                sections.setdefault("phys", {})["sf_urban_physics"] = sf_urban
         elif sf_urban == 1:
             sfs = self.get_opt("physics", "sf_surface_physics", 0)
             lcz = self.get_opt("physics", "use_wudapt_lcz", 0)
