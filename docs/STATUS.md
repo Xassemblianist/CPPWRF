@@ -620,9 +620,10 @@ domain only under the nest) and the UCM (UCN3), and on one domain RUC4 (RUC LSM)
 NMPN3R, P3N3R, NSN3R, RUCN3R, LKN3R, RUC4, N18, P3MP, LK1; the wrfrst files identical to WRF real\*4's, but RUC4's TSNAV: WRF's
 uninitialised ILNB, src/phys/lsm_ruc/ruc.hpp), and the UCM restarted at 30 min against WRF real\*4 restarted there (U4R,
 UCN3R; wrfrst FLXHUMVG_URB / FLXHUMT_URB not compared:
-uninitialised locals in WRF) and U4 resumed from CPPWRF's own restart file.
-The 110 `cpu_sp` cases run each of them for 1 h (64 cases) and most of them also for
-3 minutes or 3 parent steps (46 cases) with history every step (every minute on the nests of N3 and MON3), every variable of the WRF
+uninitialised locals in WRF) and U4 resumed from CPPWRF's own restart file, BEP (BP4, and BP4R restarted at 30 min
+against WRF real\*4 restarted there) and BEP+BEM (BM4), BP4 and BM4 also resumed from CPPWRF's own restart files.
+The 117 `cpu_sp` cases run each of them for 1 h (69 cases) and most of them also for
+3 minutes or 3 parent steps (48 cases) with history every step (every minute on the nests of N3 and MON3), every variable of the WRF
 real\*4 history at tolerance 0. The default CUDA FP32 build (`-DCPPWRF_ENABLE_CUDA=ON -DCPPWRF_DOUBLE=OFF`,
 `CPPWRF_CUDA_FP32_IDENTITY=ON` by default: no FMA contraction, glibc 2.41's float functions on the device) gives the
 same bits on the GPU: the `cuda_sp_id` cases passed on an RTX 2060 (sm_75) and on a Colab G4 (sm_120) (44 cases

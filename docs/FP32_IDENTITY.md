@@ -107,7 +107,7 @@ references. See [STATUS.md](STATUS.md) for FP64 and [FP32_ACCURACY.md](FP32_ACCU
 | `dropin_au2dt_fp32_cpu` | Adaptive time step via the drop-in launcher | WRF real\*4, 3 min | history | CPU suite case |
 
 The five two-way physics variants LINN3, D6N3, D5N3, TAN3 and NMPN3 above have unreleased CPU results.
-The branch defines 110 cases per identity backend. The [1.6.2 release proof](RELEASE_NOTES.md#162-verification)
+The branch defines 117 cases per identity backend. The [1.6.2 release proof](RELEASE_NOTES.md#162-verification)
 completed 63 CUDA FP32 identity checks.
 
 The P4 references are WRF real\*4 runs made on a local Linux host, as run_P1/steps (both in fp32id_data.tar), and so
