@@ -859,8 +859,11 @@ PhysicsSuite::PhysicsSuite(const Grid& g, const SuiteOptions& o)
     }
   }
   // SHINHONGSCHEME: shinhonginit is not called in WRF 4.8.0 (TKE_PBL starts at the Registry's 0); its column arrays
-  // in the GPU's work buffer
-  if (o.bl_pbl_physics == 11) column_work_reserve(g.columns(), suite_detail::shinhong_work_bytes());
+  // in the GPU's work buffer (one row per launch: pbl_driver.cpp shinhong_rows)
+  if (o.bl_pbl_physics == 11) {
+    const Range2D c = g.columns();
+    column_work_reserve(Range2D{c.i0, c.i1, c.j0, c.j0 + 1}, suite_detail::shinhong_work_bytes());
+  }
   if (o.bl_pbl_physics == 8) {  // boulacinit (not restart): TKE_PBL = 0.0001 (a restart reads it from wrfrst)
     tke_pbl.fill_host([](int, int, int) { return 0.0001; });
     mk3(wu_tur, g, "wu_tur"); mk3(wv_tur, g, "wv_tur"); mk3(wt_tur, g, "wt_tur"); mk3(wq_tur, g, "wq_tur");
