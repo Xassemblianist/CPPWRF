@@ -5,6 +5,15 @@ a verified configuration, of a configuration key or of an output file is a new m
 restart files (`restart_<step>.nc`) are not a stable interface: they are bound to the commit that wrote them; a run
 resumes across versions from WRF's wrfrst files.
 
+## Unreleased
+
+### Fixed
+- FP32 km_opt = 3 (smag_km) with mix_isotropic = 0: the deformation's square root follows WRF real\*4's compiled
+  code, which takes sqrtps for the iteration pairs of the i loop (the groups of 4 and a 2-lane epilogue) and powf only
+  for an odd last iteration; 1.7.2 took powf for every iteration past the last group of 4. With mix_isotropic = 1
+  (groups of 4, scalar remainder) and in FP64 nothing changes. XKMH / XKMV / XKHH / XKHV can change in the last bit at
+  the two points after the i loop's last group of 4 when its length mod 4 is 2 or 3. Unit test test_smag_km_lane.
+
 ## 1.7.3 (2026-12-03)
 
 ### Added
