@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <iostream>
 #include <string>
+#include <thread>
 #include <vector>
 
 #define ASSERT_TRUE(cond) \
@@ -261,6 +262,37 @@ case = straka
   ASSERT_EQ(json_str, expected);
 }
 
+// The readers of one Config in several threads at once (the tiles of a decomposed run share the run's configuration:
+// cases::run_nested is entered by every tile thread together): each read records its key in the set of keys read, so
+// unguarded readers corrupted that set (a crash, or a run that never ended). Many threads insert many new keys at once
+// (absent keys are recorded too), several rounds; then every key read is recorded and a copy keeps them.
+void test_concurrent_readers() {
+  std::string text = "[run]\n";
+  for (int k = 0; k < 64; ++k) text += "key" + std::to_string(k) + " = " + std::to_string(k) + "\n";
+  for (int round = 0; round < 20; ++round) {
+    const Config cfg = Config::from_string(text);
+    const int nt = 8;
+    std::vector<long long> sums(nt, 0);
+    std::vector<std::thread> th;
+    for (int t = 0; t < nt; ++t)
+      th.emplace_back([&cfg, &sums, t, round] {
+        long long s = 0;
+        for (int k = 0; k < 64; ++k) s += cfg.get_int("run.key" + std::to_string((k + 7 * t) % 64));
+        for (int k = 0; k < 400; ++k)  // absent keys: each thread its own, recorded as read
+          s += cfg.get_int("absent.t" + std::to_string(t) + "_r" + std::to_string(round) + "_" + std::to_string(k), 0);
+        s += cfg.has("run.key0") ? 1 : 0;
+        cfg.mark_accessed("marked.t" + std::to_string(t));
+        sums[std::size_t(t)] = s;
+      });
+    for (std::thread& x : th) x.join();
+    for (int t = 0; t < nt; ++t) ASSERT_EQ(sums[std::size_t(t)], 64LL * 63 / 2 + 1);
+    ASSERT_EQ(cfg.unaccessed_keys().size(), 0UL);
+    const Config copy = cfg;  // the keys read go with the copy (its own lock)
+    ASSERT_EQ(copy.unaccessed_keys().size(), 0UL);
+    ASSERT_EQ(copy.get_int("run.key5"), 5LL);
+  }
+}
+
 int main() {
   std::cout << "Running test_config...\n";
   test_basic_parsing();
@@ -270,6 +302,7 @@ int main() {
   test_env_expansion_and_overrides();
   test_getters_and_conversions();
   test_to_json();
+  test_concurrent_readers();
   std::cout << "test_config: ALL TESTS PASSED\n";
   return 0;
 }

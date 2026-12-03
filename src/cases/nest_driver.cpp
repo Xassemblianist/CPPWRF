@@ -1224,12 +1224,13 @@ void med_nest_feedback(Model& parent, const Model& child, const NestDomainSpec& 
 }
 
 int run_nested(const io::Config& root_cfg, const std::string& out_dir) {
+  // A decomposed run: a domain's launches are clipped to the worker's patch of that domain (tile::Use); tiles run
+  // the host code one at a time (tile::Serial), released for the time steps. First, before any other host code: the
+  // tiles' threads enter here at once and share root_cfg and the process's host state.
+  tile::Serial serial;
   // &stoch: the patterns of domain 1 interpolated to the nests (Registry p2c) are not ported
   if (wants_stoch(root_cfg))
     throw std::runtime_error("stochastic physics (&stoch) with nests is not supported");
-  // A decomposed run: a domain's launches are clipped to the worker's patch of that domain (tile::Use); tiles run
-  // the host code one at a time (tile::Serial), released for the time steps.
-  tile::Serial serial;
   // adapt_timestep's nest branches (the child's dt from the parent's, adaptation_domain) are not ported
   if (root_cfg.get_bool("time.adaptive", false))
     throw std::runtime_error("time.adaptive (WRF use_adaptive_time_step) with nests is not supported");

@@ -239,12 +239,12 @@ Config Config::from_string(const std::string& text, const std::vector<std::strin
 }
 
 bool Config::has(const std::string& key) const {
-  accessed_keys_.insert(key);
+  note(key);
   return data_.find(key) != data_.end();
 }
 
 std::string Config::get_string(const std::string& key) const {
-  accessed_keys_.insert(key);
+  note(key);
   auto it = data_.find(key);
   if (it == data_.end()) {
     throw ConfigError("Key not found: '" + key + "'");
@@ -253,13 +253,13 @@ std::string Config::get_string(const std::string& key) const {
 }
 
 std::string Config::get_string(const std::string& key, const std::string& def) const {
-  accessed_keys_.insert(key);
+  note(key);
   auto it = data_.find(key);
   return (it != data_.end()) ? it->second : def;
 }
 
 long long Config::get_int(const std::string& key) const {
-  accessed_keys_.insert(key);
+  note(key);
   auto it = data_.find(key);
   if (it == data_.end()) {
     throw ConfigError("Key not found: '" + key + "'");
@@ -268,7 +268,7 @@ long long Config::get_int(const std::string& key) const {
 }
 
 long long Config::get_int(const std::string& key, long long def) const {
-  accessed_keys_.insert(key);
+  note(key);
   auto it = data_.find(key);
   if (it == data_.end()) {
     return def;
@@ -277,7 +277,7 @@ long long Config::get_int(const std::string& key, long long def) const {
 }
 
 double Config::get_double(const std::string& key) const {
-  accessed_keys_.insert(key);
+  note(key);
   auto it = data_.find(key);
   if (it == data_.end()) {
     throw ConfigError("Key not found: '" + key + "'");
@@ -286,7 +286,7 @@ double Config::get_double(const std::string& key) const {
 }
 
 double Config::get_double(const std::string& key, double def) const {
-  accessed_keys_.insert(key);
+  note(key);
   auto it = data_.find(key);
   if (it == data_.end()) {
     return def;
@@ -295,7 +295,7 @@ double Config::get_double(const std::string& key, double def) const {
 }
 
 bool Config::get_bool(const std::string& key) const {
-  accessed_keys_.insert(key);
+  note(key);
   auto it = data_.find(key);
   if (it == data_.end()) {
     throw ConfigError("Key not found: '" + key + "'");
@@ -304,7 +304,7 @@ bool Config::get_bool(const std::string& key) const {
 }
 
 bool Config::get_bool(const std::string& key, bool def) const {
-  accessed_keys_.insert(key);
+  note(key);
   auto it = data_.find(key);
   if (it == data_.end()) {
     return def;
@@ -313,7 +313,7 @@ bool Config::get_bool(const std::string& key, bool def) const {
 }
 
 std::vector<double> Config::get_double_list(const std::string& key) const {
-  accessed_keys_.insert(key);
+  note(key);
   auto it = data_.find(key);
   if (it == data_.end()) {
     throw ConfigError("Key not found: '" + key + "'");
@@ -330,8 +330,14 @@ std::vector<std::string> Config::keys() const {
   return res;
 }
 
+void Config::note(const std::string& key) const {
+  std::lock_guard<std::mutex> lk(keys_m_.m);
+  accessed_keys_.insert(key);
+}
+
 std::vector<std::string> Config::unaccessed_keys() const {
   std::vector<std::string> res;
+  std::lock_guard<std::mutex> lk(keys_m_.m);
   for (const auto& [k, v] : data_) {
     if (accessed_keys_.find(k) == accessed_keys_.end()) {
       res.push_back(k);
@@ -341,7 +347,7 @@ std::vector<std::string> Config::unaccessed_keys() const {
 }
 
 void Config::mark_accessed(const std::string& key) const {
-  accessed_keys_.insert(key);
+  note(key);
 }
 
 std::string Config::to_json() const {

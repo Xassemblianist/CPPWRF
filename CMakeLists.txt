@@ -537,6 +537,12 @@ if(TARGET cppwrf)
            $<TARGET_FILE:cppwrf> ${CMAKE_BINARY_DIR}/nest_guard WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
   set_tests_properties(nest_guard PROPERTIES LABELS unit SKIP_RETURN_CODE 77
                        ENVIRONMENT "OMP_NUM_THREADS=2;OMP_WAIT_POLICY=passive")
+  # the tiles of a nested run started many times, several at once: every run ends without a crash or a hang
+  # (tests/verify/tile_nest_stress_test.py; N3s 2 x 2 tiles, skipped without ${CPPWRF_WRF_RUNS}/run_N3s_r8)
+  add_test(NAME tile_nest_stress COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/verify/tile_nest_stress_test.py
+           $<TARGET_FILE:cppwrf> ${CMAKE_BINARY_DIR}/tile_nest_stress WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+  set_tests_properties(tile_nest_stress PROPERTIES LABELS unit SKIP_RETURN_CODE 77 TIMEOUT 3600
+                       ENVIRONMENT "OMP_NUM_THREADS=2;OMP_WAIT_POLICY=passive")
   # options without a WRF real*4 reference refused by the FP32 build (tslist, p_lev_diags / z_lev_diags,
   # nwp_diagnostics; tests/verify/fp32_guard_test.py; P4, skipped without ${CPPWRF_WRF_RUNS}/run_P4_r8/steps)
   add_test(NAME fp32_guard COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/verify/fp32_guard_test.py

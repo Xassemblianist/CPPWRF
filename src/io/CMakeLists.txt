@@ -37,6 +37,8 @@ add_executable(test_io_config "${CPPWRF_IO_TEST_DIR}/test_config.cpp")
 target_link_libraries(test_io_config PRIVATE cppwrf_io)
 target_compile_features(test_io_config PRIVATE cxx_std_20)
 add_test(NAME test_io_config COMMAND test_io_config)
+# (its concurrent readers looped forever on a Config without the lock of its keys read: a time limit, not a hang)
+set_tests_properties(test_io_config PROPERTIES TIMEOUT 300)
 
 # the verification tiers (data/option_tiers.txt): the parser, the gate and the attribute text on dummy rows
 add_executable(test_option_tiers "${CPPWRF_IO_TEST_DIR}/test_option_tiers.cpp")
