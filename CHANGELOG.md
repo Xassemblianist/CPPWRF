@@ -30,8 +30,9 @@ resumes across versions from WRF's wrfrst files.
   WW_SPLIT's REAL(KIND=4) locals and the REAL(KIND=8) tridiagonal systems as WRF's objects compute them in both
   precisions (unit test test_ieva against WRF's module_ieva_em.o of the real\*4 and -r8 builds). CPU and CUDA kernels.
   One real-data domain without nests, run as one patch (tiles / MPI ranks and nests are refused). Suite cases IEV (the
-  physics of WRF's namelist.input.IEVA.4km, dt 180 s on 15 km; restarted at 30 min: IEVR; the drop-in wrf.exe) and
-  IEVK (P4 physics), CPU FP64 and FP32 (against WRF real\*4), CUDA FP64 twins; data ieva_data.tar, ieva2_data.tar. The
+  physics of WRF's namelist.input.IEVA.4km, dt 180 s on 15 km; against WRF -r8 -fdefault-double-8) and IEVK (P4
+  physics) in CPU FP64 and FP32 (against WRF real\*4), each also a CUDA FP64 and a CUDA FP32 identity case; IEVR (IEV
+  restarted at 30 min) and the drop-in wrf.exe on IEV in CPU FP64; data ieva_data.tar, ieva2_data.tar. The
   translator passes zadvect_implicit on (WRF's "Time step too large" check with reasonable_time_step_ratio stays).
 - Digital filter initialisation (WRF's `&dfi_control`: dfi_opt = 2 DDFI, 3 TDFI; share/dfi.F, wrf_dfi,
   set_timekeeping's stage clocks): the backward integration (adiabatic, qv only, a negative time step, boundaries
@@ -52,7 +53,7 @@ resumes across versions from WRF's wrfrst files.
   (km_opt 4, 3; 3 parent steps: WRF blows up later on the 5 km nest), PLT3 (three domains, 1, 0, 0, km_opt 4, 2, 2;
   3 parent steps, 1 h, restarted at 30 min), PLT3S (km_opt 4, 3, 3, WRF's layout) and PLT3B (1, 1, 0, km_opt 4, 4,
   3), 3 parent steps (WRF blows up later with km_opt 3 on these nests), against WRF 4.8.0 -r8 (wrfref; data
-  pblles_data.tar), CUDA FP64 twins, PLK2N3 and PLN3 in FP32 against WRF real\*4. Refused (model and translator): another nest value than
+  pblles_data.tar), CUDA FP64 twins, PLK2N3 and PLN3 in FP32 against WRF real\*4 (each also a CUDA FP32 identity case). Refused (model and translator): another nest value than
   domain 1's or 0, 0 under MYNN / EEPS (wrf.exe stops), 0 with MYJSFC (sf_sfclay_physics 2 reads TKE_PBL, which WRF
   does not allocate without the MYJ / BouLac PBL), an LES moving nest.
 - nwp_diagnostics = 1 with the Thompson microphysics (mp_physics 8 / 28): calc_refl10cm computes the lowest level only

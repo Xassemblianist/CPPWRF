@@ -7,13 +7,16 @@ height-level diagnostics to more configurations.
 
 ## Added
 
-- **Implicit-explicit vertical advection** (`zadvect_implicit = 1`, WRF's `module_ieva_em.F`). CPU FP64 matched WRF
-  v4.8.0 `-r8` and CPU FP32 matched WRF real\*4 at tolerance 0 in `IEV` (the physics of WRF's
-  `namelist.input.IEVA.4km`, dt 180 s on 15 km, restarted at 30 minutes in `IEVR`) and `IEVK` (P4 physics), with
-  CUDA FP64 and CUDA FP32 identity counterparts. One real-data domain without nests, run as one patch.
+- **Implicit-explicit vertical advection** (`zadvect_implicit = 1`, WRF's `module_ieva_em.F`). CPU and CUDA FP64
+  matched WRF v4.8.0 at tolerance 0 in `IEV` (the physics of WRF's `namelist.input.IEVA.4km`, dt 180 s on 15 km;
+  `-r8 -fdefault-double-8`) and `IEVK` (P4 physics; `-r8`), and CPU FP32 and CUDA FP32 identity matched WRF real\*4
+  in both. `IEVR` (`IEV` restarted at 30 minutes) and a drop-in case ran in CPU FP64. One real-data domain without
+  nests, run as one patch.
 - **Digital filter initialisation** (`&dfi_control`, `dfi_opt = 2` DDFI and `3` TDFI). CPU and CUDA FP64 matched
   WRF `-r8` in `DFI3` and `DFI2`, and CPU FP64 in `DFI3R` (restarted at 30 minutes). One domain, one process, with the physics WRF
-  initialises again for each stage; FP64 only. DFL (`dfi_opt = 1`) is refused.
+  initialises again for each stage (`mp_physics` 0 / 6, `cu_physics` 0 / 1, `bl_pbl_physics` 0 / 1,
+  `sf_sfclay_physics` 0 / 1, `sf_surface_physics` 0 / 2, RRTMG or no radiation); FP64 only. `dfi_nfilter = 7`
+  (Dolph) is verified; the filters 0-6 are column-verified only (`allow_unverified`). DFL (`dfi_opt = 1`) is refused.
 - **Stochastic physics** (`&stoch`: SKEBS, SPPT, `rand_perturb` and SPP). The patterns use gfortran's random numbers
   and FFTPACK5's transforms as WRF's real\*4 build computes them, and are written to `wrfout` and `wrfrst` as WRF
   writes them. CPU FP32 and CUDA FP32 identity matched WRF real\*4 at tolerance 0 in `STK`, `STKV`, `STP`, `STR`,
@@ -22,16 +25,20 @@ height-level diagnostics to more configurations.
 - **LES nests under a PBL parent.** A nest's `bl_pbl_physics` may be domain 1's value or 0, as WRF's
   `namelist.input.pbl-les`: the nest mixes vertically through `diff_opt = 2` with its own `km_opt`. CPU and CUDA FP64
   matched WRF `-r8` in `PLK2N3` (restarted at 30 minutes), `PLN3`, `PLT3` (three domains, restarted), `PLT3S` and
-  `PLT3B`; `PLK2N3` and `PLN3` also matched WRF real\*4 in FP32.
+  `PLT3B`; `PLK2N3` and `PLN3` also matched WRF real\*4 in CPU FP32 and CUDA FP32 identity. With `km_opt = 3` on the
+  nests (`PLN3`, `PLT3S`, `PLT3B`) WRF itself blows up within the hour, so these cases run 3 parent steps.
 - **Restarts with the single-layer UCM** (`sf_urban_physics = 1`, `URBPARM.TBL`) on one domain and on two-way nests.
   A run resumed from WRF's `wrfrst` goes through WRF's urban restart initialisation and matches WRF's resumed run:
-  `U4R` and `UCN3R` in FP64 and FP32, and `U4` resumed from CPPWRF's own restart file.
+  `U4R` and `UCN3R` in CPU and CUDA FP64 and in CPU FP32 and CUDA FP32 identity, and `U4` resumed from CPPWRF's own
+  restart file.
 - **FP32 identity for N3T20**, three domains with d01 dt 20 s, where WRF real\*4 divides each nest's REAL time step
-  from its parent's (d03's is one ulp from 20 / 9 s). CPU FP32 matched WRF real\*4 at tolerance 0 on every domain
-  for 3 d01 steps and 30 minutes and restarted at 15 minutes (`N3T20R`).
-- **Diagnostics.** `nwp_diagnostics = 1` with Thompson (`NWPT`, `NWPTR`) and in runs with tiles or MPI ranks;
+  from its parent's (d03's is one ulp from 20 / 9 s). CPU FP32 and CUDA FP32 identity matched WRF real\*4 at
+  tolerance 0 on every domain for 3 d01 steps and 30 minutes and restarted at 15 minutes (`N3T20R`); CPU and CUDA FP64
+  matched WRF `-r8`.
+- **Diagnostics.** `nwp_diagnostics = 1` with Thompson (`NWPT`, `NWPTR`) and in runs with tiles or MPI ranks
+  (verified with 2 x 2 and 3 x 1 tiles);
   `p_lev_diags` and `z_lev_diags` on two-way nests (`DGN3`, `DGN3Z`) and in resumed single-domain runs (`PLZR`), and in
-  FP32 against WRF real\*4 (`PLZ`).
+  FP32 against WRF real\*4 (`PLZ`, CPU FP32 and CUDA FP32 identity).
 
 ## Fixed
 
@@ -61,14 +68,16 @@ the three model binaries found no `FMNMX` or `DSETP.MIN/MAX` instruction with a 
 ## Known issues and limitations
 
 - Implicit-explicit vertical advection refuses nests, tiles and MPI ranks. Digital filter initialisation runs on one
-  domain in one process, in FP64 only, with the physics listed in [STATUS.md](STATUS.md).
+  domain in one process, in FP64 only, with the physics listed above; it refuses `moist_adv_dfi_opt` other than 0,
+  WENO advection, `km_opt = 2`, the adaptive time step, passive tracers and `do_radar_ref` / `nwp_diagnostics`.
 - Stochastic physics runs in FP32 builds on one real-data domain only: not on nests, with tiles or MPI ranks, with
   the adaptive time step, `multi_perturb`, `perturb_bdy` or `perturb_chem_bdy`; `spp_pbl` with MYNN or `gwd_opt = 3`
-  and `spp_lsm` with RUC are refused.
+  and `spp_lsm` with RUC are refused. A run resumes from its `wrfrst` file, not from CPPWRF's own restart file.
 - LES nests are refused under MYNN or EEPS, with the MYJ surface layer and on moving nests. WRF itself blows up within
   the hour with `km_opt = 3` on these nests, so those cases run 3 parent steps.
-- `p_lev_diags` and `z_lev_diags` are refused on moving nests, with tiles or MPI ranks, in a resumed nested run and at
-  a restart time that is not a multiple of their interval. FP32 still refuses `nwp_diagnostics` and `tslist`.
+- `p_lev_diags` and `z_lev_diags` are refused on moving nests, on nests with an interval of one time step, with tiles
+  or MPI ranks, in a resumed nested run and at a restart time that is not a multiple of their interval. FP32 still
+  refuses `nwp_diagnostics` and `tslist`.
 - The UCM still refuses restarts with `use_wudapt_lcz = 1`. The other limits of 1.7.1 still apply (see below).
 
 ## Upgrading
