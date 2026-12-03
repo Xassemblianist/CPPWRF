@@ -726,6 +726,15 @@ class PhysicsSuite : public dyn::ColumnPhysics {
   void surface_driver(const dyn::State& s, const dyn::BaseState& b);
   void pbl_driver(dyn::State& s, const dyn::BaseState& b);
   void cumulus_driver(const dyn::State& s, const dyn::BaseState& b);
+#if defined(CPPWRF_USE_CUDA) && defined(CPPWRF_SPLIT_PATHS)
+  // KF beside the surface and PBL schemes (part1, cumulus_driver.cpp): Kf while surface_driver launches the scheme on
+  // the side stream after KSfcAlways, Akpbl when cumulus_driver then launches only KAkpbl (cu_side_ran_: the scheme
+  // ran this step)
+  enum class CuSide { None, Kf, Akpbl };
+  CuSide cu_side_ = CuSide::None;
+  bool cu_side_ran_ = false;
+  bool cu_side_ok() const;
+#endif
   void convtrans_prep(const dyn::State& s);
   void advance_ppt(const dyn::State& s);
   void fddagd_driver(const dyn::State& s, const dyn::BaseState& b);

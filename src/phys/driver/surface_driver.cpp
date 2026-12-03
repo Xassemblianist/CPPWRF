@@ -1696,6 +1696,12 @@ void PhysicsSuite::surface_driver(const dyn::State& s, const dyn::BaseState& b) 
   const real xice_threshold = o_.fractional_seaice == 0 ? real(0.5) : real(0.02);
   column_for(cols, KSfcAlways{rainbl.view(), qgh.view(), chs.view(), cpm.view(), chs2.view(), cqs2.view(),
                               raincv.cview(), rainncv.cview(), rainshv.cview()});
+#if defined(CPPWRF_USE_CUDA) && defined(CPPWRF_SPLIT_PATHS)
+  if (cu_side_ == CuSide::Kf) {  // part1: KF (it writes raincv, read above) beside the rest of the step's physics
+    cumulus_driver(s, b);
+    cu_side_ = CuSide::Akpbl;
+  }
+#endif
   if (o_.sst_update == 1)
     column_for(cols, KSstUpdate{sst.cview(), xice.cview(), xicem.view(), tsk_save.view(), tsk.view(), xland.view(),
                                 vegfra.view(), tmn.view(), albedo.view(), albbck.view(), emiss.view(), embck.view(),
