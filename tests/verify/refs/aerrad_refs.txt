@@ -4,7 +4,8 @@
 # real*4) with icloud = 3 (ICL3: cal_cldfra3, wrfrst at 30 min), icloud = 2 (ICL2: cal_cldfra2), swint_opt = 1 with
 # radt = 7 (SWI1: the cosine-zenith interpolation of the surface shortwave between radiation steps; wrfrst at 30 min,
 # between two radiation steps), aer_opt = 1 (AER1: the Tegen climatology, aerosol*.formatted of WRF's run directory)
-X
+# and aer_opt = 2 (AER2: the namelist's constant AOD, Angstrom exponent, SSA and asymmetry; no case yet: aer_opt = 2
+# is not ported). Data: suite_data.tar
 # (run_P4_r8), real_exe_data.tar (its met_em files); prep: WRF 4.8.0's stock tables missing from run_P4_r8
 # (ci/wrfref_fill_tables.sh); the real*4 lines run in base_P4R4 (the r4 build's test/em_real tables with run_P4_r8's
 # namelist and other files: run_P4_r8 links the _DBL RRTMG data, on which real*4 wrf.exe stops).
