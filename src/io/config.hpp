@@ -3,6 +3,7 @@
 #define CPPWRF_IO_CONFIG_HPP
 
 #include <map>
+#include <mutex>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -14,6 +15,8 @@ struct ConfigError : std::runtime_error {
   using std::runtime_error::runtime_error;
 };
 
+// The readers (get_*, has, mark_accessed) are const and may run in several threads at once on one Config (the tiles of
+// a decomposed run share the run's configuration): they record the keys read under a lock of their own.
 class Config {
  public:
   static Config load(const std::string& path, const std::vector<std::string>& overrides = {});
@@ -34,7 +37,16 @@ class Config {
 
  private:
   std::map<std::string, std::string> data_;
-  mutable std::set<std::string> accessed_keys_;
+  mutable std::set<std::string> accessed_keys_;  // under keys_m_
+  // a copy or move of a Config gets a lock of its own (its keys read are copied, the lock is not)
+  struct KeysLock {
+    mutable std::mutex m;
+    KeysLock() = default;
+    KeysLock(const KeysLock&) {}
+    KeysLock& operator=(const KeysLock&) { return *this; }
+  };
+  KeysLock keys_m_;
+  void note(const std::string& key) const;  // the key was read
   static Config parse(const std::string& text, const std::string& source_name, const std::vector<std::string>& overrides);
   void apply_overrides(const std::vector<std::string>& overrides);
 };

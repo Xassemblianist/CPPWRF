@@ -168,6 +168,10 @@ resumes across versions from WRF's wrfrst files.
   with RUC are refused). The translator passes &stoch on.
 
 ### Fixed
+- Tiled runs with nests (`tiles` > 1): a check added in this release read the shared configuration from every tile
+  thread before the nest driver's serial section, which could crash or hang about 5 % of such runs (results of runs
+  that finished were unaffected). The check runs inside the serial section again and the configuration records its
+  keys read under its own lock; new tests run concurrent readers and a tiled-nest stress loop.
 - A nest started from its own wrfinput file now blends and adjusts from the base state WRF's start_domain recomputes
   from the nest's terrain (mub, phb, pb, alb; mub_save of adjust_tempqv), not from the file's MUB, PHB, PB and ALB.
   Both agree when real.exe ran in the model's precision; with other inputs (N3T20's real\*8 inputs rounded to float for
