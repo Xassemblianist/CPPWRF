@@ -20,7 +20,7 @@ RESTARTS = (("p1", "configs/real_p1_r8.ini", "run_P1_r8"), ("a01", "configs/real
             ("lk1", "configs/real_lk1_r8.ini", "run_LK1_r8"), ("px1", "configs/real_px1_r8.ini", "run_PX1_r8"),
             ("fer1", "configs/real_fer1_r8.ini", "run_FER1_r8"), ("fern", "configs/real_fern_r8.ini", "run_FERN_r8"),
             ("god1", "configs/real_god1_r8.ini", "run_GOD1_r8"), ("godr", "configs/real_godr_r8.ini", "run_GODR_r8"),
-            ("oml1", "configs/real_oml1_r8.ini", "run_OML1_r8"), ("pwp1", "configs/real_pwp1_r8.ini", "run_PWP1_r8"))
+            ("oml1", "configs/real_oml1_r8.ini", "run_OML1_r8"), ("pwp1", "configs/real_pwp1_r8.ini", "run_PWP1_r8"),
             ("sms1", "configs/real_sms1_r8.ini", "run_SMS1_r8"))
 
 # tag: (the suite case whose configuration (config, --set list) and WRF reference the check uses, WRF's run with
