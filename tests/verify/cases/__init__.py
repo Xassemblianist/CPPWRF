@@ -72,6 +72,7 @@ NO_GPU_TWIN = {
     "q1": "QNSE PBL; the GPU suite runs QNSE in Q4",
     "q1m": "QNSE with mfshconv 1; the GPU suite runs it in Q4M",
     "skvr": "skin SST restart check (6 h); SKV has its cuda_dp case",
+    "gsr": "the NOAA/GSL drag's restart check (1 h, restarted at 30 min); GS has its cuda_dp cases",
 }
 
 

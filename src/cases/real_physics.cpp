@@ -570,6 +570,7 @@ void init_real_physics(const io::Config& cfg, Model& m) {
   o.gwd_opt = int(cfg.get_int("dyn.gwd_opt", 0));
   o.gwd_dx_factor = cfg.get_double("dyn.gwd_dx_factor", 2.0);
   o.gwd_if_nonhyd = cfg.get_bool("dyn.gwd_if_nonhyd", true);
+  o.gwd_diags = int(cfg.get_int("dyn.gwd_diags", 0));
   o.tofd_factor = cfg.get_double("phys.tofd_factor", 0.003);
   o.mminlu = in.att_str("MMINLU", o.mminlu);
   o.iswater = int(in.att_num("ISWATER", o.iswater));
@@ -684,6 +685,18 @@ void init_real_physics(const io::Config& cfg, Model& m) {
                                                   {"OL4", &su.ol4}, {"ELVMAX", &su.elvmax}};
     for (const auto& [n, f] : gw) {
       if (!in.has(n)) throw std::runtime_error(std::string("gwd_opt = 1: wrfinput lacks ") + n);
+      put2(*f, rd2(n));
+    }
+  }
+  if (o.gwd_opt == 3) {  // package gwd_used_3 (Registry DataNames VARLS ... OL4SS; CONSS is not read by the drag)
+    const std::pair<const char*, Field2*> gw[] = {
+        {"VARLS", &su.var2dls}, {"CONLS", &su.oc12dls}, {"OA1LS", &su.oa1ls}, {"OA2LS", &su.oa2ls},
+        {"OA3LS", &su.oa3ls}, {"OA4LS", &su.oa4ls}, {"OL1LS", &su.ol1ls}, {"OL2LS", &su.ol2ls}, {"OL3LS", &su.ol3ls},
+        {"OL4LS", &su.ol4ls}, {"VARSS", &su.var2dss}, {"OA1SS", &su.oa1ss}, {"OA2SS", &su.oa2ss},
+        {"OA3SS", &su.oa3ss}, {"OA4SS", &su.oa4ss}, {"OL1SS", &su.ol1ss}, {"OL2SS", &su.ol2ss}, {"OL3SS", &su.ol3ss},
+        {"OL4SS", &su.ol4ss}};
+    for (const auto& [n, f] : gw) {
+      if (!in.has(n)) throw std::runtime_error(std::string("gwd_opt = 3: wrfinput lacks ") + n);
       put2(*f, rd2(n));
     }
   }

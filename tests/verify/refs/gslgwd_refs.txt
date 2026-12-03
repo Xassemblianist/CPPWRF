@@ -1,0 +1,9 @@
+# WRF v4.8.0 reference runs of the NOAA/GSL drag (gwd_opt = 3: large-scale and small-scale gravity wave drag,
+# blocking, topographic form drag; tests/verify/cases/81_gslgwd.py, data gslgwd_data.tar) for the cppwrf-data wrfref
+# workflow (tools/gcp/wrf_ref_run.py lines), with the prep script tests/verify/refs/gslgwd_prep.sh. Data:
+# suite_data.tar, fp32id4_data.tar. GS: 3 h, history every 30 min, wrfrst every 30 min (+ steps), gwd_diags = 1;
+# GS0: gwd_diags = 0, 10 min (+ steps); GSR: GS's first hour in two parts (WRF restarted at 30 min); GS_r4: real*4.
+GS_r8 base_GS r8 dynamics.gwd_opt=3 dynamics.gwd_diags=1 time_control.run_seconds=10800 time_control.history_interval_s=1800 time_control.restart_interval=30
+GS0_r8 base_GS r8 dynamics.gwd_opt=3 dynamics.gwd_diags=0 time_control.run_seconds=600 time_control.history_interval_s=300
+GSR_r8 base_GS r8 dynamics.gwd_opt=3 dynamics.gwd_diags=1 time_control.run_seconds=3600 time_control.history_interval_s=600 time_control.restart_interval=30 run.segment=1800 run.steps=0
+GS_r4 base_GSR4 r4 dynamics.gwd_opt=3 dynamics.gwd_diags=1 time_control.run_seconds=3600 time_control.history_interval_s=600 time_control.restart_interval=30

@@ -6,6 +6,7 @@
 #include "phys/bl_boulac/boulac.hpp"
 #include "core/column_work.hpp"
 #include "phys/bl_gwdo/gwdo.hpp"
+#include "phys/bl_gwdo/gwdo_gsl.hpp"
 #include "phys/bl_myj/myjpbl.hpp"
 #include "phys/bl_qnse/mfshconv.hpp"
 #include "phys/bl_qnse/qnsepbl.hpp"
@@ -90,6 +91,70 @@ struct KGwdo {
     }
     dusfcg(i, j) = c.dusfcg;
     dvsfcg(i, j) = c.dvsfcg;
+  }
+};
+
+// module_pbl_driver.F gwdo_gsl (gwd_opt = 3) after the PBL scheme: module_bl_gwdo_gsl.F gwdo_gsl / gwdo2d with
+// U3D=u_phy, V3D=v_phy, T3D=t_phy, QV3D=qv_curr, P3D=p_phy, P3DI=p8w, PI3D=pi_phy, Z=z, DZ=dz8w, PBLH=pblh, BR=br,
+// XLAND=xland, KPBL2D=kpbl (the PBL scheme's of this call), DT=dtbl, DX=dx (the domain's), the large-scale statistics
+// (VAR2D=var2dls ...) and the small-scale ones (VAR2Dss=var2dss ...), spp_pbl = 0
+struct KGwdoGsl {
+  int nz, kpblmax;
+  bool diags;
+  real dt, dx, cp, g, rd, ep1, pi;
+  C3 u, v, t, qv, p, p8w, pi3d, z, dz;
+  V3 rublten, rvblten;
+  V3 dtaux3d_ls, dtauy3d_ls, dtaux3d_bl, dtauy3d_bl, dtaux3d_ss, dtauy3d_ss, dtaux3d_fd, dtauy3d_fd;
+  C2 var, oc1, oa1, oa2, oa3, oa4, ol1, ol2, ol3, ol4, varss, oa1ss, oa2ss, oa3ss, oa4ss, ol1ss, ol2ss, ol3ss, ol4ss;
+  C2 xland, br, pblh;
+  View2<const int> kpbl;
+  BView2<const real> sina, cosa;
+  V2 dusfcg_ls, dvsfcg_ls, dusfcg_bl, dvsfcg_bl, dusfcg_ss, dvsfcg_ss, dusfcg_fd, dvsfcg_fd;
+  ColumnWork work{};  // the GPU's column arrays (column_for_work)
+  static constexpr std::size_t kWorkBytes = bl_gwdo_gsl::kWorkBytes<real>;
+  CPPWRF_HD void operator()(int i, int j) const {
+    using T = real;  // the lists' element type
+    using bl_gwdo_gsl::KM;
+    CPPWRF_COLUMN_SLOTS(work, i, j)
+    CPPWRF_COLUMN_STRUCT(bl_gwdo_gsl::GslColumn<real>, c, CPPWRF_GSL_COLUMN)
+    for (int k = 0; k <= nz; ++k) c.prsi[k + 1] = p8w(i, j, k);
+    for (int k = 0; k < nz; ++k) {
+      c.rublten[k + 1] = rublten(i, j, k);
+      c.rvblten[k + 1] = rvblten(i, j, k);
+      c.uproj[k + 1] = u(i, j, k);
+      c.vproj[k + 1] = v(i, j, k);
+      c.t1[k + 1] = t(i, j, k);
+      c.q1[k + 1] = qv(i, j, k);
+      c.prsl[k + 1] = p(i, j, k);
+      c.prslk[k + 1] = pi3d(i, j, k);
+      c.zl[k + 1] = z(i, j, k);
+      c.dz2[k + 1] = dz(i, j, k);
+    }
+    c.var = var(i, j); c.oc1 = oc1(i, j);
+    c.oa2d1 = oa1(i, j); c.oa2d2 = oa2(i, j); c.oa2d3 = oa3(i, j); c.oa2d4 = oa4(i, j);
+    c.ol2d1 = ol1(i, j); c.ol2d2 = ol2(i, j); c.ol2d3 = ol3(i, j); c.ol2d4 = ol4(i, j);
+    c.varss = varss(i, j);
+    c.oa2d1ss = oa1ss(i, j); c.oa2d2ss = oa2ss(i, j); c.oa2d3ss = oa3ss(i, j); c.oa2d4ss = oa4ss(i, j);
+    c.ol2d1ss = ol1ss(i, j); c.ol2d2ss = ol2ss(i, j); c.ol2d3ss = ol3ss(i, j); c.ol2d4ss = ol4ss(i, j);
+    c.sina = sina(i, j); c.cosa = cosa(i, j); c.xland = xland(i, j); c.br = br(i, j); c.hpbl = pblh(i, j);
+    c.kpbl = kpbl(i, j);
+    bl_gwdo_gsl::gwdo_gsl_run<real>(c, nz, kpblmax, dx, dt, g, cp, rd, ep1, pi, diags, cppwrf_cw_);
+    for (int k = 0; k < nz; ++k) {
+      rublten(i, j, k) = c.rublten[k + 1];
+      rvblten(i, j, k) = c.rvblten[k + 1];
+    }
+    if (diags) {
+      for (int k = 0; k < nz; ++k) {
+        dtaux3d_ls(i, j, k) = c.dtaux3d_ls[k + 1]; dtauy3d_ls(i, j, k) = c.dtauy3d_ls[k + 1];
+        dtaux3d_bl(i, j, k) = c.dtaux3d_bl[k + 1]; dtauy3d_bl(i, j, k) = c.dtauy3d_bl[k + 1];
+        dtaux3d_ss(i, j, k) = c.dtaux3d_ss[k + 1]; dtauy3d_ss(i, j, k) = c.dtauy3d_ss[k + 1];
+        dtaux3d_fd(i, j, k) = c.dtaux3d_fd[k + 1]; dtauy3d_fd(i, j, k) = c.dtauy3d_fd[k + 1];
+      }
+      dusfcg_ls(i, j) = c.dusfcg_ls; dvsfcg_ls(i, j) = c.dvsfcg_ls;
+      dusfcg_bl(i, j) = c.dusfcg_bl; dvsfcg_bl(i, j) = c.dvsfcg_bl;
+      dusfcg_ss(i, j) = c.dusfcg_ss; dvsfcg_ss(i, j) = c.dvsfcg_ss;
+      dusfcg_fd(i, j) = c.dusfcg_fd; dvsfcg_fd(i, j) = c.dvsfcg_fd;
+    }
   }
 };
 
@@ -337,6 +402,7 @@ struct KBlFogdes {
 // BOULACSCHEME
 namespace suite_detail {
 std::size_t gwdo_work_bytes() { return KGwdo::kWorkBytes; }
+std::size_t gwdo_gsl_work_bytes() { return KGwdoGsl::kWorkBytes; }
 }  // namespace suite_detail
 
 void PhysicsSuite::pbl_driver(dyn::State& s, const dyn::BaseState& b) {
@@ -533,6 +599,35 @@ void PhysicsSuite::pbl_driver(dyn::State& s, const dyn::BaseState& b) {
     k.oa4 = oa4.cview(); k.ol1 = ol1.cview(); k.ol2 = ol2.cview(); k.ol3 = ol3.cview(); k.ol4 = ol4.cview();
     k.omax = elvmax.cview(); k.dx = dx2d.cview(); k.sina = b.sina.view(); k.cosa = b.cosa.view();
     k.dusfcg = dusfcg.view(); k.dvsfcg = dvsfcg.view();
+    column_for_work(cols, k);
+  }
+  if (o_.gwd_opt == 3) {
+    using namespace wrfc;
+    KGwdoGsl k{};
+    k.nz = g_.nz; k.dt = dtbl; k.dx = real(g_.dx); k.diags = o_.gwd_diags == 1;
+    k.kpblmax = 0;  // gwdo_gsl: the last level with znu > 0.6, plus 1
+    for (int kk = 1; kk <= g_.nz; ++kk)
+      if (real(b.znu[kk - 1]) > real(0.6)) k.kpblmax = kk + 1;
+    k.cp = cp; k.g = g; k.rd = r_d; k.ep1 = ep_1; k.pi = real(3.141592653);
+    k.u = prep.u_phy.cview(); k.v = prep.v_phy.cview(); k.t = prep.t_phy.cview(); k.qv = s.q_2[s.P_QV].cview();
+    k.p = prep.p_hyd.cview(); k.p8w = prep.p_hyd_w.cview(); k.pi3d = prep.pi_phy.cview(); k.z = prep.z.cview();
+    k.dz = prep.dz8w.cview();
+    k.rublten = pt.rublten.view(); k.rvblten = pt.rvblten.view();
+    if (k.diags) {
+      k.dtaux3d_ls = dtaux3d_ls.view(); k.dtauy3d_ls = dtauy3d_ls.view(); k.dtaux3d_bl = dtaux3d_bl.view();
+      k.dtauy3d_bl = dtauy3d_bl.view(); k.dtaux3d_ss = dtaux3d_ss.view(); k.dtauy3d_ss = dtauy3d_ss.view();
+      k.dtaux3d_fd = dtaux3d_fd.view(); k.dtauy3d_fd = dtauy3d_fd.view();
+      k.dusfcg_ls = dusfcg_ls.view(); k.dvsfcg_ls = dvsfcg_ls.view(); k.dusfcg_bl = dusfcg_bl.view();
+      k.dvsfcg_bl = dvsfcg_bl.view(); k.dusfcg_ss = dusfcg_ss.view(); k.dvsfcg_ss = dvsfcg_ss.view();
+      k.dusfcg_fd = dusfcg_fd.view(); k.dvsfcg_fd = dvsfcg_fd.view();
+    }
+    k.var = var2dls.cview(); k.oc1 = oc12dls.cview(); k.oa1 = oa1ls.cview(); k.oa2 = oa2ls.cview();
+    k.oa3 = oa3ls.cview(); k.oa4 = oa4ls.cview(); k.ol1 = ol1ls.cview(); k.ol2 = ol2ls.cview(); k.ol3 = ol3ls.cview();
+    k.ol4 = ol4ls.cview(); k.varss = var2dss.cview(); k.oa1ss = oa1ss.cview(); k.oa2ss = oa2ss.cview();
+    k.oa3ss = oa3ss.cview(); k.oa4ss = oa4ss.cview(); k.ol1ss = ol1ss.cview(); k.ol2ss = ol2ss.cview();
+    k.ol3ss = ol3ss.cview(); k.ol4ss = ol4ss.cview();
+    k.xland = xland.cview(); k.br = br.cview(); k.pblh = pblh.cview(); k.kpbl = kpbl.cview();
+    k.sina = b.sina.view(); k.cosa = b.cosa.view();
     column_for_work(cols, k);
   }
   if (o_.grav_settling >= 1) {

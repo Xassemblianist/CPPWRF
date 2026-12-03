@@ -5,6 +5,16 @@ a verified configuration, of a configuration key or of an output file is a new m
 restart files (`restart_<step>.nc`) are not a stable interface: they are bound to the commit that wrote them; a run
 resumes across versions from WRF's wrfrst files.
 
+## Unreleased
+
+### Added
+- NOAA/GSL orographic drag (gwd_opt = 3, phys/module_bl_gwdo_gsl.F: large-scale and small-scale gravity wave drag,
+  flow blocking, topographic form drag) with gwd_diags 0 / 1 (the drag's parts DTAUX3D_LS ... DVSFCG_FD in wrfout and
+  wrfrst), on one domain with the YSU PBL: suite cases GS (3 steps, 3 h), GS0 (gwd_diags 0), GSR (restarted at 30
+  min against WRF's restarted run) in CPU FP64 and CUDA FP64, GS in CPU FP32 against WRF real\*4 (data
+  gslgwd_data.tar; synthetic GSL statistics on G2's wrfinput), column test tests/phys/bl_gwdo_gsl. The translator
+  passes gwd_opt 3 and gwd_diags 1; other PBL schemes and nests with gwd_opt 3 are refused (translator and model).
+
 ## 1.7.3 (2026-12-03)
 
 ### Added

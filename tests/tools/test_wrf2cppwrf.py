@@ -1577,7 +1577,7 @@ class TestValidationAndWarnings(unittest.TestCase):
                 # setup_physics_suite: TRIM drops the trailing blanks only
                 ("&physics physics_suite = ' conus' /", "not recognized"),
                 ("&physics physics_suite = 'co nus' /", "not recognized"),
-                ("&dynamics gwd_opt = 3 /", "gwd_opt = 3"),
+                ("&dynamics gwd_opt = 2 /", "gwd_opt = 2"),
                 ("&physics sf_sfclay_physics = 1, sf_surface_physics = 2, fractional_seaice = 2 /",
                  "fractional_seaice = 2"),
                 ("&physics sf_sfclay_physics = 1, sf_surface_physics = 2, bl_pbl_physics = 2 /",
@@ -1589,6 +1589,35 @@ class TestValidationAndWarnings(unittest.TestCase):
             t = WrfTranslator(parse_namelist(real_case(f"&time_control /\n&domains time_step = 60 /\n{fragment}\n")))
             t.translate()
             self.assertIn(expected_err, " ".join(t.errors), fragment)
+
+    def test_gwd_opt_gsl(self):
+        """gwd_opt = 3 (NOAA/GSL drag) with gwd_diags: one domain with YSU; refused with another PBL, on nests, and
+        gwd_diags other than 0 / 1."""
+        ysu = "&physics sf_sfclay_physics = 1, sf_surface_physics = 2, bl_pbl_physics = 1 /\n"
+        for diags, want in (("", None), (", gwd_diags = 0", None), (", gwd_diags = 1", 1)):
+            t = WrfTranslator(parse_namelist(real_case(
+                f"&time_control /\n&domains time_step = 60 /\n{ysu}&dynamics gwd_opt = 3{diags} /\n")))
+            sec = t.translate()
+            self.assertEqual(t.errors, [], diags)
+            self.assertEqual(sec["dyn"]["gwd_opt"], 3)
+            self.assertEqual(sec["dyn"].get("gwd_diags"), want, diags)
+        for frag, err in (
+                ("&physics sf_sfclay_physics = 1, sf_surface_physics = 2, bl_pbl_physics = 5 /\n"
+                 "&dynamics gwd_opt = 3 /", "gwd_opt = 3 (NOAA/GSL drag) with bl_pbl_physics = 5"),
+                (ysu + "&dynamics gwd_opt = 3, gwd_diags = 2 /", "gwd_diags = 2")):
+            t = WrfTranslator(parse_namelist(real_case(f"&time_control /\n&domains time_step = 60 /\n{frag}\n")))
+            t.translate()
+            self.assertIn(err, " ".join(t.errors), frag)
+        doms = ("&domains time_step = 60, max_dom = 2, e_we = 100, 61, e_sn = 100, 61, e_vert = 45, 45,"
+                " parent_id = 0, 1, i_parent_start = 1, 30, j_parent_start = 1, 30,"
+                " parent_grid_ratio = 1, 3, parent_time_step_ratio = 1, 3 /\n")
+        t = WrfTranslator(parse_namelist(f"&time_control /\n{doms}{ysu}&dynamics gwd_opt = 3, 0 /\n"))
+        t.translate()
+        self.assertTrue(any("gwd_opt = 3 (NOAA/GSL drag) on a nested run" in e for e in t.errors), t.errors)
+        t = WrfTranslator(parse_namelist(real_case(f"&time_control /\n&domains time_step = 60 /\n{ysu}"
+                                                   "&dynamics gwd_opt = 1, gwd_diags = 1 /\n")))
+        t.translate()
+        self.assertTrue(any("gwd_diags = 1: no effect" in n for n in t.notices), t.notices)
 
     def test_nest_gwd_opt_equal_or_zero(self):
         """check_a_mundo: a nest's gwd_opt is domain 1's or 0."""
