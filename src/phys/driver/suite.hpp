@@ -437,6 +437,8 @@ class PhysicsSuite : public dyn::ColumnPhysics {
   // RRTMG_SWRAD's surface components (restart fields): visible / near-IR direct and diffuse, direct, direct normal,
   // diffuse, clear-sky direct and direct normal irradiance; the diffuse fraction (radiation_driver)
   Field2 swvisdir, swvisdif, swnirdir, swnirdif, swddir, swddni, swddif, swddirc, swddnic, diffuse_frac;
+  // swint_opt = 1 (allocated with it): BB, BX, GG, GX, COSZEN_REF, SWDOWN_REF, SWDDIR_REF (Registry rd)
+  Field2 swint_bb, swint_bx, swint_gg, swint_gx, coszen_ref, swdown_ref, swddir_ref;
   Field2 aclwupt, aclwuptc, aclwdnt, aclwdntc, aclwupb, aclwupbc, aclwdnb, aclwdnbc, acswupt, acswuptc, acswdnt, acswdntc, acswupb, acswupbc, acswdnb, acswdnbc;
   // diagnostic_output_calc: PREC_ACC_C, PREC_ACC_NC, SNOW_ACC_NC (prec_acc_opt), the bucket counters I_RAINC,
   // I_RAINNC (bucket_mm > 0) and I_ACSWUPT ... I_ACLWDNBC (bucket_J > 0, in the order of acrad()); restart fields

@@ -262,7 +262,7 @@ In `KF_eta_PARA` (`module_cu_kfeta.F:929-1022`), whenever a 2-layer updraft sour
 
 `src/phys/driver/radiation.{hpp,cpp}` ports radiation_driver for ra_lw_physics = ra_sw_physics = 4
 with o3input = 2 (CAM ozone: `src/phys/ra_rrtmg_common/cam_ozone.*` = oznini, ozn_time_int,
-ozn_p_int), ghg_input = 1 (`cam_gases.*` = read_CAMgases), aer_opt = 0, swint_opt = 0: radconst,
+ozn_p_int), ghg_input = 1 (`cam_gases.*` = read_CAMgases), aer_opt = 0, swint_opt = 0 or 1: radconst,
 calc_coszen at xtime + radt/2, RTHRATEN = LW (+ SW in daytime), GSW, GLW, SWDOWN = GSW/(1-ALBEDO);
 P_PHY = p_hyd, P8W = p_hyd_w as in first_rk_step_part1. The RRTMG ports were checked
 column by column against dumps of a debug build of WRF (the
@@ -281,7 +281,13 @@ CAM ozone is bit-identical on all columns, and so is COSZEN (calc_coszen's sin/c
 section 14). Tables: a directory with rrtmg_lw/sw_tables.bin (dumped from WRF's
 rrtmg_lw/swinit with the _DBL data, ozone*.formatted, CAMtr_volume_mixing_ratio; config key
 phys.rrtmg_tables). Execution: section 10.
-Clouds: section 9. Not yet: aer_opt, swint_opt.
+Clouds: section 9. swint_opt = 1 (RRTMG SW, one domain, the fixed time step; `KSwint` in radiation.cpp): every
+step radconst and calc_coszen at xtime (coszen_loc, the same libmvec lanes); on a radiation step
+update_swinterp_parameters fits SWDDIR and SWDOWN as X coszen**b (b clamped to [-0.5, 2.5]; the first fit from the
+linear guess at coszen_loc) after RRTMG; then on every step interp_sw_radiation gives SWDDIR, SWDOWN, SWDDIF, SWDDNI and
+GSW at coszen_loc (0 where coszen_ref or coszen_loc <= 1e-4; DIFFUSE_FRAC keeps the radiation step's value). BB, BX,
+GG, GX, COSZEN_REF, SWDOWN_REF and SWDDIR_REF are restart fields (Registry rd). Suite cases SWI1 (radt = 7, restarted
+at 30 min between two radiation steps). Not yet: aer_opt, swint_opt = 2 (FARMS).
 Acceptance (wrf_suite.py): real_p3_r8_fp64_cpu bit-identical (steps 1-3); real_p3_fp32_1h U 1.9e-4,
 THM 7.4e-7.
 
@@ -300,7 +306,14 @@ What WRF executes (and the port):
   column, the background values and RE_Q*_MAX = 50/125/999 um (`Wsm6EffRadKernel`,
   src/phys/mp_wsm6/wsm6.hpp, run on the microphysics columns only). The per-row has_qc/qi/qs
   flags only skip work.
-- **radiation_driver**: CLDFRA = 0, then with icloud = 1 and F_QC or F_QI `cal_cldfra1`
+- **radiation_driver**: CLDFRA = 0, then with icloud = 2 and F_QC `cal_cldfra2` (1 where qc + qi > 1e-6),
+  with icloud = 3 `cal_cldfra3` (`src/phys/driver/cldfra.hpp`: Thompson's RH cloud fraction with gridkm =
+  sqrt((dx/1000)**2 + (dy/1000)**2), find_cloudLayers / adjust_cloudIce / adjust_cloudH2O / adjust_cloudFinal add
+  sub-grid cloud ice and water to the radiation's copies of qi / qc, which radiation_driver restores afterwards;
+  rslf / rsif of the Thompson port; WRF's fatal "problem in temperature profile" is kFatalCldfra3Temperature).
+  icloud 2 / 3 skip the cumulus and MYNN BL clouds (WRF adds those with icloud = 1 only) and are refused with
+  cu_rad_feedback, bmj_rad_feedback, icloud_bl, mp_physics 5, radiation other than RRTMG LW + SW and nests (suite
+  cases ICL3, ICL2). With icloud = 1 and F_QC or F_QI `cal_cldfra1`
   (Randall / Hong-Pan, t = t_phy, p = p_hyd; `driver::cal_cldfra1`). cu_rad_feedback (phy_init's
   icloud_cu): with the Grell schemes (icloud_cu = 1) QC_CU / QI_CU are added to the radiation's qc / qi
   before cal_cldfra1; with KF (icloud_cu = 2) cldfra_cu = CLDFRA_DP + CLDFRA_SH goes over the resolved

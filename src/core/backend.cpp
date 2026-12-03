@@ -749,6 +749,7 @@ const char* fatal_message(int code) {
              "reads the undefined imelt(0) of LakeMain there (PhaseChange_Lake sets imelt only for existing layers); "
              "not supported";
     case kFatalGodXland: return " xland is not 1. or 2., run stopped";
+    case kFatalCldfra3Temperature: return "FATAL ERROR, problem in temperature profile.";
     default: return "unknown fatal condition in a physics kernel";
   }
 }

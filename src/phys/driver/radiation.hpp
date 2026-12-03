@@ -2,7 +2,8 @@
 #pragma once
 // WRF phys/module_radiation_driver.F radiation_driver for ra_lw_physics = 4 (RRTMG) or 1 (RRTM, module_ra_rrtm.F)
 // with ra_sw_physics = 4 (RRTMG) or 1 (Dudhia, module_ra_sw.F) with o3input = 2 (CAM ozone), ghg_input = 1
-// (CAMtr_volume_mixing_ratio), aer_opt = 0, swint_opt = 0, icloud = 1, cldovrlp, idcor, cu_rad_feedback,
+// (CAMtr_volume_mixing_ratio), aer_opt = 0, swint_opt = 0 / 1 (1 with RRTMG SW, one domain), icloud = 0 / 1 / 2 / 3 (2 and 3 with RRTMG LW and SW
+// only: src/phys/driver/cldfra.hpp), cldovrlp, idcor, cu_rad_feedback,
 // single domain; slope_rad / topo_shading: pre_radiation_driver's toposhad and the surface driver's
 // TOPO_RAD_ADJ_DRVR in src/phys/driver/topo.hpp (called from suite.cpp / surface_driver.cpp).
 // CPU builds: one column at a time per OpenMP thread (rrtmg_lw_column / rrtm_lw_column / rrtmg_sw_column).
@@ -29,6 +30,11 @@ struct RadiationOptions {
   rb radt = 0;          // minutes; stepra = max(nint(radt*60/dt), 1)
   int ra_call_offset = 0;
   int icloud = 1, cldovrlp = 2, idcor = 0, o3input = 2, ghg_input = 1, aer_opt = 0;
+  // icloud = 3 (cal_cldfra3): the grid spacing SQRT((dx/1000)**2 + (dy/1000)**2) in km (cldfra3_gridkm)
+  rb gridkm = 0;
+  // swint_opt = 1: the surface shortwave (SWDOWN, GSW, SWDDIR, SWDDNI, SWDDIF) interpolated in the cosine of the
+  // solar zenith angle every step between the radiation steps (update_swinterp_parameters, interp_sw_radiation)
+  int swint_opt = 0;
   // cu_rad_feedback (phy_init's icloud_cu): 1 = Grell schemes (QC_CU / QI_CU added to qc / qi), 2 = KF (CLDFRA_DP
   // + CLDFRA_SH into CLDFRA, QC_CU / QI_CU times that fraction into qc / qi), 0 = none
   int icloud_cu = 0;
@@ -69,7 +75,7 @@ struct RadiationInputs {  // device fields (mass points) read by the radiation
 struct RadiationOutputs {
   Field3* rthraten;  // uncoupled theta tendency (K/s), LW + SW
   Field2 *glw, *gsw, *swdown, *coszen;
-  Field3* cldfra;    // cloud fraction (icloud = 1: cal_cldfra1), may be nullptr
+  Field3* cldfra;    // cloud fraction (icloud = 1, 2, 3: cal_cldfra1, 2, 3), may be nullptr
   // diagnostics (may be nullptr): RTHRATLW, RTHRATSW; LWUPT, LWUPTC, LWDNT, LWDNTC, LWUPB, LWUPBC, LWDNB,
   // LWDNBC, OLR; SWUPT, SWUPTC, SWDNT, SWDNTC, SWUPB, SWUPBC, SWDNB, SWDNBC (0 at night)
   Field3 *rthratlw = nullptr, *rthratsw = nullptr;
@@ -81,6 +87,8 @@ struct RadiationOutputs {
   // SWNIRDIF, SWDDIR, SWDDNI, SWDDIF, SWDDIRC, SWDDNIC (DNI = the direct flux / coszen); radiation_driver's
   // DIFFUSE_FRAC = min(SWDDIF / SWDOWN, 1) where SWDOWN > 0.001, else 0
   Field2* swsfc[10] = {};
+  // swint_opt = 1: its state (Registry rd, in wrfrst): BB, BX, GG, GX, COSZEN_REF, SWDOWN_REF, SWDDIR_REF
+  Field2* swint[7] = {};
 };
 
 // grid%julian at the start of a step, the clock's time el since the simulation start (julyr, julday, gmt):
@@ -203,9 +211,9 @@ class RadiationDriver {
                   const std::vector<rb>& xlong);
   ~RadiationDriver();
   int stepra() const { return stepra_; }
-  // radiation_driver for time step itimestep (1-based) at xtime minutes after the start,
-  // julian (day of year - 1 + fraction) and yr (the year of that time, RRTMG's YR); returns false
-  // when the radiation is not called. adapt_step_flag: the adaptive time step's decision by
+  // radiation_driver for time step itimestep (1-based) at xtime minutes after the start, julian (day of year - 1 +
+  // fraction) and yr (the year of that time, RRTMG's YR); returns false when the radiation is not called (swint_opt =
+  // 1 interpolates the surface shortwave on every step). adapt_step_flag: the adaptive time step's decision by
   // curr_secs >= radtacttime (radtacttime is updated as WRF does)
   bool run(long itimestep, rb xtime, rb julian, int yr, const RadiationInputs& in,
            const RadiationOutputs& out, bool adapt_step_flag = false, real curr_secs = 0,
@@ -219,6 +227,10 @@ class RadiationDriver {
   void set_latlon(const std::vector<rb>& xlat, const std::vector<rb>& xlong);
 
  private:
+  void run_radiation(long itimestep, rb xtime, rb julian, int yr, const RadiationInputs& in,
+                     const RadiationOutputs& out);
+  void swint(long itimestep, rb xtime, rb julian, const RadiationInputs& in, const RadiationOutputs& out,
+             bool rad_step);
   struct Impl;
   std::unique_ptr<Impl> p_;
   Grid g_;

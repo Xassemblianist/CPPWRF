@@ -245,6 +245,9 @@ CPU, FP64 against WRF real\*8 (tolerance 0: every compared value identical):
 | LK2 / LK3 | LK1 with lakedepth_default 10 m / 0 (spval column) | 1 h |
 | LKV | V2 (Svalbard, polar night) with the CLM lake model | 1 h |
 | LKN | NMP1 (Noah-MP) with the CLM lake model | 1 h |
+| ICL3 | P4 at 06 UTC with icloud 3 (cal_cldfra3, Thompson's cloud fraction; restarted at 30 min) | 1 h |
+| ICL2 | P4 at 06 UTC with icloud 2 (cal_cldfra2) | 1 h |
+| SWI1 | P4 at 06 UTC with swint_opt 1 and radt 7 (surface shortwave interpolated between the radiation steps; restarted at 30 min) | 1 h |
 | SLAB1 / SLAB4 | P1 / P4 with the 5-layer thermal diffusion land surface (sf_surface_physics 1; inputs from real.exe) | 1 h |
 | NMP1 | P1 with Noah-MP | 1 h |
 | RUC4 | P4 with the RUC LSM (sf_surface_physics 3, 9 levels) instead of Noah; restarted at 30 min | 1 h |

@@ -5,6 +5,22 @@ a verified configuration, of a configuration key or of an output file is a new m
 restart files (`restart_<step>.nc`) are not a stable interface: they are bound to the commit that wrote them; a run
 resumes across versions from WRF's wrfrst files.
 
+## Unreleased
+
+### Added
+- RRTMG cloud fractions icloud = 2 (cal_cldfra2) and icloud = 3 (cal_cldfra3: G. Thompson's scale-aware RH cloud
+  fraction, which also adds sub-grid cloud water and ice to the radiation's copies of qc / qi; find_cloudLayers'
+  fatal "problem in temperature profile" stops the run as in WRF), with RRTMG longwave and shortwave on one domain;
+  refused with cu_rad_feedback, bmj_rad_feedback, the MYNN subgrid clouds (icloud_bl = 1), mp_physics 5 and on
+  nests (model and translator). Suite cases ICL3 (3 minutes, 1 h and restarted at 30 min), ICL2 (3 minutes, 1 h):
+  P4 at 06 UTC in CPU and CUDA FP64 against WRF -r8 and in CPU FP32 / CUDA FP32 identity against WRF real\*4
+  (aerrad_data.tar).
+- swint_opt = 1: the surface shortwave (SWDOWN, GSW, SWDDIR, SWDDNI, SWDDIF) interpolated in the cosine of the
+  solar zenith angle on every step between the radiation steps (update_swinterp_parameters, interp_sw_radiation),
+  its state BB, BX, GG, GX, COSZEN_REF, SWDOWN_REF and SWDDIR_REF in wrfrst; with the RRTMG shortwave, one domain
+  and the fixed time step. Suite case SWI1 (radt = 7; restarted at 30 min between two radiation steps), FP64 and
+  FP32. swint_opt = 2 (FARMS) stays unsupported.
+
 ## 1.7.1 (2026-12-02)
 
 ### Added

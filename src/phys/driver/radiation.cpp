@@ -9,6 +9,7 @@
 
 #include "core/data_dir.hpp"
 #include "core/tiles.hpp"
+#include "phys/driver/cldfra.hpp"
 #include "phys/phys_constants.hpp"
 #include "phys/ra_rrtm_lw/rrtm_lw.hpp"
 #include "phys/ra_rrtm_lw/rrtm_lw_tables.hpp"
@@ -32,6 +33,90 @@ namespace cppwrf::phys::driver {
 
 namespace {
 
+// the inputs icloud = 2 / 3 need (radiation_driver: cal_cldfra3 stops without F_QC and F_QI; qs is its input)
+void icloud_checks(int icloud, const RadiationInputs& in) {
+  if (icloud == 3 && (!in.qc || !in.qi)) throw std::runtime_error("Can not use icloud = 3 option, missing QC or QI field.");
+  if (icloud == 3 && !in.qs) throw std::runtime_error("radiation: icloud = 3 without snow (F_QS) is not ported");
+  if (icloud >= 2 && !in.qc) throw std::runtime_error("radiation: icloud = 2 without cloud water (F_QC) is not ported");
+  // WRF adds the MYNN subgrid clouds (icloud_bl) only with icloud = 1: unproven, refused
+  if (icloud >= 2 && in.cldfra_bl) throw std::runtime_error("radiation: icloud = 2 or 3 with icloud_bl is not ported");
+}
+
+// swint_opt = 1 (module_radiation_driver.F, jararias): every step coszen_loc = calc_coszen at the step's time
+// (radconst of the step: declin); on a radiation step update_swinterp_parameters (:3543-3611) fits SWDDIR / SWDOWN ~
+// coszen**b from the new fluxes at coszen (xtime + radt/2), then interp_sw_radiation (:3613-3660) sets SWDDIR,
+// SWDOWN, SWDDIF, SWDDNI and GSW at coszen_loc (every step, the radiation steps included)
+struct KSwint {
+  int cnx, ci0, cj0, gnx;
+  rb julian, xtime, gmt, declin;
+  const rb *xlat, *xlong;  // the worker's columns (col = (i - ci0) + cnx (j - cj0))
+  bool zero, update;
+  View2<real> bb, bx, gg, gx, czref, sdref, sddref, swddir, swdown, swddif, swddni, gsw;
+  View2<const real> coszen, albedo;
+  CPPWRF_HD static rb fit(rb flux, rb flux0, rb cz, rb cz0) {  // the exponent b of flux = X coszen**b
+    rb b;
+    if ((cz / cz0) < rb(1.))
+      b = libm::log(c_max(flux, rb(1.)) / c_max(flux0, rb(1.))) / libm::log(c_min(cz / cz0, rb(1.) - rb(1e-4)));
+    else if ((cz / cz0) > rb(1))
+      b = libm::log(c_max(flux, rb(1.)) / c_max(flux0, rb(1.))) / libm::log(c_max(cz / cz0, rb(1.) + rb(1e-4)));
+    else
+      b = rb(0.);
+    return c_max(c_min(b, rb(2.5)), rb(-.5));
+  }
+  CPPWRF_HD void operator()(int i, int j) const {
+    const int col = (i - ci0) + cnx * (j - cj0);
+    const rb czl = calc_coszen(julian, xtime, gmt, declin, xlong[col], xlat[col], i, gnx);  // coszen_loc
+    constexpr rb coszen_min = rb(1e-4);
+    if (zero) {  // itimestep = 1
+      bx(i, j) = real(0.); bb(i, j) = real(0.); gx(i, j) = real(0.); gg(i, j) = real(0.);
+    }
+    if (update) {
+      const rb cz = coszen(i, j);
+      if (cz > coszen_min && czl > coszen_min) {
+        rb f0, cz0;
+        if (rb(bx(i, j)) <= rb(0)) {
+          f0 = (czl / cz) * rb(swddir(i, j));  // linear first guess
+          cz0 = czl;
+        } else {
+          f0 = sddref(i, j);
+          cz0 = czref(i, j);
+        }
+        const rb b = fit(swddir(i, j), f0, cz, cz0);
+        bb(i, j) = real(b);
+        bx(i, j) = real(rb(swddir(i, j)) / libm::pow(cz, b));
+        if (rb(gx(i, j)) <= rb(0)) {
+          f0 = (czl / cz) * rb(swdown(i, j));
+          cz0 = czl;
+        } else {
+          f0 = sdref(i, j);
+          cz0 = czref(i, j);
+        }
+        const rb g = fit(swdown(i, j), f0, cz, cz0);
+        gg(i, j) = real(g);
+        gx(i, j) = real(rb(swdown(i, j)) / libm::pow(cz, g));
+      } else {
+        bx(i, j) = real(0.); bb(i, j) = real(0.); gx(i, j) = real(0.); gg(i, j) = real(0.);
+      }
+      czref(i, j) = coszen(i, j);  // the last SW run
+      sdref(i, j) = swdown(i, j);
+      sddref(i, j) = swddir(i, j);
+    }
+    const rb czr = czref(i, j);
+    if (czr > coszen_min && czl > coszen_min) {
+      const rb b = bb(i, j), g = gg(i, j);
+      if (b == rb(-0.5) || b == rb(2.5) || b == rb(0.0)) swddir(i, j) = real((czl / czr) * rb(sddref(i, j)));
+      else swddir(i, j) = real(rb(bx(i, j)) * libm::pow(czl, b));
+      if (g == rb(-0.5) || g == rb(2.5) || g == rb(0.0)) swdown(i, j) = real((czl / czr) * rb(sdref(i, j)));
+      else swdown(i, j) = real(rb(gx(i, j)) * libm::pow(czl, g));
+      swddif(i, j) = real(rb(swdown(i, j)) - rb(swddir(i, j)));
+      swddni(i, j) = real(rb(swddir(i, j)) / czl);
+      gsw(i, j) = real(rb(swdown(i, j)) * (rb(1.) - rb(albedo(i, j))));
+    } else {
+      swddir(i, j) = real(0.); swdown(i, j) = real(0.); swddif(i, j) = real(0.); swddni(i, j) = real(0.);
+      gsw(i, j) = real(0.);
+    }
+  }
+};
 
 #if defined(CPPWRF_USE_GPU)
 // device path: model fields -> rb arrays with the column index fastest: the columns the worker owns (a
@@ -108,6 +193,10 @@ struct KRadColumn {
   int ci0 = 0, cj0 = 0, gnx = 0;  // the patch's first column; the domain's nx (calc_coszen's lanes)
   bool bmj;  // bmj_rad_feedback: BMJ's clouds into the staged qc, qi and cf
   View3<const real> qcconv, qiconv, ccldfra;
+  int icloud = 1;  // 1: cal_cldfra1, 2: cal_cldfra2, 3: cal_cldfra3 (on the staged qc, qi)
+  rb gridkm = 0;
+  const rb *xland = nullptr, *dz = nullptr;
+  rb* scr = nullptr;  // icloud = 3: 3 nz values per column (qvs, rhoa, theta)
   CPPWRF_HD void operator()(int i, int j) const {
     const int col = (i - ci0) + nx * (j - cj0);
     rb hr = 0;
@@ -130,13 +219,20 @@ struct KRadColumn {
         if (qiw) qiw[q] = qiw[q] + rb(qicu(i, j, k));
       }
     }
-    if (clouds) {
+    if (clouds && icloud == 1) {
       cal_cldfra1(nz, v(qv), v(qc), qi ? v(qi) : SD{nullptr, 0}, qs ? v(qs) : SD{nullptr, 0}, v(t), v(p), v(cf),
                   fer);
+    } else if (clouds && icloud == 2) {
+      cal_cldfra2(nz, v(qcw), qiw ? v(qiw) : SD{nullptr, 0}, v(cf));
+    } else if (clouds && icloud == 3) {
+      const std::size_t n3 = std::size_t(nz) * ncol;
+      if (!cal_cldfra3(nz, v(cf), v(qv), v(qcw), v(qiw), v(qs), v(dz), v(p), v(t), xland[col], gridkm, v(scr),
+                       v(scr + n3), v(scr + 2 * n3)))
+        raise_fatal(kFatalCldfra3Temperature);
     } else {
       for (int k = 0; k < nz; ++k) cf[std::size_t(k) * ncol + col] = rb(0.0);
     }
-    if (clouds && icloud_cu == 2) {  // KF: the convective cloud fraction over the resolved one
+    if (clouds && icloud == 1 && icloud_cu == 2) {  // KF: the convective cloud fraction over the resolved one
       for (int k = 0; k < nz; ++k) {
         const std::size_t q = std::size_t(k) * ncol + col;
         const rb cu = rb(cfdp(i, j, k) + cfsh(i, j, k));  // cldfra_cu
@@ -147,7 +243,7 @@ struct KRadColumn {
         if (qiw) qiw[q] = qiw[q] + rb(qicu(i, j, k)) * cu;
       }
     }
-    if (clouds && bl_clouds) {
+    if (clouds && icloud == 1 && bl_clouds) {
       for (int k = 0; k < nz; ++k) {
         const std::size_t q = std::size_t(k) * ncol + col;
         const rb b = rb(cfbl(i, j, k));
@@ -281,6 +377,8 @@ struct RadiationDriver::Impl {
   CamGases gases;
   CamOzone ozone;
   std::vector<rb> xlat, xlong, ozmixm;  // ozmixm: [the worker's column][month][level] (oznini)
+  std::vector<rb> own_xlat, own_xlong;  // swint_opt = 1: the worker's columns, row by row
+  const rb *sw_xlat = nullptr, *sw_xlong = nullptr;  // their copies where the kernels run
 #if defined(CPPWRF_USE_GPU)
   std::unique_ptr<RrtmgLwBatch> lwb;
   std::unique_ptr<RrtmgSwBatch> swb;
@@ -295,6 +393,7 @@ struct RadiationDriver::Impl {
   rb *dz = nullptr;
   rb *p8w, *t8w, *p3d, *pi3d, *t3d, *qv, *qc, *qi, *qs, *rec, *rei, *res, *cf, *o3;
   rb *qr = nullptr, *qg = nullptr, *ht = nullptr;  // Dudhia SW
+  rb* cld3 = nullptr;  // icloud = 3: cal_cldfra3's scratch (3 nz values per column)
   rb *tsk, *emiss, *xland, *xice, *snow, *albedo, *cz;
   rb *rlw, *rsw, *glw, *gsw, *olr, *lwd, *swd, *rlwc, *rswc, *lwcf, *swcf, *sws;
   ~Impl() {
@@ -314,6 +413,17 @@ RadiationDriver::RadiationDriver(const Grid& g, const RadiationOptions& o, const
   // cldovrlp 0 (clear sky only) and the McICA overlaps 1-5 (mcica_subcol_lw/_sw stop for any other icld)
   if (o.cldovrlp < 0 || o.cldovrlp > 5) throw std::runtime_error("radiation: cldovrlp must be 0 to 5");
   if (o.icloud_cu < 0 || o.icloud_cu > 2) throw std::runtime_error("radiation: icloud_cu must be 0, 1 or 2");
+  if (o.icloud < 0 || o.icloud > 3) throw std::runtime_error("radiation: icloud must be 0, 1, 2 or 3");
+  if (o.swint_opt != 0 && o.swint_opt != 1)
+    throw std::runtime_error("radiation: swint_opt = " + std::to_string(o.swint_opt) + " is not ported (0 or 1)");
+  if (o.swint_opt == 1 && o.ra_sw_physics != 4)
+    throw std::runtime_error("radiation: swint_opt = 1 is ported with the RRTMG shortwave only");
+  // icloud = 2 / 3 (cal_cldfra2 / cal_cldfra3) are proven with RRTMG LW and SW without cumulus or BMJ clouds
+  if (o.icloud >= 2 && (o.ra_lw_physics != 4 || o.ra_sw_physics != 4))
+    throw std::runtime_error("radiation: icloud = 2 or 3 is ported with RRTMG longwave and shortwave only");
+  if (o.icloud >= 2 && (o.icloud_cu != 0 || o.bmj_feedback || o.fer_mp))
+    throw std::runtime_error("radiation: icloud = 2 or 3 with cu_rad_feedback, bmj_rad_feedback or mp_physics = 5 is "
+                             "not ported");
   if (o.fer_mp && o.icloud == 0 && (o.ra_lw_physics == 4 || o.ra_sw_physics == 4))
     throw std::runtime_error("radiation: mp_physics = 5 with icloud = 0 and RRTMG is not ported (RRTMG's FER_MP_HIRES "
                              "branch passes qc and qi outside its icloud test)");
@@ -365,6 +475,16 @@ RadiationDriver::RadiationDriver(const Grid& g, const RadiationOptions& o, const
   if (o.ghg_input == 1) p_->gases.load(o.table_dir + "/CAMtr_volume_mixing_ratio");
   p_->xlat = xlat;
   p_->xlong = xlong;
+  if (o.swint_opt == 1) {  // calc_coszen's latitudes / longitudes of the worker's columns, row by row
+    const tile::PatchBox ob = tile::own_box(g);
+    for (int j = ob.j0; j < ob.j1; ++j)
+      for (int i = ob.i0; i < ob.i1; ++i) {
+        p_->own_xlat.push_back(xlat[std::size_t(i) + std::size_t(g.nx) * j]);
+        p_->own_xlong.push_back(xlong[std::size_t(i) + std::size_t(g.nx) * j]);
+      }
+    p_->sw_xlat = p_->own_xlat.data();
+    p_->sw_xlong = p_->own_xlong.data();
+  }
   if (o.o3input == 2) {  // oznini (phy_init, domain 1 only)
     // the columns the worker owns (a decomposed run: its patch), row by row
     const tile::PatchBox ob = tile::own_box(g);
@@ -404,6 +524,10 @@ RadiationDriver::RadiationDriver(const Grid& g, const RadiationOptions& o, const
     };
     q.xlat_d = own(xlat, 1);
     q.xlong_d = own(xlong, 1);
+    if (o.swint_opt == 1) {
+      q.sw_xlat = up(q.own_xlat);
+      q.sw_xlong = up(q.own_xlong);
+    }
     q.oz_d = up(q.ozmixm);  // the worker's columns already
     q.pin_d = up(q.ozone.pin);
     q.p8w = q.dev(n3w); q.t8w = q.dev(n3w);
@@ -422,6 +546,7 @@ RadiationDriver::RadiationDriver(const Grid& g, const RadiationOptions& o, const
     if (rrtmg_sw) q.swb = std::make_unique<RrtmgSwBatch>(*q.sw, g.nz + 1, int(nc));
     for (rb** a : {&q.qr, &q.qg}) *a = q.dev(n3);
     q.ht = q.dev(nc);
+    if (o.icloud == 3) q.cld3 = q.dev(3 * n3);
   }
 #endif
 }
@@ -432,6 +557,7 @@ void RadiationDriver::set_latlon(const std::vector<rb>& xlat, const std::vector<
   if (xlat.size() != p_->xlat.size() || xlong.size() != p_->xlong.size())
     throw std::logic_error("RadiationDriver::set_latlon: the domain's columns differ");
   if (g_.patched()) throw std::logic_error("RadiationDriver::set_latlon: a decomposed run");
+  if (o_.swint_opt == 1) throw std::logic_error("RadiationDriver::set_latlon: swint_opt = 1 (one domain only)");
   p_->xlat = xlat;
   p_->xlong = xlong;
 #if defined(CPPWRF_USE_GPU)
@@ -451,7 +577,33 @@ bool RadiationDriver::run(long itimestep, rb xtime, rb julian, int yr, const Rad
     run_param = true;
     *radtacttime = curr_secs + real(o_.radt) * real(60);
   }
-  if (!run_param) return false;
+  if (run_param) run_radiation(itimestep, xtime, julian, yr, in, out);
+  if (o_.swint_opt == 1) swint(itimestep, xtime, julian, in, out, run_param);
+  return run_param;
+}
+
+void RadiationDriver::swint(long itimestep, rb xtime, rb julian, const RadiationInputs& in, const RadiationOutputs& out,
+                            bool rad_step) {
+  if (!out.swsfc[0] || !out.swint[0]) throw std::logic_error("radiation: swint_opt = 1 needs SWDDIR ... and its state");
+  rb declin, solcon;
+  radconst(julian, declin, solcon);  // the step's radconst and calc_coszen (coszen_loc, hrang_loc)
+  const tile::PatchBox ob = tile::own_box(g_);
+  KSwint k{};
+  k.cnx = ob.i1 - ob.i0; k.ci0 = ob.i0; k.cj0 = ob.j0; k.gnx = g_.nx;
+  k.julian = julian; k.xtime = xtime; k.gmt = o_.gmt; k.declin = declin;
+  k.xlat = p_->sw_xlat; k.xlong = p_->sw_xlong;
+  k.zero = itimestep == 1;
+  k.update = rad_step;
+  k.bb = out.swint[0]->view(); k.bx = out.swint[1]->view(); k.gg = out.swint[2]->view(); k.gx = out.swint[3]->view();
+  k.czref = out.swint[4]->view(); k.sdref = out.swint[5]->view(); k.sddref = out.swint[6]->view();
+  k.swddir = out.swsfc[4]->view(); k.swdown = out.swdown->view(); k.swddif = out.swsfc[6]->view();
+  k.swddni = out.swsfc[5]->view(); k.gsw = out.gsw->view();
+  k.coszen = out.coszen->cview(); k.albedo = in.albedo->cview();
+  column_for(Range2D{ob.i0, ob.i1, ob.j0, ob.j1}, k);
+}
+
+void RadiationDriver::run_radiation(long itimestep, rb xtime, rb julian, int yr, const RadiationInputs& in,
+                                    const RadiationOutputs& out) {
   rb declin, solcon;
   radconst(julian, declin, solcon);  // Solar_step (radconst before calc_coszen)
   declin_ = declin;
@@ -482,13 +634,13 @@ bool RadiationDriver::run(long itimestep, rb xtime, rb julian, int yr, const Rad
     const tile::PatchBox ob = tile::own_box(g_);  // the worker's columns (the domain without a decomposition)
     const int cnx = ob.i1 - ob.i0, ncol = cnx * (ob.j1 - ob.j0);
     const bool dudhia = o_.ra_sw_physics == 1, rrtm = o_.ra_lw_physics == 1;
-    if (o_.icloud != 0 && o_.icloud != 1) throw std::runtime_error("radiation: only icloud = 0 or 1 are ported");
     // bmj_rad_feedback adds QCCONV / QICONV to qc / qi: WRF's moist(P_QC) / moist(P_QI) without F_QC / F_QI is its
     // scalar placeholder, not ported
     if (o_.bmj_feedback && (!in.qc || !in.qi))
       throw std::runtime_error("radiation: bmj_rad_feedback needs a microphysics scheme with cloud water and ice");
     if (in.qc && !in.qi && in.qs) throw std::runtime_error("radiation: F_QC, F_QS without F_QI is not ported");
     const bool clouds = o_.icloud != 0 && in.qc != nullptr;
+    icloud_checks(o_.icloud, in);
     KStageAll ks{};
     ks.nx = cnx; ks.nz = nz; ks.ncol = ncol; ks.n3 = 0;
     ks.ci0 = ob.i0; ks.cj0 = ob.j0;
@@ -551,7 +703,9 @@ bool RadiationDriver::run(long itimestep, rb xtime, rb julian, int yr, const Rad
     }
     kc.bmj = o_.bmj_feedback;
     if (kc.bmj) { kc.qcconv = in.qcconv->cview(); kc.qiconv = in.qiconv->cview(); kc.ccldfra = in.ccldfra->cview(); }
+    kc.icloud = o_.icloud; kc.gridkm = o_.gridkm; kc.xland = q.xland; kc.dz = q.dz; kc.scr = q.cld3;
     column_for(Range2D{ob.i0, ob.i1, ob.j0, ob.j1}, kc);
+    if (o_.icloud == 3) fatal_check();  // cal_cldfra3: 'FATAL ERROR, problem in temperature profile.'
     LwBatchInput li{};
     li.ncol = ncol;
     li.col_begin = 0;
@@ -639,7 +793,7 @@ bool RadiationDriver::run(long itimestep, rb xtime, rb julian, int yr, const Rad
     ko.solcon = solcon;
     ko.ci0 = ob.i0; ko.cj0 = ob.j0;
     parallel_for(Range3D{ob.i0, ob.i1, ob.j0, ob.j1, 0, nz}, ko);
-    return true;
+    return;
   }
 #else
   const int nx = g_.nx, ny = g_.ny, nz = g_.nz;
@@ -669,7 +823,7 @@ bool RadiationDriver::run(long itimestep, rb xtime, rb julian, int yr, const Rad
   if (o_.bmj_feedback) { in.qcconv->download(qcconv); in.qiconv->download(qiconv); in.ccldfra->download(ccldfra); }
   // icloud = 1 with F_QC or F_QI: cal_cldfra1 (else CLDFRA = 0); qc is required with qi (WSM/Kessler)
   const bool clouds = o_.icloud != 0 && in.qc != nullptr;
-  if (o_.icloud != 0 && o_.icloud != 1) throw std::runtime_error("radiation: only icloud = 0 or 1 are ported");
+  icloud_checks(o_.icloud, in);
   // bmj_rad_feedback adds QCCONV / QICONV to qc / qi: WRF's moist(P_QC) / moist(P_QI) without F_QC / F_QI is its
   // scalar placeholder, not ported
   if (o_.bmj_feedback && (!in.qc || !in.qi))
@@ -709,7 +863,7 @@ bool RadiationDriver::run(long itimestep, rb xtime, rb julian, int yr, const Rad
     std::vector<rb> cp8w(nz + 1), ct8w(nz + 1), cp(nz), cpi(nz), cdz(nz), ct(nz), crho(nz), cqv(nz),
         zero(nz, rb(0.0)), ccf(nz, rb(0.0)), co3(nz, rb(0.0)), rlw(nz), rlwc(nz), rsw(nz), rswc(nz), cqc(nz, rb(0.0)),
         cqi(nz, rb(0.0)), cqs(nz, rb(0.0)), crec(nz), crei(nz), cres(nz), cqr(nz, rb(0.0)), cqg(nz, rb(0.0)),
-        sqc(nz), sqi(nz), sqs(nz);
+        sqc(nz), sqi(nz), sqs(nz), scr(o_.icloud == 3 ? 3 * nz : 0);
     // RRTMG_LWRAD / RRTMG_SWRAD "for MP option 3" (no F_QI, not warm_rain): QI1D = QC1D, QS1D = QR1D, QC1D = 0
     // below 273.15 K, on copies (cqc stays as cal_cldfra1 and Dudhia see it)
     const bool split3 = in.qc && !in.qi && !o_.warm_rain;
@@ -746,10 +900,18 @@ bool RadiationDriver::run(long itimestep, rb xtime, rb julian, int yr, const Rad
           if (!qi.empty()) cqi[k] = cqi[k] + qicu[q];
         }
       }
-      if (clouds)
+      if (clouds && o_.icloud == 1) {
         cal_cldfra1(nz, sd(cqv.data()), sd(cqc.data()), SD{qi.empty() ? nullptr : cqi.data(), 1},
                     SD{qs.empty() ? nullptr : cqs.data(), 1}, sd(ct.data()), sd(cp.data()), sd(ccf.data()), o_.fer_mp);
-      if (clouds && o_.icloud_cu == 2) {  // KF (:1333-1347): cldfra_cu = cldfra_dp + cldfra_sh over CLDFRA
+      } else if (clouds && o_.icloud == 2) {  // cal_cldfra2 (module_radiation_driver.F:1449-1456)
+        cal_cldfra2(nz, sd(cqc.data()), SD{qi.empty() ? nullptr : cqi.data(), 1}, sd(ccf.data()));
+      } else if (clouds && o_.icloud == 3) {  // cal_cldfra3 (:1462-1505) on the radiation's qc / qi copies
+        if (!cal_cldfra3(nz, sd(ccf.data()), sd(cqv.data()), sd(cqc.data()), sd(cqi.data()), sd(cqs.data()),
+                         sd(cdz.data()), sd(cp.data()), sd(ct.data()), rb(xland[L2.index(i, j, 0)]), o_.gridkm, sd(scr.data()),
+                         sd(scr.data() + nz), sd(scr.data() + 2 * nz)))
+          raise_fatal(kFatalCldfra3Temperature);
+      }
+      if (clouds && o_.icloud == 1 && o_.icloud_cu == 2) {  // KF (:1333-1347): cldfra_cu = cldfra_dp + cldfra_sh over CLDFRA
         for (int k = 0; k < nz; ++k) {
           const std::size_t q = Lm.index(i, j, k);
           const rb cu = rb(real(cfdp[q] + cfsh[q]));
@@ -760,7 +922,7 @@ bool RadiationDriver::run(long itimestep, rb xtime, rb julian, int yr, const Rad
           if (!qi.empty()) cqi[k] = cqi[k] + qicu[q] * cu;
         }
       }
-      if (clouds && bl_clouds) {  // BL clouds (icloud_bl > 0)
+      if (clouds && o_.icloud == 1 && bl_clouds) {  // BL clouds (icloud_bl > 0)
         for (int k = 0; k < nz; ++k) {
           const std::size_t q = Lm.index(i, j, k);
           if (itimestep != 1) ccf[k] = cfbl[q];
@@ -901,6 +1063,7 @@ bool RadiationDriver::run(long itimestep, rb xtime, rb julian, int yr, const Rad
       }
     }
   }
+  if (o_.icloud == 3) fatal_check();  // cal_cldfra3: 'FATAL ERROR, problem in temperature profile.'
   copy_to_dev(out.rthraten->data() - Lo3.offset, rth.data(), rth.size() * sizeof(real));
   copy_to_dev(out.glw->data() - Lo2.offset, glw.data(), glw.size() * sizeof(real));
   copy_to_dev(out.gsw->data() - out.gsw->layout().offset, gsw.data(), gsw.size() * sizeof(real));
@@ -924,7 +1087,6 @@ bool RadiationDriver::run(long itimestep, rb xtime, rb julian, int yr, const Rad
   for (std::size_t q = 0; q < swsfc.size(); ++q)
     if (!dudhia || q == 4 || q == 5 || q == 6 || q == 9)
       copy_to_dev(out.swsfc[q]->data() - Lo2.offset, swsfc[q].data(), Lo2.total * sizeof(real));
-  return true;
 #endif
 }
 

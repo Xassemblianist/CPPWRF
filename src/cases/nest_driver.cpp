@@ -1295,6 +1295,11 @@ int run_nested(const io::Config& root_cfg, const std::string& out_dir) {
     const long cu = sp.cfg.get_int("phys.cu_physics", 0);
     if (cu != 0 && cu != c1.get_int("phys.cu_physics", 0))
       throw std::runtime_error(sp.tag + ": phys.cu_physics must be d01's or 0 (check_a_mundo)");
+    // icloud = 2 / 3 (cal_cldfra2 / cal_cldfra3) are proven on one domain only
+    if (sp.cfg.get_int("phys.icloud", 1) >= 2)
+      throw std::runtime_error(sp.tag + ": phys.icloud = 2 or 3 on nested domains is not supported");
+    if (sp.cfg.get_int("phys.swint_opt", 0) != 0)
+      throw std::runtime_error(sp.tag + ": phys.swint_opt on nested domains is not supported");
     // check_a_mundo (module_check_a_mundo.F:1390-1398): MSKF on any domain sets the single icloud to 1, also for a
     // nest without cumulus (real_physics forces it only where the domain itself runs cu_physics 11)
     if (c1.get_int("phys.cu_physics", 0) == 11 && sp.cfg.get_int("phys.icloud", 1) != 1)
