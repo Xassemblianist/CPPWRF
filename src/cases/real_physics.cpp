@@ -26,6 +26,7 @@
 
 #include "cases/model.hpp"
 #include "core/tiles.hpp"
+#include "phys/driver/cldfra.hpp"
 #include "phys/driver/landuse_tables.hpp"
 #include "phys/driver/suite.hpp"
 #include "phys/lsm_noah/noah.hpp"
@@ -597,6 +598,10 @@ void init_real_physics(const io::Config& cfg, Model& m) {
     r.oznini = !cfg.get_bool("real.nested", false);
     r.ghg_input = int(cfg.get_int("phys.ghg_input", 1));
     r.aer_opt = int(cfg.get_int("phys.aer_opt", 0));
+    r.swint_opt = int(cfg.get_int("phys.swint_opt", 0));
+    // swint_opt = 1 is proven with the fixed time step (the adaptive one decides the radiation steps by time)
+    if (r.swint_opt != 0 && cfg.get_bool("time.adaptive", false))
+      throw std::runtime_error("phys.swint_opt with the adaptive time step (use_adaptive_time_step) is not supported");
     // phy_init (module_physics_init.F:1192-1206): cu_rad_feedback gives icloud_cu = 2 with KF, 1 with the Grell
     // schemes (GF 3, G3 5, GD 93) and 0 with the others (Tiedtke 6, New Tiedtke 16: no feedback)
     if (cfg.get_bool("phys.cu_rad_feedback", false))
@@ -614,6 +619,7 @@ void init_real_physics(const io::Config& cfg, Model& m) {
     r.julyr = int(in.att_num("JULYR", 0));
     r.gmt = in.att_num("GMT", 0.0);
     r.p_top = g.p_top;
+    r.gridkm = phys::driver::cldfra3_gridkm(phys::rb(g.dx), phys::rb(g.dy));  // icloud = 3 (radiation_driver's gridkm)
     r.table_dir = cfg.get_string("phys.rrtmg_tables", o.table_dir);
   }
   if (o.sf_surface_physics == 4) {

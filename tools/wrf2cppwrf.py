@@ -614,7 +614,6 @@ SAME_ON_ALL_DOMAINS = (("physics", "kim_tofd"), ("physics", "tofd_factor"))
 
 UNSUPPORTED_PHYSICS_SWITCHES = {
     "shcu_physics": "Separate shallow cumulus scheme",
-    "swint_opt": "Shortwave radiation interpolation between radt calls",
     "seaice_thickness_opt": "Variable sea-ice thickness option",
     "seaice_snowdepth_opt": "Sea-ice snow depth option",
     "seaice_albedo_opt": "Sea-ice albedo option",
@@ -887,6 +886,38 @@ class WrfTranslator:
 
     def error(self, msg: str):
         self.errors.append(msg)
+
+    def _icloud23_ok(self, icloud: int, ra_lw: int, ra_sw: int) -> bool:
+        """icloud = 2 (cal_cldfra2) / 3 (cal_cldfra3): proven on one domain with RRTMG longwave and shortwave, a
+        microphysics scheme with cloud water, ice and snow (icloud 3) or cloud water (icloud 2), without cumulus
+        cloud feedback, BMJ clouds or MYNN subgrid clouds (WRF adds those only with icloud = 1)."""
+        ok = True
+        nd = max(1, self._max_dom)
+        mps = [self.get_dom_opt("physics", "mp_physics", d, 0) for d in range(nd)]
+        if ra_lw != 4 or ra_sw != 4:
+            self.error(f"WRF icloud = {icloud} is supported by CPPWRF with RRTMG longwave and shortwave "
+                       "(ra_lw_physics = ra_sw_physics = 4) only.")
+            ok = False
+        if nd > 1:
+            self.error(f"WRF icloud = {icloud} on nested domains is not supported by CPPWRF (one domain only).")
+            ok = False
+        if icloud == 3 and any(m in (1, 3) for m in mps):
+            # share/module_check_a_mundo.F:1901-1918
+            self.error("--- ERROR: Need microphysics schemes with QICE array for icloud = 3")
+            ok = False
+        elif any(m in (0, 5) for m in mps):
+            self.error(f"WRF icloud = {icloud} with mp_physics = {mps[0]} is not supported by CPPWRF (icloud 2 / 3 "
+                       "need a microphysics scheme with cloud water (and ice and snow for icloud 3); mp_physics 5 is "
+                       "not ported with them).")
+            ok = False
+        if any(self.get_dom_opt("physics", "cu_rad_feedback", d, False, fallback_d0=False) for d in range(nd)) or \
+                any(self.get_dom_opt("physics", "bmj_rad_feedback", d, False, fallback_d0=False) for d in range(nd)):
+            self.error(f"WRF icloud = {icloud} with cu_rad_feedback or bmj_rad_feedback is not supported by CPPWRF.")
+            ok = False
+        if self.get_opt("physics", "bl_pbl_physics", 0) == 5 and self.get_opt("physics", "icloud_bl", 1) not in (0, None):
+            self.error(f"WRF icloud = {icloud} with the MYNN subgrid clouds (icloud_bl = 1) is not supported by CPPWRF.")
+            ok = False
+        return ok
 
     def nssl_options(self, mp_physics: int):
         """NSSL microphysics (mp_physics 17 / 18): check_a_mundo's settings must be mp_physics 18's defaults
@@ -3591,8 +3622,10 @@ class WrfTranslator:
                     and not self.get_dom_opt("physics", "cu_rad_feedback", d, False, fallback_d0=False)
                     for d in range(max(1, self._max_dom))):
                 self.notice("--- NOTE: cu_physics is 11, setting icloud = 1 and cu_rad_feedback = T")
-        elif icloud not in (0, 1):
-            self.error(f"WRF icloud = {icloud} is not supported; CPPWRF supports icloud 0 and 1.")
+        elif icloud not in (0, 1, 2, 3):
+            self.error(f"WRF icloud = {icloud} is not supported; CPPWRF supports icloud 0, 1, 2 and 3.")
+        elif icloud in (2, 3) and (ra_lw != 0 or ra_sw != 0) and not self._icloud23_ok(icloud, ra_lw, ra_sw):
+            pass  # _icloud23_ok reported the error
         elif (ra_lw != 0 or ra_sw != 0) and icloud != 1:
             sections.setdefault("phys", {})["icloud"] = icloud
 
@@ -3639,10 +3672,36 @@ class WrfTranslator:
                     self.notice(f"Option &physics.ghg_input = {ghg_input}: treated as 0 (default trace gases; "
                                 "WRF enables CAM GHG tables only for ghg_input = 1).")
 
+        # swint_opt (one value): 1 interpolates the surface shortwave in the cosine of the solar zenith angle between
+        # the radiation steps (radiation_driver: update_swinterp_parameters / interp_sw_radiation); 2 is FARMS
+        swint = self.get_opt("physics", "swint_opt", 0)
+        if swint not in (0, None):
+            if swint != 1:
+                self.error(f"WRF swint_opt = {swint} ({'FARMS' if swint == 2 else 'unknown'}) is not supported by "
+                           "CPPWRF; CPPWRF supports swint_opt 0 and 1.")
+            elif ra_sw != 4:
+                self.error("WRF swint_opt = 1 is supported by CPPWRF with the RRTMG shortwave (ra_sw_physics = 4) "
+                           "only.")
+            elif self._max_dom > 1:
+                self.error("WRF swint_opt = 1 on nested domains is not supported by CPPWRF (one domain only).")
+            elif self.get_opt("domains", "use_adaptive_time_step", False) is True:
+                self.error("WRF swint_opt = 1 with use_adaptive_time_step is not supported by CPPWRF.")
+            else:
+                sections.setdefault("phys", {})["swint_opt"] = 1
+
         if self.has_opt("physics", "aer_opt"):
             aer_opt = self.get_opt("physics", "aer_opt", 0)
-            if aer_opt != 0:
-                self.error(f"WRF aer_opt = {aer_opt} is not supported; CPPWRF supports aer_opt = 0 only.")
+            # aer_opt = 1: the Tegen climatology (aerosol*.formatted of the run directory) in the RRTMG shortwave
+            if aer_opt not in (0, 1):
+                self.error(f"WRF aer_opt = {aer_opt} is not supported; CPPWRF supports aer_opt = 0 and 1.")
+            elif aer_opt == 1 and ra_sw != 4:
+                self.error("WRF aer_opt = 1 is supported by CPPWRF with the RRTMG shortwave (ra_sw_physics = 4) only.")
+            elif aer_opt == 1 and self._max_dom > 1:
+                self.error("WRF aer_opt = 1 on nested domains is not supported by CPPWRF (one domain only).")
+            elif aer_opt == 1 and self.get_opt("domains", "use_adaptive_time_step", False) is True:
+                self.error("WRF aer_opt = 1 with use_adaptive_time_step is not supported by CPPWRF.")
+            elif aer_opt == 1:
+                sections.setdefault("phys", {})["aer_opt"] = 1
 
         # urban canopy: the single-layer UCM (sf_urban_physics = 1, module_sf_urban.F) with the Noah LSM on one domain
         # with URBPARM.TBL (use_wudapt_lcz = 0) or URBPARM_LCZ.TBL (1), on two-way nests with URBPARM.TBL only; the

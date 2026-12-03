@@ -55,6 +55,7 @@ SKIP = ["wrfout*", "wrfrst*", "rsl.*", "met_em*", "*.exe", "*.log", "namelist.ou
 THOMPSON = ["freezeH2O.dat", "qr_acr_qg_V4.dat", "qr_acr_qsV2.dat"]
 P3 = "p3_lookupTable_1.dat-v5.4_2momI"  # p3_init's table of mp_physics 50 / 51 (the other P3 tables: SKIP)
 FER = "ETAMPNEW_DATA.expanded_rain"  # fer_hires_init's table of mp_physics 5 (the other ETAMPNEW files: SKIP)
+AER = "aerosol*.formatted"  # aerosol_in's Tegen climatology of aer_opt = 1 (SKIP elsewhere)
 COMPARED = ["Times", "XTIME", "U", "V", "W", "PH", "PHB", "MU", "MUB", "P", "PB", "QVAPOR", "QCLOUD", "QRAIN", "QICE",
             "QSNOW", "QGRAUP", "QNICE", "QNRAIN", "TKE", "RAINNC", "THM", "REFL_10CM"]
 
@@ -145,6 +146,7 @@ def main():
     dirs = {}  # run directory -> whether Thompson tables are needed
     p3dirs = set()  # run directories of P3 cases (its lookup table)
     ferdirs = set()  # run directories of Ferrier-Aligo cases (ETAMPNEW_DATA.expanded_rain)
+    aerdirs = set()  # run directories of aer_opt = 1 cases (the Tegen aerosol*.formatted files)
     ref_times = {}  # reference wrfout -> compared times
     full_refs = set()  # chains and split runs need every scheduled history frame
     exact = set()  # reference wrfout files of tolerance-0 cases
@@ -171,7 +173,7 @@ def main():
             if not os.path.isfile(nml):
                 sys.exit(f"{name}: missing drop-in namelist {nml}")
             restarts.update(links)  # seeds are inputs, including for --no-refs and --refs-only
-            mp = "0"
+            mp, aer = "0", "0"
         else:
             conf = wrf_suite.configuration(cfg, sets)
             rd = conf.get("real", {}).get("dir")
@@ -180,6 +182,7 @@ def main():
                 continue
             rd = rd.replace("${CPPWRF_WRF_RUNS}", WR)
             mp = conf.get("phys", {}).get("mp_physics", "0")
+            aer = conf.get("phys", {}).get("aer_opt", "0")
         chain = wrf_suite.chain_at(sets)
         if chain and chain[3]:
             chain_refs = wrf_suite.chain_references(cfg, sets, chain[3])
@@ -219,6 +222,8 @@ def main():
             p3dirs.add(rd)
         if mp.strip() == "5" and not a.refs_only:
             ferdirs.add(rd)
+        if aer.strip() == "1" and not a.refs_only:
+            aerdirs.add(rd)
         log(f"{name}: {os.path.relpath(rd, WR)}")
     for tag, cfg, _ in wrf_suite.RESTARTS:  # restart_<tag>_*: the input directory of the configuration
         if not a.refs_only and any(n in want for n in wrf_suite.SPECIAL if n.startswith(f"restart_{tag}_")):
@@ -229,6 +234,8 @@ def main():
                 p3dirs.add(rd)
             if mp == "5":
                 ferdirs.add(rd)
+            if (config_value(cfg, "phys", "aer_opt") or "0").strip() == "1":
+                aerdirs.add(rd)
             log(f"restart_{tag}: {os.path.relpath(rd, WR)}")
     rwhole = {}  # the restart checks' WRF references (wrf_suite.restart_check): whole files
     for tag, cfg, _ in wrf_suite.RESTARTS:
@@ -272,6 +279,8 @@ def main():
             p3dirs.add(rd)
         if mp == "5":
             ferdirs.add(rd)
+        if (config_value(cfg, "phys", "aer_opt") or "0").strip() == "1":
+            aerdirs.add(rd)
         rsm = rst.replace("/rst_", "/rsm_") if rst else None
         for directory, pattern in ((ref, "wrfout_d??_*"), (rst, "wrfrst_d??_*"), (rsm, "wrfout_d??_*")):
             if directory and not any(os.path.isfile(p) for p in glob.glob(os.path.join(directory, pattern))):
@@ -325,6 +334,7 @@ def main():
                         trimmed(p, ref_times[p], q, p in exact)
                         tf.add(q, arcname=arc)
                 elif p in restarts or f in THOMPSON or (f == P3 and d in p3dirs) or (f == FER and d in ferdirs) or \
+                        (fnmatch.fnmatch(f, AER) and d in aerdirs) or \
                         not any(fnmatch.fnmatch(f, s) for s in SKIP):
                     tf.add(p, arcname=arc, recursive=False)
                 else:

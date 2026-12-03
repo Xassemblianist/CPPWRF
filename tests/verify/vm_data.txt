@@ -279,6 +279,11 @@ shinhong_data.tar
 # BEP+BEM (sf_urban_physics = 3) with Noah and YSU against WRF real*8 and real*4 (BM4: run_BM4_r8, run_BM4_r4 with
 # base_BM4 / base_BM4R4, wrfref tag bep-20261202T2251Z; feat/BEM)
 bem_data.tar
+# the RRTMG option references ICL3, ICL2, SWI1, AER1 (real*8 and real*4, icloud 3 / 2, swint_opt 1, aer_opt 1 on P4 at
+# 06 UTC) with their real.exe inputs and tables (tests/verify/cases/52_aerrad.py)
+aerrad_data.tar
+# aer_opt 1's Tegen climatology (aerosol*.formatted) in AER1's run directories, r8 and r4 with steps/
+aerrad_tables.tar
 # not here: the slow cases' data (gcp_run.sh --slow --data ...,long_data.tar,long72_data.tar,long72n3_data.tar)
 # Moving nests with WRF's CONUS and tropical suites and their input files (MNC, MNT; one-rank WRF dmpar r8d8 built
 # with preset moves; tests/verify/refs/movephys_refs.txt)

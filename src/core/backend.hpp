@@ -1419,6 +1419,7 @@ enum FatalCode : int {
   kFatalLakeTsoisno = 41,            // lake model ShalLakeTemperature: |t_soisno - 288| > 150 (WRF stops)
   kFatalLakeImelt = 42,              // lake model: a new snow layer compacted by WRF's undefined imelt (not a WRF stop)
   kFatalGodXland = 50,               // Goddard 4-ice: a cloudy point with XLAND other than 1 or 2 (WRF stops)
+  kFatalCldfra3Temperature = 51,     // icloud = 3 find_cloudLayers: the -12 C level above kte-3 (WRF stops)
 };
 struct FatalError : std::runtime_error {
   int code;

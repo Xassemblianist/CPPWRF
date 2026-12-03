@@ -94,7 +94,9 @@ void rrtmg_sw_column(
     // effective radii from the microphysics [nz] (m): WRF has_reqc / has_reqi / has_reqs != 0
     const rb* re_cloud = nullptr,
     const rb* re_ice = nullptr,
-    const rb* re_snow = nullptr
+    const rb* re_snow = nullptr,
+    // aer_opt = 1: the six aerosol types' layer AODs [ia * nz + k] (aer_p_int's aerod)
+    const rb* ecaer = nullptr
 );
 
 } // namespace cppwrf::phys

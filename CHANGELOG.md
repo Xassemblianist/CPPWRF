@@ -44,6 +44,23 @@ resumes across versions from WRF's wrfrst files.
   urban_var_init's restart path, which leaves the multi-layer state as the file has it. Suite cases BP4R (CPU FP64
   and FP32) and BM4R (CPU FP64) restarted at 30 min against WRF run in two parts, BP4 and BM4 resumed from CPPWRF's
   own restart file (CPU FP64 and FP32) against the uninterrupted runs; CUDA twins.
+- RRTMG cloud fractions icloud = 2 (cal_cldfra2) and icloud = 3 (cal_cldfra3: G. Thompson's scale-aware RH cloud
+  fraction, which also adds sub-grid cloud water and ice to the radiation's copies of qc / qi; find_cloudLayers'
+  fatal "problem in temperature profile" stops the run as in WRF), with RRTMG longwave and shortwave on one domain;
+  refused with cu_rad_feedback, bmj_rad_feedback, the MYNN subgrid clouds (icloud_bl = 1), mp_physics 5 and on
+  nests (model and translator). Suite cases ICL3 (3 minutes, 1 h and restarted at 30 min), ICL2 (3 minutes, 1 h):
+  P4 at 06 UTC in CPU and CUDA FP64 against WRF -r8 and in CPU FP32 / CUDA FP32 identity against WRF real\*4
+  (aerrad_data.tar; AER1's Tegen climatology files in aerrad_tables.tar).
+- swint_opt = 1: the surface shortwave (SWDOWN, GSW, SWDDIR, SWDDNI, SWDDIF) interpolated in the cosine of the
+  solar zenith angle on every step between the radiation steps (update_swinterp_parameters, interp_sw_radiation),
+  its state BB, BX, GG, GX, COSZEN_REF, SWDOWN_REF and SWDDIR_REF in wrfrst; with the RRTMG shortwave, one domain
+  and the fixed time step. Suite case SWI1 (radt = 7; restarted at 30 min between two radiation steps), FP64 and
+  FP32. swint_opt = 2 (FARMS) stays unsupported.
+- aer_opt = 1: the Tegen monthly climatology of six aerosol types (aerosol*.formatted of the run directory) in the
+  RRTMG shortwave: aerosol_in (bilinear in latitude / longitude once), aer_time_int and aer_p_int per radiation call
+  (the layer AODs and AODTOT, a wrfrst field), rrtmg_sw's iaer = 6 optical properties from swaerpr's band ratios in
+  spcvmc_sw (CPU column and GPU batch); RRTMG shortwave, one domain, fixed time step. Suite case AER1 (3 minutes, 1 h,
+  restarted at 30 min), FP64 and FP32. aer_opt = 2 and 3 stay unsupported.
 
 ## 1.7.3 (2026-12-03)
 

@@ -1766,7 +1766,7 @@ class TestValidationAndWarnings(unittest.TestCase):
             ("&physics ra_lw_physics = 4, ra_sw_physics = 2 /", "ra_sw_physics = 2 is not supported"),
             ("&physics ra_lw_physics = 4, ra_sw_physics = 1, cu_physics = 3, cu_rad_feedback = .true. /",
              "cu_rad_feedback with Grell-Freitas cumulus and the Dudhia shortwave"),
-            ("&physics ra_lw_physics = 4, ra_sw_physics = 4, aer_opt = 1 /", "aer_opt = 1"),
+            ("&physics ra_lw_physics = 4, ra_sw_physics = 4, aer_opt = 2 /", "aer_opt = 2"),
             ("&physics ra_lw_physics = 4, ra_sw_physics = 4, cldovrlp = 9 /", "cldovrlp = 9"),
             ("&physics ra_lw_physics = 4, ra_sw_physics = 4, cldovrlp = -1 /", "cldovrlp = -1"),
             ("&physics shcu_physics = 2 /", "shcu_physics"),
@@ -3124,6 +3124,77 @@ class TestWrfNamelistSemantics(unittest.TestCase):
             t, _ = self.translate(self.NEST + f"&physics {sfc}sf_urban_physics = {vals}, use_wudapt_lcz = 1 /\n")
             self.assertTrue(any("use_wudapt_lcz = 1 is not supported" in e for e in t.errors), (vals, t.errors))
 
+    def test_icloud_2_3(self):
+        # cal_cldfra2 / cal_cldfra3: one domain, RRTMG LW and SW, no cumulus / BMJ / MYNN subgrid clouds in the radiation
+        base = ("&time_control /\n&domains time_step = 60 /\n&physics mp_physics = {mp}, sf_sfclay_physics = 1,"
+                " sf_surface_physics = 2, bl_pbl_physics = {pbl}, cu_physics = 1, ra_lw_physics = {ra},"
+                " ra_sw_physics = {ra}, icloud = {ic}{opts} /\n")
+        def tr(mp=6, pbl=1, ra=4, ic=3, opts=""):
+            return self.translate(real_case(base.format(mp=mp, pbl=pbl, ra=ra, ic=ic, opts=opts)))
+        for ic in (2, 3):
+            t, sec = tr(ic=ic)
+            self.assertEqual(t.errors, [], ic)
+            self.assertEqual(sec["phys"]["icloud"], ic)
+            for kw, msg in (({"ra": 1}, "RRTMG longwave and shortwave"), ({"mp": 0}, "need a microphysics scheme"),
+                            ({"mp": 5}, "need a microphysics scheme"),
+                            ({"opts": ", cu_rad_feedback = .true."}, "cu_rad_feedback or bmj_rad_feedback"),
+                            ({"pbl": 5, "opts": ", sf_sfclay_physics = 5"}, "MYNN subgrid clouds")):
+                t, _ = tr(ic=ic, **kw)
+                self.assertTrue(any(msg in e for e in t.errors), (ic, kw, t.errors))
+        t, _ = tr(ic=3, mp=3)  # check_a_mundo: WSM3 / Kessler have no QICE
+        self.assertTrue(any("Need microphysics schemes with QICE array for icloud = 3" in e for e in t.errors), t.errors)
+        t, sec = tr(ic=2, mp=3)
+        self.assertEqual(t.errors, [])
+        t, _ = self.translate(real_case(base.format(mp=6, pbl=1, ra=4, ic=3, opts=", bmj_rad_feedback = .true.").replace(
+            "cu_physics = 1", "cu_physics = 2")))
+        self.assertTrue(any("cu_rad_feedback or bmj_rad_feedback" in e for e in t.errors), t.errors)
+        t, _ = tr(ic=3, pbl=5, opts=", icloud_bl = 0")
+        self.assertFalse(any("MYNN subgrid clouds" in e for e in t.errors), t.errors)
+        t, _ = self.translate(self.NEST + "&physics sf_sfclay_physics = 2*1, sf_surface_physics = 2*2, mp_physics = 2*6,"
+                              " cu_physics = 1, 0, icloud = 3, ra_lw_physics = 4, 4, ra_sw_physics = 4, 4 /\n")
+        self.assertTrue(any("icloud = 3 on nested domains" in e for e in t.errors), t.errors)
+
+    def test_swint_opt(self):
+        # swint_opt = 1: RRTMG shortwave, one domain, the fixed time step; 2 (FARMS) is not ported
+        base = ("&time_control /\n&domains time_step = 60{dom} /\n&physics mp_physics = 6, sf_sfclay_physics = 1,"
+                " sf_surface_physics = 2, bl_pbl_physics = 1, cu_physics = 1, ra_lw_physics = 4,"
+                " ra_sw_physics = {sw}, swint_opt = {si} /\n")
+        def tr(sw=4, si=1, dom=""):
+            return self.translate(real_case(base.format(sw=sw, si=si, dom=dom)))
+        t, sec = tr()
+        self.assertEqual(t.errors, [])
+        self.assertEqual(sec["phys"]["swint_opt"], 1)
+        t, sec = tr(si=0)
+        self.assertNotIn("swint_opt", sec["phys"])
+        for kw, msg in (({"si": 2}, "swint_opt = 2 (FARMS) is not supported"), ({"sw": 1}, "RRTMG shortwave"),
+                        ({"dom": ", use_adaptive_time_step = .true."}, "swint_opt = 1 with use_adaptive_time_step")):
+            t, _ = tr(**kw)
+            self.assertTrue(any(msg in e for e in t.errors), (kw, t.errors))
+        t, _ = self.translate(self.NEST + "&physics sf_sfclay_physics = 2*1, sf_surface_physics = 2*2, mp_physics = 2*6,"
+                              " cu_physics = 1, 0, swint_opt = 1, ra_lw_physics = 4, 4, ra_sw_physics = 4, 4 /\n")
+        self.assertTrue(any("swint_opt = 1 on nested domains" in e for e in t.errors), t.errors)
+
+    def test_aer_opt(self):
+        # aer_opt = 1 (Tegen climatology): RRTMG shortwave, one domain, the fixed time step; 2 and 3 are not ported
+        base = ("&time_control /\n&domains time_step = 60{dom} /\n&physics mp_physics = 6, sf_sfclay_physics = 1,"
+                " sf_surface_physics = 2, bl_pbl_physics = 1, cu_physics = 1, ra_lw_physics = 4,"
+                " ra_sw_physics = {sw}, aer_opt = {a} /\n")
+        def tr(sw=4, a=1, dom=""):
+            return self.translate(real_case(base.format(sw=sw, a=a, dom=dom)))
+        t, sec = tr()
+        self.assertEqual(t.errors, [])
+        self.assertEqual(sec["phys"]["aer_opt"], 1)
+        t, sec = tr(a=0)
+        self.assertNotIn("aer_opt", sec["phys"])
+        for kw, msg in (({"a": 2}, "aer_opt = 2 is not supported"), ({"a": 3}, "aer_opt = 3 is not supported"),
+                        ({"sw": 1}, "aer_opt = 1 is supported by CPPWRF with the RRTMG shortwave"),
+                        ({"dom": ", use_adaptive_time_step = .true."}, "aer_opt = 1 with use_adaptive_time_step")):
+            t, _ = tr(**kw)
+            self.assertTrue(any(msg in e for e in t.errors), (kw, t.errors))
+        t, _ = self.translate(self.NEST + "&physics sf_sfclay_physics = 2*1, sf_surface_physics = 2*2, mp_physics = 2*6,"
+                              " cu_physics = 1, 0, aer_opt = 1, ra_lw_physics = 4, 4, ra_sw_physics = 4, 4 /\n")
+        self.assertTrue(any("aer_opt = 1 on nested domains" in e for e in t.errors), t.errors)
+
     def test_mskf_icloud_and_cu_diag_order(self):
         # check_a_mundo:1390-1398 runs before L2198-2239: MSKF sets icloud = 1 and cu_rad_feedback = .true.
         base = ("&time_control /\n&domains time_step = 60 /\n&physics mp_physics = 6, sf_sfclay_physics = 1,"
@@ -3134,8 +3205,8 @@ class TestWrfNamelistSemantics(unittest.TestCase):
             self.assertNotIn("icloud", sec["phys"])
             self.assertTrue(any("cu_physics is 11, setting icloud = 1 and cu_rad_feedback = T" in n
                                 for n in t.notices), t.notices)
-        t, _ = self.translate(real_case(base.format(opts="cu_physics = 1, icloud = 3")))
-        self.assertTrue(any("icloud = 3 is not supported" in e for e in t.errors), t.errors)
+        t, _ = self.translate(real_case(base.format(opts="cu_physics = 1, icloud = 4")))
+        self.assertTrue(any("icloud = 4 is not supported" in e for e in t.errors), t.errors)
         t, _ = self.translate(real_case(base.format(opts="cu_physics = 11, cu_rad_feedback = .false., cu_diag = 1")))
         self.assertEqual(t.errors, [])
         t, _ = self.translate(real_case(base.format(opts="cu_physics = 1, cu_rad_feedback = .false., cu_diag = 1")))
