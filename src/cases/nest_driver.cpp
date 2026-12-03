@@ -669,6 +669,7 @@ std::vector<NestDomainSpec> parse_nest_specs(const io::Config& root_cfg) {
 
       ov.push_back("real.wrfinput=wrfinput_" + sp.tag);
       ov.push_back("real.nested=true");
+      ov.push_back("real.grid_id=" + std::to_string(id));  // grid%id (Ferrier-Aligo's GID)
       // input_wrf.F compares them with the nest's wrfinput (I_PARENT_START, J_PARENT_START)
       ov.push_back("real.i_parent_start=" + std::to_string(sp.i_parent_start));
       ov.push_back("real.j_parent_start=" + std::to_string(sp.j_parent_start));
@@ -1533,6 +1534,7 @@ int run_nested(const io::Config& root_cfg, const std::string& out_dir) {
       {
         const tile::Use use(doms[i].model.g);
         phy_init_after_feedback(doms[i].spec.cfg, doms[i].model);
+        if (doms[i].model.rk && doms[i].model.rk->physics()) doms[i].model.rk->physics()->fer_reset_fractions();
       }
       if (doms[i].runner->history()) doms[i].runner->history()->phy_init_after_feedback();
     }
