@@ -723,8 +723,11 @@ real_morr_fp32_cuda_id (features -, physics 10.1.1.1.2.4.4.0.0.0); set cppwrf.al
 
 With `cppwrf.allow_unverified = true` (`&cppwrf allow_unverified = .true. /` in `namelist.input`) the run goes on with
 a warning, and every wrfout / wrfrst file carries `combination=<build>:<features>:<physics>:unverified` in its
-`CPPWRF_UNVERIFIED_OPTIONS` attribute. `wrf2cppwrf.py` and `cppwrf-check` name the builds in which a translated
-namelist is not verified (the build is the model's; a restart is known to the model only). `cppwrf --check-combination
+`CPPWRF_UNVERIFIED_OPTIONS` attribute. `cppwrf-check` prints the verdict per build (the line `Verified combinations
+(...): verified in ...; not in ...`) and exits with status 1 when the combination is verified in no build and
+`allow_unverified` is not set; `wrf2cppwrf.py` names the builds in which a translated namelist is not verified (the
+build is the model's). `cppwrf-check` counts `restart = .true.` as the resumed run `cppwrf-wrf` makes of it; a resume
+given by `--set run.restart_file=...` is known to the model only. `cppwrf --check-combination
 <config.ini> [--set ...] [--build B]` prints the verdict of a configuration without running it. A new suite case adds
 its rows when the table is regenerated (`python3 tools/verified_combos.py`); a drop-in case (`dropin:` configuration)
 names the suite case of the same physics and domains in its group's `DROPIN_LIKE`.

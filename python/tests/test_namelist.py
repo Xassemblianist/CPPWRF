@@ -61,6 +61,41 @@ class Namelist(unittest.TestCase):
         self.assertEqual(st.status, nlm.PORTED)
         self.assertFalse(nlm.check(os.path.join(d, "namelist.input"), dropin=False).ok)
 
+    def test_check_prints_verified_combination(self):
+        # cppwrf-check names the builds in which the combination is verified (data/verified_combos.txt): the default
+        # line for a combination verified everywhere, the builds that refuse it, and exit status 1 when every build's
+        # model stops on it (a restarted Kessler run: no suite case resumes it)
+        import contextlib
+        import io
+        from cppwrf import dropin
+        if not nlm.check(os.path.join(run_dir(), "namelist.input")).combination:
+            self.skipTest("no data/verified_combos.txt")
+        ok = nlm.check(os.path.join(run_dir(), "namelist.input"))
+        self.assertIn("verified in every build", nlm.format_check(ok))
+        self.assertFalse(ok.stopped_by_gate)
+        qs = os.path.join(os.path.dirname(__file__), "..", "..", "examples", "quickstart", "namelist.input")
+        if os.path.exists(qs):
+            res = nlm.check(qs)
+            text = nlm.format_check(res)
+            self.assertIn("Verified combinations", text)
+            self.assertIn("verified in cpu_dp, cuda_dp; not in cpu_sp", text)
+            self.assertIn("in the builds where the combination is verified", text.splitlines()[-1])
+        d = run_dir(NAMELIST.replace("restart = .false.", "restart = .true."))
+        res = nlm.check(os.path.join(d, "namelist.input"))
+        self.assertTrue(res.ok, res.translation.errors)
+        self.assertTrue(res.stopped_by_gate, res.combination)
+        self.assertIn("features restart", res.combination)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = dropin.check_main([os.path.join(d, "namelist.input")])
+        self.assertEqual(rc, 1)
+        self.assertIn("verified in no build: the model stops unless &cppwrf allow_unverified", out.getvalue())
+        with open(os.path.join(d, "namelist.input"), "a") as f:
+            f.write("&cppwrf allow_unverified = .true. /\n")
+        res = nlm.check(os.path.join(d, "namelist.input"))
+        self.assertFalse(res.stopped_by_gate, res.combination)
+        self.assertIn("runs there because &cppwrf allow_unverified", res.combination)
+
     def test_version_is_cmake_version(self):
         import re
         cm = os.path.join(os.path.dirname(__file__), "..", "..", "CMakeLists.txt")

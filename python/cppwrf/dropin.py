@@ -191,13 +191,15 @@ class WrfRun:
             nml = nlm.read(self.nml_path)
         except Exception as e:  # noqa: BLE001 - the parser's message names the line
             raise Fatal(f"ERROR reading namelist.input: {e}")
-        nml_t, restart = nlm.without_restart(nml)
+        restart = bool(nlm.get(nml, "time_control", "restart", False))
         self.max_dom = int(nlm.get(nml, "domains", "max_dom", 1))
         tables = self.run_dir if os.path.exists(os.path.join(self.run_dir, "LANDUSE.TBL")) else None
-        tr = nlm.translate(nml_t, namelist_path=self.nml_path, output_format="wrfout", real_dir=self.run_dir,
-                           table_dir=tables, vortex_following=self.vortex_following)
+        # resuming: the translator applies every restart rule (DFI inactive, hrrr_cycling = .false. refused with
+        # seeded schemes) and leaves run.restart_file / run.run_time to the --set below
+        tr = nlm.translate(nml, namelist_path=self.nml_path, output_format="wrfout", real_dir=self.run_dir,
+                           table_dir=tables, vortex_following=self.vortex_following, resuming=restart)
         if restart:
-            tr.errors.extend(nlm.restart_errors(nml))
+            tr.errors.extend(e for e in nlm.restart_errors(nml) if e not in tr.errors)
         self.translation = tr
         if tr.errors:
             res = nlm.check(self.nml_path, vortex_following=self.vortex_following)
@@ -625,7 +627,9 @@ def check_main(argv: Optional[Sequence[str]] = None) -> int:
         prog="cppwrf-check",
         description="Which options of a WRF namelist.input CPPWRF ports, without running anything: each option is "
                     "ported, ignored (no effect, in WRF too or for CPPWRF's run) or not ported (with the reason and a "
-                    "suggestion). Exit status 0 when CPPWRF runs the namelist, 1 when it does not.")
+                    "suggestion), then the verified-combination verdict per build (data/verified_combos.txt). Exit status 0 when "
+                    "CPPWRF runs the namelist, 1 when it does not (an option not ported, or a combination verified in "
+                    "no build without &cppwrf allow_unverified).")
     ap.add_argument("namelist", nargs="?", default="namelist.input")
     ap.add_argument("-v", "--verbose", action="store_true", help="also list the ported options")
     ap.add_argument("--json", action="store_true", help="the result as JSON")
@@ -641,10 +645,11 @@ def check_main(argv: Optional[Sequence[str]] = None) -> int:
         return 2
     if a.json:
         import json
-        print(json.dumps({"ok": res.ok, "general": res.general,
+        print(json.dumps({"ok": res.ok and not res.stopped_by_gate, "ported": res.ok, "general": res.general,
+                          "combination": res.combination,
                           "options": [{"group": o.group, "option": o.option, "values": o.values, "status": o.status,
                                        "reason": o.reason, "suggestion": o.suggestion} for o in res.options]},
                          indent=1, default=str))
     else:
         print(nlm.format_check(res, a.verbose))
-    return 0 if res.ok else 1
+    return 0 if res.ok and not res.stopped_by_gate else 1

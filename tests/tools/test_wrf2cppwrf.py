@@ -3722,6 +3722,54 @@ class TestWrfNamelistSemantics(unittest.TestCase):
                               "2*2, bl_pbl_physics = 2*1 /\n" + dfi(3))
         self.assertTrue(any("nested run" in e for e in t.errors), t.errors)
 
+    @staticmethod
+    def dropin_check(text):
+        """cppwrf-check / cppwrf-wrf's verdict on a namelist (python/cppwrf/namelist.py check, restart = .true.
+        resumed from the wrfrst files)."""
+        sys.path.insert(0, os.path.join(REPO_ROOT, "python"))
+        from cppwrf import namelist as nlm
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "namelist.input")
+            if "history_interval" not in text:  # wrfout files (the drop-in's output format) need an interval
+                text = text.replace("&time_control ", "&time_control history_interval = 60, ", 1)
+            with open(p, "w") as f:
+                f.write(complete(text))
+            return nlm.check(p)
+
+    def test_dropin_restart_keeps_restart_rules(self):
+        # cppwrf-wrf resumes restart = .true. itself: the translation keeps every restart rule (resuming=True) and
+        # leaves out only the "restart = .true. is not translated" error of the direct translation
+        single = self.NEST.replace("max_dom = 2", "max_dom = 1")
+        phys = self.FDDA_PHYS.replace("2*", "")
+        rst = single.replace("&time_control ", "&time_control restart = .true., ") + phys
+        t, _ = self.translate(rst)
+        self.assertTrue(any("restart = .true. is not translated" in e for e in t.errors), t.errors)
+        t, _ = self.translate(rst, resuming=True)
+        self.assertEqual(t.errors, [])
+        # hrrr_cycling = .false. with seeded stochastic schemes on a restart: WRF re-seeds, refused in the drop-in path
+        msg = "hrrr_cycling = .false. with restart = .true."
+        for k in ("skebs = 1", "sppt = 1", "rand_perturb = 1"):
+            res = self.dropin_check(rst + f"&stoch {k}, hrrr_cycling = .false. /\n")
+            self.assertFalse(res.ok, k)
+            self.assertTrue(any(msg in e for e in res.translation.errors), (k, res.translation.errors))
+        res = self.dropin_check(rst + "&stoch sppt = 1, hrrr_cycling = .true. /\n")
+        self.assertTrue(res.ok, res.translation.errors)
+        # a restart runs no DFI (check_a_mundo): a DFI setting WRF ignores there is not refused
+        start = "&time_control run_hours = 1, start_year = 2026, start_month = 10, start_day = 12, start_hour = 0 /\n"
+        p8 = ("&physics mp_physics = 8, cu_physics = 1, ra_lw_physics = 4, ra_sw_physics = 4, bl_pbl_physics = 1,"
+              " sf_sfclay_physics = 1, sf_surface_physics = 2, num_soil_layers = 4 /\n")
+        base = self.FULL.replace("&time_control /\n", start).replace("&physics mp_physics = 0, cu_physics = 0, "
+                                 "ra_lw_physics = 0, ra_sw_physics = 0, bl_pbl_physics = 0, sf_sfclay_physics = 0, "
+                                 "sf_surface_physics = 0 /\n", p8)
+        dfi = ("&dfi_control dfi_opt = 3, dfi_bckstop_year = 2026, dfi_bckstop_month = 10, dfi_bckstop_day = 11, "
+               "dfi_bckstop_hour = 23, dfi_bckstop_minute = 40, dfi_fwdstop_year = 2026, dfi_fwdstop_month = 10, "
+               "dfi_fwdstop_day = 12, dfi_fwdstop_hour = 0, dfi_fwdstop_minute = 20 /\n")
+        self.assertFalse(self.dropin_check(base + dfi).ok)  # mp_physics = 8 with DFI on a fresh start
+        res = self.dropin_check(base.replace("start_hour = 0", "start_hour = 0, restart = .true.") + dfi)
+        self.assertTrue(res.ok, res.translation.errors)
+        self.assertEqual(res.translation.sections["dfi"], {"opt": 3})
+        self.assertTrue(any("dfi_opt" in n and "inactive in a restart" in n for n in res.translation.notices))
+
     def test_chem_adv_opt_ignored(self):
         # Registry default chem_adv_opt = 1; stock non-Chem wrf.exe ignores chem_adv_opt
         for val in (0, 1):

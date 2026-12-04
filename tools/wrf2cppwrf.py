@@ -876,7 +876,8 @@ class WrfTranslator:
                  table_dir: Optional[str] = None,
                  output_format: str = "native",
                  explicit_files: bool = False,
-                 vortex_following: bool = False):
+                 vortex_following: bool = False,
+                 resuming: bool = False):
         self.nml = namelist
         self.namelist_path = os.path.abspath(namelist_path) if namelist_path else ""
         self.override_case = override_case
@@ -886,6 +887,13 @@ class WrfTranslator:
         self.explicit_files = explicit_files
         # the namelist is for a wrf.exe built with vortex following (configure nesting 3, -DVORTEX_CENTER)
         self.vortex_following = vortex_following
+        # restart = .true. resumed by cppwrf-wrf (python/cppwrf/dropin.py: run.restart_file and run.run_time by --set):
+        # every restart rule applies (DFI inactive, hrrr_cycling, no fine input stream); only the "not translated"
+        # error is left out
+        self.resuming = resuming
+        # the verified-combination verdict of the translation (check_verified_combination; "" when not computed:
+        # errors, or no data/verified_combos.txt)
+        self.combination = ""
 
         self.warnings: List[str] = []
         self.errors: List[str] = []
@@ -4364,7 +4372,7 @@ class WrfTranslator:
 
         # 13. Restart Section [restart]
         restart_on = self.get_opt("time_control", "restart", False)
-        if restart_on:
+        if restart_on and not self.resuming:
             # WRF counts run_* from the restart time; CPPWRF resumes with run.restart_file and run.run_time
             # counted from the simulation start
             self.error("WRF restart = .true. is not translated: resume CPPWRF with --set run.restart_file=<wrfrst file> "
@@ -4912,8 +4920,10 @@ class WrfTranslator:
             return
         flat = {f"{sec}.{k}": (str(v).lower() if isinstance(v, bool) else str(v))
                 for sec, kv in sections.items() if isinstance(kv, dict) for k, v in kv.items()}
-        if self.get_opt("time_control", "restart", False) is True:
-            flat["run.restart_file"] = "wrfrst_d01"  # cppwrf-wrf resumes from the wrfrst files
+        # reached with restart = .true. only when resuming (cppwrf-wrf / cppwrf-check; the direct translation refuses
+        # it): the run resumes from the wrfrst files, the feature restart
+        if self.resuming and self.get_opt("time_control", "restart", False) is True:
+            flat["run.restart_file"] = "wrfrst_d01"
         try:
             feats, doms = frozenset(_vc.run_features(flat)), _vc.domain_tuples(flat)
         except ValueError:
@@ -4923,14 +4933,17 @@ class WrfTranslator:
             v = _vc.combination_verdict(VERIFIED_COMBOS, b, feats, doms)
             if v is not None:
                 bad[b] = v[0][0]
+        what = f"Verified combinations (data/verified_combos.txt; features {_vc.fmt_features(feats)}, physics " \
+               f"{_vc.fmt_domains(doms)})"
         if not bad:
+            self.combination = f"{what}: verified in every build ({', '.join(_vc.BUILDS)})"
             return
         ok = [b for b in _vc.BUILDS if b not in bad]
         then = ("runs there because &cppwrf allow_unverified = .true." if sections.get("cppwrf", {}).get("allow_unverified")
                 else "the model stops there unless &cppwrf allow_unverified = .true.")
-        self.notice(f"Verified combinations (data/verified_combos.txt; features {_vc.fmt_features(feats)}, physics "
-                    f"{_vc.fmt_domains(doms)}): verified in {', '.join(ok) or 'no build'}; not in "
-                    + "; ".join(f"{b} ({why})" for b, why in bad.items()) + f": {then}")
+        self.combination = (f"{what}: verified in {', '.join(ok) or 'no build'}; not in "
+                            + "; ".join(f"{b} ({why})" for b, why in bad.items()) + f": {then}")
+        self.notice(self.combination)
 
     def check_moving_nest_physics(self, sections: Dict[str, Dict[str, Any]]) -> None:
         """The physics start_domain's phy_init runs on a moved nest's new points (dyn_em/start_em.F:1007-1101 with

@@ -78,6 +78,9 @@ class Translation:
     errors: List[str] = field(default_factory=list)
     warnings: List[str] = field(default_factory=list)
     notices: List[str] = field(default_factory=list)
+    # the verified-combination verdict (data/verified_combos.txt) per build; "" when not computed (translation errors,
+    # or an installation without the table)
+    combination: str = ""
 
     @property
     def ok(self) -> bool:
@@ -86,25 +89,30 @@ class Translation:
 
 def translate(nml: Any, namelist_path: str = "", output_format: str = "wrfout", real_dir: Optional[str] = None,
               table_dir: Optional[str] = None, case: Optional[str] = None,
-              vortex_following: bool = False) -> Translation:
+              vortex_following: bool = False, resuming: bool = False) -> Translation:
     """Translate a namelist (a path or a parsed Namelist) to a CPPWRF configuration, as
-    `tools/wrf2cppwrf.py NAMELIST --format FORMAT [--vortex-following]` does."""
+    `tools/wrf2cppwrf.py NAMELIST --format FORMAT [--vortex-following]` does. resuming: restart = .true. is resumed by
+    cppwrf-wrf (run.restart_file and run.run_time by --set): every restart rule applies, the "restart = .true. is not
+    translated" error is left out."""
     t = translator()
     if isinstance(nml, str):
         namelist_path = namelist_path or nml
         nml = read(nml)
     tr = t.WrfTranslator(nml, namelist_path=namelist_path, override_case=case, real_dir=real_dir,
-                         table_dir=table_dir, output_format=output_format, vortex_following=vortex_following)
+                         table_dir=table_dir, output_format=output_format, vortex_following=vortex_following,
+                         resuming=resuming)
     sections = tr.translate()
     ini = tr.format_ini(sections)
-    return Translation(ini, sections, list(tr.errors), list(tr.warnings), list(tr.notices))
+    return Translation(ini, sections, list(tr.errors), list(tr.warnings), list(tr.notices),
+                       getattr(tr, "combination", ""))
 
 
 # -----------------------------------------------------------------------------------------------------------------
 # restart = .true.: cppwrf-wrf resumes from the wrfrst files (the translator itself leaves restarts to --set)
 
 def without_restart(nml: Namelist) -> Tuple[Namelist, bool]:
-    """(a copy of the namelist with restart = .false., whether it was .true.)."""
+    """(a copy of the namelist with restart = .false., whether it was .true.). Not for translating a restarted run:
+    translate(..., resuming=True) keeps the restart rules (DFI inactive, hrrr_cycling) that this copy would lose."""
     import copy
     n = copy.deepcopy(nml)
     on = bool(get(n, "time_control", "restart", False))
@@ -114,8 +122,8 @@ def without_restart(nml: Namelist) -> Tuple[Namelist, bool]:
 
 
 def restart_errors(nml: Namelist) -> List[str]:
-    """What the translator would refuse with restart = .true. and cppwrf-wrf must refuse itself (it translates the
-    namelist with restart = .false.)."""
+    """What cppwrf-wrf must refuse for restart = .true. beyond the translator's restart rules: the wrfrst files it
+    reads (io_form_restart) and the UCM with LCZ tables on any domain."""
     errs = []
     if not bool(get(nml, "time_control", "restart", False)):
         return errs
@@ -175,6 +183,19 @@ class CheckResult:
     def by_status(self, status: str) -> List[OptionStatus]:
         return [o for o in self.options if o.status == status]
 
+    @property
+    def combination(self) -> str:
+        """The verified-combination verdict per build (the translator's; "" when not computed)."""
+        return self.translation.combination
+
+    @property
+    def stopped_by_gate(self) -> bool:
+        """The combination is verified in no build and &cppwrf allow_unverified is not set: every build's model stops
+        on it (data/verified_combos.txt)."""
+        c = self.combination
+        return ": verified in no build;" in c and c.endswith("the model stops there unless &cppwrf allow_unverified "
+                                                             "= .true.")
+
 
 def _mentions(text: str, group: str, key: str) -> bool:
     return re.search(rf"(?<![A-Za-z0-9_]){re.escape(key)}(?![A-Za-z0-9_])", text) is not None
@@ -203,11 +224,11 @@ def check(path: str, real_dir: Optional[str] = None, table_dir: Optional[str] = 
     runs it (restart = .true. resumes from the wrfrst files); vortex_following: as --vortex-following runs it."""
     t = translator()
     nml = read(path)
-    nml_t, restart = without_restart(nml) if dropin else (nml, False)
-    tr = translate(nml_t, namelist_path=path, output_format="wrfout", real_dir=real_dir, table_dir=table_dir,
-                   vortex_following=vortex_following)
+    restart = dropin and bool(get(nml, "time_control", "restart", False))
+    tr = translate(nml, namelist_path=path, output_format="wrfout", real_dir=real_dir, table_dir=table_dir,
+                   vortex_following=vortex_following, resuming=restart)
     if restart:
-        tr.errors.extend(restart_errors(nml))
+        tr.errors.extend(e for e in restart_errors(nml) if e not in tr.errors)
     blamed = set()
     opts = []
     for grp, kv in nml.items():
@@ -266,8 +287,18 @@ def format_check(res: CheckResult, verbose: bool = False, errors_only: bool = Fa
             lines.append(f"{'':11s}   suggestion: {o.suggestion}")
     for g in res.general:
         lines.append(f"NOT PORTED  (combination) {g}")
+    if res.ok and res.combination and not errors_only:
+        lines.append(res.combination)
     n = {s: len(res.by_status(s)) for s in (PORTED, IGNORED, NOT_PORTED)}
+    if not res.ok:
+        verdict = ": CPPWRF cannot run this namelist."
+    elif res.stopped_by_gate:
+        verdict = (": CPPWRF ports every option, but the combination is verified in no build: the model stops unless "
+                   "&cppwrf allow_unverified = .true.")
+    elif "; not in " in res.combination:
+        verdict = ": CPPWRF runs this namelist in the builds where the combination is verified (above)."
+    else:
+        verdict = ": CPPWRF runs this namelist."
     lines.append(f"{len(res.options)} options: {n[PORTED]} ported, {n[IGNORED]} ignored, {n[NOT_PORTED]} not ported"
-                 + (f", {len(res.general)} unsupported combinations" if res.general else "")
-                 + (": CPPWRF runs this namelist." if res.ok else ": CPPWRF cannot run this namelist."))
+                 + (f", {len(res.general)} unsupported combinations" if res.general else "") + verdict)
     return "\n".join(lines)

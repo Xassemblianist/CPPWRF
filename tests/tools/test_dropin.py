@@ -108,8 +108,8 @@ class Checker(unittest.TestCase):
         self.assertEqual(run(CHECK, d, "nonexistent.input").returncode, 2)
 
     def test_restart_io_form(self):
-        # restart = .true. is translated as .false. (cppwrf-wrf resumes itself): what the translator would refuse with
-        # it the checker refuses too (input_restart reads io_form_restart)
+        # restart = .true. is translated as a resumed run (cppwrf-wrf resumes itself): the checker refuses what it
+        # cannot read (input_restart reads io_form_restart)
         d = make_dir("check_rst_io", restart=".true.")
         p = os.path.join(d, "namelist.input")
         with open(p) as f:
