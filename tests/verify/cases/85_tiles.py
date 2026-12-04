@@ -81,6 +81,13 @@ _TILED = [
     # file and from CPPWRF's own restart file (its halo points HALO_<name> go to the patches that hold them)
     ("real_p4_r8_fp64_cpu_chain", "2x2"),
 ]
+# FP32 (cpu_sp, each also a cuda_sp_id case, cases/__init__.py): the FP32-proven configurations as 2 x 2 and 3 x 1
+# tiles against the same WRF real*4 references as their runs without tiles (P1, P4, the nest N3, WRF's default
+# CONUS namelist D0 with Tiedtke's row flag, N3 with Thompson TN3), and the FP32 restarts of TN3R and D0R
+# (cases/87_fp32_cov.py) as 2 x 2 tiles (restarted from the wrfrst files of the decomposed first leg)
+_TILED += [(n, lay) for n in ("real_p1_fp32_cpu_1h", "real_p4_fp32_cpu_1h", "real_n3_fp32_cpu_1h",
+                              "real_d0_fp32_cpu_1h", "real_tn3_fp32_cpu_1h") for lay in ("2x2", "3x1")]
+_TILED += [("real_tn3r_fp32_cpu_1h", "2x2"), ("real_d0r_fp32_cpu_1h", "2x2")]
 
 CASES = [(f"{n}_t{lay}", c[1], c[2], list(c[3]) + [f"run.tiles={lay}"], c[4], c[5], dict(c[6]))
          for n, lay in _TILED for c in [_BASE[n]]]

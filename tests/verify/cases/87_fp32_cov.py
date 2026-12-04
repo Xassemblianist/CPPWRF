@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """CPU FP32 against WRF real*4, bit for bit, for common configurations that had FP64 cases only (each also a
 cuda_sp_id case, cases/__init__.py): D0 (WRF's default em_real namelist, physics_suite CONUS, on the P2 domain),
-SU1 (D0V with sst_update 1, 7 h: the 6 h wrflowinp update included), TN3 / TN3R (N3, the two-way nest, with Thompson
+SU1 (D0V with sst_update 1, 7 h: the 6 h wrflowinp update included), D0R (D0 restarted at 30 min), TN3 / TN3R (N3, the two-way nest, with Thompson
 on both domains; TN3R restarted at 30 min), and P4 with one scheme changed: Grell-Freitas (GFP4), BMJ (BMJP4),
 multi-scale KF (M4), Grell-3D (G3P4), WSM3 / WSM5 (P4W3 / P4W5), BouLac (BL4), RRTM longwave (RRTMP4), observation
 nudging (OB1) and grid nudging (FD1). References: WRF v4.8.0 real*4 runs of the wrfref workflow
@@ -70,4 +70,11 @@ CASES += [
      _TN3V),
 ]
 
-DATA = {c[0]: "covfp32fd1_data.tar" if c[0].startswith("real_fd1_fp32") else "covfp32_data.tar" for c in CASES}
+# D0R: D0 restarted at 30 min against WRF real*4's run D0R_r4 (D0_r4's directory with wrfrst every 30 min,
+# tests/verify/refs/covtile32_refs.txt; data covtile32_data.tar)
+CASES += [("real_d0r_fp32_cpu_1h", "cpu_sp", "configs/real_d0_r8.ini",
+           [f"real.dir={WR}/run_D0R_r4", "suite.restart_at=1800"] + _1H, f"{WR}/run_D0R_r4/wrfout_d01_{_D}", 3600,
+           {v: 0.0 for v in _TH})]
+
+DATA = {c[0]: "covfp32fd1_data.tar" if c[0].startswith("real_fd1_fp32") else
+        "covtile32_data.tar" if c[0].startswith("real_d0r_fp32") else "covfp32_data.tar" for c in CASES}
