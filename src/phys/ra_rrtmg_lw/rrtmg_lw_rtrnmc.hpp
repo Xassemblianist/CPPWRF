@@ -535,6 +535,364 @@ CPPWRF_FORCEINLINE void rrtmg_lw_bandsweep(int nlayers, int iband, CSD secdiff, 
                                    fracs, taut, icldlyr, bu, bd, bcu, bcd, tables);
 }
 
+// ---- the band sweep with the g-points in registers (CPPWRF_LW_BANDSWEEP=2) ----
+// lw_layer_terms cut at its table reads: lw_terms_pre runs its statements up to the first table read (the optical
+// depths, the cloud terms, the regime test and the first table index), lw_terms_post the rest from the table values
+// read at that index (and, in regime 4, at the second index). The same statements on the same operands in the same
+// order: the bits of lw_layer_terms. The cloud term's secdiff[ngb[igc] - 1] is passed in as sdc (the caller checks
+// that ngb[igc] - 1 is the band, so it is secdiff[iband]).
+// regime: 0 clear, odepth <= 0.06; 1 clear, table; 2 cloudy, odtot < 0.06; 3 cloudy, odepth <= 0.06; 4 cloudy, table
+struct LwTermsPre {
+  rb odepth, odcld, efcl, cf;
+  int regime, it;
+};
+CPPWRF_FORCEINLINE LwTermsPre lw_terms_pre(bool cloudy, rb sd, rb taut_v, rb cf, rb sdc, rb taucmc_v) {
+  constexpr rb bpade = rb(1.0) / rb(0.278);
+  constexpr rb tblint = rb(10000.0);
+  LwTermsPre p;
+  rb odepth = sd * taut_v;
+  if (odepth < rb(0.0)) odepth = rb(0.0);
+  p.odcld = rb(0.0);
+  p.efcl = rb(0.0);
+  p.cf = rb(0.0);
+  p.it = 0;
+  if (cloudy) {
+    rb odcld = rb(0.0);
+    rb efcl_lay = rb(0.0);
+    if (cf == rb(1.0)) {
+      odcld = sdc * taucmc_v;
+      rb transcld = libm::exp(-odcld);
+      rb abscld = rb(1.0) - transcld;
+      efcl_lay = abscld * cf;
+    }
+    p.odcld = odcld;
+    p.efcl = efcl_lay;
+    p.cf = cf;
+    rb odtot = odepth + odcld;
+    if (odtot < rb(0.06)) {
+      p.regime = 2;
+    } else if (odepth <= rb(0.06)) {
+      p.regime = 3;
+      rb tblind = odtot / (bpade + odtot);
+      p.it = static_cast<int>(tblint * tblind + rb(0.5));
+    } else {
+      p.regime = 4;
+      rb tblind = odepth / (bpade + odepth);
+      p.it = static_cast<int>(tblint * tblind + rb(0.5));
+    }
+  } else if (odepth <= rb(0.06)) {
+    p.regime = 0;
+  } else {
+    p.regime = 1;
+    rb tblind = odepth / (bpade + odepth);
+    p.it = static_cast<int>(tblint * tblind + rb(0.5));
+  }
+  p.odepth = odepth;
+  return p;
+}
+// regime 4: the second index, from the table's optical depth (tau_tbl at the first index) and the cloud's
+CPPWRF_FORCEINLINE int lw_terms_it2(const LwTermsPre& p, rb tb_tau) {
+  constexpr rb bpade = rb(1.0) / rb(0.278);
+  constexpr rb tblint = rb(10000.0);
+  if (p.regime != 4) return 0;
+  rb odtot = tb_tau + p.odcld;
+  rb tblind = odtot / (bpade + odtot);
+  return static_cast<int>(tblint * tblind + rb(0.5));
+}
+// tb_exp / tb_tfn / tb_tau: the tables at p.it; tb2_exp / tb2_tfn: at the second index (regime 4 only)
+CPPWRF_FORCEINLINE LwLayerTerms lw_terms_post(const LwTermsPre& p, rb plfrac, rb blay, rb dplankup, rb dplankdn,
+                                              rb tb_exp, rb tb_tfn, rb tb_tau, rb tb2_exp, rb tb2_tfn) {
+  constexpr rb rec_6 = rb(0.166667);
+  LwLayerTerms t;
+  rb odepth = p.odepth;
+  if (p.regime >= 2) {
+    const rb odcld = p.odcld;
+    t.efcl = p.efcl;
+    t.cf = p.cf;
+    rb odtot = odepth + odcld;
+    rb atot_lay, bbutot_lay;
+    if (p.regime == 2) {
+      t.atrans = odepth - rb(0.5) * odepth * odepth;
+      rb odepth_rec = rec_6 * odepth;
+      t.gassrc = plfrac * (blay + dplankdn * odepth_rec) * t.atrans;
+
+      atot_lay = odtot - rb(0.5) * odtot * odtot;
+      rb odtot_rec = rec_6 * odtot;
+      t.bbdtot = plfrac * (blay + dplankdn * odtot_rec);
+      t.bbd = plfrac * (blay + dplankdn * odepth_rec);
+
+      t.bbugas = plfrac * (blay + dplankup * odepth_rec);
+      bbutot_lay = plfrac * (blay + dplankup * odtot_rec);
+    } else if (p.regime == 3) {
+      t.atrans = odepth - rb(0.5) * odepth * odepth;
+      rb odepth_rec = rec_6 * odepth;
+      t.gassrc = plfrac * (blay + dplankdn * odepth_rec) * t.atrans;
+
+      rb tfactot = tb_tfn;
+      t.bbdtot = plfrac * (blay + tfactot * dplankdn);
+      t.bbd = plfrac * (blay + dplankdn * odepth_rec);
+      atot_lay = rb(1.0) - tb_exp;
+
+      t.bbugas = plfrac * (blay + dplankup * odepth_rec);
+      bbutot_lay = plfrac * (blay + tfactot * dplankup);
+    } else {
+      odepth = tb_tau;
+      t.atrans = rb(1.0) - tb_exp;
+      rb tfacgas = tb_tfn;
+      t.gassrc = t.atrans * plfrac * (blay + tfacgas * dplankdn);
+
+      rb tfactot = tb2_tfn;
+      t.bbdtot = plfrac * (blay + tfactot * dplankdn);
+      t.bbd = plfrac * (blay + tfacgas * dplankdn);
+      atot_lay = rb(1.0) - tb2_exp;
+
+      t.bbugas = plfrac * (blay + tfacgas * dplankup);
+      bbutot_lay = plfrac * (blay + tfactot * dplankup);
+    }
+    t.atot = atot_lay;
+    t.bbutot_atot = bbutot_lay * atot_lay;
+  } else {
+    t.gassrc = t.bbdtot = t.atot = t.efcl = t.cf = t.bbutot_atot = rb(0.0);
+    if (p.regime == 0) {
+      t.atrans = odepth - rb(0.5) * odepth * odepth;
+      rb odepth_rec = rec_6 * odepth;
+      t.bbd = plfrac * (blay + dplankdn * odepth_rec);
+      t.bbugas = plfrac * (blay + dplankup * odepth_rec);
+    } else {
+      rb transc = tb_exp;
+      t.atrans = rb(1.0) - transc;
+      rb tausfac = tb_tfn;
+      t.bbd = plfrac * (blay + tausfac * dplankdn);
+      t.bbugas = plfrac * (blay + tausfac * dplankup);
+    }
+  }
+  return t;
+}
+
+// The terms of one layer for the NC g-points q0 .. q0 + NC - 1 of the band, in four phases: (1) the inputs of all NC
+// g-points loaded (fracs, taut and, in a cloudy layer, cldfmc and taucmc), (2) lw_terms_pre of each, (3) the table
+// values at the first indices loaded, (3b) in a cloudy layer the second indices and their table values, (4)
+// lw_terms_post of each. Every value stays in registers, so the loads of a phase are in flight together.
+template <int NC>
+CPPWRF_FORCEINLINE void lw_terms_chunk(bool cloudy, int lay, int igc_q0, rb sd, rb blay, rb dplankup, rb dplankdn,
+                                       CSD2 cldfmc, CSD2 taucmc, CSD2 fracs, CSD2 taut,
+                                       const RrtmgLwTables& CPPWRF_RESTRICT tables, LwLayerTerms (&t)[NC]) {
+  rb fr[NC], tt[NC], cf[NC], tc[NC];
+#pragma unroll
+  for (int j = 0; j < NC; ++j) {
+    fr[j] = fracs[lay][igc_q0 + j];
+    tt[j] = taut[lay][igc_q0 + j];
+  }
+  if (cloudy) {
+#pragma unroll
+    for (int j = 0; j < NC; ++j) {
+      cf[j] = cldfmc[igc_q0 + j][lay];
+      tc[j] = taucmc[igc_q0 + j][lay];
+    }
+  } else {
+#pragma unroll
+    for (int j = 0; j < NC; ++j) cf[j] = tc[j] = rb(0.0);
+  }
+  LwTermsPre p[NC];
+#pragma unroll
+  for (int j = 0; j < NC; ++j) p[j] = lw_terms_pre(cloudy, sd, tt[j], cf[j], sd, tc[j]);
+  rb te[NC], tf[NC], ta[NC];
+#pragma unroll
+  for (int j = 0; j < NC; ++j) {
+    te[j] = tables.exp_tbl[p[j].it];
+    tf[j] = tables.tfn_tbl[p[j].it];
+  }
+  rb te2[NC], tf2[NC];
+  if (cloudy) {
+#pragma unroll
+    for (int j = 0; j < NC; ++j) ta[j] = tables.tau_tbl[p[j].it];
+    int it2[NC];
+#pragma unroll
+    for (int j = 0; j < NC; ++j) it2[j] = lw_terms_it2(p[j], ta[j]);
+#pragma unroll
+    for (int j = 0; j < NC; ++j) {
+      te2[j] = tables.exp_tbl[it2[j]];
+      tf2[j] = tables.tfn_tbl[it2[j]];
+    }
+  } else {
+#pragma unroll
+    for (int j = 0; j < NC; ++j) ta[j] = te2[j] = tf2[j] = rb(0.0);
+  }
+#pragma unroll
+  for (int j = 0; j < NC; ++j)
+    t[j] = lw_terms_post(p[j], fr[j], blay, dplankup, dplankdn, te[j], tf[j], ta[j], te2[j], tf2[j]);
+}
+
+// One level of the register band sweep: the chunk of g-points C0 .. C0 + NC - 1 (NC = min(LW_BANDSWEEP_CH, NG -
+// C0)), its terms by lw_terms_chunk, then for q ascending the recurrence of rrtmg_lw_bandsweep_impl's down (DOWN) or
+// up sweep and the band sums s (drad / urad) and cs (clrdrad / clrurad); then the next chunk.
+// 8 g-points per chunk in FP32 (sm_120: 210 registers, no spill), 4 in FP64 (8 needs 255 registers and 784 B of
+// stack on sm_75 / sm_120, 4: 512 / 560 B); the bits do not depend on the chunk size
+constexpr int LW_BANDSWEEP_CH = sizeof(rb) == 4 ? 8 : 4;
+template <int NG, int C0, bool CLEAR_COL, bool DOWN>
+CPPWRF_FORCEINLINE void lw_bandsweep_level(bool cloudy, int iclddn, int lay, int igc0, rb sd, rb blay, rb dplankup,
+                                           rb dplankdn, CSD2 cldfmc, CSD2 taucmc, CSD2 fracs, CSD2 taut,
+                                           const RrtmgLwTables& CPPWRF_RESTRICT tables, rb (&rdn)[NG], rb (&rcdn)[NG],
+                                           rb& s, rb& cs) {
+  constexpr int NC = NG - C0 < LW_BANDSWEEP_CH ? NG - C0 : LW_BANDSWEEP_CH;
+  LwLayerTerms t[NC];
+  lw_terms_chunk<NC>(cloudy, lay, igc0 + C0, sd, blay, dplankup, dplankdn, cldfmc, taucmc, fracs, taut, tables, t);
+#pragma unroll
+  for (int j = 0; j < NC; ++j) {
+    const int q = C0 + j;
+    if constexpr (DOWN) {
+      if (cloudy)
+        rdn[q] = rdn[q] - rdn[q] * (t[j].atrans + t[j].efcl * (rb(1.0) - t[j].atrans)) + t[j].gassrc +
+                 t[j].cf * (t[j].bbdtot * t[j].atot - t[j].gassrc);
+      else
+        rdn[q] = rdn[q] + (t[j].bbd - rdn[q]) * t[j].atrans;
+      s += rdn[q];
+      if constexpr (!CLEAR_COL) {
+        if (iclddn == 1) rcdn[q] = rcdn[q] + (t[j].bbd - rcdn[q]) * t[j].atrans;
+        else rcdn[q] = rdn[q];
+        if (iclddn == 1) cs += rcdn[q];
+        else cs = s;
+      }
+    } else {
+      if (cloudy) {
+        rb gassrc = t[j].bbugas * t[j].atrans;
+        rdn[q] = rdn[q] - rdn[q] * (t[j].atrans + t[j].efcl * (rb(1.0) - t[j].atrans)) + gassrc +
+                 t[j].cf * (t[j].bbutot_atot - gassrc);
+      } else {
+        rdn[q] = rdn[q] + (t[j].bbugas - rdn[q]) * t[j].atrans;
+      }
+      s += rdn[q];
+      if constexpr (!CLEAR_COL) {
+        if (iclddn == 1) rcdn[q] = rcdn[q] + (t[j].bbugas - rcdn[q]) * t[j].atrans;
+        else rcdn[q] = rdn[q];
+        if (iclddn == 1) cs += rcdn[q];
+        else cs = s;
+      }
+    }
+  }
+  if constexpr (C0 + NC < NG)
+    lw_bandsweep_level<NG, C0 + NC, CLEAR_COL, DOWN>(cloudy, iclddn, lay, igc0, sd, blay, dplankup, dplankdn, cldfmc,
+                                                      taucmc, fracs, taut, tables, rdn, rcdn, s, cs);
+}
+
+// rrtmg_lw_bandsweep_impl (the same bu / bd / bcu / bcd, bit for bit) for a band of NG g-points (a compile-time
+// count): the radiances rdn / rcdn of the NG g-points are registers (every loop over them unrolled), each level runs
+// lw_bandsweep_level's chunks in order, so the recurrences and band sums run for q ascending: the g-point order of
+// rrtmg_lw_bandsweep_impl. The surface reads fracs[0] again (rrtmg_lw_bandsweep_impl's pf0: the same stored value).
+template <int NG, bool CLEAR_COL>
+CPPWRF_FORCEINLINE void rrtmg_lw_bandsweep_reg(int nlayers, int iband, int igc0, CSD secdiff, CSD semiss, CSD2 cldfmc,
+                                               CSD2 taucmc, CSD2 planklay, CSD2 planklev, CSD plankbnd, CSD2 fracs,
+                                               CSD2 taut, CSI icldlyr, SD2 bu, SD2 bd, SD2 bcu, SD2 bcd,
+                                               const RrtmgLwTables& CPPWRF_RESTRICT tables) {
+  const SD urad = bu[iband], drad = bd[iband], clrurad = bcu[iband], clrdrad = bcd[iband];
+  const rb reflect = rb(1.0) - semiss[iband];
+  const rb pbnd = plankbnd[iband];
+  const rb sd = secdiff[iband];
+  rb rdn[NG], rcdn[NG];
+#pragma unroll
+  for (int q = 0; q < NG; ++q) {
+    rdn[q] = rb(0.0);
+    rcdn[q] = rb(0.0);
+  }
+  int iclddn = 0;
+  drad[nlayers] = rb(0.0);
+  clrdrad[nlayers] = rb(0.0);
+  for (int lev = nlayers; lev >= 1; --lev) {
+    const int lay = lev - 1;
+    const rb blay = planklay[lay][iband];
+    const rb dplankup = planklev[lev][iband] - blay;
+    const rb dplankdn = planklev[lev - 1][iband] - blay;
+    const bool cloudy = !CLEAR_COL && icldlyr[lay] == 1;
+    if (cloudy) iclddn = 1;
+    rb d = rb(0.0), cd = rb(0.0);
+    lw_bandsweep_level<NG, 0, CLEAR_COL, true>(cloudy, iclddn, lay, igc0, sd, blay, dplankup, dplankdn, cldfmc, taucmc,
+                                               fracs, taut, tables, rdn, rcdn, d, cd);
+    drad[lay] = d;
+    clrdrad[lay] = CLEAR_COL ? d : cd;
+  }
+  {  // the surface: level 0 (clrurad adds the clear-sky radiance there whatever iclddn)
+    rb pf0[NG];
+#pragma unroll
+    for (int q = 0; q < NG; ++q) pf0[q] = fracs[0][igc0 + q];
+    rb u = rb(0.0), cu = rb(0.0);
+#pragma unroll
+    for (int q = 0; q < NG; ++q) {
+      const rb rad0 = pf0[q] * pbnd;  // fracs[0][igc] * pbnd
+      rdn[q] = rad0 + reflect * rdn[q];
+      u += rdn[q];
+      if constexpr (!CLEAR_COL) {
+        rcdn[q] = rad0 + reflect * rcdn[q];
+        cu += rcdn[q];
+      }
+    }
+    urad[0] = u;
+    clrurad[0] = CLEAR_COL ? u : cu;
+  }
+  for (int lev = 1; lev <= nlayers; ++lev) {
+    const int lay = lev - 1;
+    const rb blay = planklay[lay][iband];
+    const rb dplankup = planklev[lev][iband] - blay;
+    const rb dplankdn = planklev[lev - 1][iband] - blay;
+    const bool cloudy = !CLEAR_COL && icldlyr[lay] == 1;
+    rb u = rb(0.0), cu = rb(0.0);
+    lw_bandsweep_level<NG, 0, CLEAR_COL, false>(cloudy, iclddn, lay, igc0, sd, blay, dplankup, dplankdn, cldfmc,
+                                                taucmc, fracs, taut, tables, rdn, rcdn, u, cu);
+    urad[lev] = u;
+    clrurad[lev] = CLEAR_COL ? u : cu;
+  }
+}
+
+template <bool CLEAR_COL>
+CPPWRF_FORCEINLINE void rrtmg_lw_bandsweep2_impl(int nlayers, int iband, CSD secdiff, CSD semiss, CSD2 cldfmc,
+                                                 CSD2 taucmc, CSD2 planklay, CSD2 planklev, CSD plankbnd, CSD2 fracs,
+                                                 CSD2 taut, CSI icldlyr, SD2 bu, SD2 bd, SD2 bcu, SD2 bcd,
+                                                 const RrtmgLwTables& CPPWRF_RESTRICT tables) {
+  const int igc0 = iband == 0 ? 0 : tables.ngs[iband - 1];
+  const int ng = tables.ngs[iband] - igc0;
+  // the cloud term reads secdiff[ngb[igc] - 1]: the register form uses secdiff[iband], so it runs only when every
+  // g-point of the band has ngb[igc] - 1 == iband (RRTMG's tables); otherwise the serial form
+  bool own_band = true;
+  for (int q = 0; q < ng; ++q)
+    if (tables.ngb[igc0 + q] - 1 != iband) own_band = false;
+#define CPPWRF_LW_BS2(NG)                                                                                             \
+  case NG:                                                                                                          \
+    rrtmg_lw_bandsweep_reg<NG, CLEAR_COL>(nlayers, iband, igc0, secdiff, semiss, cldfmc, taucmc, planklay, planklev, \
+                                          plankbnd, fracs, taut, icldlyr, bu, bd, bcu, bcd, tables);                 \
+    return;
+  if (own_band) {
+    switch (ng) {
+      CPPWRF_LW_BS2(2)
+      CPPWRF_LW_BS2(4)
+      CPPWRF_LW_BS2(6)
+      CPPWRF_LW_BS2(8)
+      CPPWRF_LW_BS2(10)
+      CPPWRF_LW_BS2(12)
+      CPPWRF_LW_BS2(14)
+      CPPWRF_LW_BS2(16)
+      default:
+        break;
+    }
+  }
+#undef CPPWRF_LW_BS2
+  rrtmg_lw_bandsweep_impl<CLEAR_COL>(nlayers, iband, secdiff, semiss, cldfmc, taucmc, planklay, planklev, plankbnd,
+                                     fracs, taut, icldlyr, bu, bd, bcu, bcd, tables);
+}
+
+// rrtmg_lw_bandsweep's interface and bits, the g-points in registers (rrtmg_lw_bandsweep_reg); the GPU batch's
+// CPPWRF_LW_BANDSWEEP=2 form
+CPPWRF_FORCEINLINE void rrtmg_lw_bandsweep2(int nlayers, int iband, CSD secdiff, CSD semiss, CSD2 cldfmc, CSD2 taucmc,
+                                            CSD2 planklay, CSD2 planklev, CSD plankbnd, CSD2 fracs, CSD2 taut,
+                                            CSI icldlyr, SD2 bu, SD2 bd, SD2 bcu, SD2 bcd,
+                                            const RrtmgLwTables& CPPWRF_RESTRICT tables, bool clear_col = false) {
+  const bool fast_clear = CPPWRF_WARP_ALL(clear_col);
+  if (fast_clear)
+    rrtmg_lw_bandsweep2_impl<true>(nlayers, iband, secdiff, semiss, cldfmc, taucmc, planklay, planklev, plankbnd,
+                                   fracs, taut, icldlyr, bu, bd, bcu, bcd, tables);
+  else
+    rrtmg_lw_bandsweep2_impl<false>(nlayers, iband, secdiff, semiss, cldfmc, taucmc, planklay, planklev, plankbnd,
+                                    fracs, taut, icldlyr, bu, bd, bcu, bcd, tables);
+}
+
 // Level lev (0..nlayers): rtrnmc's band sums in band order, scaled by fluxfac; fnet / fnetc.
 // bu / bd / bcu / bcd: written by rrtmg_lw_band (the GPU batch adds the same sums in rrtmg_lw_bandsum_level)
 CPPWRF_FORCEINLINE void rrtmg_lw_accum(int lev, RSD2 bu, RSD2 bd, RSD2 bcu, RSD2 bcd,

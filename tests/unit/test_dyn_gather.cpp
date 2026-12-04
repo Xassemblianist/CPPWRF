@@ -5,8 +5,10 @@
 //      random fields including the halos, for periodic, specified, open, nested and symmetric sides and a 2-D domain;
 //  (b) the chunked column sweeps of KCoefW, KMuTCol, KWSolve and KWW (dyn/dyn_gather.hpp, the builds with
 //      CPPWRF_LOCAL_ROUNDING) against their level loops (set_dyn_gather(false)): whole model runs (3-D, moist, terrain
-//      free, several level counts so that the chunks and the levels after them are both used), every prognostic and
-//      the omega and sumflux fields compared byte for byte. In the fast CUDA FP32 build both runs take the level loops.
+//      free, several level counts so that the chunks and the levels after them are both used, nz 16 without a
+//      remainder; symmetric / periodic sides and, nz 17, specified sides on both axes for KMuTCol's spec-zone chunk),
+//      every prognostic and the omega and sumflux fields compared byte for byte. In the fast CUDA FP32 build both runs
+//      take the level loops.
 #include <cstdio>
 #include <cstring>
 #include <random>
@@ -168,11 +170,14 @@ cases::Model run(const std::string& ini, bool gather) {
   return M;
 }
 
-void test_sweeps(int nz) {
+// bcs: "symmetric" (bc_x symmetric, bc_y periodic) or "specified" (both axes: KMuTCol's spec-zone chunk, which writes
+// ww_m in the outermost row)
+void test_sweeps(int nz, const char* bcs = "symmetric") {
+  const bool spec = std::string(bcs) == "specified";
   const std::string ini = "[run]\ncase = warm_bubble\nrun_time = 40\n[domain]\nnx = 20\nny = 16\nnz = " +
-                          std::to_string(nz) +
-                          "\ndx = 500\ndy = 500\nztop = 12000\nbc_x = symmetric\nbc_y = periodic\n[time]\ndt = 4\n"
-                          "[dyn]\nkhdif = 10\nkvdif = 10\ndamp_opt = 3\n[moist]\nspecies = qv\n";
+                          std::to_string(nz) + "\ndx = 500\ndy = 500\nztop = 12000\n" +
+                          (spec ? "bc_x = specified\nbc_y = specified\n" : "bc_x = symmetric\nbc_y = periodic\n") +
+                          "[time]\ndt = 4\n[dyn]\nkhdif = 10\nkvdif = 10\ndamp_opt = 3\n[moist]\nspecies = qv\n";
   const cases::Model A = run(ini, false), B = run(ini, true);
   const dyn::State &a = *A.st, &b = *B.st;
   struct F3 { const char* n; const Field3 *x, *y; };
@@ -182,11 +187,11 @@ void test_sweeps(int nz) {
   int bad = 0;
   for (const F3& f : f3)
     if (bytes(*f.x) != bytes(*f.y)) {
-      std::printf("FAIL sweeps nz %d: %s differs between the level loops and the chunks\n", nz, f.n);
+      std::printf("FAIL sweeps nz %d %s: %s differs between the level loops and the chunks\n", nz, bcs, f.n);
       ++bad;
     }
   if (bytes(a.mu_2) != bytes(b.mu_2) || bytes(a.muts) != bytes(b.muts)) {
-    std::printf("FAIL sweeps nz %d: mu differs\n", nz);
+    std::printf("FAIL sweeps nz %d %s: mu differs\n", nz, bcs);
     ++bad;
   }
   std::vector<real> w;
@@ -194,11 +199,21 @@ void test_sweeps(int nz) {
   bool moved = false;
   for (real x : w) moved = moved || x != real(0);
   if (!moved) {
-    std::printf("FAIL sweeps nz %d: w stayed 0 (the run exercises nothing)\n", nz);
+    std::printf("FAIL sweeps nz %d %s: w stayed 0 (the run exercises nothing)\n", nz, bcs);
     ++bad;
   }
+  if (spec) {  // ww_m (written in the spec zone by KMuTCol's spec-zone chunk) moved: the comparison above covers it
+    std::vector<real> wm;
+    a.ww_m.download(wm);
+    bool edge = false;
+    for (real x : wm) edge = edge || x != real(0);
+    if (!edge) {
+      std::printf("FAIL sweeps nz %d %s: ww_m stayed 0\n", nz, bcs);
+      ++bad;
+    }
+  }
   fails += bad;
-  std::printf("sweeps nz %d (%ld steps): %s\n", nz, A.nsteps, bad ? "DIFFER" : "byte-identical");
+  std::printf("sweeps nz %d %s (%ld steps): %s\n", nz, bcs, A.nsteps, bad ? "DIFFER" : "byte-identical");
 }
 
 }  // namespace
@@ -206,7 +221,8 @@ void test_sweeps(int nz) {
 int main() {
   test_edge_copies();
   const bool saved = dyn::dyn_gather();
-  for (int nz : {45, 17, 9}) test_sweeps(nz);
+  for (int nz : {45, 17, 9, 16}) test_sweeps(nz);
+  test_sweeps(17, "specified");
   dyn::set_dyn_gather(saved);
 #if defined(CPPWRF_LOCAL_ROUNDING)
   std::printf("chunked sweeps compiled in (CPPWRF_LOCAL_ROUNDING)\n");

@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// rrtmg_lw_bandsweep (rtrnmc per (column, band) with the levels outer, the GPU batch's CPPWRF_LW_BANDSWEEP form)
+// rrtmg_lw_bandsweep (rtrnmc per (column, band) with the levels outer, the GPU batch's CPPWRF_LW_BANDSWEEP=1 form)
+// and rrtmg_lw_bandsweep2 (the same with the band's g-points in registers, chunked loads; CPPWRF_LW_BANDSWEEP=2)
 // against rrtmg_lw_band (the g-point loop of the CPU column driver; the GPU batch's KLwGpoint + KLwLevel give its
 // sums): bu / bd / bcu / bcd of every band and level compared byte for byte, on generated columns with 44, 57 and 60
 // layers, every band; clear columns (both the clear form and the cloudy form a mixed warp takes), cloudy columns with
 // several deck patterns, cldfmc 0 / 1, taucmc from tiny to large, taut negative (the clamp), small and large, so that
 // the three cloudy regimes (odtot < 0.06, odepth <= 0.06, the table) and both clear-layer regimes are taken (counted
-// and required below).
+// and required below). Every band's g-point count (2 .. 16, chunk remainders 0, 2, 4, 6) is taken; a second table set
+// with one band's ngb moved to another band takes rrtmg_lw_bandsweep2's serial fallback for that band.
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -132,7 +134,12 @@ int main() {
   std::mt19937 gen(20261204);
   Hits h;
   int columns = 0, nonzero = 0;
+  for (int pass = 0; pass < 2; ++pass)  // pass 1: the g-points of band 2 (0-based) with ngb 6 (secdiff of band 5)
   for (int nl : {44, 57, 60}) {
+    if (pass == 1) {
+      for (int g = tables->ngs[1]; g < tables->ngs[2]; ++g) tables->ngb[g] = 6;
+      if (nl != 57) continue;
+    }
     LwLayout lay(nl, true);
     std::vector<rb> d(lay.nd, rb(0.0));
     std::vector<int> ip(lay.ni, 0);
@@ -155,6 +162,15 @@ int main() {
           const std::vector<char> got = sums(v, nl);
           if (got != ref) {
             std::printf("FAIL nlayers %d deck %d rep %d form %d: band sums differ\n", nl, deck, rep, form);
+            ++fails;
+          }
+          clear_sums(v, nl, rb(-11.0));
+          for (int b = 0; b < 16; ++b)
+            rrtmg_lw_bandsweep2(nl, b, v.secdiff, v.semiss, v.cldfmc, v.taucmc, v.planklay, v.planklev, v.plankbnd,
+                                v.fracs, v.taug, v.icldlyr, v.bu, v.bd, v.bcu, v.bcd, *tables, clear_col);
+          if (sums(v, nl) != ref) {
+            std::printf("FAIL nlayers %d deck %d rep %d form %d pass %d: rrtmg_lw_bandsweep2's band sums differ\n", nl,
+                        deck, rep, form, pass);
             ++fails;
           }
           // the clear-sky sums differ from the all-sky ones in a cloudy column (the clear-sky rule is exercised)

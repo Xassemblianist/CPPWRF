@@ -50,7 +50,7 @@ class RrtmgLwBatch {
  private:
   RrtmgLwTables* d_tables_ = nullptr;  // shared device copies (rrtmg_shared_dev_copy)
   RrtmgLwConsts* d_consts_ = nullptr;
-  bool bandsweep_;  // CPPWRF_LW_BANDSWEEP (rrtmg_lw_batch.cpp)
+  int bandsweep_;  // CPPWRF_LW_BANDSWEEP 0 / 1 / 2 (rrtmg_lw_batch.cpp)
   LwLayout lay_;
   int chunk_;
   std::unique_ptr<RrtmgScratch> work_;  // the shared work arrays
