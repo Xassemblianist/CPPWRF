@@ -5,10 +5,10 @@ SU1 (D0V with sst_update 1, 7 h: the 6 h wrflowinp update included), TN3 / TN3R 
 on both domains; TN3R restarted at 30 min), and P4 with one scheme changed: Grell-Freitas (GFP4), BMJ (BMJP4),
 multi-scale KF (M4), Grell-3D (G3P4), WSM3 / WSM5 (P4W3 / P4W5), BouLac (BL4), RRTM longwave (RRTMP4), observation
 nudging (OB1) and grid nudging (FD1). References: WRF v4.8.0 real*4 runs of the wrfref workflow
-(tests/verify/refs/covfp32_refs.txt with covfp32_prep.sh; data covfp32_data.tar): D0 / SU1 on real.exe real*4's
-inputs from the P2 / V2 met_em files with the -r8 runs' namelists, TN3 on run_N3_cpu_sp's real*4 inputs, the P4
-variants on run_P4_cpu_sp's (FD1: real.exe real*4's inputs and wrffdda_d01). run_NAME_r4/steps: 3 steps, history
-every step; run_NAME_r4: 1 h (SU1 7 h), history every 10 (30) minutes.
+(tests/verify/refs/covfp32_refs.txt with covfp32_prep.sh; data covfp32_data.tar, FD1's covfp32fd1_data.tar): D0 / SU1
+on real.exe real*4's inputs from the P2 / V2 met_em files with the -r8 runs' namelists, TN3 on run_N3_cpu_sp's real*4
+inputs, the P4 variants on run_P4_cpu_sp's (FD1: real.exe real*4's inputs and wrffdda_d01). run_NAME_r4/steps: 3 steps,
+history every step; run_NAME_r4: 1 h (SU1 7 h), history every 10 (30) minutes.
 
 CASES: see tests/verify/cases/__init__.py."""
 from cases.common import WR  # noqa: F401
@@ -70,4 +70,4 @@ CASES += [
      _TN3V),
 ]
 
-DATA = {c[0]: "covfp32_data.tar" for c in CASES}
+DATA = {c[0]: "covfp32fd1_data.tar" if c[0].startswith("real_fd1_fp32") else "covfp32_data.tar" for c in CASES}

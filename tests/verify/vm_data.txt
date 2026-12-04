@@ -293,5 +293,7 @@ sms3d_data.tar
 # Moving nests with WRF's CONUS and tropical suites and their input files (MNC, MNT; one-rank WRF dmpar r8d8 built
 # with preset moves; tests/verify/refs/movephys_refs.txt)
 movephys_data.tar
-# the FP32 coverage references (WRF real*4: D0, SU1, TN3, the P4 variants GFP4 ... FD1; tests/verify/cases/87_fp32_cov.py)
+# the FP32 coverage references (WRF real*4: D0, SU1, TN3, the P4 variants GFP4 ... OB1; tests/verify/cases/87_fp32_cov.py)
 covfp32_data.tar
+# FD1's real*4 reference (grid nudging; real.exe real*4's wrfinput / wrfbdy / wrffdda; wrfref tag covfp32d)
+covfp32fd1_data.tar
