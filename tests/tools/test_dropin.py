@@ -265,7 +265,9 @@ class DropIn(unittest.TestCase):
         # the same run resumed from its wrfrst file at minute 1... of a 1-minute run: WRF's restart = .true. with the
         # start date of the file and one more minute
         d2 = make_dir("resumed", restart=".true.")
-        nl = text(os.path.join(d2, "namelist.input")).replace("start_minute = 00", "start_minute = 01")
+        # (a resumed Kessler run is no suite case: the verified-combination gate, data/verified_combos.txt, only warns)
+        nl = text(os.path.join(d2, "namelist.input")).replace("start_minute = 00", "start_minute = 01") + \
+            "&cppwrf\n allow_unverified = .true.,\n/\n"
         with open(os.path.join(d2, "namelist.input"), "w") as f:
             f.write(nl)
         os.symlink(os.path.join(d, "wrfrst_d01_0001-01-01_00:01:00"), os.path.join(d2, "wrfrst_d01_0001-01-01_00:01:00"))

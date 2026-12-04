@@ -3,7 +3,7 @@
 """Compare a cppwrf_real output file with WRF real.exe's: every variable's values (tolerance 0, as
 tests/verify/exact.py: NaN equals only NaN, -0 differs from +0, values as stored),
 the variable list and order, dimensions, types, variable attributes and global attributes.
-TITLE is ignored (it names the program). Exit status 1 on any difference.
+TITLE (it names the program) and CPPWRF_UNVERIFIED_OPTIONS are ignored. Exit status 1 on any difference.
 Also used for wrfout/wrfrst files (tests/verify/run_wrf_files_test.sh); --ignore VAR,... skips the
 values of the listed variables; --no-values compares the text variables (Times) and the shapes but not the numbers
 (a GPU run's files, whose values differ from WRF's at roundoff).
@@ -76,7 +76,9 @@ def main():
             if "Time" not in ds.dimensions or not len(ds.dimensions["Time"]):
                 sys.exit(f"{ds.filepath()}: zero Time records")
         nv = values(exact.raw(a), exact.raw(b), skip, numbers)
-        nm = metadata(a, b, {'TITLE'})
+        # CPPWRF_UNVERIFIED_OPTIONS: CPPWRF's mark of a run below the verified tier or of an unverified combination
+        # (cppwrf.allow_unverified; never in WRF's files), as tests/verify/exact.py
+        nm = metadata(a, b, {'TITLE', 'CPPWRF_UNVERIFIED_OPTIONS'})
     print('%s: %d variables differ, %d metadata differences' % (args[1], nv, nm))
     sys.exit(1 if nv or nm else 0)
 

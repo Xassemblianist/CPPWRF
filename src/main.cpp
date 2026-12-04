@@ -18,11 +18,13 @@
 #include "cases/ensemble.hpp"
 #include "cases/model.hpp"
 #include "cases/nest_driver.hpp"
+#include "cases/verified_run.hpp"
 #include "core/backend.hpp"
 #include "core/precision.hpp"
 #include "core/tiles.hpp"
 #include "io/config.hpp"
 #include "io/option_tiers.hpp"
+#include "io/verified_combos.hpp"
 #ifdef CPPWRF_HAVE_NETCDF
 #include "wrf_io/output_queue.hpp"
 #endif
@@ -84,7 +86,81 @@ static void check_one_process(const io::Config& cfg) {
                            "); one process: leave it out or 1x1");
 }
 
+// cppwrf --check-combination [--build B] [--decomposed] <config.ini> [--set section.key=value ...]: the verified-
+// combination check of the run (io/verified_combos.hpp) without running it, for this build or the build B (cpu_dp,
+// cuda_dp, cpu_sp, cuda_sp_id, cuda_fast). Prints "verified: ..." (exit 0) or "not verified: ..." (exit 1).
+// cppwrf --check-combination --list FILE: one run per line, tab-separated: build, configuration file, then its --set
+// entries (tests/verify/combo_cases_test.py: every suite run of every build); exit 1 when any is not verified. A line
+// whose configuration is refused before the check prints "N error: <message>".
+static bool check_one_combination(const std::string& build, bool decomposed, const std::string& path,
+                                  const std::vector<std::string>& ov, const std::string& label) {
+  const io::Config cfg = io::Config::load(path, ov);
+  const tile::Options tiles = tile::options(cfg.get_string("run.tiles", "1"));
+  const cases::RunCombination c = cases::run_combination(cfg, decomposed || tiles.count() > 1, build);
+  const io::ComboVerdict v = io::combination_verdict(io::verified_combos(), c.build, c.features, c.domains);
+  std::string why;
+  for (const std::string& r : v.reasons) why += (why.empty() ? "" : "; ") + r;
+  std::printf("%s%s: %s features %s physics %s%s%s%s%s\n", label.c_str(), v.verified ? "verified" : "not verified",
+              c.build.c_str(), io::feature_names(c.features).c_str(), io::domains_text(c.domains).c_str(),
+              why.empty() ? "" : ": ", why.c_str(), v.verified || !v.nearest ? "" : "; nearest ",
+              v.verified || !v.nearest ? "" : v.nearest->case_name.c_str());
+  return v.verified;
+}
+
+static int check_combination(int argc, char** argv) {
+  std::string build = cases::combo_build(), path, list;
+  bool decomposed = false;
+  std::vector<std::string> ov;
+  for (int a = 2; a < argc; ++a) {
+    const std::string s = argv[a];
+    if (s == "--build" && a + 1 < argc) build = argv[++a];
+    else if (s == "--list" && a + 1 < argc) list = argv[++a];
+    else if (s == "--decomposed") decomposed = true;
+    else if (s == "--set" && a + 1 < argc) ov.push_back(argv[++a]);
+    else if (s.rfind("--set=", 0) == 0) ov.push_back(s.substr(6));
+    else if (path.empty() && s.rfind("--", 0) != 0) path = s;
+    else throw std::runtime_error("--check-combination: unknown argument " + s);
+  }
+  if (!list.empty()) {
+    std::FILE* f = std::fopen(list.c_str(), "r");
+    if (!f) throw std::runtime_error("--check-combination --list: cannot read " + list);
+    bool all = true;
+    std::string line;
+    int n = 0;
+    for (int ch = std::fgetc(f);; ch = std::fgetc(f)) {
+      if (ch != '\n' && ch != EOF) {
+        line += char(ch);
+        continue;
+      }
+      ++n;
+      std::vector<std::string> fields;
+      for (std::size_t p = 0;;) {
+        const std::size_t t = line.find('\t', p);
+        fields.push_back(line.substr(p, t == std::string::npos ? std::string::npos : t - p));
+        if (t == std::string::npos) break;
+        p = t + 1;
+      }
+      if (fields.size() >= 2) {
+        const std::vector<std::string> sets(fields.begin() + 2, fields.end());
+        try {
+          all = check_one_combination(fields[0], false, fields[1], sets, std::to_string(n) + " ") && all;
+        } catch (const std::exception& e) {  // a refusal of the configuration itself (parse_nest_specs, a key)
+          std::printf("%d error: %s\n", n, e.what());
+          all = false;
+        }
+      }
+      line.clear();
+      if (ch == EOF) break;
+    }
+    std::fclose(f);
+    return all ? 0 : 1;
+  }
+  if (path.empty()) throw std::runtime_error("--check-combination: no configuration file");
+  return check_one_combination(build, decomposed, path, ov, "") ? 0 : 1;
+}
+
 static int run(int argc, char** argv, bool mpi) {
+  if (argc >= 2 && std::string(argv[1]) == "--check-combination") return check_combination(argc, argv);
   if (argc == 2 && std::string(argv[1]) == "--version") {  // the drop-in tools choose the binary of a mode by it
     std::printf("cppwrf %s commit %s backend %s precision %s\n", CPPWRF_VERSION, CPPWRF_COMMIT, backend_name(),
                 precision_name);
@@ -127,6 +203,10 @@ static int run(int argc, char** argv, bool mpi) {
     throw std::runtime_error("dfi.opt (digital filter initialisation) is supported in FP64 only (not identical to "
                              "WRF real*4)");
   if (dfi != 0) cases::check_dfi_config(cfg);
+  // the verified combinations (io/verified_combos.hpp): a run whose physics and composition no suite case compares
+  // with WRF stops without cppwrf.allow_unverified, when its first model is built (after the specific refusals
+  // above, a nested run's domain checks and each scheme's own checks of the configuration)
+  cases::arm_run_combination(cfg, tiles.count() > 1 || mpi);
   // an MPI run's halo transport: device buffers to a GPU-aware MPI, or pinned host buffers (docs/MPI.md)
   const std::string gpu_aware = cfg.get_string("run.gpu_aware_mpi", "auto");
 #ifdef CPPWRF_HAVE_NETCDF

@@ -33,3 +33,7 @@ STATUS = [
 ]
 
 DATA = {c[0]: 'auda2_data.tar' for c in CASES}
+
+# the suite case of each drop-in case's physics and domains (tools/verified_combos.py)
+DROPIN_LIKE = {"dropin_au2dt_fp32_cpu": "real_n3_fp32_cpu", "dropin_au2n3t_r8_fp64_cpu": "real_n3t_r8_fp64_cpu",
+               "dropin_au2n3t_r8_fp64_cuda": "real_n3t_r8_fp64_cuda_1h"}

@@ -30,6 +30,7 @@
 #include "wrf_io/wrf_schema.hpp"
 #include "core/data_dir.hpp"
 #include "io/option_tiers.hpp"
+#include "io/verified_combos.hpp"
 #include "nest/nest_move.hpp"
 
 
@@ -135,7 +136,8 @@ WrfHistory::WrfHistory(const io::Config& cfg, const Model& m, std::string out_di
     : m_(m), out_dir_(std::move(out_dir)), domain_tag_(std::move(domain_tag)), start_date_(std::move(start_date)),
       f2_(std::move(fields2)), f3_(std::move(fields3)) {
   // options below the verified tier (run with cppwrf.allow_unverified): CPPWRF_UNVERIFIED_OPTIONS of every file
-  unverified_ = io::tier_attribute(io::config_tier_hits(cfg));
+  // and an unverified combination of the run (io/verified_combos.hpp, recorded by the gate in main / the ensemble)
+  unverified_ = io::join_attributes(io::tier_attribute(io::config_tier_hits(cfg)), io::combination_attribute());
   // a decomposed run: the writer's code; the other workers answer its requests for the fields (tile::Service)
   const tile::Service svc;
   if (svc.served()) return;

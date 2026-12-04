@@ -156,6 +156,35 @@ class Model(unittest.TestCase):
             self.assertEqual(global_att(os.path.join(d, f), "CPPWRF_UNVERIFIED_OPTIONS"),
                              "mp_physics=1:column_verified", f)
 
+    def test_unverified_combination(self):
+        # the verified combinations (data/verified_combos.txt): the tiny em_quarter_ss (Kessler) resumed from its own
+        # wrfrst file is no suite case (no suite case resumes Kessler): stopped without the switch, naming the
+        # combination and the nearest verified one; with it the run goes on and its files carry the combination
+        first = make("combo_first")
+        r = run(td.WRF, first, False, "--exe", td.BIN)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr + td.text(os.path.join(first, "rsl.error.0000")))
+        for name, allow in (("combo_resumed", False), ("combo_resumed_allowed", True)):
+            d = td.make_dir(name, restart=".true.")
+            nl = td.text(os.path.join(d, "namelist.input")).replace("start_minute = 00", "start_minute = 01")
+            with open(os.path.join(d, "namelist.input"), "w") as f:
+                f.write(nl + (ALLOW if allow else ""))
+            os.symlink(os.path.join(first, "wrfrst_d01_0001-01-01_00:01:00"),
+                       os.path.join(d, "wrfrst_d01_0001-01-01_00:01:00"))
+            r = run(td.WRF, d, False, "--exe", td.BIN)
+            err = td.text(os.path.join(d, "rsl.error.0000"))
+            if not allow:
+                self.assertNotEqual(r.returncode, 0, r.stdout + err)
+                self.assertIn("this combination is not verified", err)
+                self.assertIn("mp=1 has not run with feature restart", err)
+                self.assertIn("the nearest verified combination is ", err)
+                self.assertIn("set cppwrf.allow_unverified = true", err)
+                self.assertFalse([f for f in os.listdir(d) if f.startswith("wrfout")])
+                continue
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr + err)
+            self.assertIn("cppwrf: warning: this combination is not verified", err)
+            att = global_att(os.path.join(d, "wrfout_d01_0001-01-01_00:01:12"), "CPPWRF_UNVERIFIED_OPTIONS")
+            self.assertRegex(att or "", r"^combination=\w+:restart:1\.0\.0\.0\.0\.0\.0\.0\.0\.0:unverified$")
+
     def test_switch_alone_changes_no_byte(self):
         plain, allowed = make("tier_plain"), make("tier_switch_only", allow=True)
         for d in (plain, allowed):

@@ -65,3 +65,16 @@ DATA = {
     'run_met_su1_r8_fp64_cuda': 'v05_files_data.tar,v05_files_links.tar,real_exe_data.tar',
     'dropin_rsm_p1_r8_fp64_cpu': 'suite_data.tar,v05_files_data.tar,v05_files_links.tar',
 }
+
+# the suite case of each drop-in case's physics and domains (WRF's namelist.input, which only the data tars hold):
+# tools/verified_combos.py takes the drop-in's row of data/verified_combos.txt from it (a run resumed from a linked
+# WRF wrfrst file adds the restart feature)
+DROPIN_LIKE = {
+    "dropin_p1_r8_fp64_cpu": "real_p1_r8_fp64_cpu", "dropin_p1_r8_fp64_cuda": "real_p1_r8_fp64_cuda_1h",
+    "dropin_n1_r8_fp64_cpu": "real_n1_r8_fp64_cpu", "dropin_n1_r8_fp64_cuda": "real_n1_r8_fp64_cuda",
+    "run_p4_r8_fp64_cpu": "real_p4_r8_fp64_cpu", "run_p4_r8_fp64_cuda": "real_p4_r8_fp64_cuda_1h",
+    "run_met_p4_r8_fp64_cpu": "real_p4_r8_fp64_cpu", "run_met_p4_r8_fp64_cuda": "real_p4_r8_fp64_cuda_1h",
+    "run_met_n1_r8_fp64_cpu": "real_n1_r8_fp64_cpu", "run_met_n1_r8_fp64_cuda": "real_n1_r8_fp64_cuda",
+    "run_met_su1_r8_fp64_cpu": "real_su1_r8_fp64_cpu", "run_met_su1_r8_fp64_cuda": "real_su1_r8_fp64_cuda_1h",
+    "dropin_rsm_p1_r8_fp64_cpu": "real_p1_r8_fp64_cpu",
+}

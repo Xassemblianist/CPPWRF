@@ -121,3 +121,7 @@ DATA = {c[0]: 'port_b03n_data.tar' if c[0].startswith('real_fdn') else 'port_b03
 # the spectral nudging runs (wrfref v17sn4 and v17sn5dm2, portable: their inputs and tables with them): to be
 # staged as this tar
 DATA.update({c[0]: 'port_v17sn_data.tar' for c in CASES if c[0].startswith(('real_sn4', 'real_sn5'))})
+
+# the suite case of each drop-in case's physics and domains (tools/verified_combos.py): run_SN4* / run_SN5* are the P4
+# physics on one domain in FP32 (the derived cuda_sp_id cases take the twin's cuda_sp_id case)
+DROPIN_LIKE = {c[0]: "real_p4_fp32_cpu" for c in CASES if c[0].startswith(("real_sn4", "real_sn5"))}

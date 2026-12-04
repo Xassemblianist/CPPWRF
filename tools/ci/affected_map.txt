@@ -133,6 +133,7 @@ CMakeLists.txt                       core
 cmake/**                             core
 data/wrf_schema/**                   core
 data/option_tiers.txt                core
+data/verified_combos.txt             core
 
 # --- the suite's case definitions and configurations
 configs/*.ini                        config

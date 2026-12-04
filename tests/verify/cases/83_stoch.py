@@ -53,3 +53,6 @@ CASES += [
 ]
 
 DATA = {c[0]: "stoch_data.tar" for c in CASES}
+
+# the suite case of the drop-in case's physics and domains (tools/verified_combos.py)
+DROPIN_LIKE = {"dropin_sta_fp32_cpu": "real_sta_fp32_cpu"}

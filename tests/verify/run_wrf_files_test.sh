@@ -105,6 +105,8 @@ check_domains() {
 }
 
 # name | config | wrfout reference dir | restart reference dir (or -) | extra --set
+# (mp8, Thompson without the other physics, is compared here and is no suite case: the verified-combination gate,
+# data/verified_combos.txt, needs cppwrf.allow_unverified; exact.py does not compare CPPWRF_UNVERIFIED_OPTIONS)
 CASES="
 p1|configs/real_p1_r8.ini|$R/run_P1_r8/steps|$R/rst_P1_r8|
 p2|configs/real_p2_r8.ini|$R/run_P2_r8/steps|-|
@@ -115,7 +117,7 @@ p6|configs/real_p6_r8.ini|$R/run_P6_r8/steps|$R/rst_P6_r8|
 p7|configs/real_p7_r8.ini|$R/run_P7_r8/steps|$R/rst_P7_r8|
 p8|configs/real_p8_r8.ini|$R/run_P8_r8/steps|$R/rst_P8_r8|--set run.run_time=600
 p9|configs/real_p9_r8.ini|$R/run_P9_r8/steps|$R/rst_P9_r8|
-mp8|configs/real_mp8_r8.ini|$R/run_mp8_r8/steps|$R/rst_mp8_r8|
+mp8|configs/real_mp8_r8.ini|$R/run_mp8_r8/steps|$R/rst_mp8_r8|--set cppwrf.allow_unverified=true
 mynn|configs/real_mynn_r8.ini|$R/run_MYNN_r8/steps|-|
 mynnr|configs/real_mynn_r8.ini|$R/rst_MYNN_r8|$R/rst_MYNN_r8|
 r1|configs/real_r1.ini|$R/run_R1_r8|-|

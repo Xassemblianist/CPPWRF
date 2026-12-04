@@ -132,7 +132,10 @@ def main():
             print(f"skipped: no {steps}/wrfinput_d01 (CPPWRF_WRF_RUNS)")
             return 77
         # one history frame and one restart file at the end (steps of 60 s; P8 writes ~0.4 GB per frame of each kind)
-        base = ["run.run_time=180", "restart.interval=180", "output.out_interval=3"] + (["output.format=both"] if netcdf == "ON" else [])
+        # (Grell-Freitas has no FP32 suite case: the verified-combination gate only warns, the member's files and the
+        # single run's carry the same CPPWRF_UNVERIFIED_OPTIONS)
+        base = ["run.run_time=180", "restart.interval=180", "output.out_interval=3", "cppwrf.allow_unverified=true"] + \
+            (["output.format=both"] if netcdf == "ON" else [])
         ens = ensemble_ini("configs/real_p8_r8.ini", P8_MEMBERS, "p8.ini")
         singles = []
         for i, m in enumerate(P8_MEMBERS, 1):

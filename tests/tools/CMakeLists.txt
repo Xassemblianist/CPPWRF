@@ -28,6 +28,9 @@ set_tests_properties(python_package PROPERTIES LABELS unit ENVIRONMENT "CPPWRF_T
 # docs/MIGRATING_FROM_WRF.md's option tables are the translator's (tools/gen_option_docs.py --check)
 add_test(NAME docs_options_current COMMAND python3 tools/gen_option_docs.py --check WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(docs_options_current PROPERTIES LABELS unit)
+# data/verified_combos.txt is the suite cases' (tools/verified_combos.py --check)
+add_test(NAME verified_combos_current COMMAND python3 tools/verified_combos.py --check WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+set_tests_properties(verified_combos_current PROPERTIES LABELS unit)
 # cppwrf-post (python/cppwrf/post): the port of wrf-python's diagnostics on fields with known answers; the GRIB2
 # encoder, projections, configuration and whole runs on synthetic wrfout files (no network, no GPU)
 add_test(NAME post_diagnostics COMMAND python3 -m unittest discover -s python/tests -p "test_post_diag.py"

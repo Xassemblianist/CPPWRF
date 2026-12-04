@@ -65,7 +65,9 @@ def main():
         print(f"{'ok  ' if ok else 'FAIL'} {what}" + ("" if ok else f": {detail}"))
         fails += not ok
 
+    # (a resumed Kessler run is no suite case: the verified-combination gate, data/verified_combos.txt, only warns)
     base = [binary, "configs/wrf_quarter_ss.ini", "--set", "domain.nx=11", "--set", "domain.ny=11",
+            "--set", "cppwrf.allow_unverified=true",
             "--set", "output.format=wrfout", "--set", "output.out_interval=1000", "--set", "output.diag_interval=1000"]
 
     def run(name, extra):

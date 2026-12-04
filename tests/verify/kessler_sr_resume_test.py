@@ -32,7 +32,9 @@ def main():
         os.makedirs(d)
         cmd = [binary, "configs/real_p1_r8.ini", "--set", f"output.dir={d}", "--set", f"real.dir={data}",
                "--set", "output.format=both", "--set", "output.diag_interval=1000", "--set", "phys.mp_physics=1",
-               "--set", "moist.species=qv,qc,qr", "--set", "restart.native=false"]
+               "--set", "moist.species=qv,qc,qr", "--set", "restart.native=false",
+               # Kessler with the P1 physics is no suite case: the verified-combination gate only warns
+               "--set", "cppwrf.allow_unverified=true"]
         for s in sets:
             cmd += ["--set", s]
         r = subprocess.run(cmd, capture_output=True, text=True)
