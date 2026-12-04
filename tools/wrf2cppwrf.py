@@ -1796,7 +1796,8 @@ class WrfTranslator:
                            ("physics", "topo_wind", "topo_wind"), ("physics", "slope_rad", "slope_rad"),
                            ("physics", "topo_shading", "topo_shading"), ("dynamics", "gwd_opt", "gwd_opt"),
                            ("fdda", "grid_fdda", "analysis nudging"), ("fdda", "obs_nudge_opt", "observation nudging"),
-                           ("physics", "sst_skin", "sst_skin"), ("physics", "cu_rad_feedback", "cu_rad_feedback")):
+                           ("physics", "sst_skin", "sst_skin"), ("physics", "cu_rad_feedback", "cu_rad_feedback"),
+                           ("physics", "sf_ocean_physics", "the ocean models (sf_ocean_physics)")):
             if any(v not in (0, False, None) for v in self.get_opt_list(g, k)[:1]):
                 self.error(f"WRF dfi_opt = {opt} with {what} is not supported by CPPWRF.")
         nf = self.get_opt("dfi_control", "dfi_nfilter", 7)
@@ -2508,6 +2509,8 @@ class WrfTranslator:
             zi5 = self.get_opt("dynamics", "zadvect_implicit", 0)
             if isinstance(zi5, int) and zi5 > 0:
                 self.error("WRF km_opt = 5 (SMS-3DTKE) with zadvect_implicit > 0 (IEVA) is not supported (not proven).")
+            if self.get_opt("domains", "use_adaptive_time_step", False) is True:  # as the model (domain_runner.cpp)
+                self.error("WRF km_opt = 5 (SMS-3DTKE) with use_adaptive_time_step is not supported (not proven).")
         if self._max_dom > 1 and any(self.get_dom_opt("dynamics", "km_opt", d, km_opt) == 5
                                      for d in range(self._max_dom)):
             self.error("WRF km_opt = 5 (SMS-3DTKE) in a nested run is not supported.")

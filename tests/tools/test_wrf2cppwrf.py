@@ -2298,6 +2298,10 @@ class TestWrfNamelistSemantics(unittest.TestCase):
                       errs("bl_pbl_physics = 0, sf_sfclay_physics = 91"))
         self.assertIn("cu_physics = 11", errs("bl_pbl_physics = 0, sf_sfclay_physics = 1, cu_physics = 11"))
         self.assertIn("isfflx = 1 only", errs("bl_pbl_physics = 0, sf_sfclay_physics = 1, isfflx = 0"))
+        t, _ = self.translate(real.replace("time_step = 60", "time_step = 60, use_adaptive_time_step = .true.")
+                              + "&physics sf_surface_physics = 2, bl_pbl_physics = 0, sf_sfclay_physics = 1 /\n"
+                              "&dynamics diff_opt = 2, km_opt = 5 /\n")
+        self.assertIn("km_opt = 5 (SMS-3DTKE) with use_adaptive_time_step", " ".join(t.errors))
         t, _ = self.translate(self.NEST + "&physics bl_pbl_physics = 0, 0, sf_sfclay_physics = 1, 1, sf_surface_physics = 2, 2 /\n"
                               "&dynamics diff_opt = 2, 2, km_opt = 5, 5 /\n")
         self.assertIn("in a nested run is not supported", " ".join(t.errors))
@@ -3542,7 +3546,11 @@ class TestWrfNamelistSemantics(unittest.TestCase):
                           (base.replace("ra_sw_physics = 4,", "ra_sw_physics = 4, icloud = 2,") + dfi(2),
                            "with icloud = 2"),
                           (base.replace("ra_sw_physics = 4,", "ra_sw_physics = 4, icloud = 3,") + dfi(3),
-                           "with icloud = 3")):
+                           "with icloud = 3"),
+                          (base.replace("&physics ", "&physics sf_ocean_physics = 1, ") + dfi(3),
+                           "dfi_opt = 3 with the ocean models"),
+                          (base.replace("&physics ", "&physics sf_ocean_physics = 2, ") + dfi(3),
+                           "dfi_opt = 3 with the ocean models")):
             t, _ = self.translate(text)
             self.assertTrue(any(err in e for e in t.errors), (err, t.errors))
         t, _ = self.translate(self.NEST + "&physics mp_physics = 2*6, sf_sfclay_physics = 2*1, sf_surface_physics = "
