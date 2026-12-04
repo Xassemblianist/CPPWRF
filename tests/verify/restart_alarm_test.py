@@ -30,6 +30,7 @@ of the exact clock.
 import glob
 import math
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -150,12 +151,20 @@ def main():
         _, got = run(f"resumed_native_iv{iv2}", ["--set", f"run.restart_file={native}", "--set", f"restart.interval={iv2}"])
         check(f"run resumed from {t0} s (CPPWRF's restart file) with restart.interval = {iv2}", got,
               wrf_rings(dt, iv2, t_end, t0, secs))
+    # (CPPWRF_UNVERIFIED_OPTIONS: the resumed run, a resumed Kessler run, is no suite case and carries the
+    # combination's mark, the uninterrupted run is verified and has none; checked apart, the rest compared)
+    mark = "CPPWRF_UNVERIFIED_OPTIONS"
     for f in sorted(glob.glob(os.path.join(dn, "wrfrst_d01_*"))):
         with netCDF4.Dataset(f) as b, netCDF4.Dataset(os.path.join(d, os.path.basename(f))) as a:
             a.set_auto_maskandscale(False)
             b.set_auto_maskandscale(False)
-            atts = sorted(k for k in set(a.ncattrs()) | set(b.ncattrs())
-                          if k not in a.ncattrs() or k not in b.ncattrs() or str(a.getncattr(k)) != str(b.getncattr(k)))
+            marks = [x.getncattr(mark) if mark in x.ncattrs() else None for x in (a, b)]
+            if marks[1] is not None and re.fullmatch(r"combination=\w+:restart:1(\.0){9}:unverified", str(marks[1])):
+                marks[1] = "combination=<build>:restart:1.0.0.0.0.0.0.0.0.0:unverified"
+            check(f"{os.path.basename(f)} {mark} (uninterrupted, native resume)", marks,
+                  [None, "combination=<build>:restart:1.0.0.0.0.0.0.0.0.0:unverified"])
+            atts = sorted(k for k in set(a.ncattrs()) | set(b.ncattrs()) if k != mark and
+                          (k not in a.ncattrs() or k not in b.ncattrs() or str(a.getncattr(k)) != str(b.getncattr(k))))
             vs = sorted(n for n in a.variables if n not in b.variables or
                         a.variables[n][:].tobytes() != b.variables[n][:].tobytes())
             check(f"{os.path.basename(f)} of the native resume: differing attributes, variables", (atts, vs), ([], []))

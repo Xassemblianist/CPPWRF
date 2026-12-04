@@ -58,13 +58,15 @@ expect_fail ranks_member "ensemble member 1: run.ranks = 2x1: the members run in
 expect_fail ranks_member_alone "run.ranks = 2x1 needs 2 MPI ranks, but this process is the only one" "${SQ[@]}" \
   --set ensemble.members=1 --set "ensemble.member1=run.ranks=2x1" --set ensemble.member=1
 
-# CPPWRF's own restart file: written at steps 1 and 2 (restart.interval = dt)
+# CPPWRF's own restart file: written at steps 1 and 2 (restart.interval = dt). A resumed squall line (Kessler) is no
+# suite case: the resumed runs pass cppwrf.allow_unverified (data/verified_combos.txt)
+RSQ=("${SQ[@]}" --set cppwrf.allow_unverified=true)
 if run rst_a "${SQ[@]}" --set restart.interval=6; then
-  expect_ok rst_same "${SQ[@]}" --set run.restart_file="$W/rst_a/restart_000001.nc"
+  expect_ok rst_same "${RSQ[@]}" --set run.restart_file="$W/rst_a/restart_000001.nc"
   if [ -f "$W/rst_same/snap_000002.bin" ] && cmp -s "$W/rst_a/snap_000002.bin" "$W/rst_same/snap_000002.bin"; then
     note "ok   rst_same: step 2 bit-identical"
   else note "FAIL rst_same: step 2 differs from the uninterrupted run"; fi
-  expect_fail rst_options "written by a run with other options (dyn.khdif = 0 in the file, 10 here)" "${SQ[@]}" \
+  expect_fail rst_options "written by a run with other options (dyn.khdif = 0 in the file, 10 here)" "${RSQ[@]}" \
     --set run.restart_file="$W/rst_a/restart_000001.nc" --set dyn.khdif=10
 elif grep -q "require NetCDF" "$W/rst_a.log"; then
   echo "skip restart checks: no NetCDF in this build"

@@ -6,8 +6,9 @@ the suite, and agrees with tools/verified_combos.py:
   resumed leg of each restarted case, the decomposed leg of each layout_restart case, the restart checks; a drop-in
   case by its DROPIN_LIKE suite case) through the model's own reading (cppwrf --check-combination --list: each
   domain's configuration as parse_nest_specs builds it, the features) is verified;
-- runs no suite case makes are refused (Kessler with the P1 physics, Pleim-Xiu in FP32, a resumed Kessler run, a HIP
-  build), and the model's verdict equals the Python one on each leg with one selector changed.
+- runs no suite case makes are refused (Kessler with the P1 physics, Pleim-Xiu in FP32, a resumed Kessler run,
+  Morrison decomposed in FP32, a HIP build), and the model's verdict equals the Python one on each leg with one
+  selector changed.
 
   combo_cases_test.py CPPWRF_BINARY WORK_DIR   (from the repository root; no data needed: no run is made)"""
 import os
@@ -59,7 +60,7 @@ def main():
     refused = [("cpu_dp", p1, ["phys.mp_physics=1"]),                      # never run together
                ("cpu_sp", p4, ["phys.sf_surface_physics=7", "phys.sf_sfclay_physics=7", "phys.bl_pbl_physics=7"]),
                ("cuda_dp", "configs/wrf_quarter_ss.ini", [vc._RST]),        # Kessler resumed
-               ("cpu_sp", p4, ["run.tiles=2x2"]),                           # no FP32 decomposed case
+               ("cpu_sp", p4, ["run.tiles=2x2", "phys.mp_physics=10"]),     # no FP32 decomposed Morrison case
                ("hip_dp", p1, [])]                                          # no suite case on an AMD GPU
     for (ok, text), run in zip(check(binary, work, refused, "refused"), refused):
         if ok:
