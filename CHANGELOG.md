@@ -105,6 +105,10 @@ resumes across versions from WRF's wrfrst files.
 - DFI: the model refuses cu_physics, bl_pbl_physics, sf_sfclay_physics other than 0 / 1, sst_skin, cu_rad_feedback
   and p_lev_diags / z_lev_diags, as the translator does: phy_init_dfi has no stage-start initialisation of MYJ, the
   Eta surface layer or (New) Tiedtke (the moving nests' check, which DFI shared, accepts them; ctest dfi_guard).
+- lightning_option 11 with cudt > 0: CPPWRF's own restart file carries KTOP_DEEP (Grell-3D's cloud top of the last
+  cumulus step, read by the flash rate at every step), so a run resumed from it continues the uninterrupted run; a
+  wrfrst resume is unchanged (WRF's KTOP_DEEP is no restart field). Suite cases LTN11C (cudt 5, 1 h) and LTN11C
+  resumed at 30 min from the native restart file, against WRF -r8 (data rev173_data.tar).
 
 ### Changed
 - CUDA: Kain-Fritsch (cu_physics = 1) runs on a second stream of the thread beside the surface layer, land surface
