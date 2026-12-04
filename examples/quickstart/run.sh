@@ -45,7 +45,7 @@ if [[ -n ${CPPWRF_BUILD:-} ]]; then
 fi
 tool() { command -v "$1" || echo "$REPO/tools/$1"; }
 
-# 1. Geogrid, ungrib and metgrid on the two quickstart domains.
+# 1. Geogrid, ungrib and metgrid on the quickstart domain.
 cd "$WORK/wps"
 # Geogrid uses fixed-length buffers for the data paths.
 ln -sfn "$GEOG_DIR" geog-data
@@ -81,7 +81,7 @@ for p in geogrid ungrib metgrid; do
   fi
 done
 
-# 2. Generate wrfinput_d0N and wrfbdy_d01 through the last GFS forcing time.
+# 2. Generate wrfinput_d01 and wrfbdy_d01 through the last GFS forcing time.
 cd "$WORK/run"
 python3 - "$EX/namelist.input" "$WORK/wps/met_em.d01.$start_time.nc" \
   "$start_time" "$forcing_end" "$end_time" "$forcing_hours" "$FORECAST_HOURS" <<'PY'

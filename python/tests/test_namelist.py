@@ -75,9 +75,15 @@ class Namelist(unittest.TestCase):
         self.assertFalse(ok.stopped_by_gate)
         qs = os.path.join(os.path.dirname(__file__), "..", "..", "examples", "quickstart", "namelist.input")
         if os.path.exists(qs):
-            res = nlm.check(qs)
-            text = nlm.format_check(res)
+            # the quick start (docs/QUICKSTART.md; default mode gpu-fp32) runs in every build; with WRF's default nest
+            # (max_dom = 2) the CONUS suite is verified in the FP64 builds only
+            text = nlm.format_check(nlm.check(qs))
             self.assertIn("Verified combinations", text)
+            self.assertIn("verified in every build", text)
+            with open(qs) as f:
+                nested = f.read().replace("max_dom                             = 1,", "max_dom = 2,")
+            self.assertIn("max_dom = 2,", nested)
+            text = nlm.format_check(nlm.check(os.path.join(run_dir(nested), "namelist.input")))
             self.assertIn("verified in cpu_dp, cuda_dp; not in cpu_sp", text)
             self.assertIn("in the builds where the combination is verified", text.splitlines()[-1])
         d = run_dir(NAMELIST.replace("restart = .false.", "restart = .true."))

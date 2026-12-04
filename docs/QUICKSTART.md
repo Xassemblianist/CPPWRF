@@ -33,7 +33,7 @@ Options and contents:
 - **Included software:** the WRF Preprocessing System (WPS) 4.6.0 with two upstream fixes (listed in
   `/opt/weather/notices/README.md`), the WRF 4.8.0 run tables, CPPWRF's replacement for `real.exe` and the plotting
   dependencies.
-- **The run:** two domains, at 15 km and 5 km.
+- **The run:** one domain at 15 km (see below for why the nest of WRF's default is left out).
 
 What the images have been checked for: the publishing workflow builds both images on a machine without a GPU, runs
 the small self-test case (`examples/selftest`) of the CPU image's two builds and of the CUDA image's `cpu-fp64` build
@@ -77,12 +77,17 @@ export WPS_DIR=/path/to/WPS WRF_DIR=/path/to/WRF-4.8.0 GEOG_DIR=/path/to/WPS_GEO
 MODE=gpu-fp32 "$CPPWRF/examples/quickstart/run.sh" ~/qs        # or MODE=cpu-fp64, gpu-fp64
 ```
 
-The case is WRF's own default:
+The case is WRF's own default with `max_dom = 1`:
 
-- the domains of WPS 4.6's default `namelist.wps`: 150 x 130 points at 15 km over the southeastern United States,
-  with a two-way nest of 220 x 214 points at 5 km;
+- domain 1 of WPS 4.6's default `namelist.wps`: 150 x 130 points at 15 km over the southeastern United States;
 - WRF v4.8.0's `test/em_real/namelist.input`, with `physics_suite = 'CONUS'`;
 - the date of the GFS run and 3 forecast hours.
+
+WRF's default also has a two-way nest of 220 x 214 points at 5 km. The CONUS suite on one domain is a verified
+combination in every build, including the default `gpu-fp32` (suite cases `real_d0_fp32_cpu`, `real_d0_fp32_cuda_id`
+against WRF real\*4); with the nest it is verified in the FP64 builds only, and the FP32 builds stop on it unless
+`&cppwrf allow_unverified = .true.` (USER_GUIDE.md, "Verified combinations"). For the nest, set `max_dom = 2` in both
+namelists and run an FP64 mode (`cpu-fp64`, `gpu-fp64`).
 
 Set `GFS_DATE`, `GFS_CYCLE` or `FORECAST_HOURS` to change the date, UTC cycle or duration used by `run.sh`.
 The steps below show how to do the same work by hand on your own case.
@@ -120,7 +125,7 @@ Copy those values to `num_metgrid_levels` and `num_land_cat` in `namelist.input`
 cppwrf-realexe --precision float
 ```
 
-`cppwrf-realexe` writes the same files as WRF's `real.exe`: `wrfinput_d01`, `wrfinput_d02` and `wrfbdy_d01`. They are
+`cppwrf-realexe` writes the same files as WRF's `real.exe`: `wrfinput_d01` and `wrfbdy_d01`. They are
 bit-identical to `real.exe`'s in CPPWRF's tests ([REAL.md](REAL.md)). The logs `rsl.out.0000` and `rsl.error.0000`
 end with `real_em: SUCCESS COMPLETE REAL_EM INIT`. WRF's own `real.exe` works here too.
 
@@ -137,7 +142,7 @@ cppwrf-wrf --mode gpu-fp32           # or cpu-fp64 --threads $(nproc), gpu-fp64
 
 `cppwrf-wrf` reads `namelist.input` and writes WRF's files into the run directory:
 
-- `wrfout_d01_2026-10-12_00:00:00` to `_03:00:00` and the same for `d02`, one file per hour because
+- `wrfout_d01_2026-10-12_00:00:00` to `_03:00:00`, one file per hour because
   `frames_per_outfile = 1`;
 - `rsl.out.0000` and `rsl.error.0000`, with WRF's `Timing for main` lines.
 

@@ -29,7 +29,7 @@ Altı saatlik tahmin için `quickstart` komutundan sonra `--hours 6` ekleyin (1 
 CPU imgesi `--mode cpu-fp64` (varsayılan) ve `--mode cpu-fp32` kiplerini içerir. CUDA imgesinde
 `gpu-fp32` (varsayılan), `gpu-fp64` ve `cpu-fp64` bulunur. İmgeler WPS 4.6.0 (iki resmî düzeltmeyle; liste
 `/opt/weather/notices/README.md` dosyasında), WRF 4.8.0 koşu tabloları, CPPWRF'nin `real.exe` karşılığı ve harita
-için gereken Python paketleriyle gelir. Koşu iki alan içerir (15 km ve 5 km'lik iç alan).
+için gereken Python paketleriyle gelir. Koşu 15 km'lik tek bir alandır (WRF'nin varsayılanındaki iç alanın neden çıkarıldığı aşağıda).
 
 İmgelerin nasıl denetlendiği: yayın iş akışı iki imgeyi GPU'suz bir makinede derler, CPU imgesindeki iki derlemenin
 ve CUDA imgesindeki `cpu-fp64` derlemesinin küçük öz denetimini (`examples/selftest`) ağ erişimi olmadan çalıştırır ve
@@ -69,12 +69,18 @@ export WPS_DIR=/yol/WPS WRF_DIR=/yol/WRF-4.8.0 GEOG_DIR=/yol/WPS_GEOG_LOW_RES
 MODE=gpu-fp32 "$CPPWRF/examples/quickstart/run.sh" ~/hb        # ya da MODE=cpu-fp64, gpu-fp64
 ```
 
-Vaka, WRF'nin kendi varsayılan vakasıdır:
+Vaka, WRF'nin kendi varsayılan vakasıdır (`max_dom = 1` ile):
 
-- WPS 4.6'nın varsayılan `namelist.wps` alanları: ABD'nin güneydoğusunda 15 km aralıklı 150 x 130 noktalık bir alan
-  ve içinde 5 km aralıklı 220 x 214 noktalık iki yönlü bir iç alan;
+- WPS 4.6'nın varsayılan `namelist.wps` dosyasının 1. alanı: ABD'nin güneydoğusunda 15 km aralıklı 150 x 130 noktalık
+  bir alan;
 - WRF'nin `test/em_real/namelist.input` dosyası (`physics_suite = 'CONUS'`);
 - 3 saatlik bir tahmin.
+
+WRF'nin varsayılanında 5 km aralıklı 220 x 214 noktalık iki yönlü bir iç alan da vardır. CONUS fizik takımı tek alanda
+her derlemede doğrulanmış bir birleşimdir, varsayılan `gpu-fp32` dahil (WRF real\*4'e karşı `real_d0_fp32_cpu`,
+`real_d0_fp32_cuda_id` test vakaları); iç alanla yalnızca FP64 derlemelerinde doğrulanmıştır ve FP32 derlemeleri
+`&cppwrf allow_unverified = .true.` olmadan bu koşuyu durdurur (USER_GUIDE.md, "Verified combinations"). İç alan için
+iki namelist'te de `max_dom = 2` yazın ve bir FP64 kipi (`cpu-fp64`, `gpu-fp64`) kullanın.
 
 `run.sh` betiğinin tarihini, UTC çevrimini veya süresini değiştirmek için `GFS_DATE`, `GFS_CYCLE` veya
 `FORECAST_HOURS` değişkenlerini ayarlayın. Aşağıdaki adımları kendi vakanızda elle de uygulayabilirsiniz.
@@ -113,7 +119,7 @@ Bu değerleri `namelist.input` dosyasındaki `num_metgrid_levels` ve `num_land_c
 cppwrf-realexe --precision float
 ```
 
-`cppwrf-realexe`, real.exe'nin yazdığı `wrfinput_d01`, `wrfinput_d02` ve `wrfbdy_d01` dosyalarını yazar; bu dosyalar
+`cppwrf-realexe`, real.exe'nin yazdığı `wrfinput_d01` ve `wrfbdy_d01` dosyalarını yazar; bu dosyalar
 CPPWRF'nin testlerinde real.exe'ninkilerle bit bit özdeştir ([REAL.md](../REAL.md)). `rsl.out.0000` ve
 `rsl.error.0000` günlükleri `real_em: SUCCESS COMPLETE REAL_EM INIT` satırıyla biter. İsterseniz WRF'nin kendi real.exe'sini
 de kullanabilirsiniz.
@@ -131,7 +137,7 @@ cppwrf-wrf --mode gpu-fp32           # ya da cpu-fp64 --threads $(nproc), gpu-fp
 
 `cppwrf-wrf`, `namelist.input` dosyasını okur ve WRF'nin dosyalarını koşu dizinine, WRF'nin adlarıyla yazar:
 
-- her iki alan için saatte bir `wrfout_d0N_<tarih>` dosyası;
+- saatte bir `wrfout_d01_<tarih>` dosyası;
 - `Timing for main` satırlarını içeren `rsl.out.0000` ve `rsl.error.0000` günlükleri.
 
 Son satır `d01 2026-10-12_03:00:00 wrf: SUCCESS COMPLETE WRF` olur. WRF koşularını denetleyen betikleriniz değişmeden

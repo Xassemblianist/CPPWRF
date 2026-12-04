@@ -8,7 +8,7 @@
 #
 # CPU side (tools/colab/quickstart_body.sh in the Debian 13 chroot of tools/colab/remote_chroot_job.sh): README's CPU
 # build, `ctest`, the translator's tests, the analytic Straka case, WRF's em_quarter_ss with WRF's input_sounding,
-# and examples/quickstart/run.sh (GFS -> WPS -> cppwrf_real -> cppwrf -> wrfout, two domains, 3 h) with the CPU build.
+# and examples/quickstart/run.sh (GFS -> WPS -> cppwrf_real -> cppwrf -> wrfout, one domain, 3 h) with the CPU build.
 # GPU side (tools/colab/quickstart_gpu.sh on the runtime's Ubuntu with CUDA): README's two CUDA builds, then the same
 # Straka case and the model step of the example (same wrfinput / wrfbdy / run.ini) in GPU FP32 and FP64. At the end the
 # chroot compares the example's wrfout files: GPU FP64 against CPU FP64 at tolerance 0 (tests/verify/exact.py), GPU
