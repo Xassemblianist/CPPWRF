@@ -73,6 +73,16 @@ CPPWRF_HD inline void nssl_row(const NsslParams<Real>& P, Work W, const NsslRowA
   auto thproclocal = W.template arr<Real>(1, nz, 1, 1);
   double timevtcalc = 0, timesetvt = 0, timesed1 = 0, timesed2 = 0, timesed3 = 0, zmaxsed = 0;
 
+  // nwp_diagflag: the PSD shape parameters hailmaxd reads (nssl_2mom_gs overwrites them only with 3 moments)
+  if (A.nwp_diagflag) {
+    for (int kz = 1; kz <= nz; ++kz) {
+      for (int ix = 1; ix <= nx; ++ix) {
+        alpha2d(ix, 1, kz, 1) = P.alphar;
+        alpha2d(ix, 1, kz, 2) = P.alphah;
+        alpha2d(ix, 1, kz, 3) = P.alphahl;
+      }
+    }
+  }
   // itimestep 1, flag_ccn, not invertccn: lccna > 1 (cna absent) -> cn = 0 (the driver's loop over all rows,
   // here row by row before the row is used)
   if (itimestep == 1 && !P.invertccn && flag_ccn) {
@@ -283,7 +293,21 @@ CPPWRF_HD inline void nssl_row(const NsslParams<Real>& P, Work W, const NsslRowA
       }
     }
   }
-  // nwp_diagnostics (hailmaxd) is rejected with mp_physics 18
+  // nwp_diagnostics: the largest hail / graupel diameter of the row (hail_max2d over the column, hail_maxk1 at the
+  // lowest level), accumulated into the fields diagnostic_output_nwp resets at its reset steps (after this call)
+  if (A.nwp_diagflag) {
+    auto hailmax1d = W.template arr<Real>(1, nx, 1, 1);
+    auto hailmaxk1 = W.template arr<Real>(1, nx, 1, 1);
+    for (int ix = 1; ix <= nx; ++ix) {
+      hailmax1d(ix, 1) = A.hail_max2d(I(ix), jy);
+      hailmaxk1(ix, 1) = A.hail_maxk1(I(ix), jy);
+    }
+    hailmaxd(P, W, dtp, nx, ny, nz, an.p, na, 0, 0, alpha2d.p, dn1.p, hailmax1d.p, hailmaxk1.p, 1);
+    for (int ix = 1; ix <= nx; ++ix) {
+      A.hail_max2d(I(ix), jy) = hailmax1d(ix, 1);
+      A.hail_maxk1(I(ix), jy) = hailmaxk1(ix, 1);
+    }
+  }
   for (int il = lnb; il <= na; ++il) {
     if (P.denscale(il) == 1) {
       for (int kz = 1; kz <= nz; ++kz)

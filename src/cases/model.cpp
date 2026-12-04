@@ -594,9 +594,14 @@ Model Model::build(const io::Config& cfg) {
       if (pp.mp_physics == 16 || pp.mp_physics == 7) m.rk->physics()->set_xland(&m.suite->xland);  // wdm6's slmsk,
       // Goddard's CCN over land / water
       // NSSL reads RQRCUTEN, RQSCUTEN, RQICUTEN, RQCCUTEN with cu_used (calcnfromcuten)
-      if (pp.mp_physics == 18)
+      if (pp.mp_physics == 18) {
         m.rk->physics()->set_cumulus_tendencies(&m.suite->pt.rqrcuten, &m.suite->pt.rqscuten, &m.suite->pt.rqicuten,
                                                 &m.suite->pt.rqccuten);
+        // nwp_diagnostics = 1: nssl_2mom_driver's hailmaxd fills HAIL_MAX2D / HAIL_MAXK1 (module_diag_nwp.F leaves
+        // them to the 2-moment NSSL scheme)
+        if (cfg.get_int("phys.nwp_diagnostics", 0) == 1 && m.suite->hail_max2d.layout().total > 0)
+          m.rk->physics()->set_nwp_hail(&m.suite->hail_max2d, &m.suite->hail_maxk1);
+      }
     } else if (cfg.get_int("phys.ra_lw_physics", 0) != 0 || cfg.get_int("phys.ra_sw_physics", 0) != 0) {
       // radiation is part of the column physics suite: without it ra_* would be silently ignored
       throw std::runtime_error("phys.ra_lw/ra_sw_physics without surface-layer, land-surface, PBL or cumulus physics "

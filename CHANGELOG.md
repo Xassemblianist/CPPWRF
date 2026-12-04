@@ -88,6 +88,11 @@ resumes across versions from WRF's wrfrst files.
   (IEVA; not proven together), cu_physics = 11 (fatal in WRF).
 
 ### Fixed
+- NSSL 2-moment microphysics (mp_physics 18 / 17) with nwp_diagnostics = 1: HAIL_MAX2D and HAIL_MAXK1 stayed 0.
+  nssl_2mom_driver's hailmaxd now runs for every row and step after the effective radii (the largest graupel / hail
+  diameter of the column and at the lowest level, with the shape parameters alphar / alphah / alphahl), CPU and CUDA,
+  as WRF; diagnostic_output_nwp's resets follow it. Suite case N18VH (N18V with nwp_diagnostics = 1, 27 min, every
+  NWP maximum at tolerance 0) in CPU and CUDA FP64 (data port_nsslhail_data.tar).
 - km_opt = 2 (tke_km): MAX(tke, tke_seed) returns the operand WRF's object code returns on a signed-zero tie (tke
   -0.0 against tke_seed 0.0) or a NaN (the final RTL of the r8, r8d8 and r4 builds gives the same operand choice):
   tke with mix_isotropic = 0; with mix_isotropic = 1 tke_seed in the vectorised loop's lanes and tke in its scalar

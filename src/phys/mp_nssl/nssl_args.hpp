@@ -20,12 +20,14 @@ struct NsslRowArgs {
   int has_reqc, has_reqi, has_reqs;
   int nssl_ssat_output;
   bool do_dbz;        // REFL_10CM allocated (compute_radar_ref)
+  bool nwp_diagflag;  // nwp_diagnostics > 0: hailmaxd into hail_max2d / hail_maxk1 (HAIL_MAX2D, HAIL_MAXK1)
   View3<Real> th, qv, qc, qr, qi, qs, qh, qhl;               // qh = WRF qg (graupel), qhl = WRF qh (hail)
   View3<Real> ccw, crw, cci, csw, chw, chl, vhw, vhl, cn;    // qndrop qnr qni qns qng qnh qvolg qvolh qnn
   View3<const Real> pii, p, w, dz, dn;
   View3<const Real> qrcuten, qscuten, qicuten, qccuten;
   View2<Real> rainnc, rainncv, snownc, snowncv, hailnc, hailncv, grplnc, grplncv, sr;
   View3<Real> dbz, re_cloud, re_ice, re_snow, ssat3d, ssati;
+  View2<Real> hail_max2d, hail_maxk1;  // with nwp_diagflag
 };
 
 // mp_init's arguments of nssl_2mom_init (nssl_params(1:10), nssl_icdx, nssl_icdxhl)
