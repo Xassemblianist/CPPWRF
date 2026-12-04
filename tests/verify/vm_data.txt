@@ -274,6 +274,9 @@ bep_data.tar
 # and SF1_r4 (WRF real*4 on WRF r4 real.exe's inputs), with the base_SF* inputs and wrfsfdda_d0N of
 # tools/fdda/make_wrfsfdda.py (tests/verify/refs/sfdda_refs.txt, sfdda_prep.sh; feat/SFDDA)
 sfdda_data.tar
+# SF1 run in two parts of 30 min (run_SF1S_r8: WRF's run resumed from its wrfrst at 30 min; wrfref tag
+# sfdda-sf1s-20261204T060210Z), the reference of real_sf1_r8_fp64_cpu_1h_rst
+sfdda2_data.tar
 # not here: the slow cases' data (gcp_run.sh --slow --data ...,long_data.tar,long72_data.tar,long72n3_data.tar)
 # Moving nests with WRF's CONUS and tropical suites and their input files (MNC, MNT; one-rank WRF dmpar r8d8 built
 # with preset moves; tests/verify/refs/movephys_refs.txt)
