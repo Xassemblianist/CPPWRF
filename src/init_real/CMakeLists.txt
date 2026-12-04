@@ -14,3 +14,5 @@ target_compile_definitions(cppwrf_real PRIVATE CPPWRF_DATA_DIR="${CMAKE_SOURCE_D
 add_executable(cppwrf_ndown main_ndown.cpp)
 target_link_libraries(cppwrf_ndown PRIVATE cppwrf_init_real)
 target_compile_definitions(cppwrf_ndown PRIVATE CPPWRF_DATA_DIR="${CMAKE_SOURCE_DIR}/data")
+# host code only: the GPU FP32 identity build's definition (core/backend.hpp: device builds only) does not apply
+target_compile_options(cppwrf_ndown PRIVATE -UCPPWRF_FP32_IDENTITY)
