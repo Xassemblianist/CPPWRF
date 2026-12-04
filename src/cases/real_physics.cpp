@@ -870,8 +870,9 @@ void init_real_physics(const io::Config& cfg, Model& m) {
                                  "(namelist " + std::to_string(o.sf_urban_physics) + ", wrfinput " +
                                  std::to_string(int(att)) + ")");
       put2(su.urb_->xlat_urb, m.xlat);
+      // HGT_URB2D is BUILD_HEIGHT in the wrfinput (Registry.EM_COMMON: hgt_urb2d i012rh "BUILD_HEIGHT")
       su.init_urban(in.has("FRC_URB2D") ? rd2("FRC_URB2D") : std::vector<double>(),
-                    in.has("HGT_URB2D") ? rd2("HGT_URB2D") : std::vector<double>());
+                    in.has("BUILD_HEIGHT") ? rd2("BUILD_HEIGHT") : std::vector<double>());
     }
   } else if (o.sf_surface_physics == 4) {
     // ---- bl_init / NoahmpWRFinit (Noah-MP)
@@ -1103,10 +1104,10 @@ void phy_init_after_feedback(const io::Config& cfg, Model& m) {
   // TSK, TMN, XICE: the Noah-MP state of every point again (FNDSNOWH as at the start)
   if (o.sf_surface_physics == 4) su.init_noahmp(in.has("SNOWH"));
   // phy_init's urban_var_init after LSMINIT (not a restart) on the fed-back TSK, TSLB, IVGTYP and FRC_URB2D
-  // (copy_fcnm): the UCM state of every point again; HGT_URB2D (Registry i012rh) is the input's
+  // (copy_fcnm): the UCM state of every point again; HGT_URB2D (Registry i012rh, BUILD_HEIGHT) is the input's
   // (the UCM state is fed back too, from the same nest point, so this gives the fed-back state again: kept as WRF does)
   if (su.urb_)
-    su.init_urban(get2(su.urb_->frc_urb2d), in.has("HGT_URB2D") ? in.var("HGT_URB2D", n2) : std::vector<double>());
+    su.init_urban(get2(su.urb_->frc_urb2d), in.has("BUILD_HEIGHT") ? in.var("BUILD_HEIGHT", n2) : std::vector<double>());
   // bl_init's omlinit (not a restart) on the fed-back TSK: TML, T0ML = TSK, TMOML = TSK - 5 of every point again
   // (oml_hml0 > 0 with nests: HML, H0ML = oml_hml0, HUML, HVML = 0; nest_driver refuses the rest)
   if (su.oml_) su.init_ocean();
