@@ -85,6 +85,41 @@ struct Wsm5Params {
     rslopes2max = rslopesmax * rslopesmax;
     rsloper3max = rsloper2max * rslopermax;
     rslopes3max = rslopes2max * rslopesmax;
+    if constexpr (std::is_same_v<Real, float>) {
+      // wsm5init / wsm3init in WRF real*4: the parameters are REAL; gfortran folds their products, quotients and
+      // sums in REAL from left to right (each operation rounded to float), parameter**3, **8 and **.5 correctly
+      // rounded (r0**3, dimax**8: the double power of the float parameter rounded to float; avtr**.5: sqrtf), and the
+      // rest at run time in float from left to right (pi, denr, den0 are variables); rslopermax**bvtr is powf.
+      // (bvtr1 ... bvts4 above: 1.+bvtr in float equals float(1.+bvtr) for these parameters)
+      const float fr0 = float(r0), fxncr = float(xncr), fn0r = float(n0r), fn0s = float(n0s), favtr = float(avtr),
+                  favts = float(avts);
+      const float r03f = float(double(fr0) * double(fr0) * double(fr0));
+      qc0 = 4.f / 3.f * pi * denr * r03f * fxncr / den0;
+      constexpr float qck1c = .104f * 9.8f * float(peaut);
+      qck1 = qck1c / libm::pow(fxncr * denr, 1.f / 3.f) / float(xmyu) * libm::pow(den0, 4.f / 3.f);
+      pidnc = pi * denr / 6.f;
+      pvtr = favtr * g4pbr / 6.f;
+      pacrr = pi * fn0r * favtr * g3pbr * .25f * eacrr;
+      precr1 = 2.f * pi * fn0r * .78f;
+      precr2 = 2.f * pi * fn0r * .31f * std::sqrt(favtr) * g5pbro2;
+      roqimax = 2.08e22f * float(libm::pow(double(float(dimax)), 8.0));
+      pvts = favts * g4pbs / 6.f;
+      pacrs = pi * fn0s * favts * g3pbs * .25f;
+      constexpr float precs1c = 4.f * float(n0s) * .65f, precs2c = 4.f * float(n0s) * .44f;
+      precs1 = precs1c;
+      precs2 = precs2c * std::sqrt(favts) * g5pbso2;
+      pidn0r = pi * denr * fn0r;
+      pidn0s = pi * dens * fn0s;
+      pacrc = pi * fn0s * favts * g3pbs * .25f * float(eacrc);
+      rslopermax = 1.f / float(lamdarmax);
+      rslopesmax = 1.f / float(lamdasmax);
+      rsloperbmax = libm::pow(rslopermax, float(bvtr));
+      rslopesbmax = libm::pow(rslopesmax, float(bvts));
+      rsloper2max = rslopermax * rslopermax;
+      rslopes2max = rslopesmax * rslopesmax;
+      rsloper3max = rsloper2max * rslopermax;
+      rslopes3max = rslopes2max * rslopesmax;
+    }
   }
 };
 

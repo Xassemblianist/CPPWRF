@@ -84,6 +84,18 @@ CPPWRF_HOST_DEVICE inline void zu_profile(ColPtr<real> zu, ColCPtr<real> p, int 
                                           int kt_minus_1, real p_kstart,
                                           real dp, real zubeg, real fzu,
                                           real e1, real e2) {
+  if constexpr (std::is_same_v<real, float>) {
+    // WRF real*4: the same loop vectorised with 4 floats per call (_ZGVbN4vv_powf), the n mod 4 last iterations
+    // (and a loop of fewer than 4 trips) through the scalar powf (vm::pow's lanes)
+    const int n = kt_minus_1 - kstart + 1;
+    for (int k = kstart; k <= kt_minus_1; ++k) {
+      const real r = (p[k] - p_kstart) / dp;
+      const real a = vm::pow(r, e1, k - kstart, n);
+      const real b = vm::pow(R(1.0) - r, e2, k - kstart, n);
+      zu[k] = zubeg + (fzu * a) * b;
+    }
+    return;
+  }
   int k = kstart;
   for (; k + 1 <= kt_minus_1; k += 2) {
     real r0 = (p[k] - p_kstart) / dp;

@@ -65,6 +65,15 @@ target_include_directories(driver_wsm_cpu PRIVATE ${CPPWRF_ROOT}/src ${CMAKE_CUR
 target_compile_definitions(driver_wsm_cpu PRIVATE CPPWRF_DOUBLE)
 target_compile_options(driver_wsm_cpu PRIVATE -O3 ${CPPWRF_TEST_MARCH} -ffp-contract=off)
 target_link_libraries(driver_wsm_cpu PRIVATE OpenMP::OpenMP_CXX mvec m)
+# the same in float (against WRF real*4, run_test.sh with WRF_R4_DIR), with glibc 2.41's float functions as the FP32
+# builds' executables (x86-64)
+add_executable(driver_wsm_cpu_sp mp_wsm35/driver_wsm.cpp ${CPPWRF_ROOT}/src/core/backend.cpp)
+target_include_directories(driver_wsm_cpu_sp PRIVATE ${CPPWRF_ROOT}/src ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_options(driver_wsm_cpu_sp PRIVATE -O3 ${CPPWRF_TEST_MARCH} -ffp-contract=off)
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
+  target_sources(driver_wsm_cpu_sp PRIVATE ${CPPWRF_ROOT}/src/core/glibc_mathf_host.cpp)
+endif()
+target_link_libraries(driver_wsm_cpu_sp PRIVATE OpenMP::OpenMP_CXX mvec m)
 
 # Purdue Lin (header-only kernel; FP64 and, with WRF_R4_DIR, FP32)
 add_executable(driver_lin_cpu mp_lin/driver_lin.cpp ${CPPWRF_ROOT}/src/core/backend.cpp)
@@ -109,6 +118,21 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
   target_sources(driver_fer_cpu_sp PRIVATE ${CPPWRF_ROOT}/src/core/glibc_mathf_host.cpp)
 endif()
 target_link_libraries(driver_fer_cpu_sp PRIVATE OpenMP::OpenMP_CXX m)
+
+# Grell-Freitas-Li (header-only column kernel, cu_grell_freitas_li per column; libmvec: WRF's vectorised pow in
+# get_zu_zd_pdf_fim): double against WRF -r8 -double-8, float against WRF real*4 (glibc 2.41's float functions)
+add_executable(driver_gfl_cpu cu_gfl/driver_gfl.cpp ${CPPWRF_ROOT}/src/core/backend.cpp)
+target_include_directories(driver_gfl_cpu PRIVATE ${CPPWRF_ROOT}/src ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_definitions(driver_gfl_cpu PRIVATE CPPWRF_DOUBLE)
+target_compile_options(driver_gfl_cpu PRIVATE -O3 ${CPPWRF_TEST_MARCH} -ffp-contract=off)
+target_link_libraries(driver_gfl_cpu PRIVATE OpenMP::OpenMP_CXX mvec m)
+add_executable(driver_gfl_cpu_sp cu_gfl/driver_gfl.cpp ${CPPWRF_ROOT}/src/core/backend.cpp)
+target_include_directories(driver_gfl_cpu_sp PRIVATE ${CPPWRF_ROOT}/src ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_options(driver_gfl_cpu_sp PRIVATE -O3 ${CPPWRF_TEST_MARCH} -ffp-contract=off)
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
+  target_sources(driver_gfl_cpu_sp PRIVATE ${CPPWRF_ROOT}/src/core/glibc_mathf_host.cpp)
+endif()
+target_link_libraries(driver_gfl_cpu_sp PRIVATE OpenMP::OpenMP_CXX mvec m)
 
 # Goddard 4-ice (column kernel + host constants; libmvec: WRF's vectorised pow in the chunk loops)
 add_executable(driver_god_cpu mp_gsfcgce/driver_god.cpp ${CPPWRF_ROOT}/src/phys/mp_gsfcgce/gsfcgce_host.cpp
@@ -179,6 +203,11 @@ foreach(t "kessler;mp_kessler;${PHYS_BIN}"
     set_tests_properties(test_phys_${name} PROPERTIES RESOURCE_LOCK phys_${name}_dir)
   endif()
 endforeach()
+# Grell-Freitas-Li on synthetic columns (cu_gfl/run_column_test.sh; the model replay is the root's diff_phys_cu_gfl)
+add_test(NAME test_phys_gfl COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/cu_gfl/run_column_test.sh ${PHYS_BIN}
+         WORKING_DIRECTORY ${PHYS_BIN})
+set_tests_properties(test_phys_gfl PROPERTIES LABELS diff SKIP_RETURN_CODE 77
+                     ENVIRONMENT "CPPWRF_LIBMVEC_VENDOR=${CPPWRF_LIBMVEC_VENDOR}")
 # the QNSE, EDKF, lake and Shin-Hong drivers build with the parent's -march choice (CPPWRF_NATIVE)
 set_tests_properties(test_phys_bl_qnse test_phys_bl_mfshconv test_phys_sf_lake test_phys_bl_shinhong PROPERTIES ENVIRONMENT
                      "CPPWRF_TEST_MARCH=${CPPWRF_TEST_MARCH};CPPWRF_LIBMVEC_VENDOR=${CPPWRF_LIBMVEC_VENDOR}")
