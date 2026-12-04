@@ -93,6 +93,31 @@ resumes across versions from WRF's wrfrst files.
 - Tests: tests/verify/ctest_data.txt stages suite_data.tar and n3_data.tar, so the ctests input_interval, fp32_guard,
   nest_guard, kessler_sr_resume, ensemble_cumulus and restart_resume run instead of skipping when no other test stages
   those archives.
+- lightning_option in an MPI run started without run.ranks (mpirun alone or CPPWRF_RANKS) is refused, as with
+  run.tiles / run.ranks: the check read the configuration keys only and let the CRM options run on patches with the
+  domain's indices (cases::decomposed_run; unit test test_decomposed_run).
+- DFI with microphysics and no column physics: the forward stage's and the forecast's start reset RAINNCV, SNOWNCV,
+  GRAUPELNCV (phy_init) and RAINNC, SNOWNC, GRAUPELNC (mp_init) as WRF's start_em does; the forecast started with the
+  forward stage's accumulations. Suite cases MP6N (P4's WSM6 alone) and DFI3MP (the same with DFI3's TDFI) in CPU and
+  CUDA FP64 against WRF -r8 (data rev173_data.tar).
+- dfi.opt in an ensemble is refused (also for one member run alone with ensemble.member): the members ran without
+  the filter while their files named DFI_OPT, and `ensemble.member = I` filtered (ctest ensemble).
+- DFI: the model refuses cu_physics, bl_pbl_physics, sf_sfclay_physics other than 0 / 1, sst_skin, cu_rad_feedback
+  and p_lev_diags / z_lev_diags, as the translator does: phy_init_dfi has no stage-start initialisation of MYJ, the
+  Eta surface layer or (New) Tiedtke (the moving nests' check, which DFI shared, accepts them; ctest dfi_guard).
+- lightning_option 11 with cudt > 0: CPPWRF's own restart file carries KTOP_DEEP (Grell-3D's cloud top of the last
+  cumulus step, read by the flash rate at every step), so a run resumed from it continues the uninterrupted run; a
+  wrfrst resume is unchanged (WRF's KTOP_DEEP is no restart field). Suite cases LTN11C (cudt 5, 1 h) and LTN11C
+  resumed at 30 min from the native restart file, against WRF -r8 (data rev173_data.tar).
+- A nest without PBL (bl_pbl_physics = 0) with the QNSE surface layer (sf_sfclay_physics 4) is refused by the model and
+  the translator: WRF's QNSESFC reads TKE_PBL, which the package qnsesfcscheme does not allocate. The MYJSFC refusal on
+  such a nest names its real reason (myjsfcscheme allocates TKE_PBL, which no PBL scheme computes there: not proven).
+- &stoch scheme switches (skebs, stoch_force_opt, sppt, rand_perturb, spp, spp_conv, spp_pbl, spp_lsm) other than 0
+  / 1 are refused by the model and the translator: WRF turns a package on for any non-zero value but updates the SPP
+  patterns for 1 only, where CPPWRF took any non-zero value as 1.
+- The translator refuses what only the model refused: dfi_opt with do_radar_ref or nwp_diagnostics; spp (or spp_pbl)
+  with MYNN and spp (or spp_lsm) with RUC; fine_input_stream = 2 on a nest with urban, the lake model, a land
+  surface model other than 0 / 1 / 2, MYNN or mp_physics 28 / 38.
 
 ### Changed
 - CUDA: Kain-Fritsch (cu_physics = 1) runs on a second stream of the thread beside the surface layer, land surface

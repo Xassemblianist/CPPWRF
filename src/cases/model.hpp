@@ -102,7 +102,7 @@ void init_real_aerosols(const io::Config& cfg, Model& m);
 void start_em_state(Model& m);
 // phy_init again on the model's fields, as start_domain runs it at a digital-filter stage's start (not a restart, not
 // moved, start_of_simulation): the resets of phy_init, ra_init, bl_init (LSMINIT), cu_init and mp_init for the
-// physics check_phy_init_moved accepts; julday: the stage start's day of the year (landuse_init's season)
+// physics run_dfi accepts (dfi.cpp); julday: the stage start's day of the year (landuse_init's season)
 void phy_init_dfi(const io::Config& cfg, Model& m, int julday);
 // Column physics (real data, P1 suite): true if any of phys.sf_sfclay_physics,
 // sf_surface_physics, bl_pbl_physics is set; init_real_physics builds the suite, fills the
@@ -155,5 +155,8 @@ BC parse_bc(const std::string& s);
 // of a narrower axis reads the other side's halo); specified boundaries: at least 9 x 9 points (e_we, e_sn >= 10,
 // WRF's smallest decomposed patch; the relaxation rows reach i +- 1 from row 4)
 void check_grid_size(const Grid& g);
+// A decomposed run: run.tiles / CPPWRF_TILES, run.ranks, or the calling thread a worker of tiles or of an MPI run
+// (an mpirun needs neither run.ranks nor CPPWRF_RANKS: tiles_mpi.cpp mpi_run takes the most square layout)
+bool decomposed_run(const io::Config& cfg);
 
 }  // namespace cppwrf::cases

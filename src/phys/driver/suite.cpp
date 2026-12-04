@@ -1988,6 +1988,10 @@ std::vector<std::pair<std::string, IntField2*>> PhysicsSuite::carried_int(bool n
   // Noah-MP's NoahmpIO%RANLAND (a point that ran as land keeps its outputs as water or sea ice): not in WRF's restart
   // stream (NoahmpIO is initialised again), carried by CPPWRF's own file
   if (native && o_.sf_surface_physics == 4) v.emplace_back("noahmp_ranland", &noahmp_ranland);
+  // lightning_option 11: Grell-3D's KTOP_DEEP of the last cumulus step, which the CPM flash rate reads at every step
+  // (cudt > 0: also between the cumulus steps). WRF's Registry gives it no restart flag (a wrfrst resume starts from 0
+  // in WRF too); CPPWRF's own file carries it so that a resumed run continues the uninterrupted one
+  if (native && o_.lightning_option == 11 && ktop_deep.layout().total > 0) v.emplace_back("ktop_deep", &ktop_deep);
   if (myj_family(o_)) v.emplace_back("sfc_lowlyr", &lowlyr);
   if (o_.sf_surface_physics == 4) {
     v.emplace_back("sfc_isnowxy", &isnowxy);

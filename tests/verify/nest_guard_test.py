@@ -16,7 +16,8 @@ adaptive time step, the Ferrier-Aligo microphysics or the ocean mixed layer is r
 microphysics with the ocean mixed layer on nests. A nest of a nest whose time step rounds differently from WRF real*4's
 (d01 dt 20 s, ratios 3, 3) passes the nest specification's time step checks in both builds (the FP32 build runs it with
 WRF's grid%dt, time.dt_wrf; suite case N3T20 proves the run), also with d02's dt given as 6.666666667: the run goes on
-to domain 3's input, here a file name no data holds, and stops there.
+to domain 3's input, here a file name no data holds, and stops there. A nest without PBL (bl_pbl_physics = 0) under
+MYJSFC or QNSESFC (sf_sfclay_physics = 2 / 4, which read TKE_PBL) is refused.
 A run of zero length (run.run_time = 0) with the nest, in one patch and decomposed (run.tiles = 2x1), ends cleanly as
 WRF's does (it segfaulted in med_nest_initial: no time integration is built for zero steps).
 
@@ -71,6 +72,14 @@ def main():
     fp32 = "float32" in subprocess.run([binary, "--version"], capture_output=True, text=True).stdout
     expect("move_ntiedtke", MOVE + ["phys.cu_physics=16"],
            "are supported in FP64 only (no real*4 reference)" if fp32 else None)
+
+    # a nest without PBL (an LES nest) under a surface layer that reads TKE_PBL: MYJSFC (package myjsfcscheme allocates
+    # it, no PBL scheme computes it there: not proven), QNSESFC (WRF does not allocate it without the QNSE PBL)
+    les = ["d02.phys_bl_pbl_physics=0", "dyn.diff_opt=2", "d02.km_opt=3"]
+    expect("les_myjsfc", les + ["phys.bl_pbl_physics=2", "phys.sf_sfclay_physics=2"],
+           "phys.bl_pbl_physics = 0 with sf_sfclay_physics = 2 (MYJSFC) is not supported")
+    expect("les_qnsesfc", les + ["phys.bl_pbl_physics=4", "phys.sf_sfclay_physics=4"],
+           "phys.bl_pbl_physics = 0 with sf_sfclay_physics = 4 (QNSESFC) is not supported")
 
     # zero length: initialised, no time stepping, exit 0 (as WRF's integrate with the stop time at the start)
     for name, sets in (("zero_length", []), ("zero_length_tiles", ["run.tiles=2x1"])):

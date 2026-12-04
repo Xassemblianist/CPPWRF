@@ -43,6 +43,11 @@ void check_grid_size(const Grid& g) {
                              std::to_string(g.nx) + " x " + std::to_string(g.ny));
 }
 
+bool decomposed_run(const io::Config& cfg) {
+  return tile::options(cfg.get_string("run.tiles", "1")).on() || !cfg.get_string("run.ranks", "").empty() ||
+         tile::tiled();
+}
+
 std::vector<std::string> split_list(const std::string& s) {
   std::vector<std::string> out;
   std::string cur;
@@ -665,7 +670,7 @@ Model Model::build(const io::Config& cfg) {
         throw std::runtime_error("phys.lightning_option without the column physics is not supported");
       if (m.adapt)
         throw std::runtime_error("phys.lightning_option with the adaptive time step is not supported (not proven)");
-      if (tile::options(cfg.get_string("run.tiles", "1")).on() || !cfg.get_string("run.ranks", "").empty())
+      if (decomposed_run(cfg))
         throw std::runtime_error("phys.lightning_option with run.tiles or run.ranks is not supported (the CRM options "
                                  "count cells and take maxima over WRF's patch; not proven)");
       if ((lo == 1 || lo == 2) && (cfg.get_int("phys.do_radar_ref", 0) == 0 || mp == 0))

@@ -45,9 +45,25 @@ for _kind, _fl, _suffix in (("cpu_dp", "r8", "_r8_fp64_cpu_1h_rst"),):
                   [f"real.dir={_run}"] + _DFI["dfi3"][3] + _COMMON + _1H + ["suite.restart_at=1800"],
                   f"{_run}/wrfout_d01_{_D}", 3600, _T))
 
+# microphysics alone (WSM6; cumulus, PBL, surface layer, LSM and radiation off): MP6N without and DFI3MP with TDFI
+# (DFI3's windows), against WRF runs of that namelist (wrfref tag rev173-20261204T0450Z, flavor r8, from run_P4_r8's
+# inputs; data rev173_data.tar). phy_init's RAINNCV / SNOWNCV / GRAUPELNCV and mp_init's RAINNC / SNOWNC / GRAUPELNC
+# resets at the forecast's start run without column physics too (start_em.F calls phy_init at every stage but the
+# backward one)
+_NOPHYS = ["phys.cu_physics=0", "phys.bl_pbl_physics=0", "phys.sf_sfclay_physics=0", "phys.sf_surface_physics=0",
+           "phys.ra_lw_physics=0", "phys.ra_sw_physics=0"]
+_MP = []
+for _n, _keys in (("MP6N", []), ("DFI3MP", _DFI["dfi3"][3] + _COMMON)):
+    _run = f"{WR}/run_{_n}_r8"
+    for _kind, _suffix in (("cpu_dp", "_r8_fp64_cpu_1h"), ("cuda_dp", "_r8_fp64_cuda_1h")):
+        _MP.append((f"real_{_n.lower()}{_suffix}", _kind, _CFG, [f"real.dir={_run}"] + _NOPHYS + _keys + _1H,
+                    f"{_run}/wrfout_d01_{_D}", 3600, _T))
+CASES += _MP
+
 STATUS = [
     ("DFI3", "P4 + TDFI (dfi_opt 3, Dolph filter; backward 20 min, forward 20 min); restarted at 30 min (DFI3R)", "1 h"),
     ("DFI2", "P4 + DDFI (dfi_opt 2, Dolph filter; backward 10 min, forward 20 min)", "1 h"),
+    ("MP6N / DFI3MP", "P4's WSM6 alone (no cumulus, PBL, surface layer, LSM, radiation); DFI3MP with DFI3's TDFI", "1 h"),
 ]
 
-DATA = {c[0]: "dfi_data.tar" for c in CASES}
+DATA = {c[0]: "rev173_data.tar" if c in _MP else "dfi_data.tar" for c in CASES}

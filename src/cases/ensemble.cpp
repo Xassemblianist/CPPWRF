@@ -17,6 +17,7 @@
 #include <stdexcept>
 #include <thread>
 
+#include "cases/dfi.hpp"
 #include "cases/domain_runner.hpp"
 #include "cases/model.hpp"
 #include "cases/nest_driver.hpp"
@@ -307,6 +308,10 @@ io::Config ensemble_member_config(const std::string& path, const std::vector<std
   for (const std::string& s : member_sets(cfg, i)) all.push_back(s);
   io::Config m = io::Config::load(path, all);
   m.erase_section("ensemble");  // the member's configuration is that of its single run (restart files record it)
+  // run_member has no digital filter: refused, also for one member alone (ensemble.member = I), whose run would filter
+  if (dfi_opt(m) != 0)
+    throw io::ConfigError("ensemble member " + std::to_string(i) + ": dfi.opt (digital filter initialisation) is not "
+                          "supported in an ensemble");
   return m;
 }
 

@@ -1333,6 +1333,21 @@ class WrfTranslator:
         self.notice("&stoch (stochastic physics): CPPWRF's FP32 build only (the FP64 build stops: WRF's -r8 build "
                     "passes real(8) arrays to FFTPACK5's real(kind=4) cfft1i / cfft1b, so only WRF's default real*4 "
                     "build gives the patterns).")
+        # the scheme switches: 0 or 1 (WRF updates the SPP patterns for == 1 only while its packages turn on for /= 0;
+        # the model refuses other values, src/cases/stoch_setup.cpp)
+        for k, vals in on.items():
+            if vals[0] not in (0, 1):
+                self.error(f"WRF {k} = {vals[0]} is not supported by CPPWRF (0 or 1).")
+        # the SPP consumers the model refuses (stoch_setup.cpp): MYNN reads pattern_spp_pbl, RUC pattern_spp_lsm;
+        # spp = 1 turns spp_conv, spp_pbl and spp_lsm on (check_a_mundo)
+        spp_pbl = on["spp"][0] == 1 or on["spp_pbl"][0] == 1
+        spp_lsm = on["spp"][0] == 1 or on["spp_lsm"][0] == 1
+        if spp_pbl and 5 in (self.get_opt("physics", "bl_pbl_physics", 0), self.get_opt("physics", "sf_sfclay_physics", 0)):
+            self.error("WRF spp_pbl (or spp) with MYNN (bl_pbl_physics / sf_sfclay_physics = 5) is not supported by "
+                       "CPPWRF.")
+        if spp_lsm and self.get_opt("physics", "sf_surface_physics", 0) == 3:
+            self.error("WRF spp_lsm (or spp) with the RUC land-surface model (sf_surface_physics = 3) is not supported "
+                       "by CPPWRF.")
 
     def translate_obs(self, sections: Dict[str, Dict[str, Any]], max_dom: int, has_physics_suite: bool,
                       case_name: str):
@@ -1591,7 +1606,8 @@ class WrfTranslator:
             if not _same_value(v, default):
                 ph[key] = v
         self.warn("WRF lightning_option: CPPWRF matches WRF in FP64 only (the FP32 build refuses it: no real*4 "
-                  "reference); one domain, run.tiles / run.ranks are refused.")
+                  "reference); one domain in one process: run.tiles and MPI runs (mpirun, run.ranks, CPPWRF_RANKS) are "
+                  "refused.")
 
     def translate_output_diagnostics(self, sections, dt: float, has_physics_suite: bool):
         """output_diagnostics = 1: [phys] output_diagnostics and d01's auxhist3_interval (the nests' entries: [d0N]
@@ -1760,6 +1776,11 @@ class WrfTranslator:
             self.error(f"WRF dfi_opt = {opt} ({name}) in a nested run is not supported by CPPWRF (one domain only).")
         if sections["time"].get("adaptive") or self.get_opt("domains", "use_adaptive_time_step_dfi", False):
             self.error(f"WRF dfi_opt = {opt} with use_adaptive_time_step is not supported by CPPWRF.")
+        # as the model refuses them (src/cases/dfi.cpp run_dfi: the history alarm's diagnostics of the stages)
+        for g, k, what in (("physics", "do_radar_ref", "radar reflectivity"),
+                           ("time_control", "nwp_diagnostics", "the NWP diagnostics")):
+            if self.get_opt(g, k, 0) not in (0, False, None):
+                self.error(f"WRF dfi_opt = {opt} with {k} ({what}) is not supported by CPPWRF.")
         for g, k, ok, what in (("dfi_control", "dfi_savehydmeteors", 0, "the radar DFI keeping the hydrometeors"),
                                ("dfi_control", "dfi_write_dfi_history", False, "history output during the filtering"),
                                ("time_control", "cycling", False, "cycling (rebalance_driver_dfi)"),
@@ -4312,7 +4333,19 @@ class WrfTranslator:
                                      (5 in self.get_opt_list("physics", "mp_physics"),
                                       "mp_physics = 5 (Ferrier-Aligo)"),
                                      (self.get_opt("physics", "sf_ocean_physics", 0) != 0,
-                                      "sf_ocean_physics = 1 (the ocean mixed layer)")):
+                                      "sf_ocean_physics = 1 (the ocean mixed layer)"),
+                                     # as the model refuses them (src/cases/nest_driver.cpp, the nest's options):
+                                     # stream-0-only input fields or a state initialisation not proven with stream 2
+                                     (self.get_dom_opt("physics", "sf_urban_physics", d, 0) != 0,
+                                      "sf_urban_physics /= 0 (urban)"),
+                                     (self.get_dom_opt("physics", "sf_lake_physics", d, 0) != 0,
+                                      "sf_lake_physics /= 0 (the lake model)"),
+                                     (self.get_dom_opt("physics", "sf_surface_physics", d, 0) not in (0, 1, 2),
+                                      "sf_surface_physics other than 0 / 1 / 2 (Noah-MP, RUC, Pleim-Xiu, CLM)"),
+                                     (self.get_dom_opt("physics", "bl_pbl_physics", d, 0) in (5, 6),
+                                      "bl_pbl_physics = 5 / 6 (MYNN)"),
+                                     (self.get_dom_opt("physics", "mp_physics", d, 0) in (28, 38),
+                                      "mp_physics = 28 / 38")):
                         if bad:
                             self.error(f"Domain {tag}: fine_input_stream = 2 with {why} is not supported by CPPWRF "
                                        "(not proven on a nest initialised from input stream 2).")
@@ -4422,9 +4455,16 @@ class WrfTranslator:
                                            f"{v_0}: wrf.exe stops (\"LES PBL on fine grid does not work with CG PBL "
                                            "option\", check_a_mundo: the packaged scalars of MYNN / EEPS).")
                             elif self.get_dom_opt("physics", "sf_sfclay_physics", d, 0) == 2:
+                                # Registry.EM_COMMON: package myjsfcscheme allocates TKE_PBL itself, which no PBL
+                                # scheme computes on this domain
                                 self.error(f"Domain {tag}: WRF bl_pbl_physics = 0 with sf_sfclay_physics = 2 (MYJSFC) is "
-                                           "not supported: MYJSFC reads TKE_PBL, which WRF allocates only with a PBL "
-                                           "scheme that carries it (package myjpblscheme, ...).")
+                                           "not supported: MYJSFC reads TKE_PBL, which no PBL scheme computes on this "
+                                           "domain (not proven).")
+                            elif self.get_dom_opt("physics", "sf_sfclay_physics", d, 0) == 4:
+                                # package qnsesfcscheme allocates U10E / V10E only: QNSESFC reads an unallocated TKE_PBL
+                                self.error(f"Domain {tag}: WRF bl_pbl_physics = 0 with sf_sfclay_physics = 4 (QNSESFC) "
+                                           "is not supported: QNSESFC reads TKE_PBL, which WRF does not allocate without "
+                                           "the QNSE PBL (package qnsesfcscheme).")
                             else:
                                 phys_over[pk] = v_d  # [d0N] phys_bl_pbl_physics = 0
                         elif v_d != v_0 and pk in PER_DOMAIN_PHYS:

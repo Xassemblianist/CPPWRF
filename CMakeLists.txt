@@ -562,6 +562,13 @@ if(TARGET cppwrf)
            $<TARGET_FILE:cppwrf> ${CMAKE_BINARY_DIR}/kessler_sr_resume WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
   set_tests_properties(kessler_sr_resume PROPERTIES LABELS unit SKIP_RETURN_CODE 77
                        ENVIRONMENT "OMP_NUM_THREADS=2;OMP_WAIT_POLICY=passive")
+  # digital filter initialisation with physics whose stage start phy_init_dfi does not initialise (MYJ, Tiedtke, ...),
+  # sst_skin, cu_rad_feedback, level diagnostics: refused by the model as by the translator
+  # (tests/verify/dfi_guard_test.py; P4, skipped without ${CPPWRF_WRF_RUNS}/run_P4_r8/steps)
+  add_test(NAME dfi_guard COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/verify/dfi_guard_test.py
+           $<TARGET_FILE:cppwrf> ${CMAKE_BINARY_DIR}/dfi_guard WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+  set_tests_properties(dfi_guard PROPERTIES LABELS unit SKIP_RETURN_CODE 77
+                       ENVIRONMENT "OMP_NUM_THREADS=2;OMP_WAIT_POLICY=passive")
   # an ensemble of 3 members (one host thread each, and one after the other; the output writer thread on and off):
   # every member's files byte-identical to its single run (tests/verify/ensemble_test.py; a tiny squall2d, no data)
   if(CPPWRF_NETCDF_OUTPUT)
