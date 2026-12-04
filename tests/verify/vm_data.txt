@@ -317,3 +317,7 @@ mp28n_data.tar
 # real*8 with the r8 build's ndown.exe message buffer enlarged, real*4 stock; tests/verify/refs/ndown_refs.txt and
 # ndown_prep.sh; feat/NDOWN)
 ndown_data.tar
+# the FP32 coverage references (WRF real*4: D0, SU1, TN3, the P4 variants GFP4 ... OB1; tests/verify/cases/87_fp32_cov.py)
+covfp32_data.tar
+# FD1's real*4 reference (grid nudging; real.exe real*4's wrfinput / wrfbdy / wrffdda; wrfref tag covfp32d)
+covfp32fd1_data.tar
