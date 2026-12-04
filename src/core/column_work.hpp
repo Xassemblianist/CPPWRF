@@ -148,10 +148,12 @@ namespace detail {
 char* column_work_buffer(std::size_t bytes, std::size_t* have);
 // bytes per thread: a multiple of 8, so every array starts aligned
 constexpr std::size_t column_work_bpc(std::size_t bytes_per_col) { return (bytes_per_col + 7) / 8 * 8; }
-// the threads of column_for over ni x nj columns
+// the threads of column_for over ni x nj columns, rounded up to whole groups of 32 (ColumnSlots gives thread t the
+// slot group t / 32: with blocks narrower than a warp the last group can be part of the launch only)
 inline std::size_t column_for_threads(int ni, int nj) {
   const ColumnBlock b = column_block();
-  return std::size_t((ni + b.x - 1) / b.x * b.x) * std::size_t((nj + b.y - 1) / b.y * b.y);
+  const std::size_t t = std::size_t((ni + b.x - 1) / b.x * b.x) * std::size_t((nj + b.y - 1) / b.y * b.y);
+  return (t + 31) / 32 * 32;
 }
 }  // namespace detail
 

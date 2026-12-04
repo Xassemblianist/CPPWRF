@@ -691,14 +691,19 @@ bool reducer_two_phase() {
 }
 
 // One warp per block: a domain of ~10^4 columns gives ~330 blocks, every SM of a large GPU gets some (128-thread
-// blocks left more than half of the RTX PRO 6000's 188 SMs idle); one thread per column either way
+// blocks left more than half of the RTX PRO 6000's 188 SMs idle); one thread per column either way.
+// CPPWRF_COLUMN_BLOCK=XxY: X a multiple of 32, or X = 16, 8, 4, 2, 1 (a warp of X active lanes: its path is the
+// union of fewer columns' paths). The thread of a column changes, not what it computes.
 ColumnBlock column_block() {
   static const ColumnBlock b = [] {
     ColumnBlock r{32, 1};
     if (const char* e = std::getenv("CPPWRF_COLUMN_BLOCK")) {
       int x = 0, y = 0;
-      if (std::sscanf(e, "%dx%d", &x, &y) == 2 && x > 0 && x % 32 == 0 && y > 0 && x * y <= 1024) r = {x, y};
-      else throw std::runtime_error(std::string("CPPWRF_COLUMN_BLOCK=") + e + ": XxY with X a multiple of 32");
+      const bool two = std::sscanf(e, "%dx%d", &x, &y) == 2;
+      const bool xok = x > 0 && (x % 32 == 0 || 32 % x == 0);
+      if (two && xok && y > 0 && x * y <= 1024) r = {x, y};
+      else throw std::runtime_error(std::string("CPPWRF_COLUMN_BLOCK=") + e +
+                                    ": XxY with X a multiple of 32 or 16, 8, 4, 2, 1");
     }
     return r;
   }();

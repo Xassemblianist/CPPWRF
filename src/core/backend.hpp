@@ -973,7 +973,8 @@ class StepScope {
 };
 bool step_graphs_on();  // the steps run as CUDA graphs (the caller need not wait for each step)
 
-// column_for's thread block (x along i, y along j): 32 x 1, or CPPWRF_COLUMN_BLOCK=XxY (X a multiple of 32)
+// column_for's thread block (x along i, y along j): 32 x 1, or CPPWRF_COLUMN_BLOCK=XxY (X a multiple of 32, or 16,
+// 8, 4, 2, 1: blocks narrower than a warp)
 struct ColumnBlock {
   int x, y;
 };
