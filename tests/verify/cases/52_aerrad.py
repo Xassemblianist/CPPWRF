@@ -73,13 +73,16 @@ DATA.update({n: 'aerrad_data.tar,aerrad_tables.tar' for n in DATA if '_aer1_' in
 # M28 (P4 with the aerosol-aware Thompson, mp_physics = 28, aer_opt = 0) and AER3 (the same with aer_opt = 3: gt_aod
 # and calc_aerosol_rrtmg_sw) against WRF r8d8 (Thompson's DOUBLE PRECISION): FP64 only (aer_opt = 3 is refused in
 # FP32); 3 minutes, 1 h, 1 h restarted at 30 min, and CUDA FP64 twins of the first two
+# (AER3 also compares TAOD5502D, gt_aod's 550 nm AOD, a history field (Registry rh); TAOD5503D is restart-only (r),
+# compared in the _rst case's wrfrst)
 for _n in ("M28", "AER3"):
     _run, _c, _cfg = f"{WR}/run_{_n}_r8d8", _n.lower(), f"configs/real_{_n.lower()}_r8d8.ini"
+    _v = dict(_T, TAOD5502D=0.0) if _n == "AER3" else _T
     _new = [
-        (f"real_{_c}_r8d8_fp64_cpu", "cpu_dp", _cfg, [], f"{_run}/steps/wrfout_d01_{_D}", 180, _T),
-        (f"real_{_c}_r8d8_fp64_cpu_1h", "cpu_dp", _cfg, ["real.dir=" + _run] + _1H, f"{_run}/wrfout_d01_{_D}", 3600, _T),
+        (f"real_{_c}_r8d8_fp64_cpu", "cpu_dp", _cfg, [], f"{_run}/steps/wrfout_d01_{_D}", 180, _v),
+        (f"real_{_c}_r8d8_fp64_cpu_1h", "cpu_dp", _cfg, ["real.dir=" + _run] + _1H, f"{_run}/wrfout_d01_{_D}", 3600, _v),
         (f"real_{_c}_r8d8_fp64_cpu_1h_rst", "cpu_dp", _cfg, ["real.dir=" + _run] + _1H + ["suite.restart_at=1800"],
-         f"{_run}/wrfout_d01_{_D}", 3600, _T),
+         f"{_run}/wrfout_d01_{_D}", 3600, _v),
     ]
     _new += [(c[0].replace("_fp64_cpu", "_fp64_cuda"), "cuda_dp") + tuple(c[2:]) for c in _new[:2]]
     CASES += _new
