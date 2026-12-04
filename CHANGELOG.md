@@ -60,6 +60,17 @@ resumes across versions from WRF's wrfrst files.
   for an odd last iteration; 1.7.2 took powf for every iteration past the last group of 4. With mix_isotropic = 1
   (groups of 4, scalar remainder) and in FP64 nothing changes. XKMH / XKMV / XKHH / XKHV can change in the last bit at
   the two points after the i loop's last group of 4 when its length mod 4 is 2 or 3. Unit test test_smag_km_lane.
+- NSSL 2-moment microphysics (mp_physics 18 / 17) with nwp_diagnostics = 1: HAIL_MAX2D and HAIL_MAXK1 stayed 0.
+  nssl_2mom_driver's hailmaxd now runs for every row and step after the effective radii (the largest graupel / hail
+  diameter of the column and at the lowest level, with the shape parameters alphar / alphah / alphahl), CPU and CUDA,
+  as WRF; diagnostic_output_nwp's resets follow it. Suite case N18VH (N18V with nwp_diagnostics = 1, 54 min, every
+  NWP maximum at tolerance 0) in CPU and CUDA FP64 (data port_nsslhail_data.tar).
+- RRTM longwave (ra_lw_physics = 1) in the FP32 builds: computed in float as WRF real\*4 (REAL arithmetic, expf /
+  logf / powf, MM5ATM's 4-lane vector powf, the lookup and g-point tables built in REAL from WRF real\*4's
+  RRTM_DATA; the trace gases REAL(8) as in WRF), no longer in double; an 8-byte RRTM_DATA_DBL given to an FP32 build
+  is refused. FP64 unchanged. Column test tests/phys/ra_rrtm_lw (test_phys_rrtm_lw) runs RRTMLWRAD against the C++
+  columns (WRF -r8 and, with WRF_R4_DIR, real\*4; clouds, ice / no ice, warm rain, ghg_input 0 and 1), every output
+  at tolerance 0; suite cases real_rrtmp4_fp32_cpu(\_1h) and their CUDA FP32 identity twins against WRF real\*4.
 
 ### Changed
 - Combinations without a WRF reference are refused instead of run: BEP and BEP+BEM in decomposed runs (run.tiles /
@@ -153,11 +164,6 @@ resumes across versions from WRF's wrfrst files.
   (IEVA; not proven together), cu_physics = 11 (fatal in WRF).
 
 ### Fixed
-- NSSL 2-moment microphysics (mp_physics 18 / 17) with nwp_diagnostics = 1: HAIL_MAX2D and HAIL_MAXK1 stayed 0.
-  nssl_2mom_driver's hailmaxd now runs for every row and step after the effective radii (the largest graupel / hail
-  diameter of the column and at the lowest level, with the shape parameters alphar / alphah / alphahl), CPU and CUDA,
-  as WRF; diagnostic_output_nwp's resets follow it. Suite case N18VH (N18V with nwp_diagnostics = 1, 54 min, every
-  NWP maximum at tolerance 0) in CPU and CUDA FP64 (data port_nsslhail_data.tar).
 - km_opt = 2 (tke_km): MAX(tke, tke_seed) returns the operand WRF's object code returns on a signed-zero tie (tke
   -0.0 against tke_seed 0.0) or a NaN (the final RTL of the r8, r8d8 and r4 builds gives the same operand choice):
   tke with mix_isotropic = 0; with mix_isotropic = 1 tke_seed in the vectorised loop's lanes and tke in its scalar
