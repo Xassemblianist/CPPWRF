@@ -7,6 +7,8 @@ On N3s (configs/real_n3_steps.ini, d02 at (40, 30), ratio 3) with d02 moved one 
    movement (mediation_nest_move.F, "Observation nudging can not be specified with moving nests"); CPPWRF moved it;
  - passive tracers (tracers.names): a move does not interpolate them onto the uncovered strip;
  - the same nest without either starts (the check is not a blanket refusal of moving nests);
+ - the same nest writing restart files (cppwrf.allow_unverified): every wrfout / wrfrst file carries
+   moving_nest_restart:unverified in CPPWRF_UNVERIFIED_OPTIONS;
  - a moving nest with a cumulus scheme whose moved-nest phy_init is not ported (cu_physics = 3) is refused; with New
    Tiedtke (cu_physics = 16, proven against WRF -r8 -fdefault-double-8 only: MNT) the FP32 build refuses it ("supported
    in FP64 only (no real*4 reference)") and the FP64 build starts;
@@ -75,6 +77,27 @@ def main():
            "moving nests with observation nudging (obs_nudge_opt = 1) are not supported")
     expect("move_tracer", MOVE + ["tracers.names=tr1"], "moving nests with passive tracers (tracers.names)")
     expect("move_plain", MOVE, None)
+    # moving nests with restart files run with cppwrf.allow_unverified (the moved nest's wrfrst differs from WRF's in
+    # restart-only fields): every wrfout / wrfrst file of the run carries moving_nest_restart:unverified in
+    # CPPWRF_UNVERIFIED_OPTIONS, as the other unverified runs' files do
+    rc, out = run("move_restart", MOVE + ["output.format=wrfout", "restart.interval=60", "run.run_time=120"])
+    try:
+        import glob
+        import netCDF4
+        files = sorted(glob.glob(os.path.join(work, "move_restart", "**", "wrf*_d0*"), recursive=True))
+        rst = [f for f in files if os.path.basename(f).startswith("wrfrst_")]
+        marks = []
+        for f in files:
+            with netCDF4.Dataset(f) as nc:
+                marks.append(str(nc.getncattr("CPPWRF_UNVERIFIED_OPTIONS")) if "CPPWRF_UNVERIFIED_OPTIONS" in
+                             nc.ncattrs() else "")
+        ok = rc == 0 and "moving nests with restart files" in out and len(rst) >= 2 and \
+            all("moving_nest_restart:unverified" in m for m in marks)
+        print(f"{'ok  ' if ok else 'FAIL'} move_restart: exit {rc}, {len(files)} files ({len(rst)} wrfrst), marks "
+              f"{sorted(set(marks))}")
+        fails += not ok
+    except ImportError:
+        print("skip move_restart's file check: no netCDF4")
     expect("move_cu3", MOVE + ["phys.cu_physics=3"], "phy_init of a moved nest is ported for")
     fp32 = "float32" in subprocess.run([binary, "--version"], capture_output=True, text=True).stdout
     expect("move_ntiedtke", MOVE + ["phys.cu_physics=16"],

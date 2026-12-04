@@ -18,6 +18,7 @@
 #include "core/constants.hpp"
 #include "core/halo.hpp"
 #include "io/option_tiers.hpp"
+#include "io/verified_combos.hpp"
 #include "core/tiles.hpp"
 #include "nest/nest_bdy.hpp"
 #include "nest/nest_couple.hpp"
@@ -1598,6 +1599,8 @@ int run_nested(const io::Config& root_cfg, const std::string& out_dir) {
   auto move_scope = [&](int i) {
     return std::make_unique<nestmove::Scope>(move_regs.empty() ? nullptr : move_regs[std::size_t(i)].get());
   };
+  // moving nests with restart files run because of cppwrf.allow_unverified: every file of the run carries the mark
+  bool moving_restart_unverified = false;
   if (moves.any()) {
     if (tile::tiled() || tile::options(root_cfg.get_string("run.tiles", "1")).on())
       throw std::runtime_error("moving nests (domains.num_moves > 0, domains.vortex_following) in a decomposed run "
@@ -1656,6 +1659,7 @@ int run_nested(const io::Config& root_cfg, const std::string& out_dir) {
         std::fprintf(stderr, "cppwrf: warning: moving nests with restart files: the moved nest's wrfrst files are "
                              "unverified (restart-only fields differ from WRF's), run because cppwrf.allow_unverified "
                              "is set\n");
+        moving_restart_unverified = true;
       }
     }
     move_install = std::make_unique<nestmove::Install>();
@@ -1778,6 +1782,12 @@ int run_nested(const io::Config& root_cfg, const std::string& out_dir) {
         fer_last_init(resumed ? c_idx : i);
         opened[c_idx] = true;
       }
+
+  // the mark of moving-nest restart files run with cppwrf.allow_unverified (above): appended to the run's
+  // CPPWRF_UNVERIFIED_OPTIONS entry after the domains' build (Model::build's gate sets the entry), before the runners'
+  // WrfHistory objects read it, so every wrfout / wrfrst file of the run carries it
+  if (moving_restart_unverified)
+    io::set_combination_attribute(io::join_attributes(io::combination_attribute(), "moving_nest_restart:unverified"));
 
   // 2. Create DomainRunner per domain (out_dir/d01, out_dir/d02, ...)
   for (int i = 0; i < max_dom; ++i) {
