@@ -5,6 +5,17 @@ a verified configuration, of a configuration key or of an output file is a new m
 restart files (`restart_<step>.nc`) are not a stable interface: they are bound to the commit that wrote them; a run
 resumes across versions from WRF's wrfrst files.
 
+## Unreleased
+
+### Changed
+- Combinations without a WRF reference are refused instead of run: BEP and BEP+BEM in decomposed runs (run.tiles /
+  run.ranks), with fractional_seaice = 1 or a surface layer other than sf_sfclay_physics = 1, on a wrfinput with
+  NUDAPT morphology at an urban point (HEIGHT_HISTOGRAMS, BUILD_AREA_FRACTION, BUILD_SURF_RATIO or BUILD_HEIGHT > 0;
+  BEP's NUDAPT branch is not ported) or with the urban classes 1 / 3; the 1-D ocean mixed layer with
+  fractional_seaice = 1; IEVA (zadvect_implicit = 1) with the adaptive time step, WENO advection, moist_adv_opt /
+  scalar_adv_opt 0, km_opt 2 / 3 or passive tracers (model and translator); hrrr_cycling = .false. on a restart with
+  skebs, sppt or rand_perturb (translator; it is no longer listed as an option without effect). ctest port_guard.
+
 ## 1.7.4 (2026-12-04)
 
 ### Added

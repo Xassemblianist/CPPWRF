@@ -1424,6 +1424,27 @@ class TestValidationAndWarnings(unittest.TestCase):
         t = WrfTranslator(parse_namelist(real_case(nest)))
         t.translate()
         self.assertTrue(any("zadvect_implicit > 0 (IEVA) with nests" in e for e in t.errors))
+        # combinations without a case (IEV, IEVK run moist / scalar_adv_opt 1 / 2, km_opt 4, a fixed step): errors
+        one = """
+        &time_control /
+        &domains time_step = 20, dx = 4000, dy = 4000 {dom} /
+        &dynamics zadvect_implicit = 1 {dyn} /
+        """
+        for dom, dyn, msg in (
+                (", use_adaptive_time_step = .true.", "", "with use_adaptive_time_step"),
+                ("", ", scalar_adv_opt = 3", "with scalar_adv_opt = 3"),
+                ("", ", moist_adv_opt = 4", "with moist_adv_opt = 4"),
+                ("", ", moist_adv_opt = 0", "with moist_adv_opt = 0"),
+                ("", ", momentum_adv_opt = 3", "with momentum_adv_opt = 3"),
+                ("", ", km_opt = 2", "with km_opt = 2"),
+                ("", ", km_opt = 3", "with km_opt = 3")):
+            t = WrfTranslator(parse_namelist(real_case(one.format(dom=dom, dyn=dyn))))
+            t.translate()
+            self.assertTrue(any("(IEVA) " + msg in e for e in t.errors), (dyn, dom, t.errors))
+        t = WrfTranslator(parse_namelist(real_case(one.format(dom="", dyn=", moist_adv_opt = 2, scalar_adv_opt = 2, "
+                                                                          "km_opt = 4"))))
+        t.translate()
+        self.assertFalse(any("(IEVA) with" in e for e in t.errors), t.errors)
 
     def test_extended_dynamics_options_mapping(self):
         text = """
@@ -2019,7 +2040,9 @@ class TestWrfNamelistSemantics(unittest.TestCase):
         self.assertEqual(t.errors, [])
         self.assertEqual(sec["phys"]["sf_urban_physics"], 2)
         for extra, msg in (("sf_urban_physics = 2, use_wudapt_lcz = 1", "BEP) with use_wudapt_lcz = 1"),
-                           ("sf_urban_physics = 2, slucm_distributed_drag = .true.", "slucm_distributed_drag")):
+                           ("sf_urban_physics = 2, slucm_distributed_drag = .true.", "slucm_distributed_drag"),
+                           ("sf_urban_physics = 2, fractional_seaice = 1", "BEP) with fractional_seaice = 1"),
+                           ("sf_urban_physics = 3, fractional_seaice = 1", "BEP+BEM) with fractional_seaice = 1")):
             errs = self.errors(complete(noah.replace("&physics ", "&physics " + extra + ", ")))
             self.assertTrue(any(msg in e for e in errs), (extra, errs))
         boulac = noah.replace("bl_pbl_physics = 1,", "bl_pbl_physics = 8,")
@@ -2042,6 +2065,11 @@ class TestWrfNamelistSemantics(unittest.TestCase):
         rst3 = noah.replace("&physics ", "&physics sf_urban_physics = 3, ").replace("&time_control /",
                                                                                    "&time_control restart = .true. /")
         self.assertFalse(any("restart = .true. with sf_urban_physics" in e for e in self.errors(complete(rst3))))
+        # ... and with sf_sfclay_physics = 1 only (BP4, BPL4, BM4)
+        sfc91 = noah.replace("sf_sfclay_physics = 1, sf_surface_physics = 2", "sf_sfclay_physics = 91, sf_surface_physics = 2")
+        for su in (2, 3):
+            errs = self.errors(complete(sfc91.replace("&physics ", f"&physics sf_urban_physics = {su}, ")))
+            self.assertTrue(any("with sf_sfclay_physics = 91 is not supported" in e for e in errs), errs)
         # BEP and BEP+BEM are proven at a fixed time step only (BP4, BM4)
         for su, nm in ((2, "BEP"), (3, "BEP+BEM")):
             adapt = noah.replace("&physics ", f"&physics sf_urban_physics = {su}, ").replace(
@@ -2128,7 +2156,8 @@ class TestWrfNamelistSemantics(unittest.TestCase):
                            ("omlcall = 1", "omlcall has been renamed"),
                            ("sf_ocean_physics = 1, sf_lake_physics = 1, use_lakedepth = 0", "sf_lake_physics = 1"),
                            ("sf_ocean_physics = 1, sst_update = 1", "sst_update = 1"),
-                           ("sf_ocean_physics = 1, sst_skin = 1", "sst_skin = 1")):
+                           ("sf_ocean_physics = 1, sst_skin = 1", "sst_skin = 1"),
+                           ("sf_ocean_physics = 1, fractional_seaice = 1", "sf_ocean_physics = 1 with fractional_seaice = 1")):
             errs = self.errors(complete(noah.replace("&physics ", "&physics " + extra + ", ")))
             self.assertTrue(any(msg in e for e in errs), (extra, errs))
         slab = self.FULL.replace("sf_sfclay_physics = 0, sf_surface_physics = 0", "sf_sfclay_physics = 1, "
@@ -2636,6 +2665,18 @@ class TestWrfNamelistSemantics(unittest.TestCase):
         for k in ("multi_perturb = 1", "perturb_bdy = 1"):
             t, _ = self.translate(single + phys + f"&stoch {k} /\n")
             self.assertTrue(t.errors, k)
+        # hrrr_cycling = .false. on a restart: WRF re-seeds SKEBS / SPPT / RAND_PERTURB from the namelist, CPPWRF
+        # keeps the restart file's seeds: an error; on a fresh start, with hrrr_cycling = .true. or with SPP only fine
+        msg = "hrrr_cycling = .false. with restart = .true."
+        rst = single.replace("&time_control ", "&time_control restart = .true., ") + phys
+        self.assertIn("restart = .true.", rst)
+        for k in ("skebs = 1", "sppt = 1", "rand_perturb = 1"):
+            t, _ = self.translate(rst + f"&stoch {k}, hrrr_cycling = .false. /\n")
+            self.assertTrue(any(msg in e for e in t.errors), (k, t.errors))
+        for text in (rst + "&stoch sppt = 1, hrrr_cycling = .true. /\n", rst + "&stoch spp = 1, hrrr_cycling = .false. /\n",
+                     single + phys + "&stoch sppt = 1, hrrr_cycling = .false. /\n"):
+            t, _ = self.translate(text)
+            self.assertFalse(any(msg in e or "hrrr_cycling" in e for e in t.errors), (text, t.errors))
 
     def test_grid_fdda_errors(self):
         base = ("&fdda grid_fdda = 1, 1, gfdda_inname = 'wrffdda_d<domain>', gfdda_interval_m = 360, 360,"

@@ -799,10 +799,9 @@ NO_EFFECT_OPTIONS = {
         "obs_ipf_errob", "obs_ipf_nudob", "obs_ipf_in4dob", "obs_ipf_init", "obs_npfi", "obs_prt_max")},
     "obs_rinsig": "not used by WRF 4.8's observation nudging", "fdda_start": "not used by WRF 4.8's observation nudging",
     # &stoch: INITIALIZE_STOCH passes the theta wave-number bounds (kminforct, ...) to the streamfunction pattern as
-    # well, and module_stoch.F derives the noise variances; hrrr_cycling acts on restarts only
+    # well, and module_stoch.F derives the noise variances (hrrr_cycling: translate_stoch)
     **{k: "not used by WRF 4.8's module_stoch.F" for k in (
         "kminforc", "lminforc", "kmaxforc", "lmaxforc", "zsigma2_eps", "zsigma2_eta")},
-    "hrrr_cycling": "restart runs only",
     # the stochastic parameters without their scheme
     **{k: "stochastic physics (skebs / sppt / rand_perturb / spp) only" for k in [o for o, _ in STOCH_OPTIONS]},
     **{k: "grid_fdda = 1 / 2 only" for k in (
@@ -1315,6 +1314,19 @@ class WrfTranslator:
         cfft1i / cfft1b)."""
         n = max(1, max_dom)
         on = {k: [self.get_dom_opt("stoch", k, d, 0, fallback_d0=False) for d in range(n)] for k in STOCH_SCHEMES}
+        # hrrr_cycling (Registry default .true.): module_stoch.F:160 / 202 / 226 draw new SKEBS / SPPT / RAND_PERTURB
+        # seeds from the namelist on a restart with hrrr_cycling = .false.; CPPWRF keeps the wrfrst seeds
+        # (src/cases/stoch_setup.cpp load_stoch_wrfrst), so that combination is refused
+        hrrr = self.get_opt("stoch", "hrrr_cycling", True) if self.has_opt("stoch", "hrrr_cycling") else True
+        seeded = any(on[k][0] != 0 for k in ("skebs", "sppt", "rand_perturb"))
+        if hrrr is False:
+            if seeded and self.get_opt("time_control", "restart", False) is True:
+                self.error("WRF hrrr_cycling = .false. with restart = .true. and skebs / sppt / rand_perturb is not "
+                           "supported by CPPWRF (WRF takes new seeds from the namelist there; CPPWRF keeps the restart "
+                           "file's).")
+            else:
+                self.notice("Option &stoch.hrrr_cycling = .false.: no effect (it acts on restarted runs with skebs / "
+                            "sppt / rand_perturb only).")
         if all(v == 0 for vals in on.values() for v in vals):
             return
         if n > 1:
@@ -2423,6 +2435,24 @@ class WrfTranslator:
                                "(proven on one domain only).")
                 else:
                     sections["dyn"]["zadvect_implicit"] = 1
+                    # proven (IEV, IEVK): moist / scalar_adv_opt 1 and 2, momentum_adv_opt 1, km_opt 4, a fixed time
+                    # step, no tracers (the model refuses the rest too)
+                    if self.get_opt("domains", "use_adaptive_time_step", False) is True:
+                        self.error("WRF zadvect_implicit > 0 (IEVA) with use_adaptive_time_step is not supported "
+                                   "(not proven).")
+                    for k in ("moist_adv_opt", "scalar_adv_opt"):
+                        v = self.get_opt("dynamics", k, 1)
+                        if v in (0, 3, 4):
+                            self.error(f"WRF zadvect_implicit > 0 (IEVA) with {k} = {v} is not supported (not proven).")
+                    if self.get_opt("dynamics", "momentum_adv_opt", 1) == 3:
+                        self.error("WRF zadvect_implicit > 0 (IEVA) with momentum_adv_opt = 3 (WENO) is not supported "
+                                   "(not proven).")
+                    km = self.get_opt("dynamics", "km_opt", 1)
+                    if km in (2, 3):
+                        self.error(f"WRF zadvect_implicit > 0 (IEVA) with km_opt = {km} is not supported (not proven).")
+                    if self.get_opt("dynamics", "tracer_opt", 0) not in (0, False):
+                        self.error("WRF zadvect_implicit > 0 (IEVA) with passive tracers (tracer_opt) is not supported "
+                                   "(not proven).")
                     if zi > 1:
                         self.notice(f"Option &dynamics.zadvect_implicit = {zi}: WRF v4.8.0 runs IEVA on the last RK "
                                     "stage for every value > 0 (as 1).")
@@ -3777,6 +3807,17 @@ class WrfTranslator:
                 self.error(f"WRF sf_urban_physics = {sf_urban} ({nm}) with use_adaptive_time_step is not supported "
                            "by CPPWRF (not proven).")
                 ok = False
+            # BP4, BPL4, BM4: the revised MM5 surface layer, no fractional sea ice (the model refuses the rest too;
+            # it also refuses run.tiles / run.ranks, NUDAPT morphology and the urban classes 1 and 3 in the wrfinput)
+            sfc_u = self.get_opt("physics", "sf_sfclay_physics", 0)
+            if sfc_u != 1:
+                self.error(f"WRF sf_urban_physics = {sf_urban} ({nm}) with sf_sfclay_physics = {sfc_u} is not "
+                           "supported by CPPWRF (proven with sf_sfclay_physics = 1 only).")
+                ok = False
+            if self.get_opt("physics", "fractional_seaice", 0) not in (0, False):
+                self.error(f"WRF sf_urban_physics = {sf_urban} ({nm}) with fractional_seaice = 1 is not supported by "
+                           "CPPWRF (not proven).")
+                ok = False
             if ok:
                 sections.setdefault("phys", {})["sf_urban_physics"] = sf_urban
         elif sf_urban == 1:
@@ -3903,6 +3944,11 @@ class WrfTranslator:
                     ok = False
             if self.get_opt("domains", "use_adaptive_time_step", False):
                 self.error(f"WRF sf_ocean_physics = {ocean} with use_adaptive_time_step is not supported by CPPWRF.")
+                ok = False
+            # the OML cases have no sea ice fractions (the model refuses the pair too)
+            if ocean == 1 and ph0.get("fractional_seaice", self.get_opt("physics", "fractional_seaice", 0)) not in (0, False):
+                self.error("WRF sf_ocean_physics = 1 with fractional_seaice = 1 is not supported by CPPWRF (not "
+                           "proven).")
                 ok = False
             hml0 = float(self.get_opt("physics", "oml_hml0", 50.0))
             if max(1, self._max_dom) > 1:
