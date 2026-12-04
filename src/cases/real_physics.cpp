@@ -1416,7 +1416,8 @@ std::vector<double> phy_init_moved(const io::Config& cfg, Model& m, const std::v
 //   mp_init (start_of_simulation): RAINNC, SNOWNC, GRAUPELNC = 0.
 // The microphysics' fields (RAINNCV, SNOWNCV, GRAUPELNCV, RAINNC, SNOWNC, GRAUPELNC) are reset first, also without
 // column physics (a microphysics-only run: the rest needs the suite). Every other field keeps its value (the stage
-// before left it). The physics set is check_phy_init_moved's.
+// before left it). The physics set is run_dfi's (dfi.cpp: cu_physics, bl_pbl_physics, sf_sfclay_physics 0 / 1, within
+// check_phy_init_moved's).
 void phy_init_dfi(const io::Config& cfg, Model& m, int julday) {
   const Grid& g = m.g;
   const int nx = g.nx, ny = g.ny;

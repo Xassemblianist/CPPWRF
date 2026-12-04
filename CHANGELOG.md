@@ -102,6 +102,9 @@ resumes across versions from WRF's wrfrst files.
   CUDA FP64 against WRF -r8 (data rev173_data.tar).
 - dfi.opt in an ensemble is refused (also for one member run alone with ensemble.member): the members ran without
   the filter while their files named DFI_OPT, and `ensemble.member = I` filtered (ctest ensemble).
+- DFI: the model refuses cu_physics, bl_pbl_physics, sf_sfclay_physics other than 0 / 1, sst_skin, cu_rad_feedback
+  and p_lev_diags / z_lev_diags, as the translator does: phy_init_dfi has no stage-start initialisation of MYJ, the
+  Eta surface layer or (New) Tiedtke (the moving nests' check, which DFI shared, accepts them; ctest dfi_guard).
 
 ### Changed
 - CUDA: Kain-Fritsch (cu_physics = 1) runs on a second stream of the thread beside the surface layer, land surface
