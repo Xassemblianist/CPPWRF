@@ -481,10 +481,10 @@ non-default value is an error unless it only concerns WPS / real.exe or I/O quil
 |---|---|---|---|---|---|---|
 | Dynamics | adaptive time step | `time.adaptive=true` | D G S I | D G | D G S I | - |
 | Dynamics | adaptive time step on a two-way nest (ADN3, ADN3B, ADN3R) | `time.adaptive=true` | D G S I | D G | D G S I | - |
-| Dynamics | hybrid_opt 0 | `dyn.hybrid_opt=0` | D G F | D | - | D G |
+| Dynamics | hybrid_opt 0 | `dyn.hybrid_opt=0` | D G F | - | - | D G |
 | Dynamics | hybrid_opt 2 | `dyn.hybrid_opt=2` | D G S I F | D G | D G S I F | D G |
 | Dynamics | hypsometric_opt 1 | `dyn.hypsometric_opt=1` | D G | - | - | - |
-| Dynamics | periodic lateral boundaries | `domain.bc_x=periodic` | D G | D | - | D G |
+| Dynamics | periodic lateral boundaries | `domain.bc_x=periodic` | D G | - | - | D G |
 | Dynamics | open lateral boundaries | `domain.bc_x=open` | D G F | - | - | D G |
 | Dynamics | symmetric lateral boundaries | `domain.bc_x=symmetric` | D G | - | - | - |
 | Dynamics | w_damping 1 | `dyn.w_damping=1` | D G S I F | D G S I | D G S I F | D G |
@@ -502,7 +502,7 @@ non-default value is an error unless it only concerns WPS / real.exe or I/O quil
 | Diffusion | diff_opt 2 with km_opt 5 (SMS-3DTKE) | `dyn.diff_opt=2`, `dyn.km_opt=5` | D G S I | D G S I | - | - |
 | Diffusion | km_opt 5 with sf_sfclay_physics 1, 5 | `dyn.km_opt=5`, `phys.sf_sfclay_physics=1,5` | D G | - | - | - |
 | Diffusion | diff_6th_opt 1, 2 | `dyn.diff_6th_opt=1,2` | D G | - | - | - |
-| Microphysics | Kessler (1) | `phys.mp_physics=1` | D G S I F | D | - | D G |
+| Microphysics | Kessler (1) | `phys.mp_physics=1` | D G S I F | - | - | D G |
 | Microphysics | WSM6 (6) | `phys.mp_physics=6` | D G S I F | D G S I | D G S I | D G |
 | Microphysics | Thompson (8) | `phys.mp_physics=8` | D G S I F | D G | D G | D G |
 | Microphysics | Morrison (10) | `phys.mp_physics=10` | D G S I F | D G | D G | D G |
@@ -561,26 +561,26 @@ non-default value is an error unless it only concerns WPS / real.exe or I/O quil
 | PBL, surface layer, land surface | Noah (2) | `phys.sf_surface_physics=2` | D G S I F | D G S I | D G S I | D G |
 | PBL, surface layer, land surface | usemonalb, rdlai2d | `phys.usemonalb=true`, `phys.rdlai2d=true` | D G | D G | - | - |
 | PBL, surface layer, land surface | Noah-MP (4) | `phys.sf_surface_physics=4` | D G S I F | D G S I | D G S I | - |
-| PBL, surface layer, land surface | Noah-MP dveg 1-3, 5-9 | `phys.dveg=1,2,3,5,6,7,8,9` | D G | - | - | - |
-| PBL, surface layer, land surface | Noah-MP opt_runsrf 1, 2, 4, 6, 7 | `phys.opt_runsrf=1,2,4,6,7` | D G | - | - | - |
-| PBL, surface layer, land surface | Noah-MP opt_runsub 1, 2, 4, 6, 7 | `phys.opt_runsub=1,2,4,6,7` | D G | - | - | - |
-| PBL, surface layer, land surface | Noah-MP opt_crs 2, opt_btr 2 | `phys.opt_crs=2` | D G | - | - | - |
-| PBL, surface layer, land surface | Noah-MP opt_btr 2, 3 | `phys.opt_btr=2,3` | D G | - | - | - |
-| PBL, surface layer, land surface | Noah-MP opt_sfc 2 | `phys.opt_sfc=2` | D G | - | - | - |
-| PBL, surface layer, land surface | Noah-MP opt_frz 2 | `phys.opt_frz=2` | D G | - | - | - |
-| PBL, surface layer, land surface | Noah-MP opt_inf 2 | `phys.opt_inf=2` | D G | - | - | - |
-| PBL, surface layer, land surface | Noah-MP opt_rad 1, 2 | `phys.opt_rad=1,2` | D G | - | - | - |
-| PBL, surface layer, land surface | Noah-MP opt_alb 1 | `phys.opt_alb=1` | D G | - | - | - |
-| PBL, surface layer, land surface | Noah-MP opt_snf 2-5 | `phys.opt_snf=2,3,4,5` | D G | - | - | - |
-| PBL, surface layer, land surface | Noah-MP opt_tbot 1 | `phys.opt_tbot=1` | D G | - | - | - |
-| PBL, surface layer, land surface | Noah-MP opt_stc 2, 3 | `phys.opt_stc=2,3` | D G | - | - | - |
-| PBL, surface layer, land surface | Noah-MP opt_gla 2 | `phys.opt_gla=2` | D G | - | - | - |
-| PBL, surface layer, land surface | Noah-MP opt_rsf 2-4 | `phys.opt_rsf=2,3,4` | D G | - | - | - |
-| PBL, surface layer, land surface | Noah-MP opt_tksno 2-5 | `phys.opt_tksno=2,3,4,5` | D G | - | - | - |
-| PBL, surface layer, land surface | Noah-MP opt_compact 1 | `phys.opt_compact=1` | D G | - | - | - |
-| PBL, surface layer, land surface | Noah-MP opt_scf 2 | `phys.opt_scf=2` | D G | - | - | - |
+| PBL, surface layer, land surface | Noah-MP dveg 1-3, 5-9 | `phys.dveg=1,2,3,5,6,7,8,9` | D\* G\* | - | - | - |
+| PBL, surface layer, land surface | Noah-MP opt_runsrf 1, 2, 4, 6, 7 | `phys.opt_runsrf=1,2,4,6,7` | D\* G\* | - | - | - |
+| PBL, surface layer, land surface | Noah-MP opt_runsub 1, 2, 4, 6, 7 | `phys.opt_runsub=1,2,4,6,7` | D\* G\* | - | - | - |
+| PBL, surface layer, land surface | Noah-MP opt_crs 2, opt_btr 2 | `phys.opt_crs=2` | D\* G\* | - | - | - |
+| PBL, surface layer, land surface | Noah-MP opt_btr 2, 3 | `phys.opt_btr=2,3` | D\* G\* | - | - | - |
+| PBL, surface layer, land surface | Noah-MP opt_sfc 2 | `phys.opt_sfc=2` | D\* G\* | - | - | - |
+| PBL, surface layer, land surface | Noah-MP opt_frz 2 | `phys.opt_frz=2` | D\* G\* | - | - | - |
+| PBL, surface layer, land surface | Noah-MP opt_inf 2 | `phys.opt_inf=2` | D\* G\* | - | - | - |
+| PBL, surface layer, land surface | Noah-MP opt_rad 1, 2 | `phys.opt_rad=1,2` | D\* G\* | - | - | - |
+| PBL, surface layer, land surface | Noah-MP opt_alb 1 | `phys.opt_alb=1` | D\* G\* | - | - | - |
+| PBL, surface layer, land surface | Noah-MP opt_snf 2-5 | `phys.opt_snf=2,3,4,5` | D\* G\* | - | - | - |
+| PBL, surface layer, land surface | Noah-MP opt_tbot 1 | `phys.opt_tbot=1` | D\* G\* | - | - | - |
+| PBL, surface layer, land surface | Noah-MP opt_stc 2, 3 | `phys.opt_stc=2,3` | D\* G\* | - | - | - |
+| PBL, surface layer, land surface | Noah-MP opt_gla 2 | `phys.opt_gla=2` | D\* G\* | - | - | - |
+| PBL, surface layer, land surface | Noah-MP opt_rsf 2-4 | `phys.opt_rsf=2,3,4` | D\* G\* | - | - | - |
+| PBL, surface layer, land surface | Noah-MP opt_tksno 2-5 | `phys.opt_tksno=2,3,4,5` | D\* G\* | - | - | - |
+| PBL, surface layer, land surface | Noah-MP opt_compact 1 | `phys.opt_compact=1` | D\* G\* | - | - | - |
+| PBL, surface layer, land surface | Noah-MP opt_scf 2 | `phys.opt_scf=2` | D\* G\* | - | - | - |
 | PBL, surface layer, land surface | Noah-MP opt_wetland 1 | `phys.opt_wetland=1` | D G | D | - | - |
-| PBL, surface layer, land surface | Noah-MP soiltstep | `phys.soiltstep=180` | D G | D | - | - |
+| PBL, surface layer, land surface | Noah-MP soiltstep | `phys.soiltstep=180` | D\* G\* | D\* | - | - |
 | PBL, surface layer, land surface | fractional_seaice 1 | `phys.fractional_seaice=1` | D G | D | D G | D G |
 | PBL, surface layer, land surface | sst_update 1 | `phys.sst_update=1` | D G | - | - | - |
 | PBL, surface layer, land surface | sst_skin 1 | `phys.sst_skin=1` | D G F | D | D G | D G |
@@ -668,9 +668,9 @@ non-default value is an error unless it only concerns WPS / real.exe or I/O quil
 | I/O | the restart checks (`restart_<case>`: CPPWRF's own restart file; WRF's wrfrst where WRF's resumed run exists) | - | D G | D G | - | - |
 | I/O | cppwrf_real (cppwrf-run from met_em files) | - | D G | - | - | - |
 | Domain decomposition | tiles (run.tiles) | `run.tiles!=1x1` | D G | D | D G | D G |
-| Ideal cases | WRF ideal.exe cases | - | D G F | D | - | D G |
+| Ideal cases | WRF ideal.exe cases | - | D G F | - | - | D G |
 
-Suite checks: the builds in which suite cases (tests/verify/cases) run the claim, generated from data/claims.tsv and checked by `tools/claims.py --check` in every CI run (a claim without a case fails): D CPU FP64, G CUDA FP64 (against WRF real\*8), S CPU FP32, I CUDA FP32 identity (against WRF real\*4), all at tolerance 0; F fast CUDA FP32 (relative L2 tolerances). Restarted, Nests, Tiles: cases of that build that also restart (from WRF's or CPPWRF's restart files), run more than one domain, or run as several tiles.
+Suite checks: the builds in which suite cases (tests/verify/cases) run the claim, generated from data/claims.tsv and checked by `tools/claims.py --check` in every CI run (a claim without a case fails): D CPU FP64, G CUDA FP64 (against WRF real\*8), S CPU FP32, I CUDA FP32 identity (against WRF real\*4), all at tolerance 0; F fast CUDA FP32 (relative L2 tolerances). Restarted, Nests, Tiles: cases of that build that also restart (from WRF's or CPPWRF's restart files), run more than one domain, or run as several tiles. \* (after a letter): backed by slow suite cases only (`suite.slow`, the long runs that `wrf_suite.py --slow` runs on request), which the per-merge CI leaves out.
 
 <!-- END generated by tools/claims.py -->
 ### Verified combinations

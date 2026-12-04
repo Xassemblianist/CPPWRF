@@ -10,10 +10,10 @@
 row	dyn	Dynamics	verified	RK3 split-explicit, adaptive time step (use_adaptive_time_step, real-data runs on one domain or on a two-way nest with adaptation_domain 1 (ADN3, ADN3B, ADN3R): target_cfl, target_hcfl, max_step_increase_pct, starting / max / min_time_step per domain, step_to_output_time (WRF's default .true.; .false. has no suite case), restarts), hybrid_opt 0/2, hypsometric_opt 1/2, map factors, Coriolis and curvature, terrain, specified (spec_zone 1, relax_zone 4), open, periodic and symmetric lateral boundaries (symmetric: no wind across the walls), w_damping, damp_opt 1, 2 and 3, h_adv_order 5/6, v_adv_order 3/4, positive-definite moisture, scalar and TKE advection (h_adv_order 5 and 6), monotonic (2) and WENO (3, 4) moist / scalar advection (moist_adv_opt, scalar_adv_opt), monotonic (2) and positive-definite WENO (4) TKE advection (tke_adv_opt; tke_adv_opt 3 has no suite case), WENO momentum advection (momentum_adv_opt 3)
 claim	dyn	adaptive time step	time.adaptive=true	-	DGSI R:DG N:DGSI RN:DG
 claim	dyn	adaptive time step on a two-way nest (ADN3, ADN3B, ADN3R)	time.adaptive=true	adn3,adn3b,adn3r	DGSI R:DG N:DGSI RN:DG
-claim	dyn	hybrid_opt 0	dyn.hybrid_opt=0	-	DGF R:D T:DG
+claim	dyn	hybrid_opt 0	dyn.hybrid_opt=0	-	DGF T:DG
 claim	dyn	hybrid_opt 2	dyn.hybrid_opt=2	-	DGSIF R:DG N:DGSIF T:DG
 claim	dyn	hypsometric_opt 1	dyn.hypsometric_opt=1	-	DG
-claim	dyn	periodic lateral boundaries	domain.bc_x=periodic	-	DG R:D T:DG
+claim	dyn	periodic lateral boundaries	domain.bc_x=periodic	-	DG T:DG
 claim	dyn	open lateral boundaries	domain.bc_x=open	-	DGF T:DG
 claim	dyn	symmetric lateral boundaries	domain.bc_x=symmetric	-	DG
 claim	dyn	w_damping 1	dyn.w_damping=1	-	DGSIF R:DGSI N:DGSIF T:DG RN:DGSI
@@ -35,7 +35,7 @@ claim	diff	km_opt 5 with sf_sfclay_physics 1, 5	dyn.km_opt=5 & phys.sf_sfclay_ph
 claim	diff	diff_6th_opt 1, 2	dyn.diff_6th_opt=1,2	-	DG
 
 row	mp	Microphysics	verified	Kessler (1), WSM6 (6, with effective radii), Thompson (8), Morrison two-moment (10: morr_rimed_ice 0 / 1, progn 0, real data), aerosol-aware Thompson (28: aer_init_opt 0, wif_input_opt 0 / 1; not with MYNN; on two-way nests in FP64 and FP32: the nest's QNWFA / QNIFA / QNWFA2D interpolated from the parent, fed back, suite cases TAN3 / TAN3R, or, from real.exe's mp_physics 28 inputs (wif_input_opt 1), the nest's own thompson_init profiles and QNWFA2D emission, suite cases TAN3W / TAN3WR; in FP32 against WRF real\*4), P3 with one ice category (50, 51: predicted droplet number; real data, not with do_radar_ref 1 or MYNN; on two-way nests: TH_OLD / QV_OLD fed back and smoothed, 50 and 51 in FP64 (suite cases P3N3 / P3N3R / P3NCN3), 50 only in FP32 (P3N3 / P3N3R against WRF real\*4)), NSSL 2-moment with hail, CCN and graupel / hail volume (18 with the default nssl_\* options, and 17; real data; on two-way nests in FP64 and FP32: suite cases NSN3 / NSN3R)
-claim	mp	Kessler (1)	phys.mp_physics=1	-	DGSIF R:D T:DG
+claim	mp	Kessler (1)	phys.mp_physics=1	-	DGSIF T:DG
 claim	mp	WSM6 (6)	phys.mp_physics=6	-	DGSIF R:DGSI N:DGSI T:DG RN:DGSI
 claim	mp	Thompson (8)	phys.mp_physics=8	-	DGSIF R:DG N:DG T:DG
 claim	mp	Morrison (10)	phys.mp_physics=10	-	DGSIF R:DG N:DG T:DG
@@ -269,4 +269,4 @@ row	decomp	Domain decomposition	verified	One domain and its nests run as P x Q p
 claim	decomp	tiles (run.tiles)	run.tiles!=1x1	-	DG R:D N:DG T:DG
 
 row	ideal	Ideal cases	verified	WRF's ideal.exe for em_hill2d_x, em_quarter_ss, em_squall2d_x/y, em_grav2d_x; CPPWRF's own analytic tests (rest state, warm bubble, Straka, inertia-gravity wave, 2-D squall line: checked by tests/verify/verify.py against physical expectations, not suite cases against WRF)
-claim	ideal	WRF ideal.exe cases	-	ideal_*	DGF R:D T:DG
+claim	ideal	WRF ideal.exe cases	-	ideal_*	DGF T:DG

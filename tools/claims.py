@@ -28,9 +28,11 @@ CASES: "-" (any case) or selectors joined by ",": a case tag (real_<tag>_..., re
 pattern on case names (with * or ?).
 CHECKS: tokens joined by spaces, [COMPOSITION:]BUILDS. BUILDS: letters D (CPU FP64, cpu_dp), G (CUDA FP64, cuda_dp),
 S (CPU FP32, cpu_sp), I (CUDA FP32 identity, cuda_sp_id), F (fast CUDA FP32, cuda: relative L2 tolerances).
-COMPOSITION: letters of R (restarted: suite.restart_at, suite.chain, suite.layout_restart or a restart_<tag> check),
-N (nested: more than one domain), T (tiles: run.tiles other than 1x1); none: any case. "RN:D" is a restarted nested
-CPU FP64 case.
+COMPOSITION: letters of R (restarted: suite.restart_at, suite.chain or a restart_<tag> check; not
+suite.layout_restart, whose case restarts nothing: it compares two layouts' restart files with each other), N (nested:
+more than one domain), T (tiles: run.tiles other than 1x1); none: any case. "RN:D" is a restarted nested CPU FP64 case.
+Slow cases (suite.slow: the long runs, left out of the per-merge CI) back a claim too; a build / composition backed by
+slow cases only is marked "*" in the generated blocks.
 """
 import configparser
 import fnmatch
@@ -66,8 +68,9 @@ def _norm(v):
 
 
 class Case:
-    def __init__(self, name, build, opts, comps, dropin=False):
+    def __init__(self, name, build, opts, comps, dropin=False, slow=False):
         self.name, self.build, self.opts, self.comps, self.dropin = name, build, opts, comps, dropin
+        self.slow = slow  # suite.slow: not in the per-merge CI (tests/verify/wrf_suite.py --slow)
         p = name.split("_")
         if name.startswith("restart_"):
             self.tag = p[1]
@@ -98,7 +101,8 @@ def _case(name, build, cfg, sets, restart_check=False):
             continue
         k, v = s.split("=", 1)
         k = k.strip().lower()
-        if k in ("suite.restart_at", "suite.chain", "suite.layout_restart"):
+        # suite.layout_restart is no restart: its case compares the restart files of two layouts, resumes none
+        if k in ("suite.restart_at", "suite.chain"):
             comps.add("R")
         if not k.startswith("suite."):
             opts[k] = _norm(v)
@@ -109,9 +113,11 @@ def _case(name, build, cfg, sets, restart_check=False):
             comps.add("N")
     except ValueError:
         pass
-    if opts.get("run.tiles", "1x1") not in ("1x1", "1"):
+    if opts.get("run.tiles") == "1":  # one tile, as 1x1 (run.tiles!=1x1 is a tiled case)
+        opts["run.tiles"] = "1x1"
+    if opts.get("run.tiles", "1x1") != "1x1":
         comps.add("T")
-    return Case(name, build, opts, comps, dropin)
+    return Case(name, build, opts, comps, dropin, "suite.slow" in sets)
 
 
 def load_cases():
@@ -237,14 +243,25 @@ def failures(claims, res):
     return bad
 
 
-def _checks_text(c):
+def slow_only(claims, res, cases):
+    """{claim index: {(composition, build letter)}}: those backed by slow cases only (some variant of the claim)."""
+    slow = {k.name for k in cases if k.slow}
+    return {i: {(comp, b) for _, comp, b, names in res[i] if names and all(n in slow for n in names)}
+            for i in range(len(claims))}
+
+
+def _letter(b, star):
+    return b + ("\\*" if star else "")
+
+
+def _checks_text(c, so=frozenset()):
     groups = {}
     for comp, b in c["chk"]:
         groups.setdefault(comp, [])
         groups[comp] += [x for x in b if x not in groups[comp]]
     parts = []
     for comp in sorted(groups, key=lambda x: (len(x), ["", "R", "N", "T"].index(x[0]) if x else 0)):
-        letters = " ".join(sorted(groups[comp], key="DGSIF".index))
+        letters = " ".join(_letter(x, (comp, x) in so) for x in sorted(groups[comp], key="DGSIF".index))
         parts.append(f"{COMP_WORDS[comp]} {letters}" if comp else letters)
     return ", ".join(parts)
 
@@ -254,31 +271,36 @@ LEGEND = ("Suite checks: the builds in which suite cases (tests/verify/cases) ru
           "D CPU FP64, G CUDA FP64 (against WRF real\\*8), S CPU FP32, I CUDA FP32 identity (against WRF real\\*4), "
           "all at tolerance 0; F fast CUDA FP32 (relative L2 tolerances). \"restarted\", \"nests\", \"tiles\": cases "
           "of that build that also restart (from WRF's or CPPWRF's restart files), run more than one domain, or run "
-          "as several tiles.")
+          "as several tiles. \\* (after a letter): backed by slow suite cases only (`suite.slow`, the long runs that "
+          "`wrf_suite.py --slow` runs on request), which the per-merge CI leaves out.")
 
 
-def status_block(rows, claims):
+def status_block(rows, claims, so=None):
+    so = so or {}
     out = [BEGIN, "", "| Component | WRF options | Tier | Suite checks |", "|---|---|---|---|"]
     for r in rows:
-        cl = [c for c in claims if c["row"] == r["id"]]
-        chk = "<br>".join(f"{c['label']}: {_checks_text(c)}" for c in cl) or "-"
+        cl = [(i, c) for i, c in enumerate(claims) if c["row"] == r["id"]]
+        chk = "<br>".join(f"{c['label']}: {_checks_text(c, so.get(i, set()))}" for i, c in cl) or "-"
         out.append(f"| {r['component']} | {r['text']} | {r['tier']} | {chk} |")
     out += ["", LEGEND, "", END]
     return "\n".join(out)
 
 
-def guide_block(rows, claims):
+def guide_block(rows, claims, so=None):
+    so = so or {}
     comp = {r["id"]: r["component"] for r in rows}
     out = [BEGIN, "", "| Component | Claim | Options | Builds | Restarted | Nests | Tiles |", "|---|---|---|---|---|---|---|"]
-    for c in claims:
-        g = {}
+    for i, c in enumerate(claims):
+        g, star = {}, set()
         for cm, b in c["chk"]:
             for x in b:
                 for k in (cm or "-"):
                     g.setdefault(k, [])
                     if x not in g[k]:
                         g[k].append(x)
-        f = lambda k: " ".join(sorted(g.get(k, []), key="DGSIF".index)) or "-"  # noqa: E731
+                    if (cm, x) in so.get(i, set()):
+                        star.add((k, x))
+        f = lambda k: " ".join(_letter(x, (k, x) in star) for x in sorted(g.get(k, []), key="DGSIF".index)) or "-"  # noqa: E731
         opts = "-" if c["opts"] in ("", "-") else "`" + c["opts"].replace(" & ", "`, `") + "`"
         out.append(f"| {comp[c['row']]} | {c['label']} | {opts} | {f('-')} | {f('R')} | {f('N')} | {f('T')} |")
     out += ["", LEGEND.replace("\"restarted\", \"nests\", \"tiles\"", "Restarted, Nests, Tiles"), "", END]
@@ -315,7 +337,8 @@ def main(argv):
                 print(f"    {var:>24} {COMP_WORDS[comp] or 'any':>16} {b}: {', '.join(names[:4]) or 'NO CASE'}{more}")
         return 1 if failures(claims, res) else 0
     bad = failures(claims, res)
-    docs = [(STATUS, status_block(rows, claims)), (GUIDE, guide_block(rows, claims))]
+    so = slow_only(claims, res, cases)
+    docs = [(STATUS, status_block(rows, claims, so)), (GUIDE, guide_block(rows, claims, so))]
     if "--check" in argv:
         rc = 0
         for line in bad:
