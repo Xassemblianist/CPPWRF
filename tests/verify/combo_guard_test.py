@@ -93,7 +93,9 @@ def main():
         nurb = stage(d, var, value) if staged else 1
         cmd = [binary, ini, "--set", f"output.dir={os.path.join(d, 'out')}",
                "--set", f"real.dir={os.path.join(d, 'in') if staged else data}",
-               "--set", "run.run_time=60", "--set", "output.diag_interval=1000"]
+               "--set", "run.run_time=60", "--set", "output.diag_interval=1000",
+               # the specific refusals: the verified-combination gate (data/verified_combos.txt) only warns
+               "--set", "cppwrf.allow_unverified=true"]
         for s in sets:
             cmd += ["--set", s]
         r = subprocess.run(cmd, capture_output=True, text=True)

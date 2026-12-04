@@ -78,7 +78,9 @@ def main():
         print(f"skip: no {sounding}")
         return 77
     dt, iv, t_end = 12, 20, 144
+    # (a resumed Kessler run is no suite case: the verified-combination gate, data/verified_combos.txt, only warns)
     base = [binary, "configs/wrf_quarter_ss.ini", "--set", "domain.nx=11", "--set", "domain.ny=11",
+            "--set", "cppwrf.allow_unverified=true",
             "--set", f"run.run_time={t_end}", "--set", f"restart.interval={iv}",
             "--set", "output.format=wrfout", "--set", "output.out_interval=1000", "--set", "output.diag_interval=1000"]
 

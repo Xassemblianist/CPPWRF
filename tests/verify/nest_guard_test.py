@@ -51,7 +51,9 @@ def main():
         shutil.rmtree(d, ignore_errors=True)
         os.makedirs(d)
         cmd = [binary, ini, "--set", f"output.dir={d}", "--set", f"real.dir={data}",
-               "--set", f"phys.table_dir={data}", "--set", "run.run_time=60", "--set", "output.diag_interval=1000"]
+               "--set", f"phys.table_dir={data}", "--set", "run.run_time=60", "--set", "output.diag_interval=1000",
+               # the specific refusals of nested runs: the verified-combination gate (data/verified_combos.txt) only warns
+               "--set", "cppwrf.allow_unverified=true"]
         for s in sets:
             cmd += ["--set", s]
         r = subprocess.run(cmd, capture_output=True, text=True)

@@ -40,3 +40,6 @@ STATUS = [
 # the data tars (tests/verify/vm_data.txt) each case reads, in that file's order (tests/verify/case_data.py
 # derives them from the tars' file lists; tools/colab/colab_suite.sh --cases fetches only these)
 DATA = {c[0]: 'port_af2_data.tar' for c in CASES}
+
+# the suite case of each drop-in case's physics and domains (tools/verified_combos.py): RSA's configuration, resumed
+DROPIN_LIKE = {f"dropin_rsa_{r}_r8_fp64_{b}": f"real_rsa_r8_fp64_{b}" for r in ("rsm", "rsm0") for b in ("cpu", "cuda")}

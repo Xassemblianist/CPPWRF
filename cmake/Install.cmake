@@ -43,6 +43,8 @@ foreach(t cppwrf-run cppwrf-wrf cppwrf-realexe cppwrf-check cppwrf-compare cppwr
 endforeach()
 install(DIRECTORY data/ DESTINATION ${CPPWRF_SHARE}/data COMPONENT runtime)
 install(PROGRAMS tools/wrf2cppwrf.py DESTINATION ${CPPWRF_SHARE}/tools COMPONENT runtime)
+# the translator's check of the verified combinations (data/verified_combos.txt)
+install(FILES tools/verified_combos.py DESTINATION ${CPPWRF_SHARE}/tools COMPONENT runtime)
 install(FILES tools/wrf_max_domains.py tools/wrf_namelist_options.py DESTINATION ${CPPWRF_SHARE}/tools
         COMPONENT runtime)
 install(DIRECTORY python/cppwrf DESTINATION ${CPPWRF_SHARE}/python COMPONENT runtime

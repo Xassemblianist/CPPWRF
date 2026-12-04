@@ -66,6 +66,8 @@ CASES += [
     ("real_sf1_r4_fp32_cpu", "cpu_sp", f"dropin:{_SF1R4}/steps", [], f"{_SF1R4}/steps/wrfout_d01_{_D}", 180, _T),
     ("real_sf1_r4_fp32_cpu_1h", "cpu_sp", f"dropin:{_SF1R4}", [], f"{_SF1R4}/wrfout_d01_{_D}", 3600, _T),
 ]
+# the ini case of the same physics and domain (tools/verified_combos.py: the drop-in's row in data/verified_combos.txt)
+DROPIN_LIKE = {"real_sf1_r4_fp32_cpu": "real_sf1_r8_fp64_cpu", "real_sf1_r4_fp32_cpu_1h": "real_sf1_r8_fp64_cpu"}
 
 # the rows of docs/STATUS.md's table of the CPU FP64 cases (wrf_suite.py --status-table): case, configuration,
 # duration

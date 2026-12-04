@@ -134,6 +134,7 @@ cmake/**                             core
 data/wrf_schema/**                   core
 data/option_tiers.txt                core
 data/claims.tsv                      checks
+data/verified_combos.txt             core
 
 # --- the suite's case definitions and configurations
 configs/*.ini                        config

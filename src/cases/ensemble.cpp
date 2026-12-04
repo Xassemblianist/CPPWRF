@@ -24,6 +24,8 @@
 #include "core/backend.hpp"
 #include "core/tiles.hpp"
 #include "io/option_tiers.hpp"
+#include "cases/verified_run.hpp"
+#include "io/verified_combos.hpp"
 #ifdef CPPWRF_HAVE_NETCDF
 #include "wrf_io/namelist.hpp"
 #include "wrf_io/output_queue.hpp"
@@ -324,12 +326,16 @@ int run_ensemble(const std::string& path, const std::vector<std::string>& ov, co
   const bool threads = mode == "threads" && n > 1;
 
   std::vector<io::Config> cfgs;
+  std::vector<std::string> attrs;
   std::vector<std::string> dirs;
   std::vector<std::vector<Dest>> dests;
   for (int i = 1; i <= n; ++i) {
     cfgs.push_back(ensemble_member_config(path, ov, cfg, i));
     check_member(cfgs.back(), i);
     io::check_option_tiers(cfgs.back(), "ensemble member " + std::to_string(i) + ": ");
+    // the member's verified combination (io/verified_combos.hpp): its files' CPPWRF_UNVERIFIED_OPTIONS entry, set in
+    // its thread (run_member)
+    attrs.push_back(check_run_combination(cfgs.back(), false, "ensemble member " + std::to_string(i) + ": "));
     dirs.push_back(cfgs.back().get_string("output.dir"));
     dests.push_back(member_dests(cfgs.back(), i));
     // the directories as the file system resolves them (a/../a, symbolic links): no file of two members in one
@@ -369,11 +375,13 @@ int run_ensemble(const std::string& path, const std::vector<std::string>& ov, co
     const auto t = std::chrono::steady_clock::now();
     started[std::size_t(i)] = 1;
     try {
+      io::set_thread_combination_attribute(&attrs[std::size_t(i)]);
       rc[std::size_t(i)] = run_member(cfgs[std::size_t(i)], dirs[std::size_t(i)], sh, i);
     } catch (...) {
       err[std::size_t(i)] = std::current_exception();
       sh.fail(i);
     }
+    io::set_thread_combination_attribute(nullptr);
     wall[std::size_t(i)] = std::chrono::duration<double>(std::chrono::steady_clock::now() - t).count();
   };
   if (!threads) {

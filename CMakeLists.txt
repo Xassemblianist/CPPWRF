@@ -583,6 +583,11 @@ if(TARGET cppwrf)
            $<TARGET_FILE:cppwrf> ${CMAKE_BINARY_DIR}/combo_guard WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
   set_tests_properties(combo_guard PROPERTIES LABELS unit SKIP_RETURN_CODE 77
                        ENVIRONMENT "OMP_NUM_THREADS=2;OMP_WAIT_POLICY=passive")
+  # the verified combinations (data/verified_combos.txt): the model's gate accepts every suite run of every build and
+  # agrees with tools/verified_combos.py (tests/verify/combo_cases_test.py; no data, no run: cppwrf --check-combination)
+  add_test(NAME combo_cases COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/verify/combo_cases_test.py
+           $<TARGET_FILE:cppwrf> ${CMAKE_BINARY_DIR}/combo_cases WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+  set_tests_properties(combo_cases PROPERTIES LABELS unit)
   # NUDAPT urban morphology refused: P4 with the UCM and a wrfinput whose BUILD_HEIGHT (HGT_URB2D) is > 0 at the
   # urban points stops; BUILD_HEIGHT = 0 runs (tests/verify/urban_input_guard_test.py; P4, skipped without
   # ${CPPWRF_WRF_RUNS}/run_P4_r8/steps)

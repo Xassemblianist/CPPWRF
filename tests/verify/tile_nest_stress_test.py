@@ -66,7 +66,9 @@ def main():
         shutil.rmtree(d, ignore_errors=True)
         cmd = [binary, "configs/real_n3_steps.ini", "--set", f"output.dir={d}", "--set", f"real.dir={data}",
                "--set", f"phys.table_dir={data}", "--set", "run.tiles=2x2", "--set", "run.run_time=60",
-               "--set", "output.diag_interval=1000"]
+               "--set", "output.diag_interval=1000",
+               # FP32 builds: no suite case decomposes a nested FP32 run (the verified-combination gate only warns)
+               "--set", "cppwrf.allow_unverified=true"]
         t0 = time.monotonic()
         try:
             r = subprocess.run(cmd, capture_output=True, text=True, env=env, timeout=limit)

@@ -145,6 +145,14 @@ def _load_option_tiers() -> List[Dict[str, Any]]:
 
 OPTION_TIERS = _load_option_tiers()
 
+# Verified combinations (data/verified_combos.txt, tools/verified_combos.py; the model's gate is
+# src/io/verified_combos.cpp): the translator names the builds in which the translated run is not verified
+try:
+    import verified_combos as _vc  # noqa: E402
+    VERIFIED_COMBOS = _vc.load_table() if os.path.exists(_vc.TABLE) else []
+except ImportError:  # an installation without tools/verified_combos.py
+    _vc, VERIFIED_COMBOS = None, []
+
 
 def wrf_get_fieldstr(ix: int, c: str, instr: str, noutstr: int) -> Tuple[bool, str]:
     """frame/module_domain.F get_fieldstr: field ix (1-based) of instr between separators c; a separator search starts
@@ -4894,7 +4902,35 @@ class WrfTranslator:
 
         if getattr(self, "_moving_ids", None):
             self.check_moving_nest_physics(sections)
+        self.check_verified_combination(sections)
         return sections
+
+    def check_verified_combination(self, sections: Dict[str, Dict[str, Any]]):
+        """A notice naming the builds in which the run is not a verified combination (data/verified_combos.txt): the
+        model stops there unless &cppwrf allow_unverified = .true. (the build is the model's, not known here)."""
+        if not VERIFIED_COMBOS or self.errors:
+            return
+        flat = {f"{sec}.{k}": (str(v).lower() if isinstance(v, bool) else str(v))
+                for sec, kv in sections.items() if isinstance(kv, dict) for k, v in kv.items()}
+        if self.get_opt("time_control", "restart", False) is True:
+            flat["run.restart_file"] = "wrfrst_d01"  # cppwrf-wrf resumes from the wrfrst files
+        try:
+            feats, doms = frozenset(_vc.run_features(flat)), _vc.domain_tuples(flat)
+        except ValueError:
+            return
+        bad = {}
+        for b in _vc.BUILDS:
+            v = _vc.combination_verdict(VERIFIED_COMBOS, b, feats, doms)
+            if v is not None:
+                bad[b] = v[0][0]
+        if not bad:
+            return
+        ok = [b for b in _vc.BUILDS if b not in bad]
+        then = ("runs there because &cppwrf allow_unverified = .true." if sections.get("cppwrf", {}).get("allow_unverified")
+                else "the model stops there unless &cppwrf allow_unverified = .true.")
+        self.notice(f"Verified combinations (data/verified_combos.txt; features {_vc.fmt_features(feats)}, physics "
+                    f"{_vc.fmt_domains(doms)}): verified in {', '.join(ok) or 'no build'}; not in "
+                    + "; ".join(f"{b} ({why})" for b, why in bad.items()) + f": {then}")
 
     def check_moving_nest_physics(self, sections: Dict[str, Dict[str, Any]]) -> None:
         """The physics start_domain's phy_init runs on a moved nest's new points (dyn_em/start_em.F:1007-1101 with

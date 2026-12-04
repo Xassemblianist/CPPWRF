@@ -14,6 +14,7 @@
 #include "core/constants.hpp"
 #include "core/halo.hpp"
 #include "core/tiles.hpp"
+#include "cases/verified_run.hpp"
 
 namespace cppwrf::cases {
 
@@ -739,6 +740,8 @@ Model Model::build(const io::Config& cfg) {
   if (m.suite) m.suite->set_clock_step(m.dt_clock);
   // &stoch: start_em's INITIALIZE_STOCH on domain 1 (refusals in stoch_setup.cpp)
   if (wants_stoch(cfg)) init_stoch(cfg, m);
+  // the run's verified-combination gate (cases/verified_run.hpp), after this configuration's own refusals above
+  enforce_armed_combination();
   return m;
 }
 

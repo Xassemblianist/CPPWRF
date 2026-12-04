@@ -57,3 +57,6 @@ STATUS = [
 ]
 
 DATA = {c[0]: "ieva2_data.tar" if "_1h" in c[0] else "ieva_data.tar" for c in CASES}
+
+# the suite case of the drop-in case's physics and domains (tools/verified_combos.py)
+DROPIN_LIKE = {"dropin_iev_r8_fp64_cpu": "real_iev_r8_fp64_cpu"}

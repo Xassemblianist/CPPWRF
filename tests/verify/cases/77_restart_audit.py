@@ -63,3 +63,11 @@ STATUS = [
 
 # the data tars (tests/verify/vm_data.txt) each case reads, in that file's order
 DATA = {c[0]: 'auda1_data.tar' for c in CASES}
+
+# the suite case of each drop-in case's physics and domains (tools/verified_combos.py): N3s is N3 (the P4 physics on
+# both domains), FD7 the P4 physics with grid nudging; AU1RS2 and AU1FD2 resume from WRF's wrfrst files
+DROPIN_LIKE = {}
+for _b, _n3, _fd7 in (("cpu", "real_n3_r8_fp64_cpu", "real_fd7_r8_fp64_cpu_7h"),
+                      ("cuda", "real_n3_r8_fp64_cuda_chain", "real_fd7_r8_fp64_cuda_7h")):
+    DROPIN_LIKE.update({f"dropin_au1dt_r8_fp64_{_b}": _n3, f"dropin_au1rs1_r8_fp64_{_b}": _n3,
+                        f"dropin_au1rs2_r8_fp64_{_b}": _n3, f"dropin_au1fd2_r8_fp64_{_b}": _fd7})

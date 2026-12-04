@@ -3,6 +3,7 @@ add_library(cppwrf_io STATIC
   config.cpp
   option_tiers.cpp
   output.cpp
+  verified_combos.cpp
 )
 # the verification tier table (data/option_tiers.txt) compiled into the binaries (src/io/option_tiers.cpp)
 add_custom_command(OUTPUT ${CMAKE_BINARY_DIR}/generated/option_tiers.inc
@@ -10,6 +11,13 @@ add_custom_command(OUTPUT ${CMAKE_BINARY_DIR}/generated/option_tiers.inc
           -DOUT=${CMAKE_BINARY_DIR}/generated/option_tiers.inc -P ${CMAKE_CURRENT_SOURCE_DIR}/option_tiers.cmake
   DEPENDS ${CMAKE_SOURCE_DIR}/data/option_tiers.txt ${CMAKE_CURRENT_SOURCE_DIR}/option_tiers.cmake VERBATIM)
 target_sources(cppwrf_io PRIVATE ${CMAKE_BINARY_DIR}/generated/option_tiers.inc)
+# the verified combinations (data/verified_combos.txt, tools/verified_combos.py) compiled in the same way
+# (src/io/verified_combos.cpp)
+add_custom_command(OUTPUT ${CMAKE_BINARY_DIR}/generated/verified_combos.inc
+  COMMAND ${CMAKE_COMMAND} -DIN=${CMAKE_SOURCE_DIR}/data/verified_combos.txt
+          -DOUT=${CMAKE_BINARY_DIR}/generated/verified_combos.inc -P ${CMAKE_CURRENT_SOURCE_DIR}/verified_combos.cmake
+  DEPENDS ${CMAKE_SOURCE_DIR}/data/verified_combos.txt ${CMAKE_CURRENT_SOURCE_DIR}/verified_combos.cmake VERBATIM)
+target_sources(cppwrf_io PRIVATE ${CMAKE_BINARY_DIR}/generated/verified_combos.inc)
 target_include_directories(cppwrf_io PRIVATE ${CMAKE_BINARY_DIR}/generated)
 
 target_include_directories(cppwrf_io PUBLIC

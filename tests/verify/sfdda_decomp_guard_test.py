@@ -31,7 +31,9 @@ def main():
         shutil.rmtree(d, ignore_errors=True)
         os.makedirs(d)
         cmd = [binary, "configs/real_sf1_r8.ini", "--set", f"output.dir={d}", "--set", f"real.dir={data}",
-               "--set", "run.run_time=60", "--set", "output.diag_interval=1000"]
+               "--set", "run.run_time=60", "--set", "output.diag_interval=1000",
+               # the specific refusal: the verified-combination gate (data/verified_combos.txt) only warns
+               "--set", "cppwrf.allow_unverified=true"]
         for s in sets:
             cmd += ["--set", s]
         r = subprocess.run(cmd, capture_output=True, text=True)
