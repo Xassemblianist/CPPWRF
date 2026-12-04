@@ -1643,6 +1643,14 @@ static inline void fatal_check() {
 // GPU FP64 / FP32 identity sums: values first (one launch over the range), then the ordered sum (default);
 // CPPWRF_REDUCER_ONEPASS=1 computes each value inside the one-thread-per-plane sum (the earlier form; same result)
 bool reducer_two_phase();
+// The two-phase sum's value buffer (8 bytes per point of the range, kept by the Reducer) is taken only when it fits
+// device_work_budget() and this cap (default: no cap) and its allocation succeeds; otherwise that Reducer sums in the
+// one-pass form (the same bits), so a run that fitted the device without the buffer still fits. The cap is a test
+// hook (tests/unit/test_core.cpp sets 0 to force the one-pass form).
+void set_reducer_values_cap(std::size_t bytes);
+std::size_t reducer_values_cap();
+// that buffer: dev_alloc(bytes) when it fits (budget, cap, free memory), else nullptr
+void* reducer_values_alloc(std::size_t bytes);
 // the value of a launch-pad switch (CPPWRF_SW_GPOINT_PAD, ...; parallel_for_pad): 0 (unset) or 10, 16, 24, 32
 int launch_pad_kb(const char* env);
 class Reducer {
@@ -1660,6 +1668,12 @@ class Reducer {
   std::vector<double> hpart_;
   double* dvals_ = nullptr;  // GPU FP64 / FP32 identity sums: the values of the range, one per point
   std::size_t dvals_n_ = 0;
+  bool last_two_phase_ = false;  // the last sum took the two-phase form
+
+ public:
+  bool last_sum_two_phase() const { return last_two_phase_; }  // tests
+
+ private:
   // a worker of a decomposed run: the maximum over its points, then over the workers (every worker gets the maximum
   // of the whole range; a maximum does not depend on the order). A sum: the values of the worker's points go to one
   // worker, which adds them in the order of a run with one patch (tile::hooks.sum).
@@ -1731,18 +1745,22 @@ class Reducer {
     // in parallel first (every build here rounds each operation on its own: --fmad=false, so f gives the same value in
     // any kernel), then one thread per k plane adds them in that order.
     if constexpr (!MAX) {
-      if (!reducer_two_phase()) {  // CPPWRF_REDUCER_ONEPASS=1: each value computed inside the sequential sum
+      bool two = reducer_two_phase();
+      const std::size_t n = std::size_t(r.i1 > r.i0 ? r.i1 - r.i0 : 0) * std::size_t(r.j1 > r.j0 ? r.j1 - r.j0 : 0) *
+                            std::size_t(nk);
+      if (two && n > dvals_n_) {
+        dev_free(dvals_);
+        dvals_ = nullptr;
+        dvals_n_ = 0;
+        // the buffer counts against the device work budget; without room the one-pass form (the same bits)
+        dvals_ = static_cast<double*>(reducer_values_alloc(n * sizeof(double)));
+        if (dvals_) dvals_n_ = n;
+        else two = false;
+      }
+      last_two_phase_ = two;
+      if (!two) {  // CPPWRF_REDUCER_ONEPASS=1 or no room: each value computed inside the sequential sum
         detail::kred_seq<F><<<nk, 1, 0, gpu_launch_stream()>>>(f, r, dpart_ CPPWRF_KSLOT_ARG0);
       } else {
-        const std::size_t n = std::size_t(r.i1 > r.i0 ? r.i1 - r.i0 : 0) *
-                              std::size_t(r.j1 > r.j0 ? r.j1 - r.j0 : 0) * std::size_t(nk);
-        if (n > dvals_n_) {
-          dev_free(dvals_);
-          dvals_ = nullptr;
-          dvals_n_ = 0;
-          dvals_ = static_cast<double*>(dev_alloc(n * sizeof(double)));
-          dvals_n_ = n;
-        }
         if (n > 0) parallel_for(r, Values<F>{f, dvals_, r});  // tile::ctx is off here: the whole range
         detail::kred_seq<Stored><<<nk, 1, 0, gpu_launch_stream()>>>(Stored{dvals_, r}, r, dpart_ CPPWRF_KSLOT_ARG0);
       }

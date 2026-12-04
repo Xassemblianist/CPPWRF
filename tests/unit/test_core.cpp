@@ -2,6 +2,7 @@
 // Core unit tests: layout/indexing, staggering extents, halo fill (periodic, symmetric,
 // parity), 2D y-periodicity, uniform base-state views, vertical coefficients, Reducer.
 #include <cmath>
+#include <limits>
 #include <cstdio>
 #include <cstdlib>
 #include <vector>
@@ -160,6 +161,25 @@ static void test_reducer() {
     const double got = r.sum(rr, PlainF{f.cview()});
     CHECK(got == want);
     if (got != want) std::printf("  Reducer::sum %.17g, ordered host sum %.17g\n", got, want);
+  }
+  // no room for the two-phase form's value buffer (set_reducer_values_cap(0): as a device without the memory): a new
+  // Reducer falls back to the one-pass form and gives the two-phase sum's bits
+  {
+    const double two_phase = r.sum(g.mass_cells(), SumF{f.cview()});
+    set_reducer_values_cap(0);
+    Reducer r2(16);
+    const double one_pass = r2.sum(g.mass_cells(), SumF{f.cview()});
+    const bool fell_back = !r2.last_sum_two_phase();
+    set_reducer_values_cap(std::numeric_limits<std::size_t>::max());
+    CHECK(one_pass == two_phase);
+    if (one_pass != two_phase) std::printf("  Reducer::sum one-pass %.17g, two-phase %.17g\n", one_pass, two_phase);
+    CHECK(fell_back);  // every build: the CPU and the other GPU builds never take the two-phase form
+#if defined(CPPWRF_USE_GPU) && (defined(CPPWRF_DOUBLE) || defined(CPPWRF_FP32_IDENTITY))
+    CHECK(r.last_sum_two_phase() == reducer_two_phase());  // with room: the two-phase form (unless ONEPASS=1)
+#endif
+    // with room again the new Reducer takes the two-phase form
+    const double again = r2.sum(g.mass_cells(), SumF{f.cview()});
+    CHECK(again == two_phase);
   }
 }
 

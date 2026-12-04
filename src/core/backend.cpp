@@ -3,10 +3,12 @@
 #include "core/column_work.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <stdexcept>
 #include <map>
 #include <mutex>
@@ -495,6 +497,20 @@ void* dev_alloc(std::size_t bytes) {
   sync_end();
   return p;
 }
+void* reducer_values_alloc(std::size_t bytes) {
+  if (bytes > reducer_values_cap()) return nullptr;
+  sync_begin();
+  void* p = nullptr;
+  if (bytes > device_work_budget() || gpuMalloc(&p, bytes) != gpuSuccess) {
+    (void)gpuGetLastError();
+    sync_end();
+    return nullptr;
+  }
+  ck(gpuMemsetAsync(p, 0, bytes, stream()), "gpuMemset");
+  ck(gpuStreamSynchronize(stream()), "gpuMemset");
+  sync_end();
+  return p;
+}
 void dev_free(void* p) {
   if (!p) return;
   sync_begin();
@@ -668,6 +684,13 @@ void* dev_alloc(std::size_t bytes) {
   par_set0(p, n);
   return p;
 }
+void* reducer_values_alloc(std::size_t bytes) {
+  if (bytes > reducer_values_cap()) return nullptr;
+  std::size_t n = (bytes + 63) / 64 * 64;
+  void* p = std::aligned_alloc(64, n ? n : 64);
+  if (p) par_set0(p, n);
+  return p;
+}
 void dev_free(void* p) { std::free(p); }
 void copy_to_host(void* d, const void* s, std::size_t n) { par_copy(d, s, n); }
 void copy_to_dev(void* d, const void* s, std::size_t n) { par_copy(d, s, n); }
@@ -710,6 +733,12 @@ int launch_pad_kb(const char* env) {
     throw std::runtime_error(std::string(env) + "=" + e + ": 0, 10, 16, 24 or 32 (KB of shared memory per block)");
   return v;
 }
+
+namespace {
+std::atomic<std::size_t> reducer_cap{std::numeric_limits<std::size_t>::max()};
+}  // namespace
+void set_reducer_values_cap(std::size_t bytes) { reducer_cap.store(bytes); }
+std::size_t reducer_values_cap() { return reducer_cap.load(); }
 
 bool reducer_two_phase() {
   static const bool on = [] {
