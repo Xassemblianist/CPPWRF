@@ -25,12 +25,14 @@ _C = "configs/real_sf1_r8.ini"
 
 CASES = [
     # SF1: 3 steps (history every step), 1 h, and 1 h restarted at 30 min (a read of the 30-min analyses at the
-    # restart time; its wrfrst, with the surface analyses and AUXINPUT9_ALARM, identical to WRF's)
+    # restart time; its wrfrst, with the surface analyses and AUXINPUT9_ALARM, identical to WRF's) against WRF's run
+    # resumed at 30 min (run_SF1S_r8: wrf_ref_run.py run.segment 1800): fddagd's curr_mins2 counts from the resumed
+    # run's start, so its 3-D analysis weights (interval 360 min) are not those of the uninterrupted run
     ("real_sf1_r8_fp64_cpu", "cpu_dp", _C, [], f"{WR}/run_SF1_r8/steps/wrfout_d01_{_D}", 180, _T),
     ("real_sf1_r8_fp64_cpu_1h", "cpu_dp", _C, ["real.dir=" + f"{WR}/run_SF1_r8"] + _1H,
      f"{WR}/run_SF1_r8/wrfout_d01_{_D}", 3600, _T),
-    ("real_sf1_r8_fp64_cpu_1h_rst", "cpu_dp", _C, ["real.dir=" + f"{WR}/run_SF1_r8"] + _1H + ["suite.restart_at=1800"],
-     f"{WR}/run_SF1_r8/wrfout_d01_{_D}", 3600, _T),
+    ("real_sf1_r8_fp64_cpu_1h_rst", "cpu_dp", _C, ["real.dir=" + f"{WR}/run_SF1S_r8"] + _1H + ["suite.restart_at=1800"],
+     f"{WR}/run_SF1S_r8/wrfout_d01_{_D}", 3600, _T),
     # SF2 / SF3: 100 min (the rampdown, the end of the nudging)
     ("real_sf2_r8_fp64_cpu_100m", "cpu_dp", _C, ["real.dir=" + f"{WR}/run_SF2_r8"] + _SF2 + _100M,
      f"{WR}/run_SF2_r8/wrfout_d01_{_D}", 6000, _T),
@@ -68,7 +70,8 @@ CASES += [
 # the rows of docs/STATUS.md's table of the CPU FP64 cases (wrf_suite.py --status-table): case, configuration,
 # duration
 STATUS = [
-    ('SF1', 'FD1 with surface analysis nudging (grid_sfdda 1, wrfsfdda every 30 min; restarted at 30 min)', '1 h'),
+    ('SF1', 'FD1 with surface analysis nudging (grid_sfdda 1, wrfsfdda every 30 min; restarted at 30 min against '
+     'WRF\'s resumed run)', '1 h'),
     ('SF2', 'SF1 ending at 1 h with if_ramping 1, dtramp_min 30 (the upper-air nudging on)', '100 min'),
     ('SF3', 'SF1 without upper-air nudging, if_zfac_*, fgdt 2, both ending at 1 h (dtramp_min -30)', '100 min'),
     ('SF9', 'FD9 (MYJ surface layer, REGIME from PBLH) with surface analysis nudging', '1 h'),
@@ -77,4 +80,4 @@ STATUS = [
 
 # the data tars (tests/verify/vm_data.txt) each case reads, in that file's order (tests/verify/case_data.py
 # derives them from the tars' file lists; tools/colab/colab_suite.sh --cases fetches only these)
-DATA = {c[0]: 'sfdda_data.tar' for c in CASES}
+DATA = {c[0]: 'sfdda2_data.tar' if c[0] == 'real_sf1_r8_fp64_cpu_1h_rst' else 'sfdda_data.tar' for c in CASES}
