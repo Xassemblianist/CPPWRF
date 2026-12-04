@@ -16,7 +16,8 @@ Short definitions of the WRF, floating-point and verification terms used in the 
 - **FP32 identity and fast FP32:** CUDA FP32 builds default to identity mode (`CPPWRF_CUDA_FP32_IDENTITY=ON`): no fused
   multiply-add and a GPU port of glibc 2.41's float functions, so the results match `cpu-fp32` and WRF real*4 bit for
   bit in the verified configurations. Fast mode (`-DCPPWRF_CUDA_FP32_IDENTITY=OFF`) uses fused multiply-add and CUDA's
-  math library; it is faster and is compared with WRF by error norms, not bits.
+  math library; it is faster and is compared with WRF by error norms, not bits. It is deprecated in 1.8.0 and will be
+  removed in 1.9.0.
 - **Bit-identical, tolerance 0:** every compared value of every variable and output time is exactly equal, including
   the sign of zero (-0 and +0 differ) and NaN in the same places.
 - **ulp:** unit in the last place, the gap between two neighbouring floating-point numbers.

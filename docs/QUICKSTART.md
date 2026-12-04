@@ -154,7 +154,7 @@ grep -q "SUCCESS COMPLETE WRF" rsl.out.0000 && echo done
 ```
 
 The default `gpu-fp32` build uses identity mode. Fast FP32 requires a build with
-`-DCPPWRF_CUDA_FP32_IDENTITY=OFF`. Use [cppwrf-bench](TOOLS.md) for local timings.
+`-DCPPWRF_CUDA_FP32_IDENTITY=OFF` (deprecated in 1.8.0, to be removed in 1.9.0). Use [cppwrf-bench](TOOLS.md) for local timings.
 
 An option that CPPWRF does not port stops `cppwrf-wrf` at start-up. The message names the option, its value and the
 supported values or a suggestion, and the exit status is nonzero. CPPWRF never ignores such an option silently.

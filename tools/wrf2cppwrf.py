@@ -473,7 +473,7 @@ SUPPORTED_OPTIONS = {
         4: "QNSE (quasi-normal scale elimination) planetary boundary layer (mfshconv 0, 1)",
         5: "MYNN-EDMF planetary boundary layer",
         7: "ACM2 (Asymmetric Convective Model 2) planetary boundary layer",
-        8: "BouLac (Bougeault-Lacarrere) TKE planetary boundary layer (without BEP urban)",
+        8: "BouLac (Bougeault-Lacarrere) TKE planetary boundary layer (with BEP urban, not BEP+BEM)",
         11: "Shin-Hong scale-aware planetary boundary layer (one domain)",
     },
     "cu_physics": {

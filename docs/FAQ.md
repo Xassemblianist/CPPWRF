@@ -80,7 +80,8 @@ silently. `physics_suite` and its `-1` values (take the suite's scheme) work as 
 
 ### What is not ported?
 
-- WRF-Chem, WRF-Hydro, WRF-Fire, WRFDA, stochastic physics (`sppt`, `skebs`, `spp`);
+- WRF-Chem, WRF-Hydro, WRF-Fire, WRFDA; stochastic physics (`sppt`, `skebs`, `rand_perturb`, `spp`) in the FP64
+  builds, on nests or with tiles / MPI ranks (it is ported in the FP32 builds on one real-data domain);
 - moving nests beyond a single nest of domain 1 (prescribed moves and vortex following of a nest of domain 1 are
   ported), vertical nest refinement;
 - the urban canopy models with land surface models other than Noah, BEP / BEP+BEM (`sf_urban_physics = 2` / `3`) on
@@ -94,7 +95,8 @@ silently. `physics_suite` and its `-1` values (take the suite's scheme) work as 
 - Noah-MP's options outside the listed values;
 - spectral nudging in FP64, on nests or with domain decomposition; observation nudging on grids other than Lambert
   conformal or with tiles / MPI ranks;
-- the adaptive time step with nests;
+- the adaptive time step with more than two domains, a one-way nest or `adaptation_domain` > 1 (a two-way nest
+  with `adaptation_domain = 1` is ported);
 - I/O forms other than NetCDF, WRF's I/O quilting and parallel NetCDF.
 
 [MIGRATING_FROM_WRF.md](MIGRATING_FROM_WRF.md) lists every ported value, generated from the translator, and [STATUS.md](STATUS.md) keeps the
@@ -131,7 +133,7 @@ hide a wrong index, sign or initialization inside that spread when it is checked
 against a fixed WRF build, such a defect shows up in the first steps where it acts. It also lets every later change be
 checked the same way. The price on the GPU is small in FP64 and, in FP32, 2.1 to 18.0 % longer steady stepping than
 fast mode in the v1.3.0 benchmark cases. Fast mode (`-DCPPWRF_CUDA_FP32_IDENTITY=OFF`) is available when WRF's exact
-real*4 bits are not needed.
+real*4 bits are not needed; it is deprecated in 1.8.0 and will be removed in 1.9.0 (not part of the 1.8.0 GPU proof).
 
 ### Does it match WRF built with Intel Fortran, or WRF run with MPI?
 

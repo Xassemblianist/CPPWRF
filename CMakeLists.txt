@@ -115,6 +115,12 @@ if(CPPWRF_CUDA_FP32_IDENTITY AND CPPWRF_ENABLE_CUDA AND NOT CPPWRF_DOUBLE)
   string(APPEND CMAKE_CUDA_FLAGS " --fmad=false --ftz=false --prec-div=true --prec-sqrt=true")
   add_compile_definitions(CPPWRF_FP32_IDENTITY)
 endif()
+# the fast CUDA FP32 build: deprecated in 1.8.0, removed in 1.9.0 (CHANGELOG.md)
+if(NOT CPPWRF_CUDA_FP32_IDENTITY AND CPPWRF_ENABLE_CUDA AND NOT CPPWRF_DOUBLE)
+  message(WARNING "The fast CUDA FP32 build (-DCPPWRF_CUDA_FP32_IDENTITY=OFF) is deprecated in CPPWRF 1.8.0 and will "
+                  "be removed in 1.9.0; it is not part of the 1.8.0 GPU proof. The default CUDA FP32 identity build "
+                  "(-DCPPWRF_CUDA_FP32_IDENTITY=ON) gives the CPU FP32 build's results.")
+endif()
 # flags that change results: reassociation, reciprocals, flush-to-zero, approximate division / sqrt, x87 excess
 # precision (WRF's arithmetic is defined for SSE2 x86-64 and aarch64: x87 / -m32 builds were never supported), and
 # in the strict CUDA builds (FP64, FP32 identity) FMA contraction. Checked on the flags of every configuration the

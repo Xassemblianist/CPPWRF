@@ -151,7 +151,7 @@ CPPWRF'nin desteklemediği bir seçenek, koşuyu en başta durdurur. İleti seç
 değerleri söyler; çıkış durumu sıfırdan farklıdır. Böyle bir seçenek hiçbir zaman sessizce yok sayılmaz.
 
 Varsayılan `gpu-fp32` derlemesi özdeşlik kipini kullanır. Hızlı kip için
-`-DCPPWRF_CUDA_FP32_IDENTITY=OFF` ile derleyin. Kendi makinenizin hızını [cppwrf-bench](../TOOLS.md) ölçer.
+`-DCPPWRF_CUDA_FP32_IDENTITY=OFF` ile derleyin (1.8.0'da kullanımdan kalkmıştır, 1.9.0'da kaldırılacaktır). Kendi makinenizin hızını [cppwrf-bench](../TOOLS.md) ölçer.
 
 ## 4. Harita
 

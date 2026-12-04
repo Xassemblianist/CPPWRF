@@ -55,7 +55,7 @@ Apptainer images) does both steps in one command:
   `sf_surface_physics` 0, 1, 2 and 4 and `surface_input_source = 3`. For RUC, Pleim-Xiu, lake or urban inputs,
   and other surface input sources, prepare the inputs with WRF's `real.exe`. See [REAL.md](REAL.md#not-covered).
 - **Build.** The launcher prefers an available GPU build and prints its choice. Use `--mode` for precision-specific
-  options. Spectral nudging needs FP32. Goddard 4-ice, Pleim-Xiu LSM, NWP and level diagnostics,
+  options. Spectral nudging needs FP32. Goddard 4-ice, Pleim-Xiu LSM, NWP diagnostics and
   `tslist` need FP64 (the lake model on FP32 nests needs Noah). If switching precision, use `--real always` to remake
   CPPWRF-generated inputs. The real step writes `cppwrf_work/real.rsl.*` logs after a successful initialization.
 - **Errors.** Unsupported namelist settings stop the launch. Missing inputs give a message of the form
@@ -87,7 +87,8 @@ running.
 - **Options without a port** stop the run at start-up with the option, the value and what is supported. They are:
   - moving nests outside the supported prescribed and vortex-following modes for a single nest of domain 1 ([NESTING.md](NESTING.md));
   - vertical nest refinement (ndown.exe without it is `cppwrf_ndown`);
-  - the urban models other than the single-layer UCM with Noah; the lake model on FP32 nests with a land surface model
+  - the urban models outside their ported combinations (the single-layer UCM with Noah; BEP with Noah and YSU or
+    BouLac, BEP+BEM with Noah and YSU, on one domain); the lake model on FP32 nests with a land surface model
     other than Noah, with land surface models other than Noah or Noah-MP, or with WRF's lake depth in use; the lake
     model and the UCM on moving nests;
   - spectral nudging in FP64, on nests or with domain decomposition; observation nudging on grids other than Lambert conformal, with tiles or MPI ranks;
@@ -110,7 +111,7 @@ running.
 | You want | Mode |
 |---|---|
 | Forecasts and ensembles in FP32, with WRF real*4's arithmetic | `gpu-fp32` (default identity mode: bit-identical to `cpu-fp32`, and to stock WRF real*4 in the verified cases of [FP32_IDENTITY.md](FP32_IDENTITY.md)). |
-| The fastest GPU run | `gpu-fp32` built with `-DCPPWRF_CUDA_FP32_IDENTITY=OFF`: FMA contraction and CUDA's math library, compared with WRF by error norms ([FP32_ACCURACY.md](FP32_ACCURACY.md)). |
+| The fastest GPU run | `gpu-fp32` built with `-DCPPWRF_CUDA_FP32_IDENTITY=OFF`: FMA contraction and CUDA's math library, compared with WRF by error norms ([FP32_ACCURACY.md](FP32_ACCURACY.md)). Deprecated in 1.8.0, to be removed in 1.9.0; not part of the 1.8.0 GPU proof. |
 | WRF real*8's results on a GPU | `gpu-fp64`: bit-identical to WRF real*8 in the verified configurations. Fast on data-center GPUs; consumer GeForce cards run FP64 at 1/32 to 1/64 of their FP32 rate. |
 | WRF real*8's results without a GPU | `cpu-fp64`: bit-identical to WRF real*8 in the verified configurations; about as fast as WRF real*8 on the same CPU (0.79x to 1.20x in the v1.3.0 benchmark cases). |
 | To check a GPU result | Run the same case and precision on the CPU, then `cppwrf-compare`. FP64 builds must match bit for bit, and default `gpu-fp32` matches `cpu-fp32`. |
@@ -168,7 +169,7 @@ Each option accepts these values; any other value stops `cppwrf-wrf` (and the tr
 | `mp_physics` | 0: None / off; 1: Kessler warm-rain; 2: Purdue Lin; 3: WSM3 3-class simple ice; 4: WSM5 5-class single-moment; 5: Ferrier-Aligo (FER_MP_HIRES; max_dom <= 2); 6: WSM6 6-class single-moment; 7: Goddard 4-ice (NUWRF4ICESCHEME; one domain, RRTMG, FP64 only); 8: Thompson; 10: Morrison two-moment (morr_rimed_ice 0 / 1, constant droplet number: progn = 0); 14: WDM5 5-class double-moment warm rain (ccn_conc); 16: WDM6 6-class double-moment warm rain (hail_opt 0 / 1, ccn_conc); 28: Thompson aerosol-aware (aer_init_opt = 0, wif_input_opt 0 / 1); 17: NSSL 2-moment with hail (as mp_physics = 18 with its defaults); 18: NSSL 2-moment with hail, CCN and graupel / hail volume (WRF's defaults of the nssl_* options); 50: P3, one ice category, constant droplet number; 51: P3, one ice category, predicted droplet number |
 | `sf_sfclay_physics` | 0: None / off; 1: Revised MM5 surface layer (sfclayrev); 2: Eta similarity surface layer (MYJ); 4: QNSE surface layer (with the QNSE PBL); 5: MYNN surface layer; 7: Pleim-Xiu surface layer (with the ACM2 PBL and Noah or the Pleim-Xiu LSM) |
 | `sf_surface_physics` | 0: None / off; 1: 5-layer thermal diffusion land surface (slab); 2: Unified Noah land surface model (4 soil layers); 3: RUC land surface model (6 or 9 soil levels); 4: Noah-MP land surface model (v5.1.2, 4 soil layers); 7: Pleim-Xiu land surface model (2 soil layers; with the Pleim-Xiu surface layer and ACM2, no soil nudging) |
-| `bl_pbl_physics` | 0: None / off; 1: YSU (Yonsei University) planetary boundary layer; 2: MYJ (Mellor-Yamada-Janjic) planetary boundary layer; 4: QNSE (quasi-normal scale elimination) planetary boundary layer (mfshconv 0, 1); 5: MYNN-EDMF planetary boundary layer; 7: ACM2 (Asymmetric Convective Model 2) planetary boundary layer; 8: BouLac (Bougeault-Lacarrere) TKE planetary boundary layer (without BEP urban); 11: Shin-Hong scale-aware planetary boundary layer (one domain) |
+| `bl_pbl_physics` | 0: None / off; 1: YSU (Yonsei University) planetary boundary layer; 2: MYJ (Mellor-Yamada-Janjic) planetary boundary layer; 4: QNSE (quasi-normal scale elimination) planetary boundary layer (mfshconv 0, 1); 5: MYNN-EDMF planetary boundary layer; 7: ACM2 (Asymmetric Convective Model 2) planetary boundary layer; 8: BouLac (Bougeault-Lacarrere) TKE planetary boundary layer (with BEP urban, not BEP+BEM); 11: Shin-Hong scale-aware planetary boundary layer (one domain) |
 | `cu_physics` | 0: None / off; 1: Kain-Fritsch cumulus parameterization; 2: Betts-Miller-Janjic cumulus parameterization; 3: Grell-Freitas cumulus parameterization; 5: Grell 3D ensemble cumulus parameterization; 6: Tiedtke cumulus parameterization; 11: Multi-scale Kain-Fritsch cumulus parameterization; 16: New Tiedtke cumulus parameterization |
 | `ra_lw_physics` | 0: None / off; 1: RRTM longwave radiation; 4: RRTMG longwave radiation |
 | `ra_sw_physics` | 0: None / off; 1: Dudhia shortwave radiation; 4: RRTMG shortwave radiation |

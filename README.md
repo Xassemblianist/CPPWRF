@@ -33,13 +33,15 @@ MPI layout.
 |---|---|---|
 | CPU and CUDA FP64 | WRF real\*8 (`-r8`, or `-r8 -fdefault-double-8` where noted) | bit-identical: the full CPU CI of the release commit passed (its run is linked in the GitHub release notes); CUDA FP64 631/631 checks on a Colab G4 (sm_120) |
 | CPU and CUDA FP32 identity (default FP32) | WRF real\*4 (default build) | bit-identical in the cases of [docs/FP32_IDENTITY.md](docs/FP32_IDENTITY.md): CUDA FP32 identity 176/176 checks on a Colab G4 (sm_120) |
-| CUDA FP32 fast (opt-in, `-DCPPWRF_CUDA_FP32_IDENTITY=OFF`) | WRF, by relative L2 error | 47/47 checks on a Colab G4 (sm_120): 46 within the suite's relative L2 tolerances, one bit-identical restart self-check |
+| CUDA FP32 fast (opt-in, `-DCPPWRF_CUDA_FP32_IDENTITY=OFF`; deprecated in 1.8.0, removed in 1.9.0) | WRF, by relative L2 error | 47/47 checks on a Colab G4 (sm_120): 46 within the suite's relative L2 tolerances, one bit-identical restart self-check |
 
 Each scheme is also tested alone: its C++ port and WRF's own compiled Fortran object run on the same column inputs
 and must give the same bits (`ctest -L diff`). FP32 identity covers fewer configurations than FP64: only the cases listed
 in [docs/FP32_IDENTITY.md](docs/FP32_IDENTITY.md) are checked against WRF real\*4. The FP32 builds refuse a few
 options (among them Goddard microphysics, the Pleim-Xiu LSM, DFI, lightning, `nwp_diagnostics`, `tslist` and some
-nest combinations); other schemes and options run in FP32 without a real\*4 check. Terms are explained in the [glossary](docs/GLOSSARY.md).
+nest combinations), and every build stops on a combination of schemes and features that none of its suite cases runs
+(`data/verified_combos.txt`; `cppwrf-check` names the builds, `&cppwrf allow_unverified = .true.` runs it with a mark
+in the output files). Terms are explained in the [glossary](docs/GLOSSARY.md).
 
 ## Quick start
 
