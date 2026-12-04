@@ -36,8 +36,23 @@ check vert_refine_fact "vert_refine_fact 2 (vertical refinement" '/&domains/a\ v
 check io_form_auxinput2 "Please set io_form_auxinput2" 's/^ *io_form_auxinput2 *=.*/ io_form_auxinput2 = 0,/'
 check max_dom3 "max_dom must be 2" 's/^ *max_dom *=.*/ max_dom = 3,/'
 check edge "beyond the coarse grid" 's/^ *i_parent_start *=.*/ i_parent_start = 1, 2,/'
+# the configuration values no WRF reference has checked (the reference: ratio 3, hypsometric_opt 2, use_theta_m 1,
+# hybrid_opt 2, sf_surface_physics 2, MODIS land use with 21 categories)
+check ratio5 "parent_grid_ratio 5 is not supported (verified against WRF: parent_grid_ratio = 3)" \
+  's/^ *parent_grid_ratio *=.*/ parent_grid_ratio = 1, 5,/'
+check ratio2 "parent_grid_ratio 2 is not supported" 's/^ *parent_grid_ratio *=.*/ parent_grid_ratio = 1, 2,/'
+check hypsometric_opt1 "hypsometric_opt 1 is not supported" '/&domains/a\ hypsometric_opt = 1, 1,'
+check use_theta_m0 "use_theta_m 0 is not supported" 's/^ *use_theta_m *=.*/ use_theta_m = 0,/'
+check hybrid_opt0 "hybrid_opt 0 is not supported" 's/^ *hybrid_opt *=.*/ hybrid_opt = 0,/'
+check sf_surface_physics1 "sf_surface_physics 1 is not supported" \
+  's/^ *sf_surface_physics *=.*/ sf_surface_physics = 1, 1,/'
 WRFNDI_PY='
-import sys, netCDF4
+import sys, numpy, netCDF4
+with netCDF4.Dataset(sys.argv[1], "a") as f:
+    f.setncattr("MMINLU", "USGS"); f.setncattr("NUM_LAND_CAT", numpy.int32(24))' \
+  check landuse_usgs "MMINLU \"USGS\", NUM_LAND_CAT 24) is not supported"
+WRFNDI_PY='
+import sys, numpy, netCDF4
 with netCDF4.Dataset(sys.argv[1], "a") as f:
     v = f["C3F"]; x = v[:]; x[0, 5] = x[0, 5] * 1.001; v[:] = x' \
   check levels "vertical coordinate"

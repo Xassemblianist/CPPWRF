@@ -861,10 +861,14 @@ domain 1).
 
 `--precision` is WRF's REAL (double for the -r8 build). Both files are identical byte for byte to WRF 4.8.0's, real\*8
 and real\*4 (ctest `ndown_vs_wrf` on WRF's run_1way workflow on N3's domains; the fine run on them is suite case
-NDF). Refused: `vert_refine_fact` other than 1 (vertical refinement), `vert_refine_method`, chemistry and tracers, a
-nest whose levels differ from the coarse run's, a nest within two coarse cells of the coarse grid's edge, land use
-from LANDUSEF / SOILCTOP only (land_percentages), lake fields (interp_mask_water_field) and
-`use_baseparam_fr_nml`. WRF 4.8.0's -r8 ndown.exe itself stops at its first time (a debug message overflows its
+NDF). The verified configuration is that of those references: `parent_grid_ratio = 3`, `hypsometric_opt = 2`,
+`use_theta_m = 1`, `hybrid_opt = 2`, `sf_surface_physics = 2` (Noah) and MODIS land use with lakes
+(`MMINLU = "MODIFIED_IGBP_MODIS_NOAH"`, 21 categories) in both the coarse history and `wrfndi_d02`; cppwrf_ndown
+refuses every other value of these (ctest `ndown_guard`). Also refused: `vert_refine_fact` other than 1 (vertical
+refinement), `vert_refine_method`, chemistry and tracers, a nest whose levels differ from the coarse run's, a nest
+within two coarse cells of the coarse grid's edge, land use from LANDUSEF / SOILCTOP only (land_percentages), the
+fields WRF interpolates with interp_mask_land_field (urban canopy, Noah mosaic and Noah-MP state and accumulations)
+and `use_baseparam_fr_nml`. WRF 4.8.0's -r8 ndown.exe itself stops at its first time (a debug message overflows its
 256-character buffer); the real\*8 references use that build with the buffer enlarged.
 
 ### Output Streams

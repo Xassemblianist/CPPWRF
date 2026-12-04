@@ -19,7 +19,9 @@
 // T is WRF's REAL: double for the -r8 build (--precision double), float for real*4.
 // Refused: vert_refine_fact other than 1 (vertical refinement), vert_refine_method, chemistry, a nest whose
 // interpolation stencil leaves the coarse grid, a nest whose vertical coordinate differs from the coarse run's, and
-// the paths of ndown_em.F no WRF reference has checked (land_percentages, interp_mask_water_field).
+// the paths of ndown_em.F no WRF reference has checked (land_percentages, interp_mask_land_field), and every
+// configuration but the verified one: parent_grid_ratio 3, hypsometric_opt 2, use_theta_m 1, hybrid_opt 2,
+// sf_surface_physics 2 (Noah), MODIS land use with 21 categories (MMINLU MODIFIED_IGBP_MODIS_NOAH).
 #include <netcdf.h>
 
 #include <algorithm>
@@ -436,6 +438,11 @@ void Ndown<T>::read_nl(const NcIn& f, Nl& n) {
   std::string mm = f.att_text("MMINLU");
   if (const auto z = mm.find('\0'); z != std::string::npos) mm.resize(z);
   n.mminlu = mm;
+  // the land use of the WRF references: MODIS with lakes (21 categories, ISWATER 17); USGS and the other tables
+  // (other water / lake / ice categories in the masks and check_consistency) are refused
+  if (n.mminlu != "MODIFIED_IGBP_MODIS_NOAH" || n.num_land_cat != 21)
+    fail("the land use of " + f.path() + " (MMINLU \"" + n.mminlu + "\", NUM_LAND_CAT " +
+         std::to_string(n.num_land_cat) + ") is not supported (verified against WRF: MODIFIED_IGBP_MODIS_NOAH, 21)");
 }
 
 // ndown_em.F:362-411: the frame of `date` in the coarse files, read into the coarse grid (input_history)
@@ -1185,6 +1192,19 @@ void Ndown<T>::run() {
   for (int id = 1; id <= 2; ++id)
     for (const char* opt : {"vert_refine_method", "chem_opt", "tracer_opt"})
       if (c1_.integer(opt, id) != 0) fail(std::string(opt) + " is not supported");
+  // the one configuration checked against WRF ndown.exe (base_NDN_r8 / base_NDN_r4): the other values reach paths of
+  // ndown_em.F (the mask kernels' even-ratio branch, rebalance's hypsometric_opt 1 and use_theta_m 0 forms, vert_cor
+  // with hybrid_opt 0 / 1, check_consistency2's other land models) no WRF reference has run, so they are refused
+  auto verified = [](const char* opt, int v, int ok) {
+    if (v != ok)
+      fail(std::string(opt) + " " + std::to_string(v) + " is not supported (verified against WRF: " + opt + " = " +
+           std::to_string(ok) + ")");
+  };
+  verified("parent_grid_ratio", o_.ratio, 3);
+  verified("hypsometric_opt", o_.hypsometric_opt, 2);
+  verified("use_theta_m", o_.use_theta_m, 1);
+  verified("hybrid_opt", o_.hybrid_opt, 2);
+  verified("sf_surface_physics", o_.sf_surface_physics, 2);
   if (o_.interval <= 0) fail("interval_seconds must be > 0");
   if (o_.end < o_.start) fail("the end date is before the start date");
   const long total = seconds_between(o_.end, o_.start);
