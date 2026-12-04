@@ -68,7 +68,7 @@ resumes across versions from WRF's wrfrst files.
   BEP's NUDAPT branch is not ported) or with the urban classes 1 / 3; the 1-D ocean mixed layer with
   fractional_seaice = 1; IEVA (zadvect_implicit = 1) with the adaptive time step, WENO advection, moist_adv_opt /
   scalar_adv_opt 0, km_opt 2 / 3 or passive tracers (model and translator); hrrr_cycling = .false. on a restart with
-  skebs, sppt or rand_perturb (translator; it is no longer listed as an option without effect). ctest port_guard.
+  skebs, sppt or rand_perturb (translator; it is no longer listed as an option without effect). ctest combo_guard.
 
 ## 1.7.4 (2026-12-04)
 
