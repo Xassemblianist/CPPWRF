@@ -293,3 +293,6 @@ sms3d_data.tar
 # Moving nests with WRF's CONUS and tropical suites and their input files (MNC, MNT; one-rank WRF dmpar r8d8 built
 # with preset moves; tests/verify/refs/movephys_refs.txt)
 movephys_data.tar
+# MP6N / DFI3MP (P4's WSM6 alone, without and with TDFI) and LTN11C (LTN11 with cudt 5): wrfref tag
+# rev173-20261204T0450Z, flavor r8, portable (fix/REV173)
+rev173_data.tar

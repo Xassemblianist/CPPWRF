@@ -284,6 +284,7 @@ CPU, FP64 against WRF real\*8 (tolerance 0: every compared value identical):
 | LTN1B | LTN1 with iccg_method 2 (IC:CG 2 / 3), flashrate_factor 0.5, lightning_dt 120 s from 300 s | 1 h |
 | LTN3 | P6 with lightning_option 3 (lightning potential index LPI) | 3 steps, 1 h |
 | LTN11 | P4 with Grell-3D and lightning_option 11 (CPM Price and Rind 1992 from KTOP_DEEP) | 3 steps, 1 h |
+| LTN11C | LTN11 with cudt = 5; resumed at 30 min from CPPWRF's own restart file | 1 h |
 | OML1 | P4 with the 1-D ocean mixed layer (sf_ocean_physics 1, oml_hml0 50 m, oml_gamma 0.14) | 1 h |
 | OML2 | OML1 with isftcflx 1, oml_hml0 20 m, oml_gamma 0.2, oml_relaxation_time 1 h | 1 h |
 | OML3 / OML4 | OML1 with oml_hml0 0 / -1 (the input's H0ML, TMOML: none), OML4 with isftcflx 2 | 1 h |
@@ -439,6 +440,7 @@ CPU, FP64 against WRF real\*8 (tolerance 0: every compared value identical):
 | W1 | active w_damping (dt 450 s) | 10 steps |
 | DFI3 | P4 + TDFI (dfi_opt 3, Dolph filter; backward 20 min, forward 20 min); restarted at 30 min (DFI3R) | 1 h |
 | DFI2 | P4 + DDFI (dfi_opt 2, Dolph filter; backward 10 min, forward 20 min) | 1 h |
+| MP6N / DFI3MP | P4's WSM6 alone (no cumulus, PBL, surface layer, LSM, radiation); DFI3MP with DFI3's TDFI | 1 h |
 | IEV | implicit-explicit vertical advection (zadvect_implicit 1, w_crit_cfl 2) with the physics of WRF's namelist.input.IEVA.4km (Thompson, RRTMG, YSU, Noah; monotonic advection), dt 180 s on 15 km; restarted at 30 min (IEVR) | 1 h |
 | IEVK | IEVA with the P4 physics (WSM6, Kain-Fritsch, RRTMG, YSU, Noah; positive-definite advection), dt 180 s | 1 h |
 | SMS1 | P4 with SMS-3DTKE (km_opt 5, diff_opt 2, no PBL scheme) over the revised MM5 surface layer | 1 h |
