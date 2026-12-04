@@ -93,6 +93,9 @@ resumes across versions from WRF's wrfrst files.
 - Tests: tests/verify/ctest_data.txt stages suite_data.tar and n3_data.tar, so the ctests input_interval, fp32_guard,
   nest_guard, kessler_sr_resume, ensemble_cumulus and restart_resume run instead of skipping when no other test stages
   those archives.
+- lightning_option in an MPI run started without run.ranks (mpirun alone or CPPWRF_RANKS) is refused, as with
+  run.tiles / run.ranks: the check read the configuration keys only and let the CRM options run on patches with the
+  domain's indices (cases::decomposed_run; unit test test_decomposed_run).
 
 ### Changed
 - CUDA: Kain-Fritsch (cu_physics = 1) runs on a second stream of the thread beside the surface layer, land surface

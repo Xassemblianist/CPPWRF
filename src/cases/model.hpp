@@ -155,5 +155,8 @@ BC parse_bc(const std::string& s);
 // of a narrower axis reads the other side's halo); specified boundaries: at least 9 x 9 points (e_we, e_sn >= 10,
 // WRF's smallest decomposed patch; the relaxation rows reach i +- 1 from row 4)
 void check_grid_size(const Grid& g);
+// A decomposed run: run.tiles / CPPWRF_TILES, run.ranks, or the calling thread a worker of tiles or of an MPI run
+// (an mpirun needs neither run.ranks nor CPPWRF_RANKS: tiles_mpi.cpp mpi_run takes the most square layout)
+bool decomposed_run(const io::Config& cfg);
 
 }  // namespace cppwrf::cases

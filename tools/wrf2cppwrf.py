@@ -1591,7 +1591,8 @@ class WrfTranslator:
             if not _same_value(v, default):
                 ph[key] = v
         self.warn("WRF lightning_option: CPPWRF matches WRF in FP64 only (the FP32 build refuses it: no real*4 "
-                  "reference); one domain, run.tiles / run.ranks are refused.")
+                  "reference); one domain in one process: run.tiles and MPI runs (mpirun, run.ranks, CPPWRF_RANKS) are "
+                  "refused.")
 
     def translate_output_diagnostics(self, sections, dt: float, has_physics_suite: bool):
         """output_diagnostics = 1: [phys] output_diagnostics and d01's auxhist3_interval (the nests' entries: [d0N]
