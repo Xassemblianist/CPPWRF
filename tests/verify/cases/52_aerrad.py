@@ -46,6 +46,9 @@ STATUS = [
     ('AER1', 'P4 at 06 UTC with aer_opt 1 (Tegen aerosol climatology in the RRTMG shortwave; restarted at 30 min)', '1 h'),
     ('AER2', 'P4 at 06 UTC with aer_opt 2 (the namelist\'s constant AOD, Angstrom exponent, SSA and asymmetry in the RRTMG '
              'shortwave; restarted at 30 min)', '1 h'),
+    ('M28', 'P4 at 06 UTC with the aerosol-aware Thompson (mp_physics 28; WRF r8d8; restarted at 30 min)', '1 h'),
+    ('AER3', 'M28 with aer_opt 3 (gt_aod of QNWFA / QNIFA, spectral properties from the relative humidity; restarted '
+             'at 30 min)', '1 h'),
     ('AER2S', 'P4 at 06 UTC with aer_opt 2, aer_type 3 and aer_angexp_opt / aer_ssa_opt / aer_asy_opt 3 (spectral '
               'properties from the relative humidity; restarted at 30 min)', '1 h'),
 ]
@@ -67,5 +70,19 @@ CASES += _FP32
 DATA.update({c[0]: 'aerrad_data.tar' for c in _FP32})
 # AER1's run directories also need the Tegen climatology aerosol*.formatted (real copies, aerrad_tables.tar)
 DATA.update({n: 'aerrad_data.tar,aerrad_tables.tar' for n in DATA if '_aer1_' in n})
+# M28 (P4 with the aerosol-aware Thompson, mp_physics = 28, aer_opt = 0) and AER3 (the same with aer_opt = 3: gt_aod
+# and calc_aerosol_rrtmg_sw) against WRF r8d8 (Thompson's DOUBLE PRECISION): FP64 only (aer_opt = 3 is refused in
+# FP32); 3 minutes, 1 h, 1 h restarted at 30 min, and CUDA FP64 twins of the first two
+for _n in ("M28", "AER3"):
+    _run, _c, _cfg = f"{WR}/run_{_n}_r8d8", _n.lower(), f"configs/real_{_n.lower()}_r8d8.ini"
+    _new = [
+        (f"real_{_c}_r8d8_fp64_cpu", "cpu_dp", _cfg, [], f"{_run}/steps/wrfout_d01_{_D}", 180, _T),
+        (f"real_{_c}_r8d8_fp64_cpu_1h", "cpu_dp", _cfg, ["real.dir=" + _run] + _1H, f"{_run}/wrfout_d01_{_D}", 3600, _T),
+        (f"real_{_c}_r8d8_fp64_cpu_1h_rst", "cpu_dp", _cfg, ["real.dir=" + _run] + _1H + ["suite.restart_at=1800"],
+         f"{_run}/wrfout_d01_{_D}", 3600, _T),
+    ]
+    _new += [(c[0].replace("_fp64_cpu", "_fp64_cuda"), "cuda_dp") + tuple(c[2:]) for c in _new[:2]]
+    CASES += _new
+    DATA.update({c[0]: 'aerrad3_data.tar' for c in _new})
 # AER2 / AER2S (aer_opt = 2): their own references
 DATA.update({n: 'aerrad2_data.tar' for n in DATA if '_aer2_' in n or '_aer2s_' in n})

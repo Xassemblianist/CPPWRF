@@ -4,8 +4,11 @@
 # real*4) with icloud = 3 (ICL3: cal_cldfra3, wrfrst at 30 min), icloud = 2 (ICL2: cal_cldfra2), swint_opt = 1 with
 # radt = 7 (SWI1: the cosine-zenith interpolation of the surface shortwave between radiation steps; wrfrst at 30 min,
 # between two radiation steps), aer_opt = 1 (AER1: the Tegen climatology, aerosol*.formatted of WRF's run directory)
-# and aer_opt = 2 (AER2: the namelist's constant AOD, Angstrom exponent, SSA and asymmetry; no case yet: aer_opt = 2
-# is not ported). Data: suite_data.tar
+# and aer_opt = 2 (AER2: the namelist's constant AOD, Angstrom exponent, SSA and asymmetry). The aer_opt 2 / 3 lines
+# below (wrfref aerrad2b, aerrad3) run in base directories their prep makes in /w/wrf_runs: base_P4R8 / base_P4D8 =
+# run_P4_r8 plus the r8 / r8d8 build's stock tables it lacks, base_P4R4 as above: AER2 (aer_opt 2, the defaults),
+# AER2S (aer_opt 2, AOD 0.3, aer_type 3, aer_angexp_opt = aer_ssa_opt = aer_asy_opt = 3), M28 (mp_physics 28,
+# wif_input_opt 1, r8d8) and AER3 (M28 with aer_opt 3), each with wrfrst at 30 min. Data: suite_data.tar
 # (run_P4_r8), real_exe_data.tar (its met_em files); prep: WRF 4.8.0's stock tables missing from run_P4_r8
 # (ci/wrfref_fill_tables.sh); the real*4 lines run in base_P4R4 (the r4 build's test/em_real tables with run_P4_r8's
 # namelist and other files: run_P4_r8 links the _DBL RRTMG data, on which real*4 wrf.exe stops).
@@ -18,4 +21,9 @@ SWI1_r8 wrf_runs/run_P4_r8 r8 physics.swint_opt=1 physics.radt=7 time_control.st
 SWI1_r4 base_P4R4 r4 physics.swint_opt=1 physics.radt=7 time_control.start_hour=06 time_control.end_hour=12 time_control.run_seconds=3600 time_control.history_interval_s=600 run.real=WRF-4.8.0-r4/main/real.exe:wrf_runs/real/run_P4_r8
 AER1_r8 wrf_runs/run_P4_r8 r8 physics.aer_opt=1 time_control.start_hour=06 time_control.end_hour=12 time_control.run_seconds=3600 time_control.history_interval_s=600 time_control.restart_interval=30 run.real=WRF-4.8.0-r8/main/real.exe:wrf_runs/real/run_P4_r8
 AER1_r4 base_P4R4 r4 physics.aer_opt=1 time_control.start_hour=06 time_control.end_hour=12 time_control.run_seconds=3600 time_control.history_interval_s=600 run.real=WRF-4.8.0-r4/main/real.exe:wrf_runs/real/run_P4_r8
-AER2_r8 wrf_runs/run_P4_r8 r8 physics.aer_opt=2 time_control.start_hour=06 time_control.end_hour=12 time_control.run_seconds=3600 time_control.history_interval_s=600 run.real=WRF-4.8.0-r8/main/real.exe:wrf_runs/real/run_P4_r8
+AER2_r8 /w/wrf_runs/base_P4R8 r8 physics.aer_opt=2 time_control.start_hour=06 time_control.end_hour=12 time_control.run_seconds=3600 time_control.history_interval_s=600 time_control.restart_interval=30 run.real=WRF-4.8.0-r8/main/real.exe:wrf_runs/real/run_P4_r8
+AER2_r4 /w/wrf_runs/base_P4R4 r4 physics.aer_opt=2 time_control.start_hour=06 time_control.end_hour=12 time_control.run_seconds=3600 time_control.history_interval_s=600 time_control.restart_interval=30 run.real=WRF-4.8.0-r4/main/real.exe:wrf_runs/real/run_P4_r8
+AER2S_r8 /w/wrf_runs/base_P4R8 r8 physics.aer_opt=2 physics.aer_type=3 physics.aer_aod550_val=0.3 physics.aer_angexp_opt=3 physics.aer_ssa_opt=3 physics.aer_asy_opt=3 time_control.start_hour=06 time_control.end_hour=12 time_control.run_seconds=3600 time_control.history_interval_s=600 time_control.restart_interval=30 run.real=WRF-4.8.0-r8/main/real.exe:wrf_runs/real/run_P4_r8
+AER2S_r4 /w/wrf_runs/base_P4R4 r4 physics.aer_opt=2 physics.aer_type=3 physics.aer_aod550_val=0.3 physics.aer_angexp_opt=3 physics.aer_ssa_opt=3 physics.aer_asy_opt=3 time_control.start_hour=06 time_control.end_hour=12 time_control.run_seconds=3600 time_control.history_interval_s=600 time_control.restart_interval=30 run.real=WRF-4.8.0-r4/main/real.exe:wrf_runs/real/run_P4_r8
+M28_r8d8 /w/wrf_runs/base_P4D8 r8d8 physics.mp_physics=28 domains.wif_input_opt=1 time_control.start_hour=06 time_control.end_hour=12 time_control.run_seconds=3600 time_control.history_interval_s=600 time_control.restart_interval=30 run.real=WRF-4.8.0-r8d8/main/real.exe:wrf_runs/real/run_P4_r8
+AER3_r8d8 /w/wrf_runs/base_P4D8 r8d8 physics.mp_physics=28 domains.wif_input_opt=1 physics.aer_opt=3 time_control.start_hour=06 time_control.end_hour=12 time_control.run_seconds=3600 time_control.history_interval_s=600 time_control.restart_interval=30 run.real=WRF-4.8.0-r8d8/main/real.exe:wrf_runs/real/run_P4_r8

@@ -146,7 +146,7 @@ CPU, FP64 against WRF real\*8 (tolerance 0: every compared value identical):
 | P3 | P1 + RRTMG LW/SW (radt 1 min) | 3 steps |
 | P4 | P2 + WSM6 + RRTMG (cloudy, effective radii) + diff_opt 1 / km_opt 4 | 1 h |
 | A05 / A05C / A05G | P4 with cu_rad_feedback (Kain-Fritsch cloud fraction and water in RRTMG) / P4 with cldovrlp 0 (RRTMG without clouds) / P8 + WSM6 + RRTMG with cu_rad_feedback (Grell-Freitas QC_CU / QI_CU) | 1 h |
-| A08 | P4 with bucket_mm 0.05, bucket_J 1e4 and prec_acc_dt 2 min (RAINC / RAINNC and the LW accumulations tip at the first step: I_RAINC, I_ACLW\*; PREC_ACC_C, PREC_ACC_NC, SNOW_ACC_NC) | 3 min, 1 h |
+| A08 | P4 with bucket_mm 0.05, bucket_J 1e4 and prec_acc_dt 2 min (RAINC / RAINNC and the LW accumulations tip at the first step: I_RAINC, I_ACLW*; PREC_ACC_C, PREC_ACC_NC, SNOW_ACC_NC) | 3 min, 1 h |
 | A09 | P4 with output_diagnostics = 1, auxhist3_interval 3 min (the auxhist3 files T2MIN ... RAINNCVSTD compared as wrfout) | 3 min, 1 h, 1 h restarted at 30 min |
 | PL1 / PL2 | P4 with p_lev_diags = 1 (the auxhist23 files U_PL ... Q_PL compared as wrfout): 7 levels every 10 min (hydrostatic pressure, missing below the ground) / 6 levels every 20 min (total pressure, extrap_below_grnd 2, p_lev_missing -888, 2 frames per file, T2, PSFC, U10 added by iofields_filename) | 1 h |
 | ZL1 / ZL2 | P4 with z_lev_diags = 1 (the auxhist22 files U_ZL ... P_ZL): 6 heights above sea level every 10 min / 4 above the ground and 2 above sea level every 30 min (z_lev_missing -777, 1 frame per file, auxhist22_outname) | 1 h |
@@ -249,15 +249,19 @@ CPU, FP64 against WRF real\*8 (tolerance 0: every compared value identical):
 | ICL2 | P4 at 06 UTC with icloud 2 (cal_cldfra2) | 1 h |
 | SWI1 | P4 at 06 UTC with swint_opt 1 and radt 7 (surface shortwave interpolated between the radiation steps; restarted at 30 min) | 1 h |
 | AER1 | P4 at 06 UTC with aer_opt 1 (Tegen aerosol climatology in the RRTMG shortwave; restarted at 30 min) | 1 h |
+| AER2 | P4 at 06 UTC with aer_opt 2 (the namelist's constant AOD, Angstrom exponent, SSA and asymmetry in the RRTMG shortwave; restarted at 30 min) | 1 h |
+| M28 | P4 at 06 UTC with the aerosol-aware Thompson (mp_physics 28; WRF r8d8; restarted at 30 min) | 1 h |
+| AER3 | M28 with aer_opt 3 (gt_aod of QNWFA / QNIFA, spectral properties from the relative humidity; restarted at 30 min) | 1 h |
+| AER2S | P4 at 06 UTC with aer_opt 2, aer_type 3 and aer_angexp_opt / aer_ssa_opt / aer_asy_opt 3 (spectral properties from the relative humidity; restarted at 30 min) | 1 h |
 | SLAB1 / SLAB4 | P1 / P4 with the 5-layer thermal diffusion land surface (sf_surface_physics 1; inputs from real.exe) | 1 h |
 | NMP1 | P1 with Noah-MP | 1 h |
 | RUC4 | P4 with the RUC LSM (sf_surface_physics 3, 9 levels) instead of Noah; restarted at 30 min | 1 h |
 | RUC4J | RUC4 with MYJSFC + MYJ PBL and 6 soil levels; restarted at 30 min | 1 h |
-| N\* (37 runs) | NMP1 with one Noah-MP option changed (dveg 1-3/5-9, opt_crs 2, opt_btr 2/3, opt_runsrf/sub 1/2/4/6/7 and 1/2, opt_sfc 2, opt_frz 2, opt_inf 2, opt_rad 1/2, opt_alb 1, opt_tbot 1, opt_stc 2/3, opt_rsf 2-4, opt_tksno 2-5, opt_compact 1, opt_scf 2, opt_wetland 1, soiltstep 180; 5 restarted at 30 min) | 1 h |
+| N* (37 runs) | NMP1 with one Noah-MP option changed (dveg 1-3/5-9, opt_crs 2, opt_btr 2/3, opt_runsrf/sub 1/2/4/6/7 and 1/2, opt_sfc 2, opt_frz 2, opt_inf 2, opt_rad 1/2, opt_alb 1, opt_tbot 1, opt_stc 2/3, opt_rsf 2-4, opt_tksno 2-5, opt_compact 1, opt_scf 2, opt_wetland 1, soiltstep 180; 5 restarted at 30 min) | 1 h |
 | X4 | NMP1 inputs with P4 physics (WSM6, KF, RRTMG radt 10) and Noah-MP; restarted at 30 min | 1 h |
-| X4L, X4\* (23 runs) | X4 with dveg 1-3/5-9, opt_crs 2, opt_btr 2/3, opt_rad 1/2, opt_rsf 2/3, opt_sfc 2, opt_runsrf/sub 1/2/4/6/7, opt_wetland 1 (X4WET1 also restarted at 3 h) | 6 h |
-| X4SNF\* (4 runs) | X4 with opt_snf 2-5 | 1 h |
-| VB, V\* (20 runs) | V3 (Alps snow and glacier) with opt_tksno 2-5, opt_compact 1, opt_scf 2, opt_gla 2, opt_alb 1, opt_stc 2/3, opt_frz 2, opt_inf 2, opt_tbot 1, opt_rsf 4, dveg 2, opt_snf 2-5; VB restarted at 15 min | 30 min |
+| X4L, X4* (23 runs) | X4 with dveg 1-3/5-9, opt_crs 2, opt_btr 2/3, opt_rad 1/2, opt_rsf 2/3, opt_sfc 2, opt_runsrf/sub 1/2/4/6/7, opt_wetland 1 (X4WET1 also restarted at 3 h) | 6 h |
+| X4SNF* (4 runs) | X4 with opt_snf 2-5 | 1 h |
+| VB, V* (20 runs) | V3 (Alps snow and glacier) with opt_tksno 2-5, opt_compact 1, opt_scf 2, opt_gla 2, opt_alb 1, opt_stc 2/3, opt_frz 2, opt_inf 2, opt_tbot 1, opt_rsf 4, dveg 2, opt_snf 2-5; VB restarted at 15 min | 30 min |
 | PX1 | P4 with the Pleim-Xiu LSM under the Pleim-Xiu surface layer and ACM2 (sf_surface_physics 7, 2 soil layers; restarted at 30 min) | 1 h |
 | PX1M | PX1 with pxlsm_modis_veg 1 (restarted at 30 min) | 1 h |
 | FER1 | P4 with the Ferrier-Aligo microphysics (mp_physics 5) instead of WSM6 (restarted at 30 min) | 1 h |
