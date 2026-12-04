@@ -753,7 +753,7 @@ radt 15), FP64 and FP32. The top kernels and what changed:
   band sums in g-point order, then the level fluxes). The CPU band loop calls the same g-point routine in the same
   order.
 - **column_for blocks of one warp (32 x 1)** instead of 64 x 2 (`CPPWRF_COLUMN_BLOCK=XxY` overrides it; X a multiple
-  of 32): the column physics (WSM6, KF, YSU, Thompson, MYNN) run at 5-8 % occupancy and are latency-bound, and
+  of 32, or 16, 8, 4, 2, 1 for blocks narrower than a warp): the column physics (WSM6, KF, YSU, Thompson, MYNN) run at 5-8 % occupancy and are latency-bound, and
   smaller blocks spread the columns over more SMs (P4 radt 15: 1.74 -> 1.64 s/h FP64, 0.56 -> 0.49 FP32).
 
 Tried and dropped: taumol per (layer, band) for the LW prep (KLwLayer 309 -> 324 ms per hour on P4: slower).

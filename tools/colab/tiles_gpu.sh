@@ -121,11 +121,17 @@ for spec in ${BENCH//,/ }; do
   [ "$prec" = "$spec" ] && prec=cuda_dp
   b=$G/b_dp; [ "$prec" = cuda ] && b=$G/b_sp
   args=$(python3 - "$name" <<'EOF'
-import shlex, sys
+import os, re, shlex, sys
 sys.path.insert(0, "tests/verify")
 import wrf_suite
 c = {x[0]: x for x in wrf_suite.CASES}[sys.argv[1]]
 s = c[3] + [f"run.run_time={int(c[5])}", "output.out_interval=1000000", "output.diag_interval=1000000"]
+# a nest's [d0N] diag_interval overrides output.diag_interval: every domain's
+text = open(c[2]).read() if os.path.exists(c[2]) else ""
+m = re.search(r"^\s*max_dom\s*=\s*(\d+)", text, re.M)
+nests = {int(d) for d in re.findall(r"^\s*\[d0*(\d+)\]", text, re.M)} | set(range(2, int(m.group(1)) + 1 if m else 2))
+nests |= {int(re.match(r"d0*(\d+)\.", x).group(1)) for x in c[3] if re.match(r"d0*\d+\.", x)}
+s += [f"d{d:02d}.diag_interval=1000000" for d in sorted(nests) if d >= 2]
 print(shlex.join([c[2]] + [a for x in s for a in ("--set", x)]))
 EOF
 )

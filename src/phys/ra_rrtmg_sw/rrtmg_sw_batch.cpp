@@ -167,8 +167,10 @@ void RrtmgSwBatch::run(const RrtmgSwCallConfig& c, const SwBatchInput& in, const
     parallel_for(sw_range(n, c.nlayers), KSwSetcoef{ch, d_tables_});
     sw_per_column(n, KSwSolfr{ch, c.nlayers, d_tables_});
     parallel_for(sw_range(n, c.nlayers), KSwLayer{ch, c.nlayers, d_tables_});
+    // CPPWRF_SW_GPOINT_PAD: fewer resident blocks per SM (the threads' stack arrays nearer to fitting L2)
+    static const int pad_kb = launch_pad_kb("CPPWRF_SW_GPOINT_PAD");
     if (c.nlayers <= 48)
-      parallel_for(sw_range(n, 112), KSwGpoint<48>{ch, c, d_tables_});
+      parallel_for_pad(sw_range(n, 112), KSwGpoint<48>{ch, c, d_tables_}, pad_kb);
     else
       parallel_for(sw_range(n, 112), KSwGpoint<RRTMG_SW_COL_MAX>{ch, c, d_tables_});
     parallel_for(sw_range(n, c.nlayers + 1), KSwLevel{ch, d_tables_});

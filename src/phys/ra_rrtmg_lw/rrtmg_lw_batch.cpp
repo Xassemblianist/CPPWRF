@@ -181,8 +181,10 @@ void RrtmgLwBatch::run(const RrtmgLwCallConfig& c, const LwBatchInput& in, const
 #else
     parallel_for(lw_range(n, c.nlayers), KLwLayer<0, 16>{ch, c.nlayers, d_tables_});
 #endif
+    // CPPWRF_LW_GPOINT_PAD: fewer resident blocks per SM (the threads' stack arrays nearer to fitting L2)
+    static const int pad_kb = launch_pad_kb("CPPWRF_LW_GPOINT_PAD");
     if (c.nlayers <= 60)
-      parallel_for(lw_range(n, 140), KLwGpoint<60>{ch, c.nlayers, d_tables_});
+      parallel_for_pad(lw_range(n, 140), KLwGpoint<60>{ch, c.nlayers, d_tables_}, pad_kb);
     else
       parallel_for(lw_range(n, 140), KLwGpoint<RRTMG_LW_SWEEP_MAX>{ch, c.nlayers, d_tables_});
     parallel_for(lw_range(n, c.nlayers + 1), KLwLevel{ch, c.nlayers, d_tables_});

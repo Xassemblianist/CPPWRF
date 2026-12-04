@@ -973,11 +973,15 @@ class StepScope {
 };
 bool step_graphs_on();  // the steps run as CUDA graphs (the caller need not wait for each step)
 
-// column_for's thread block (x along i, y along j): 32 x 1, or CPPWRF_COLUMN_BLOCK=XxY (X a multiple of 32)
+// column_for's thread block (x along i, y along j): 32 x 1, or CPPWRF_COLUMN_BLOCK=XxY (X a multiple of 32, or 16,
+// 8, 4, 2, 1: blocks narrower than a warp)
 struct ColumnBlock {
   int x, y;
 };
 ColumnBlock column_block();
+// one kernel's own block from the environment variable env (XxY as CPPWRF_COLUMN_BLOCK; X dividing column_block().x
+// and Y = column_block().y, so the column work buffer's layout bound holds); {0, 0} when unset: column_block()
+ColumnBlock column_block_env(const char* env);
 
 // nvcc 13.1 (sm_120): a non-inlined operator() of a by-value kernel parameter reads its members with local loads
 // through the parameter's address (illegal memory access). Built with nvcc 13.1, k3d, k2d, kred and kred_seq call a
@@ -1143,13 +1147,14 @@ template <class K> void parallel_for(const Range3D& r0, const K& k) {
   gpu_check_launch("parallel_for");
   if (kt) ktime::end(typeid(K).name());
 }
-template <class K> void column_for(const Range2D& r0, const K& k) {
+template <class K> void column_for(const Range2D& r0, const K& k, ColumnBlock over = ColumnBlock{0, 0}) {
   static_assert(CPPWRF_IS_GPU_KERNEL_TYPE(K),
                 "kernels are copied to the device: trivially copyable structs/lambdas only (no std::string, std::vector, ...)");
   Range2D r = r0;
   tile::clip(r);
   if (r.i1 <= r.i0 || r.j1 <= r.j0) return;
-  static const ColumnBlock cb = column_block();
+  static const ColumnBlock cb0 = column_block();
+  const ColumnBlock cb = over.x > 0 ? over : cb0;  // a launch's own block (column_block_env)
   dim3 b(cb.x, cb.y, 1);
   dim3 g((r.i1 - r.i0 + cb.x - 1) / cb.x, (r.j1 - r.j0 + cb.y - 1) / cb.y, 1);
 #if !defined(CPPWRF_HIP_KSLOT)
@@ -1174,6 +1179,60 @@ template <class K> void column_for(const Range2D& r0, const K& k) {
   gpu_check_launch("column_for");
   if (kt) ktime::end(typeid(K).name());
 }
+namespace detail {
+void report_pad(const void* kernel, int threads, int pad_kb, const char* kernel_type);  // stderr, once per kernel
+}  // namespace detail
+// parallel_for with fewer blocks resident per SM: each block also holds pad_kb KB of static shared memory that no
+// thread uses, so the SM fits fewer blocks (a kernel whose threads' stack arrays overflow L2 when the SM is full;
+// CPPWRF_SW_GPOINT_PAD / CPPWRF_LW_GPOINT_PAD). The same threads, mapping and arithmetic as parallel_for; the
+// dynamic shared memory still carries the fatal slot. pad_kb 0 (or a size not compiled, HIP): parallel_for.
+namespace detail {
+template <class K, int PADKB> __global__ void k3d_pad(K k, Range3D r CPPWRF_KSLOT_PARAM) {
+  CPPWRF_KSLOT_SET();
+  __shared__ unsigned char pad[PADKB * 1024];
+  int i = r.i0 + blockIdx.x * blockDim.x + threadIdx.x;
+  int j = r.j0 + blockIdx.y * blockDim.y + threadIdx.y;
+  int kk = r.k0 + blockIdx.z;
+  if (i < r.i1 && j < r.j1) {
+    CPPWRF_KFUNCTOR(K, kl, k);
+    kl(i, j, kk);
+  }
+  if (r.k0 == INT_MIN) {  // never true (k0 is a level index); a volatile store keeps the array (a plain one is dropped)
+    volatile unsigned char* v = pad;
+    v[threadIdx.x] = 1;
+  }
+}
+template <class K, int PADKB> void parallel_for_pad_launch(const Range3D& r0, const K& k) {
+  Range3D r = r0;
+  tile::clip(r);
+  if (r.i1 <= r.i0 || r.j1 <= r.j0 || r.k1 <= r.k0) return;
+  const unsigned int by = (r.j1 - r.j0 == 1) ? 1u : 2u;
+  dim3 b(64, by, 1);
+  dim3 g((r.i1 - r.i0 + 63) / 64, (r.j1 - r.j0 + by - 1) / by, r.k1 - r.k0);
+  static thread_local const bool reserved = (detail::reserve_local_memory(reinterpret_cast<const void*>(&detail::k3d_pad<K, PADKB>), typeid(K).name()),
+                                              detail::report_pad(reinterpret_cast<const void*>(&detail::k3d_pad<K, PADKB>), int(b.x * b.y), PADKB, typeid(K).name()), true);
+  (void)reserved;
+  const bool kt = ktime::on();
+  if (kt) ktime::begin();
+  detail::k3d_pad<K, PADKB><<<g, b, detail::fatal_launch_smem(), gpu_launch_stream()>>>(k, r CPPWRF_KSLOT_ARG);
+  gpu_check_launch("parallel_for");
+  if (kt) ktime::end(typeid(K).name());
+}
+}  // namespace detail
+template <class K> void parallel_for_pad(const Range3D& r, const K& k, int pad_kb) {
+#if defined(CPPWRF_HIP_KSLOT)
+  (void)pad_kb;
+  parallel_for(r, k);
+#else
+  switch (pad_kb) {
+    case 10: detail::parallel_for_pad_launch<K, 10>(r, k); break;
+    case 16: detail::parallel_for_pad_launch<K, 16>(r, k); break;
+    case 24: detail::parallel_for_pad_launch<K, 24>(r, k); break;
+    case 32: detail::parallel_for_pad_launch<K, 32>(r, k); break;
+    default: parallel_for(r, k);
+  }
+#endif
+}
 #endif  // CPPWRF_GPUCC
 #else   // ---- CPU / OpenMP ----
 template <class K> void parallel_for(const Range3D& r0, const K& k) {
@@ -1192,7 +1251,7 @@ template <class K> void parallel_for(const Range3D& r0, const K& k) {
   }
   tile::after_launch(typeid(K).name());
 }
-template <class K> void column_for(const Range2D& r0, const K& k) {
+template <class K> void column_for(const Range2D& r0, const K& k, ColumnBlock = ColumnBlock{0, 0}) {
   static_assert(std::is_trivially_copyable_v<K>, "kernels are copied to the device: trivially copyable structs/lambdas only (no std::string, std::vector, ...)");
   Range2D r = r0;
   tile::clip(r);
@@ -1206,6 +1265,7 @@ template <class K> void column_for(const Range2D& r0, const K& k) {
   }
   tile::after_launch(typeid(K).name());
 }
+template <class K> void parallel_for_pad(const Range3D& r, const K& k, int) { parallel_for(r, k); }
 #endif
 
 #if !defined(CPPWRF_USE_GPU) || defined(CPPWRF_GPUCC)
@@ -1580,6 +1640,19 @@ static inline void fatal_check() {
 }
 
 // Deterministic reductions (diagnostics only; not in the hot path).
+// GPU FP64 / FP32 identity sums: values first (one launch over the range), then the ordered sum (default);
+// CPPWRF_REDUCER_ONEPASS=1 computes each value inside the one-thread-per-plane sum (the earlier form; same result)
+bool reducer_two_phase();
+// The two-phase sum's value buffer (8 bytes per point of the range, kept by the Reducer) is taken only when it fits
+// device_work_budget() and this cap (default: no cap) and its allocation succeeds; otherwise that Reducer sums in the
+// one-pass form (the same bits), so a run that fitted the device without the buffer still fits. The cap is a test
+// hook (tests/unit/test_core.cpp sets 0 to force the one-pass form).
+void set_reducer_values_cap(std::size_t bytes);
+std::size_t reducer_values_cap();
+// that buffer: dev_alloc(bytes) when it fits (budget, cap, free memory), else nullptr
+void* reducer_values_alloc(std::size_t bytes);
+// the value of a launch-pad switch (CPPWRF_SW_GPOINT_PAD, ...; parallel_for_pad): 0 (unset) or 10, 16, 24, 32
+int launch_pad_kb(const char* env);
 class Reducer {
  public:
   explicit Reducer(int max_k);
@@ -1593,10 +1666,27 @@ class Reducer {
   int max_k_;
   double* dpart_ = nullptr;  // device partials (GPU) or unused
   std::vector<double> hpart_;
+  double* dvals_ = nullptr;  // GPU FP64 / FP32 identity sums: the values of the range, one per point
+  std::size_t dvals_n_ = 0;
+  bool last_two_phase_ = false;  // the last sum took the two-phase form
+
+ public:
+  bool last_sum_two_phase() const { return last_two_phase_; }  // tests
+
+ private:
   // a worker of a decomposed run: the maximum over its points, then over the workers (every worker gets the maximum
   // of the whole range; a maximum does not depend on the order). A sum: the values of the worker's points go to one
   // worker, which adds them in the order of a run with one patch (tile::hooks.sum).
  public:  // a kernel type (GPU: the template argument of a launch must be accessible)
+  // the values written by Values, read back in kred_seq's order
+  struct Stored {
+    const double* v;
+    Range3D r;
+    CPPWRF_HD double operator()(int i, int j, int k) const {
+      return v[(std::size_t(k - r.k0) * std::size_t(r.j1 - r.j0) + std::size_t(j - r.j0)) * std::size_t(r.i1 - r.i0) +
+               std::size_t(i - r.i0)];
+    }
+  };
   template <class F> struct Values {
     F f;
     double* out;
@@ -1651,9 +1741,32 @@ class Reducer {
 #if defined(CPPWRF_USE_GPU)
 #if defined(CPPWRF_GPUCC)
 #if defined(CPPWRF_FP32_IDENTITY) || defined(CPPWRF_DOUBLE)
-    // the FP64 and FP32 identity builds: the CPU build's order (diag.csv as the CPU build's)
-    if constexpr (!MAX) detail::kred_seq<F><<<nk, 1, 0, gpu_launch_stream()>>>(f, r, dpart_ CPPWRF_KSLOT_ARG0);
-    else detail::kred<F, MAX><<<nk, 256, 0, gpu_launch_stream()>>>(f, r, dpart_ CPPWRF_KSLOT_ARG0);
+    // the FP64 and FP32 identity builds: the CPU build's order (diag.csv as the CPU build's). The values are computed
+    // in parallel first (every build here rounds each operation on its own: --fmad=false, so f gives the same value in
+    // any kernel), then one thread per k plane adds them in that order.
+    if constexpr (!MAX) {
+      bool two = reducer_two_phase();
+      const std::size_t n = std::size_t(r.i1 > r.i0 ? r.i1 - r.i0 : 0) * std::size_t(r.j1 > r.j0 ? r.j1 - r.j0 : 0) *
+                            std::size_t(nk);
+      if (two && n > dvals_n_) {
+        dev_free(dvals_);
+        dvals_ = nullptr;
+        dvals_n_ = 0;
+        // the buffer counts against the device work budget; without room the one-pass form (the same bits)
+        dvals_ = static_cast<double*>(reducer_values_alloc(n * sizeof(double)));
+        if (dvals_) dvals_n_ = n;
+        else two = false;
+      }
+      last_two_phase_ = two;
+      if (!two) {  // CPPWRF_REDUCER_ONEPASS=1 or no room: each value computed inside the sequential sum
+        detail::kred_seq<F><<<nk, 1, 0, gpu_launch_stream()>>>(f, r, dpart_ CPPWRF_KSLOT_ARG0);
+      } else {
+        if (n > 0) parallel_for(r, Values<F>{f, dvals_, r});  // tile::ctx is off here: the whole range
+        detail::kred_seq<Stored><<<nk, 1, 0, gpu_launch_stream()>>>(Stored{dvals_, r}, r, dpart_ CPPWRF_KSLOT_ARG0);
+      }
+    } else {
+      detail::kred<F, MAX><<<nk, 256, 0, gpu_launch_stream()>>>(f, r, dpart_ CPPWRF_KSLOT_ARG0);
+    }
 #else
     detail::kred<F, MAX><<<nk, 256, 0, gpu_launch_stream()>>>(f, r, dpart_ CPPWRF_KSLOT_ARG0);
 #endif

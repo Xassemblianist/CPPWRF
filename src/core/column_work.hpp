@@ -148,10 +148,12 @@ namespace detail {
 char* column_work_buffer(std::size_t bytes, std::size_t* have);
 // bytes per thread: a multiple of 8, so every array starts aligned
 constexpr std::size_t column_work_bpc(std::size_t bytes_per_col) { return (bytes_per_col + 7) / 8 * 8; }
-// the threads of column_for over ni x nj columns
+// the threads of column_for over ni x nj columns, rounded up to whole groups of 32 (ColumnSlots gives thread t the
+// slot group t / 32: with blocks narrower than a warp the last group can be part of the launch only)
 inline std::size_t column_for_threads(int ni, int nj) {
   const ColumnBlock b = column_block();
-  return std::size_t((ni + b.x - 1) / b.x * b.x) * std::size_t((nj + b.y - 1) / b.y * b.y);
+  const std::size_t t = std::size_t((ni + b.x - 1) / b.x * b.x) * std::size_t((nj + b.y - 1) / b.y * b.y);
+  return (t + 31) / 32 * 32;
 }
 }  // namespace detail
 
@@ -191,15 +193,17 @@ void column_work_chunks(const Range2D& r0, std::size_t bytes_per_col, F f) {
 // column_for(r, k) with k.work set (or k.set_work): on the GPU in chunks of rows that fit the buffer (one launch when
 // it holds every column; every column is computed by itself, so the chunks do not change any value). K::kWorkBytes
 // is the bytes per column.
+// over: the launch's own block (column_block_env; X divides column_block().x, the same Y: the buffer's bound holds)
 template <class K>
-void column_for_work(const Range2D& r, K k) {
+void column_for_work(const Range2D& r, K k, ColumnBlock over = ColumnBlock{0, 0}) {
 #if defined(CPPWRF_USE_GPU)
   column_work_chunks(r, K::kWorkBytes, [&](const Range2D& c, const ColumnWork& w) {
     if constexpr (requires { k.set_work(w); }) k.set_work(w);
     else k.work = w;
-    column_for(c, k);
+    column_for(c, k, over);
   });
 #else
+  (void)over;
   column_for(r, k);
 #endif
 }

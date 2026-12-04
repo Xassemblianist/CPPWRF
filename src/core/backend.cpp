@@ -3,10 +3,12 @@
 #include "core/column_work.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <stdexcept>
 #include <map>
 #include <mutex>
@@ -401,6 +403,26 @@ void release_thread_device() noexcept {
 }
 namespace detail {
 
+void report_pad(const void* kernel, int threads, int pad_kb, const char* kernel_type) {
+#if defined(CPPWRF_USE_CUDA)
+  int nb = 0;
+  if (cudaOccupancyMaxActiveBlocksPerMultiprocessor(&nb, kernel, threads, int(fatal_launch_smem())) != cudaSuccess) {
+    (void)gpuGetLastError();
+    nb = -1;
+  }
+  int st = 0;
+  char* dm = abi::__cxa_demangle(kernel_type, nullptr, nullptr, &st);
+  std::fprintf(stderr, "CPPWRF launch pad: %s, %d KB shared per block of %d threads: %d blocks per SM\n",
+               (st == 0 && dm) ? dm : kernel_type, pad_kb, threads, nb);
+  std::free(dm);
+#else
+  (void)kernel;
+  (void)threads;
+  (void)pad_kb;
+  (void)kernel_type;
+#endif
+}
+
 void reserve_local_memory(const void* kernel, const char* kernel_type) {
 #if defined(CPPWRF_USE_CUDA)
   gpuFuncAttributes a{};
@@ -469,6 +491,20 @@ void* dev_alloc(std::size_t bytes) {
                   "a smaller domain, fewer levels or a GPU with more memory.",
                   double(bytes) / mib, gpuGetErrorString(e), double(free_b) / mib, double(total_b) / mib);
     throw std::runtime_error(msg);
+  }
+  ck(gpuMemsetAsync(p, 0, bytes, stream()), "gpuMemset");
+  ck(gpuStreamSynchronize(stream()), "gpuMemset");
+  sync_end();
+  return p;
+}
+void* reducer_values_alloc(std::size_t bytes) {
+  if (bytes > reducer_values_cap()) return nullptr;
+  sync_begin();
+  void* p = nullptr;
+  if (bytes > device_work_budget() || gpuMalloc(&p, bytes) != gpuSuccess) {
+    (void)gpuGetLastError();
+    sync_end();
+    return nullptr;
   }
   ck(gpuMemsetAsync(p, 0, bytes, stream()), "gpuMemset");
   ck(gpuStreamSynchronize(stream()), "gpuMemset");
@@ -614,7 +650,10 @@ std::size_t device_work_budget() {
   return std::min(total_b / 8, free_b / 4) / std::size_t(work_share);
 }
 Reducer::Reducer(int max_k) : max_k_(max_k), hpart_(max_k) { dpart_ = static_cast<double*>(dev_alloc(sizeof(double) * max_k)); }
-Reducer::~Reducer() { dev_free(dpart_); }
+Reducer::~Reducer() {
+  dev_free(dpart_);
+  dev_free(dvals_);
+}
 #else
 namespace {
 // Threaded memset/memcpy in contiguous static chunks: the same thread-to-memory mapping as the
@@ -643,6 +682,13 @@ void* dev_alloc(std::size_t bytes) {
   void* p = std::aligned_alloc(64, n ? n : 64);
   if (!p) throw std::runtime_error("allocation failed");
   par_set0(p, n);
+  return p;
+}
+void* reducer_values_alloc(std::size_t bytes) {
+  if (bytes > reducer_values_cap()) return nullptr;
+  std::size_t n = (bytes + 63) / 64 * 64;
+  void* p = std::aligned_alloc(64, n ? n : 64);
+  if (p) par_set0(p, n);
   return p;
 }
 void dev_free(void* p) { std::free(p); }
@@ -679,19 +725,58 @@ Reducer::Reducer(int max_k) : max_k_(max_k), hpart_(max_k) {}
 Reducer::~Reducer() {}
 #endif
 
+int launch_pad_kb(const char* env) {
+  const char* e = std::getenv(env);
+  if (!e || !*e) return 0;
+  const int v = std::atoi(e);
+  if (v != 0 && v != 10 && v != 16 && v != 24 && v != 32)
+    throw std::runtime_error(std::string(env) + "=" + e + ": 0, 10, 16, 24 or 32 (KB of shared memory per block)");
+  return v;
+}
+
+namespace {
+std::atomic<std::size_t> reducer_cap{std::numeric_limits<std::size_t>::max()};
+}  // namespace
+void set_reducer_values_cap(std::size_t bytes) { reducer_cap.store(bytes); }
+std::size_t reducer_values_cap() { return reducer_cap.load(); }
+
+bool reducer_two_phase() {
+  static const bool on = [] {
+    const char* e = std::getenv("CPPWRF_REDUCER_ONEPASS");
+    return !(e && std::string(e) == "1");
+  }();
+  return on;
+}
+
 // One warp per block: a domain of ~10^4 columns gives ~330 blocks, every SM of a large GPU gets some (128-thread
-// blocks left more than half of the RTX PRO 6000's 188 SMs idle); one thread per column either way
+// blocks left more than half of the RTX PRO 6000's 188 SMs idle); one thread per column either way.
+// CPPWRF_COLUMN_BLOCK=XxY: X a multiple of 32, or X = 16, 8, 4, 2, 1 (a warp of X active lanes: its path is the
+// union of fewer columns' paths). The thread of a column changes, not what it computes.
 ColumnBlock column_block() {
   static const ColumnBlock b = [] {
     ColumnBlock r{32, 1};
     if (const char* e = std::getenv("CPPWRF_COLUMN_BLOCK")) {
       int x = 0, y = 0;
-      if (std::sscanf(e, "%dx%d", &x, &y) == 2 && x > 0 && x % 32 == 0 && y > 0 && x * y <= 1024) r = {x, y};
-      else throw std::runtime_error(std::string("CPPWRF_COLUMN_BLOCK=") + e + ": XxY with X a multiple of 32");
+      const bool two = std::sscanf(e, "%dx%d", &x, &y) == 2;
+      const bool xok = x > 0 && (x % 32 == 0 || 32 % x == 0);
+      if (two && xok && y > 0 && x * y <= 1024) r = {x, y};
+      else throw std::runtime_error(std::string("CPPWRF_COLUMN_BLOCK=") + e +
+                                    ": XxY with X a multiple of 32 or 16, 8, 4, 2, 1");
     }
     return r;
   }();
   return b;
+}
+
+ColumnBlock column_block_env(const char* env) {
+  const char* e = std::getenv(env);
+  if (!e || !*e) return ColumnBlock{0, 0};
+  const ColumnBlock d = column_block();
+  int x = 0, y = 0;
+  if (std::sscanf(e, "%dx%d", &x, &y) == 2 && x > 0 && x <= d.x && d.x % x == 0 && 32 % std::min(x, 32) == 0 && y == d.y)
+    return ColumnBlock{x, y};
+  throw std::runtime_error(std::string(env) + "=" + e + ": XxY with X dividing " + std::to_string(d.x) + " and Y = " +
+                           std::to_string(d.y));
 }
 
 namespace {

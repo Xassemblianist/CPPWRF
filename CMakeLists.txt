@@ -483,6 +483,10 @@ foreach(src ${CPPWRF_UNIT_TESTS})
   # LABELS unit: the release's and the PR checklist's `ctest -L unit` run them
   set_tests_properties(${name} PROPERTIES LABELS unit ENVIRONMENT "OMP_NUM_THREADS=2;OMP_WAIT_POLICY=passive")
 endforeach()
+# the GPU FP64 / FP32 identity Reducer's earlier one-pass form (CPPWRF_REDUCER_ONEPASS=1) against the same ordered sum
+add_test(NAME test_core_reducer_onepass COMMAND test_core WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+set_tests_properties(test_core_reducer_onepass PROPERTIES LABELS unit
+                     ENVIRONMENT "OMP_NUM_THREADS=2;OMP_WAIT_POLICY=passive;CPPWRF_REDUCER_ONEPASS=1")
 # test_device_ieee checks the device arithmetic the strict builds' kernels rely on (a * b + c rounded twice): compiled
 # without FMA contraction in every CUDA build, the fast FP32 build's (--fmad=true for its kernels) included
 set_source_files_properties(${CMAKE_SOURCE_DIR}/tests/unit/test_device_ieee.cpp

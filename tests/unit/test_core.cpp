@@ -2,6 +2,7 @@
 // Core unit tests: layout/indexing, staggering extents, halo fill (periodic, symmetric,
 // parity), 2D y-periodicity, uniform base-state views, vertical coefficients, Reducer.
 #include <cmath>
+#include <limits>
 #include <cstdio>
 #include <cstdlib>
 #include <vector>
@@ -130,6 +131,11 @@ struct SumF {
   CPPWRF_HD double operator()(int i, int j, int k) const { return double(f(i, j, k)) * 1.000001; }
 };
 
+struct PlainF {
+  View3<const real> f;
+  CPPWRF_HD double operator()(int i, int j, int k) const { return double(f(i, j, k)); }
+};
+
 static void test_reducer() {
   Grid g = mkgrid(64, 9, 7, BC::Periodic, BC::Periodic);
   Field3 f(g, Stagger::M, "f");
@@ -140,6 +146,41 @@ static void test_reducer() {
   double m = r.max(g.mass_cells(), SumF{f.cview()});
   CHECK(a == b);
   CHECK(m <= 1.000001 && m > 0.99);
+  // the sum's order: per k plane the values in (j, i) order from 0.0, then the planes in k order (WRF's sequential
+  // sum; the CPU build's loop and the GPU FP64 / FP32 identity builds' kred_seq, one or two phases). The values are
+  // the field's (no arithmetic in the functor), so the host's sum of the downloaded field is the reference.
+  Host hf = get(f);
+  for (const Range3D rr : {g.mass_cells(), Range3D{3, 61, 1, 8, 2, 6}}) {
+    double want = 0.0;
+    for (int k = rr.k0; k < rr.k1; ++k) {
+      double acc = 0.0;
+      for (int j = rr.j0; j < rr.j1; ++j)
+        for (int i = rr.i0; i < rr.i1; ++i) acc = acc + double(hf(i, j, k));
+      want = want + acc;
+    }
+    const double got = r.sum(rr, PlainF{f.cview()});
+    CHECK(got == want);
+    if (got != want) std::printf("  Reducer::sum %.17g, ordered host sum %.17g\n", got, want);
+  }
+  // no room for the two-phase form's value buffer (set_reducer_values_cap(0): as a device without the memory): a new
+  // Reducer falls back to the one-pass form and gives the two-phase sum's bits
+  {
+    const double two_phase = r.sum(g.mass_cells(), SumF{f.cview()});
+    set_reducer_values_cap(0);
+    Reducer r2(16);
+    const double one_pass = r2.sum(g.mass_cells(), SumF{f.cview()});
+    const bool fell_back = !r2.last_sum_two_phase();
+    set_reducer_values_cap(std::numeric_limits<std::size_t>::max());
+    CHECK(one_pass == two_phase);
+    if (one_pass != two_phase) std::printf("  Reducer::sum one-pass %.17g, two-phase %.17g\n", one_pass, two_phase);
+    CHECK(fell_back);  // every build: the CPU and the other GPU builds never take the two-phase form
+#if defined(CPPWRF_USE_GPU) && (defined(CPPWRF_DOUBLE) || defined(CPPWRF_FP32_IDENTITY))
+    CHECK(r.last_sum_two_phase() == reducer_two_phase());  // with room: the two-phase form (unless ONEPASS=1)
+#endif
+    // with room again the new Reducer takes the two-phase form
+    const double again = r2.sum(g.mass_cells(), SumF{f.cview()});
+    CHECK(again == two_phase);
+  }
 }
 
 int main() {
