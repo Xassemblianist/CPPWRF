@@ -65,6 +65,15 @@ target_include_directories(driver_wsm_cpu PRIVATE ${CPPWRF_ROOT}/src ${CMAKE_CUR
 target_compile_definitions(driver_wsm_cpu PRIVATE CPPWRF_DOUBLE)
 target_compile_options(driver_wsm_cpu PRIVATE -O3 ${CPPWRF_TEST_MARCH} -ffp-contract=off)
 target_link_libraries(driver_wsm_cpu PRIVATE OpenMP::OpenMP_CXX mvec m)
+# the same in float (against WRF real*4, run_test.sh with WRF_R4_DIR), with glibc 2.41's float functions as the FP32
+# builds' executables (x86-64)
+add_executable(driver_wsm_cpu_sp mp_wsm35/driver_wsm.cpp ${CPPWRF_ROOT}/src/core/backend.cpp)
+target_include_directories(driver_wsm_cpu_sp PRIVATE ${CPPWRF_ROOT}/src ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_options(driver_wsm_cpu_sp PRIVATE -O3 ${CPPWRF_TEST_MARCH} -ffp-contract=off)
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
+  target_sources(driver_wsm_cpu_sp PRIVATE ${CPPWRF_ROOT}/src/core/glibc_mathf_host.cpp)
+endif()
+target_link_libraries(driver_wsm_cpu_sp PRIVATE OpenMP::OpenMP_CXX mvec m)
 
 # Purdue Lin (header-only kernel; FP64 and, with WRF_R4_DIR, FP32)
 add_executable(driver_lin_cpu mp_lin/driver_lin.cpp ${CPPWRF_ROOT}/src/core/backend.cpp)
