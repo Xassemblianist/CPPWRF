@@ -304,8 +304,9 @@ void read_wrfrst(const std::string& path, io_netcdf::RestartMeta& meta, std::vec
 // run, restart, output and input settings ([run], [restart], [output], [real], time.history_interval_s,
 // phys.auxhist3_interval, phys.table_dir), as sorted "section.key = value" lines
 std::string restart_options(const io::Config& cfg) {
-  // dfi.: the digital filter initialisation shapes the start only (a resumed run runs none, as check_a_mundo's)
-  static const char* const skip_sections[] = {"run.", "restart.", "output.", "real.", "dfi."};
+  // dfi.: the digital filter initialisation shapes the start only (a resumed run runs none, as check_a_mundo's);
+  // cppwrf.: cppwrf.allow_unverified lets a combination run and changes no value
+  static const char* const skip_sections[] = {"run.", "restart.", "output.", "real.", "dfi.", "cppwrf."};
   static const char* const skip_keys[] = {"time.history_interval_s", "phys.auxhist3_interval", "phys.table_dir"};
   std::string o;
   for (const auto& [k, v] : cfg.entries()) {
