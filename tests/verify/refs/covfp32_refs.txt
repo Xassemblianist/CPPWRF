@@ -1,0 +1,29 @@
+# WRF v4.8.0 real*4 reference runs of the FP32 coverage cases (tests/verify/cases/39_fp32_cov.py), for the cppwrf-data
+# wrfref workflow (lines NAME BASE_RUN FLAVOR section.key=value ...; tools/gcp/wrf_ref_run.py) with the prep script
+# tests/verify/refs/covfp32_prep.sh (BASES=... before it). Each reference: run_NAME (history every 10 min, or 30 min
+# for SU1) and run_NAME/steps (3 steps, history every step). Data: covfp32_data.tar.
+# Dispatch 1 (flavor r4, data suite_data.tar,real_exe_data.tar, prep BASES="D0 SU1"):
+# D0: WRF's default em_real namelist (physics_suite CONUS: Thompson, Tiedtke, MYJ, Eta, Noah, RRTMG radt 15;
+# fractional_seaice 1, gwd_opt 1, diff_opt 2 / km_opt 4) on the P2 domain, 1 h
+D0_r4 /w/wrf_runs/base_CD0R4 r4 time_control.run_seconds=3600 time_control.history_interval_s=600
+# SU1: D0V with sst_update 1 (wrflowinp_d01 read every 6 h), 7 h (the 6 h update included)
+SU1_r4 /w/wrf_runs/base_CSU1R4 r4 time_control.run_seconds=25200 time_control.history_interval_s=1800
+# Dispatch 2 (flavor r4, data fp32id4_data.tar, prep BASES="N3"):
+# TN3: N3 (two-way nest, d01 60 s, d02 20 s, feedback 1, smooth_option 2) with Thompson (mp_physics 8) on both
+# domains, 1 h, wrfrst every 30 min (the restarted case TN3R compares against this run)
+TN3_r4 /w/wrf_runs/base_CN3R4 r4 physics.mp_physics=8,8 time_control.run_seconds=3600 time_control.history_interval_s=600,600 time_control.restart_interval=30
+# Dispatch 3 (flavor r4, data fp32id_data.tar,real_exe_data.tar, prep BASES="P4"): P4 (WSM6, KF, YSU, sfclayrev,
+# Noah, RRTMG radt 1, diff_opt 1 / km_opt 4) with one scheme changed, 1 h
+GFP4_r4 /w/wrf_runs/base_CP4R4 r4 physics.cu_physics=3 time_control.run_seconds=3600 time_control.history_interval_s=600
+BMJP4_r4 /w/wrf_runs/base_CP4R4 r4 physics.cu_physics=2 time_control.run_seconds=3600 time_control.history_interval_s=600
+MSKFP4_r4 /w/wrf_runs/base_CP4R4 r4 physics.cu_physics=11 time_control.run_seconds=3600 time_control.history_interval_s=600
+G3P4_r4 /w/wrf_runs/base_CP4R4 r4 physics.cu_physics=5 time_control.run_seconds=3600 time_control.history_interval_s=600
+W3_r4 /w/wrf_runs/base_CP4R4 r4 physics.mp_physics=3 time_control.run_seconds=3600 time_control.history_interval_s=600
+W5_r4 /w/wrf_runs/base_CP4R4 r4 physics.mp_physics=4 time_control.run_seconds=3600 time_control.history_interval_s=600
+BL4_r4 /w/wrf_runs/base_CP4R4 r4 physics.bl_pbl_physics=8 time_control.run_seconds=3600 time_control.history_interval_s=600
+RRTMP4_r4 /w/wrf_runs/base_CP4R4 r4 physics.ra_lw_physics=1 time_control.run_seconds=3600 time_control.history_interval_s=600
+# OB1: P4 with obs nudging (OB1_r8's options; OBS_DOMAIN101 = tests/data/obs/OBS_DOMAIN101_P4)
+OB1_r4 /w/wrf_runs/base_CP4R4 r4 fdda.obs_nudge_opt=1 fdda.max_obs=1000 fdda.fdda_end=360 fdda.obs_nudge_wind=1 fdda.obs_coef_wind=6.E-4 fdda.obs_nudge_temp=1 fdda.obs_coef_temp=6.E-4 fdda.obs_nudge_mois=1 fdda.obs_coef_mois=6.E-4 fdda.obs_rinxy=240. fdda.obs_twindo=0.6666667 fdda.obs_ionf=2 time_control.run_seconds=3600 time_control.history_interval_s=600 run.copy=tests/data/obs/OBS_DOMAIN101_P4:OBS_DOMAIN101
+# FD1: P4 with grid nudging (FD1_r8's options; gfdda_inname / io_form_gfdda WRF's defaults), the inputs and
+# wrffdda_d01 from real.exe real*4 on run_P4_r8's met_em files
+FD1_r4 /w/wrf_runs/base_CP4R4 r4 fdda.grid_fdda=1 fdda.gfdda_interval_m=360 fdda.gfdda_end_h=6 fdda.guv=0.0003 fdda.gt=0.0003 fdda.gq=0.0003 time_control.run_seconds=3600 time_control.history_interval_s=600 run.real=WRF-4.8.0-r4/main/real.exe:wrf_runs/real/run_P4_r8
