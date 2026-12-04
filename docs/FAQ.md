@@ -84,7 +84,7 @@ silently. `physics_suite` and its `-1` values (take the suite's scheme) work as 
 - moving nests beyond a single nest of domain 1 (prescribed moves and vortex following of a nest of domain 1 are
   ported), vertical nest refinement, `ndown.exe`;
 - the urban canopy models with land surface models other than Noah, BEP / BEP+BEM (`sf_urban_physics = 2` / `3`) on
-  nests, BEP with the MYJ PBL, BEP+BEM with a PBL other than YSU, BEP+BEM's green roofs and roof PV panels; the lake model
+  nests, BEP with a PBL other than YSU or BouLac, BEP+BEM with a PBL other than YSU, BEP+BEM's green roofs and roof PV panels; the lake model
   (`sf_lake_physics = 1`) with land surface models other than Noah / Noah-MP, on FP32 nests with an LSM other than Noah, or with
   WRF's lake depth in use (`LAKE_DEPTH_FLAG = 1` and `use_lakedepth = 1`); the lake model and the UCM on moving nests;
 - the 1-D ocean mixed layer and the 3-D PWP ocean with surface schemes other than the revised MM5 surface layer

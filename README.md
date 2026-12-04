@@ -113,8 +113,8 @@ Version 1.7.4 adds the NOAA/GSL orographic drag (`gwd_opt = 3`, `gwd_diags`), th
 11`; references from WRF 4.8.0 with the fix of WRF PR #2376), BEP+BEM (`sf_urban_physics = 3`), BEP with BouLac and
 BEP / BEP+BEM restarts, the RRTMG options `icloud` 2 / 3, `swint_opt = 1` and `aer_opt = 1`, the 3-D PWP ocean
 (`sf_ocean_physics = 2`) and SMS-3DTKE (`km_opt = 5`), each on one domain, in FP64 and (except BEP with BouLac)
-FP32. It also follows WRF's tie operand of `MAX(tke, tke_seed)` with `km_opt = 2`, and on CUDA runs Kain-Fritsch on a
-second stream beside the surface and PBL schemes (same outputs). See the [changelog](CHANGELOG.md#174-2026-12-04).
+FP32. It also follows WRF's tie operand of `MAX(tke, tke_seed)` with `km_opt = 2`, and in the CUDA FP64 and FP32 identity
+builds runs Kain-Fritsch on a second stream beside the surface and PBL schemes (same outputs). See the [changelog](CHANGELOG.md#174-2026-12-04).
 
 Version 1.7.3 added the adaptive time step on a two-way nest (`adaptation_domain = 1`), nests initialised through
 input stream 2 (`fine_input_stream = 2`), moving nests with WRF's CONUS and tropical physics suites (FP64), the

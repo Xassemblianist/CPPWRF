@@ -10,17 +10,20 @@ resumes across versions from WRF's wrfrst files.
 ### Added
 - NOAA/GSL orographic drag (gwd_opt = 3, phys/module_bl_gwdo_gsl.F: large-scale and small-scale gravity wave drag,
   flow blocking, topographic form drag) with gwd_diags 0 / 1 (the drag's parts DTAUX3D_LS ... DVSFCG_FD in wrfout and
-  wrfrst), on one domain with the YSU PBL: suite cases GS (3 steps, 3 h), GS0 (gwd_diags 0), GSR (restarted at 30
-  min against WRF's restarted run) in CPU FP64 and CUDA FP64, GS in CPU FP32 against WRF real\*4 (data
+  wrfrst), on one domain with the YSU PBL: suite cases GS (3 steps, 3 h) and GS0 (gwd_diags 0; 3 steps, 10 min) in
+  CPU and CUDA FP64, GSR (1 h, restarted at 30 min against WRF's restarted run) in CPU FP64, GS (3 steps, 1 h) in
+  CPU FP32 against WRF real\*4 and in the CUDA FP32 identity build (data
   gslgwd_data.tar; synthetic GSL statistics on G2's wrfinput), column test tests/phys/bl_gwdo_gsl. The translator
   passes gwd_opt 3 and gwd_diags 1; other PBL schemes and nests with gwd_opt 3 are refused (translator and model).
 - Shin-Hong scale-aware PBL (bl_pbl_physics = 11, phys/physics_mmm/bl_shinhong.F90) with the revised MM5 surface
   layer: shinhong_nonlocal_flux, shinhong_scu_mixing (not with the nonlocal flux), shinhong_ke_dissipation, the TKE
-  diagnostic TKE_PBL / EL_PBL; one domain, FP64 and FP32, tiles and MPI ranks. Shin-Hong follows WRF's fix of the
+  diagnostic TKE_PBL / EL_PBL; one domain, FP64 and FP32 on one patch, tiles in FP64 (MPI ranks share the patch
+  code, not run in the suite). Shin-Hong follows WRF's fix of the
   uninitialised input TKE (wrf-model/WRF PR #2376, in v4.8.1); stock WRF 4.8.0 output of TKE_PBL and EL_PBL is not
   reproducible there, the verification references are WRF 4.8.0 with that one patch (wrfref flavors r8shfix /
   r4shfix). Suite cases SH, SHO (3 steps, 1 h) in CPU FP64, CUDA FP64, CPU FP32 against WRF real\*4 and the CUDA
-  FP32 identity build, SHR (restarted at 30 min against WRF's restarted run), SH / SHO as tiles (2x2, 3x1), every
+  FP32 identity build, SHR (restarted at 30 min against WRF's restarted run) in CPU FP64, SH (1 h) as 2x2 and SHO
+  (3 steps) as 3x1 tiles in CPU and CUDA FP64, every
   wrfout variable at tolerance 0 (data shinhong_data.tar); column test tests/phys/bl_shinhong (WRF -r8 and real\*4).
   The translator passes bl_pbl_physics 11 and its options; nests and other surface layers are refused.
 - BEP with the building energy model, BEP+BEM (sf_urban_physics = 3, module_sf_bep_bem.F and module_sf_bem.F), with
@@ -47,24 +50,24 @@ resumes across versions from WRF's wrfrst files.
 - RRTMG cloud fractions icloud = 2 (cal_cldfra2) and icloud = 3 (cal_cldfra3: G. Thompson's scale-aware RH cloud
   fraction, which also adds sub-grid cloud water and ice to the radiation's copies of qc / qi; find_cloudLayers'
   fatal "problem in temperature profile" stops the run as in WRF), with RRTMG longwave and shortwave on one domain;
-  refused with cu_rad_feedback, bmj_rad_feedback, the MYNN subgrid clouds (icloud_bl = 1), mp_physics 5 and on
-  nests (model and translator). Suite cases ICL3 (3 minutes, 1 h and restarted at 30 min), ICL2 (3 minutes, 1 h):
-  P4 at 06 UTC in CPU and CUDA FP64 against WRF -r8 and in CPU FP32 / CUDA FP32 identity against WRF real\*4
-  (aerrad_data.tar; AER1's Tegen climatology files in aerrad_tables.tar).
+  refused with cu_rad_feedback, bmj_rad_feedback, the MYNN subgrid clouds (icloud_bl = 1), mp_physics 0 and 5
+  (icloud = 3 also 1 and 3: no ice) and on nests (model and translator). Suite cases ICL3 and ICL2 (3 minutes, 1 h):
+  P4 at 06 UTC in CPU and CUDA FP64 against WRF -r8 and in CPU FP32 / CUDA FP32 identity against WRF real\*4; ICL3
+  restarted at 30 min in CPU FP64 (aerrad_data.tar; AER1's Tegen climatology files in aerrad_tables.tar).
 - swint_opt = 1: the surface shortwave (SWDOWN, GSW, SWDDIR, SWDDNI, SWDDIF) interpolated in the cosine of the
   solar zenith angle on every step between the radiation steps (update_swinterp_parameters, interp_sw_radiation),
   its state BB, BX, GG, GX, COSZEN_REF, SWDOWN_REF and SWDDIR_REF in wrfrst; with the RRTMG shortwave, one domain
-  and the fixed time step. Suite case SWI1 (radt = 7; restarted at 30 min between two radiation steps), FP64 and
-  FP32. swint_opt = 2 (FARMS) stays unsupported.
+  and the fixed time step. Suite case SWI1 (radt = 7; 3 minutes, 1 h) in CPU and CUDA FP64, CPU FP32 and CUDA FP32
+  identity, restarted at 30 min between two radiation steps in CPU FP64. swint_opt = 2 (FARMS) stays unsupported.
 - aer_opt = 1: the Tegen monthly climatology of six aerosol types (aerosol*.formatted of the run directory) in the
   RRTMG shortwave: aerosol_in (bilinear in latitude / longitude once), aer_time_int and aer_p_int per radiation call
   (the layer AODs and AODTOT, a wrfrst field), rrtmg_sw's iaer = 6 optical properties from swaerpr's band ratios in
-  spcvmc_sw (CPU column and GPU batch); RRTMG shortwave, one domain, fixed time step. Suite case AER1 (3 minutes, 1 h,
-  restarted at 30 min), FP64 and FP32. aer_opt = 2 and 3 stay unsupported.
+  spcvmc_sw (CPU column and GPU batch); RRTMG shortwave, one domain, fixed time step. Suite case AER1 (3 minutes, 1 h) in CPU
+  and CUDA FP64, CPU FP32 and CUDA FP32 identity, restarted at 30 min in CPU FP64. aer_opt = 2 and 3 stay unsupported.
 - The 3-D PWP ocean (sf_ocean_physics = 2, phys/module_sf_3dpwp.F; Price et al. 1994, Lee and Chen 2013): omlinit,
   then DPWP at itimestep 1 and every omdt minutes after the land surface model (upwind horizontal and centred
   vertical advection, the pressure gradient of the density anomaly, radiation boundaries and the PWP column mixing on
-  ocean_levels levels; TSK = OM_TMP at the water points; dx and dy below 3 km: TSK from OM_TMP only) with the
+  ocean_levels levels; TSK = OM_TMP at the water points; dx or dy below 3 km: TSK from OM_TMP only, a branch no case runs) with the
   revised MM5 surface layer and Noah (Noah-MP is refused: no case), on one real-data domain without tiles or MPI
   ranks (WRF's DPWP depends on the patch); the OM_\* fields (OM_TMP, OM_S, OM_U, OM_V, OM_DEPTH, OM_TINI, OM_SINI, OM_LAT, OM_LON,
   OM_ML) come from the wrfinput of WRF's real.exe run with sf_ocean_physics = 2 and the ocean_z / ocean_t / ocean_s
@@ -81,18 +84,19 @@ resumes across versions from WRF's wrfrst files.
   1 h) against WRF -r8 / -r8 -fdefault-double-8 / real\*4 (data sms3d_data.tar); the differential test
   tests/dyn/sms3dtke against WRF's own routines (r8, r4, CUDA FP64, CUDA FP32 identity). libmvec's vector tanh /
   tanhf (src/core/libmvec_tanh.hpp, test_libmvec_tanh). Refused: nests, run.tiles / run.ranks, adaptive time step,
-  ideal cases, isfflx other than 1, sf_sfclay_physics 0 and 91 (accepted by WRF, not verified), cu_physics = 11
-  (fatal in WRF).
+  ideal cases, isfflx other than 1, sf_sfclay_physics 0 and 91 (accepted by WRF, not verified), zadvect_implicit
+  (IEVA; not proven together), cu_physics = 11 (fatal in WRF).
 
 ### Fixed
-- bound_tke: max(tke, 0) and min(bound) as gfortran's maxps / minps (a -0 TKE becomes +0 as in WRF real\*4 and -r8).
 - km_opt = 2 (tke_km): MAX(tke, tke_seed) returns the operand WRF's object code returns on a signed-zero tie (tke
-  -0.0 against tke_seed 0.0) or a NaN (the final RTL of the r8, r8d8 and r4 builds): tke with mix_isotropic = 0; with
-  mix_isotropic = 1 tke_seed in the vectorised loop's lanes and tke in its scalar remainder. Only the sign of a zero
+  -0.0 against tke_seed 0.0) or a NaN (the final RTL of the r8, r8d8 and r4 builds gives the same operand choice):
+  tke with mix_isotropic = 0; with mix_isotropic = 1 tke_seed in the vectorised loop's lanes and tke in its scalar
+  remainder (the FP32 build's 4-lane split is inferred from the loop's other vectorised calls, not read from an r4
+  object). Only the sign of a zero
   XKMH / XKMV / XKHH / XKHV (mix_isotropic = 1) changes. Unit test test_tke_km_tie, on the host and the device.
-- Tests: tests/verify/ctest_data.txt stages suite_data.tar and n3_data.tar, so the ctests input_interval, fp32_guard,
-  nest_guard, kessler_sr_resume, ensemble_cumulus and restart_resume run instead of skipping when no other test stages
-  those archives.
+- Tests: tests/verify/ctest_data.txt stages suite_data.tar and n3_data.tar, so the seven ctests input_interval,
+  fp32_guard, nest_guard, kessler_sr_resume, ensemble_cumulus, restart_resume and tile_nest_stress run instead of
+  skipping when no other test stages those archives.
 - lightning_option in an MPI run started without run.ranks (mpirun alone or CPPWRF_RANKS) is refused, as with
   run.tiles / run.ranks: the check read the configuration keys only and let the CRM options run on patches with the
   domain's indices (cases::decomposed_run; unit test test_decomposed_run).
@@ -138,13 +142,15 @@ resumes across versions from WRF's wrfrst files.
   mp_physics 50 only, pxlsm_smois_init 0 is checked in the column driver only, Shin-Hong tiles are FP64 only.
 
 ### Changed
-- CUDA: Kain-Fritsch (cu_physics = 1) runs on a second stream of the thread beside the surface layer, land surface
-  and PBL schemes when they read none of its outputs (the revised MM5 surface layer, the slab or Noah LSM, YSU, no
-  gravity wave drag, no urban, lake or ocean model; one patch, inside a time step; CPPWRF_CU_OVERLAP=0: one stream);
-  WSM6's stage forms compute n0sfac, eacrs and the ice fall speed where they are read, so clear-air points skip them.
-  The outputs are unchanged (wrfout byte-identical with and without the overlap); on the G4 (RTX PRO 6000 Blackwell,
-  sm_120) the cases with Kain-Fritsch stepped 1.036-1.061 times as fast (median step time before / after, 1 h with
-  history off, CUDA FP64 and FP32 identity builds; a case without Kain-Fritsch 1.000).
+- CUDA FP64 and CUDA FP32 identity builds: Kain-Fritsch (cu_physics = 1) runs on a second stream of the thread beside
+  the surface layer, land surface and PBL schemes when they read none of its outputs (the revised MM5 surface layer,
+  the slab or Noah LSM, YSU, no gravity wave drag, no urban, lake or ocean model; one patch, inside a time step;
+  CPPWRF_CU_OVERLAP=0: one stream; not in the fast CUDA FP32 build). WSM6's stage forms (CPU FP64, CUDA FP64 and CUDA
+  FP32 identity builds) compute n0sfac, eacrs and the ice fall speed where they are read, so clear-air points skip
+  them. The outputs are unchanged (wrfout byte-identical with and without the overlap); on the G4 (RTX PRO 6000
+  Blackwell, sm_120) four cases with Kain-Fritsch and WSM6 stepped 1.036-1.061 times as fast with both changes
+  (1.028-1.057 from the overlap alone; median step time before / after, 1 h with history off, CUDA FP64 and FP32
+  identity builds; a case without Kain-Fritsch 1.000).
 
 ## 1.7.3 (2026-12-03)
 

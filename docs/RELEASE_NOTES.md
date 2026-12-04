@@ -2,21 +2,21 @@
 
 CPPWRF 1.7.4 adds the NOAA/GSL orographic drag, the Shin-Hong PBL, the BEP+BEM urban model, BEP with BouLac and BEP /
 BEP+BEM restarts, the RRTMG options `icloud` 2 / 3, `swint_opt = 1` and `aer_opt = 1`, the 3-D PWP ocean and the
-SMS-3DTKE scheme, each on one domain. On CUDA, Kain-Fritsch runs on a second stream beside the surface and PBL schemes
-with unchanged outputs.
+SMS-3DTKE scheme, each on one domain. In the CUDA FP64 and FP32 identity builds, Kain-Fritsch runs on a second stream
+beside the surface and PBL schemes with unchanged outputs.
 
 ## Added
 
 - **NOAA/GSL orographic drag** (`gwd_opt = 3`, `gwd_diags` 0 / 1) with the YSU PBL. `GS` (3 steps, 3 h), `GS0`
-  (`gwd_diags = 0`) and `GSR` (restarted at 30 minutes against WRF's resumed run) matched WRF `-r8` in CPU FP64, `GS`
-  and `GS0` also in CUDA FP64; `GS` (3 steps, 1 h) matched WRF real\*4 in CPU FP32 and CUDA FP32 identity. The inputs
+  (`gwd_diags = 0`; 3 steps, 10 minutes) and `GSR` (1 h, restarted at 30 minutes against WRF's resumed run) matched
+  WRF `-r8` in CPU FP64, `GS` and `GS0` also in CUDA FP64; `GS` (3 steps, 1 h) matched WRF real\*4 in CPU FP32 and CUDA FP32 identity. The inputs
   are G2's `wrfinput` with synthetic GSL orography statistics. Column test `tests/phys/bl_gwdo_gsl`.
 - **Shin-Hong PBL** (`bl_pbl_physics = 11`, `shinhong_nonlocal_flux`, `shinhong_scu_mixing`,
   `shinhong_ke_dissipation`) over the revised MM5 surface layer. CPPWRF follows WRF's fix of the uninitialised input
   TKE (wrf-model/WRF PR #2376, in v4.8.1); stock WRF 4.8.0's `TKE_PBL` and `EL_PBL` are not reproducible, so the
   references are WRF 4.8.0 with that one patch. `SH` and `SHO` (3 minutes, 1 h) matched it in CPU and CUDA FP64, CPU
-  FP32 and CUDA FP32 identity; `SHR` (restarted at 30 minutes) in CPU FP64; `SH` as 2 x 2 and `SHO` as 3 x 1 tiles
-  in CPU and CUDA FP64. Column test `tests/phys/bl_shinhong`.
+  FP32 and CUDA FP32 identity; `SHR` (restarted at 30 minutes) in CPU FP64; `SH` (1 h) as 2 x 2 and `SHO` (3 steps) as
+  3 x 1 tiles in CPU and CUDA FP64. Column test `tests/phys/bl_shinhong`.
 - **BEP+BEM** (`sf_urban_physics = 3`) with Noah and YSU, without green roofs and roof photovoltaic panels. `BM4`
   (3 minutes, 1 h) matched WRF real\*8 in CPU and CUDA FP64 and WRF real\*4 in CPU FP32 and CUDA FP32 identity.
 - **BEP with the BouLac PBL** (`sf_urban_physics = 2`, `bl_pbl_physics = 8`). `BPL4` (3 minutes, 1 h) matched WRF
@@ -44,9 +44,9 @@ with unchanged outputs.
 
 - `km_opt = 2`: `MAX(tke, tke_seed)` in `tke_km` returns the operand WRF's compiled code returns on a signed-zero tie
   or a NaN; only the sign of a zero eddy coefficient can change (unit test `test_tke_km_tie`).
-- `bound_tke` returns +0 for a -0 TKE, as WRF real\*4 and `-r8` do.
-- The ctests `input_interval`, `fp32_guard`, `nest_guard`, `kessler_sr_resume`, `ensemble_cumulus` and
-  `restart_resume` now have their input archives staged and run instead of being skipped.
+- The ctests `input_interval`, `fp32_guard`, `nest_guard`, `kessler_sr_resume`, `ensemble_cumulus`,
+  `restart_resume` and `tile_nest_stress` now have their input archives (`suite_data.tar`, `n3_data.tar`) staged and
+  run instead of being skipped.
 - Fixed since 1.7.2 / 1.7.3:
   - `lightning_option` in an MPI run started without `run.ranks` (`mpirun` alone or `CPPWRF_RANKS`) is refused as
     with `run.tiles` / `run.ranks`; the check read the configuration keys only and let the lightning options run on
@@ -78,18 +78,20 @@ with unchanged outputs.
 
 ## Changed
 
-- CUDA: Kain-Fritsch (`cu_physics = 1`) runs on a second stream beside the surface layer, land surface and PBL
-  schemes when none of them reads its outputs (revised MM5 surface layer, slab or Noah, YSU, no gravity wave drag,
-  no urban, lake or ocean model, one patch); WSM6 skips three unused computations at clear-air points. Outputs are
-  byte-identical with and without the overlap. On a G4 (RTX PRO 6000 Blackwell, sm_120) the cases with
-  Kain-Fritsch stepped 1.036-1.061 times as fast (median step time, 1 h runs with history off, CUDA FP64 and FP32
-  identity builds). `CPPWRF_CU_OVERLAP=0` turns the overlap off.
+- CUDA FP64 and CUDA FP32 identity builds (not the fast CUDA FP32 build): Kain-Fritsch (`cu_physics = 1`) runs on a
+  second stream beside the surface layer, land surface and PBL schemes when none of them reads its outputs (revised
+  MM5 surface layer, slab or Noah, YSU, no gravity wave drag, no urban, lake or ocean model, one patch). WSM6 skips
+  three unused computations at clear-air points (CPU FP64, CUDA FP64 and CUDA FP32 identity builds). Outputs are
+  byte-identical with and without the overlap. On a G4 (RTX PRO 6000 Blackwell, sm_120) four cases with
+  Kain-Fritsch and WSM6 stepped 1.036-1.061 times as fast with both changes, 1.028-1.057 times from the overlap
+  alone (median step time, 1 h runs with history off, CUDA FP64 and FP32 identity builds). `CPPWRF_CU_OVERLAP=0`
+  turns the overlap off.
 
 ## 1.7.4 verification
 
 | Where | Result |
 |---|---|
-| CPU CI at the release commit | [CPU CI: pending] |
+| CPU CI at the release commit | The full CPU CI passed (its run is linked in the GitHub release notes). |
 | Colab G4 (NVIDIA RTX PRO 6000 Blackwell, sm_120, driver 580.82.07, nvcc 13.1.115) at `027eeb3b` | CUDA FP64 passed 628/628 checks (cases and restart checks) and CUDA FP32 identity passed 176/176 at tolerance 0. Fast CUDA FP32 passed 47/47: 46 against WRF at suite relative L2 tolerances and one bit-identical restart self-check. |
 | Colab G4 (same GPU and toolchain) at `2cc2787e` | The CUDA FP64 cases added after `027eeb3b` (`MP6N`, `DFI3MP`, `LTN11C`, 1 h) passed 3/3 at tolerance 0: 631/631 CUDA FP64 checks of the release in all. |
 
@@ -100,22 +102,25 @@ documentation, not GPU kernels. The exact suite comparisons used WRF v4.8.0 real
 On the G4 at `027eeb3b`, `test_device_minmax`, `test_device_ieee`, `test_ntiedtke_minmax`, `test_ysu_lean` and
 `test_wsm6_lean` passed in all three CUDA builds, and inspection of the three model binaries found no `FMNMX` or
 `DSETP.MIN/MAX` instruction with a zero operand. ctest: 67 passed and 4 data-dependent tests skipped of 71 in the
-CUDA FP64 build, 68 passed and 4 skipped of 72 in each FP32 build.
+CUDA FP64 build, 68 passed and 4 skipped of 72 in each FP32 build; among them `test_tke_km_tie`, which checks the
+`km_opt = 2` tie on the host and the device.
 
 ## Known issues and limitations
 
 - The NOAA/GSL drag: one domain, YSU only; nests are refused.
 - Shin-Hong: one domain, over the revised MM5 surface layer; `shinhong_scu_mixing` with `shinhong_nonlocal_flux` is
   refused; stock WRF 4.8.0's `TKE_PBL` / `EL_PBL` differ (see above).
-- BEP and BEP+BEM: one domain, fixed time step, `use_wudapt_lcz = 0`, no NUDAPT morphology (`BUILD_HEIGHT`); BEP with MYJ, BEP+BEM
-  with a PBL other than YSU, green roofs and roof photovoltaic panels are refused; BEP with BouLac is FP64 only.
+- BEP and BEP+BEM: one domain, Noah only, fixed time step, `use_wudapt_lcz = 0`, no NUDAPT morphology
+  (`BUILD_HEIGHT`); BEP with a PBL other than YSU or BouLac, BEP+BEM with a PBL other than YSU, green roofs and roof
+  photovoltaic panels are refused; BEP with BouLac is FP64 only (the FP32 build refuses it).
 - `icloud` 2 / 3, `swint_opt = 1` and `aer_opt = 1`: RRTMG, one domain; `swint_opt` and `aer_opt` with the fixed
-  time step; `icloud` 2 / 3 not with `cu_rad_feedback`, `bmj_rad_feedback`, `icloud_bl = 1` or `mp_physics = 5`.
+  time step; `icloud` 2 / 3 need RRTMG longwave and shortwave and are refused with `cu_rad_feedback`,
+  `bmj_rad_feedback`, `icloud_bl = 1` and `mp_physics` 0 or 5 (`icloud = 3` also with `mp_physics` 1 or 3).
   `swint_opt = 2` (FARMS) and `aer_opt` 2 / 3 are not ported.
 - The 3-D PWP ocean: one domain, one patch (no tiles or MPI ranks), fixed time step, Noah only; its OM\_\* input fields come
   from WRF's `real.exe` (not from `cppwrf_real`); not with the lake model, `sst_update` or `sst_skin`.
 - SMS-3DTKE: one real-data domain, one patch, fixed time step, `isfflx = 1`, the surface layers 1 and 5; not with
-  `zadvect_implicit`.
+  `zadvect_implicit` or `cu_physics = 11`.
 - The other limits of 1.7.3 still apply (see below).
 
 ## Upgrading
