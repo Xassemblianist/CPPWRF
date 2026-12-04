@@ -89,7 +89,7 @@ LanduseInit landuse_init(const std::string& table_dir, const std::string& mminlu
     if (is < 0 || is > lt.n_cats) throw std::runtime_error("real physics: LANDUSE OUTSIDE RANGE");
     if (is == 0) is = iswater;
     const auto& c = lt.categories[isn - 1][is];
-    albbck[p] = usemonalb ? albbck_in[p] : c.albd / 100.;
+    albbck[p] = usemonalb ? albbck_in[p] : double(c.albd / real(100.));  // ALBD(IS,ISN)/100. in REAL
     albedo[p] = albbck[p];
     // SCFX(IS) comes from lu_state: the last season read (see above), not season ISN
     if (snowc[p] > 0.5)
@@ -97,7 +97,7 @@ LanduseInit landuse_init(const std::string& table_dir, const std::string& mminlu
                   : std::is_same_v<real, float>  // WRF real*4: ALBBCK*(1.+SCFX(IS)) in REAL
                       ? double(real(albbck[p]) * (real(1.) + lt.categories[std::max(0, lt.n_seasons - 1)][is].scfx))
                       : albbck[p] * (1. + lt.categories[std::max(0, lt.n_seasons - 1)][is].scfx);
-    z0[p] = c.sfz0 / 100.;
+    z0[p] = double(c.sfz0 / real(100.));
     embck[p] = c.sfem;
     emiss[p] = embck[p];
     mavail[p] = c.slmo;
@@ -106,16 +106,17 @@ LanduseInit landuse_init(const std::string& table_dir, const std::string& mminlu
     if (xice[p] >= xice_threshold) {
       const auto& ci = lt.categories[isn - 1][isice];
       xland[p] = 1.0;
-      albbck[p] = ci.albd / 100.;
+      albbck[p] = double(ci.albd / real(100.));
       embck[p] = ci.sfem;
-      if (fractional_seaice == 1) {  // open water: albedo 0.08, emissivity 0.98
-        albedo[p] = (xice[p] * albbck[p]) + ((1.0 - xice[p]) * 0.08);
-        emiss[p] = (xice[p] * embck[p]) + ((1.0 - xice[p]) * 0.98);
+      if (fractional_seaice == 1) {  // open water: albedo 0.08, emissivity 0.98 (in REAL: float in WRF real*4)
+        const real xi = real(xice[p]);
+        albedo[p] = double((xi * real(albbck[p])) + ((real(1.0) - xi) * real(0.08)));
+        emiss[p] = double((xi * real(embck[p])) + ((real(1.0) - xi) * real(0.98)));
       } else {
         albedo[p] = albbck[p];
         emiss[p] = embck[p];
       }
-      z0[p] = ci.sfz0 / 100.;
+      z0[p] = double(ci.sfz0 / real(100.));
       mavail[p] = ci.slmo;
       r.thc[p] = double(ci.therin / real(100.));
     }
