@@ -27,7 +27,7 @@
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 CI=${CPPWRF_CI_REPO:-Xassemblianist/cppwrf-data}
-COMMIT=HEAD CASES= FULL=0 DATA= SLOW=0 NJ=32 DJ=3 DTAG=data-v1 CIREF= OUT= HOURS=8 WAIT=1 AFFECTED=
+COMMIT=HEAD CASES= FULL=0 DATA= SLOW=0 NJ=32 DJ=4 DTAG=data-v1 CIREF= OUT= HOURS=8 WAIT=1 AFFECTED=
 while [ $# -gt 0 ]; do
   case $1 in
     --cases) CASES=$2; shift 2 ;; --full) FULL=1; shift ;; --data) DATA=$2; shift 2 ;; --slow) SLOW=1; shift ;;
