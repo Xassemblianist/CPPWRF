@@ -30,7 +30,8 @@ resumes across versions from WRF's wrfrst files.
   every sgfdda_interval_m up to sgfdda_end_h, interpolated in time and weighted by the distance to the observations
   (rinblw, the one-pass smoother); with it the upper-air nudging stays above the PBL, as in WRF. Options guv_sfc,
   gt_sfc, gq_sfc, rinblw, sgfdda_* per domain, if_ramping / dtramp_min (WRF's rampdown toward the old analyses), restarts
-  (the analyses and AUXINPUT9_ALARM in wrfrst), nests, tiles and MPI ranks. Suite cases SF1 (3 steps, 1 h, restarted
+  (the analyses and AUXINPUT9_ALARM in wrfrst) and nests, on one patch (run.tiles / run.ranks are refused by the
+  model and named by the translator; ctest sfdda_decomp_guard). Suite cases SF1 (3 steps, 1 h, restarted
   at 30 min; the files test sf1), SF2 (rampdown), SF3 (without upper-air nudging, if_zfac_*, fgdt 2), SF9 (MYJ surface
   layer) and SFN (N3, both domains) in CPU and CUDA FP64 against WRF -r8, SF1 in CPU FP32 against WRF real\*4 (data
   sfdda_data.tar); the surface analyses of the tests come from tools/fdda/make_wrfsfdda.py (a WRF-readable

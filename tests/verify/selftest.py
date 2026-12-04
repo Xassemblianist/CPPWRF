@@ -93,6 +93,38 @@ def gpu_twins(failures):
         failures.append("gpu_twin_gaps")
 
 
+def doc_claims(failures):
+    """The documentation's verification claims (data/claims.tsv, tools/claims.py): every claim has its suite cases and
+    the generated blocks of docs/STATUS.md / docs/USER_GUIDE.md are current; and the check itself fails a claim of a
+    value no case runs, of a build its cases lack, of one value of several without a case, and a claim whose cases
+    are removed."""
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "tools"))
+    import claims
+    rc = claims.main(["--check"])
+    if rc:
+        failures.append("documentation claims (tools/claims.py --check)")
+    rows, real = claims.read_tsv()
+    cases = claims.load_cases()
+
+    def claim(opts, sels, checks):
+        return {"row": rows[0]["id"], "label": "selftest", "opts": opts, "cases": sels, "where": "selftest",
+                "preds": claims._preds(opts), "sels": [] if sels == "-" else sels.split(","),
+                "chk": claims._checks(checks)}
+    for what, c, cs in (
+            ("an option value no case runs", claim("phys.mp_physics=99", "-", "D"), cases),
+            ("a build its cases lack", claim("phys.mp_physics=7", "-", "DS"), cases),
+            ("a restarted nest its cases lack", claim("phys.mp_physics=51", "-", "RN:D"), cases),
+            ("one value of several without a case", claim("dyn.tke_adv_opt=2,3,4", "-", "D"), cases),
+            ("a named case that does not exist", claim("-", "zzselftest", "D"), cases),
+            ("the claims of Goddard (7) without its cases",
+             [c for c in real if "mp_physics=7" in c["opts"]][0],
+             [k for k in cases if k.opts.get("phys.mp_physics") != "7"])):
+        bad = claims.failures([c], claims.evaluate([c], cs))
+        print(f"{'ok  ' if bad else 'FAIL'} documentation claims: {what} fails the check")
+        if not bad:
+            failures.append(f"claims check: {what}")
+
+
 def main():
     failures = []
     tmp = tempfile.mkdtemp(prefix="cppwrf_selftest_", dir=os.environ.get("CPPWRF_SCRATCH"))
@@ -173,6 +205,7 @@ def main():
 
     exact_faults(tmp, failures)
     gpu_twins(failures)
+    doc_claims(failures)
 
     print("\nSELFTEST", "FAILED: " + ", ".join(failures) if failures else "PASSED", f"(data in {tmp})")
     return 1 if failures else 0
