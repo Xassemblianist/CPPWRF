@@ -100,6 +100,8 @@ resumes across versions from WRF's wrfrst files.
   GRAUPELNCV (phy_init) and RAINNC, SNOWNC, GRAUPELNC (mp_init) as WRF's start_em does; the forecast started with the
   forward stage's accumulations. Suite cases MP6N (P4's WSM6 alone) and DFI3MP (the same with DFI3's TDFI) in CPU and
   CUDA FP64 against WRF -r8 (data rev173_data.tar).
+- dfi.opt in an ensemble is refused (also for one member run alone with ensemble.member): the members ran without
+  the filter while their files named DFI_OPT, and `ensemble.member = I` filtered (ctest ensemble).
 
 ### Changed
 - CUDA: Kain-Fritsch (cu_physics = 1) runs on a second stream of the thread beside the surface layer, land surface

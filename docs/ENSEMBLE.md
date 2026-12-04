@@ -44,7 +44,8 @@ mode = threads                               ; threads (default) | sequential
 - A member thread that cannot be started (a system thread limit) is that member's error: the members already
   started stop at their next step and are joined; members never started are reported as such.
 - Not yet: nested members (`domains.max_dom > 1`), tiles (`run.tiles`) or MPI ranks in an ensemble (refused at
-  start-up).
+  start-up); digital filter initialisation (`dfi.opt`) in an ensemble, also for one member run alone with
+  `ensemble.member` (refused at start-up).
 - A stochastic-physics ensemble (FP32 builds, docs/USER_GUIDE.md `&stoch`): the members share the configuration's
   `[stoch]` schemes and differ in `stoch.nens` (WRF's random number stream per member), e.g. `member2 = stoch.nens=2`.
   Each member's pattern generator is its own object (WRF keeps it in module variables), so a member's patterns, and
@@ -110,7 +111,7 @@ its wall-time column) byte-identical to the plain single run of squall2d.ini wit
 and to `--set ensemble.member=I` for every member (all files, recursively; run.json without the output directory
 of its configuration), with the output writer thread on (`write_queue_mb` 1024) and off (0); refused: an unknown
 ensemble key, a member index above `members`, two members with one `output.dir` (also as `dir/x/../member1`) or one
-`output.wrf_dir`, an unknown mode. ctest `ensemble_cumulus` (data: run_P8_r8): P8 with Grell-Freitas and P8 without
+`output.wrf_dir`, an unknown mode, `dfi.opt`. ctest `ensemble_cumulus` (data: run_P8_r8): P8 with Grell-Freitas and P8 without
 cumulus, both writing restart files every step, sequential and threads, against their single runs (a
 convtrans_prep counter kept from the first member changes the second member's restart file). Section 5 lists the real-data and GPU checks.
 

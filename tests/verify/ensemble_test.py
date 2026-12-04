@@ -15,7 +15,7 @@ unknown ensemble key, a member above ensemble.members, two members with one outp
 differently: dir/x/../dir; also with output.format = wrfout, whose run.json, diag.csv and restart files go there),
 two members with one output.wrf_dir, one member's output.dir as another's WRF directory, a history_outname
 directory below one member's WRF directory as another's WRF directory, a date tag in a stream name's directory,
-an unknown mode, CPPWRF_G3_DUMP.
+an unknown mode, CPPWRF_G3_DUMP, dfi.opt (in the configuration, in one member's overrides, with ensemble.member).
 
 --cumulus (data: ${CPPWRF_WRF_RUNS}/run_P8_r8/steps; exit 77 without it): P8 (Grell-Freitas, cu_physics = 3) and P8
 with cu_physics = 0, both writing a restart file after 3 steps, in sequential and threads mode, against their
@@ -183,6 +183,10 @@ def main():
         ("same_dir_alias", [f"ensemble.member3=output.dir={work}/same_dir_alias/x/../member1"],
          "write to the same output.dir"),
         ("bad_mode", ["ensemble.mode=batch"], "ensemble.mode: threads or sequential"),
+        # members run without the digital filter (run_member): refused for the ensemble and for one member alone
+        ("dfi", ["dfi.opt=3"], "dfi.opt (digital filter initialisation) is not supported in an ensemble"),
+        ("dfi_member", ["ensemble.member2=dfi.opt=2"], "dfi.opt (digital filter initialisation) is not supported"),
+        ("dfi_one", ["dfi.opt=3", "ensemble.member=1"], "dfi.opt (digital filter initialisation) is not supported"),
         ("g3_dump", [], "CPPWRF_G3_DUMP: its files have one name for every member", {"CPPWRF_G3_DUMP": f"{work}/g3.bin"}),
     ]
     if netcdf == "ON":
