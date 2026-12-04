@@ -301,3 +301,6 @@ movephys_data.tar
 # MP6N / DFI3MP (P4's WSM6 alone, without and with TDFI) and LTN11C (LTN11 with cudt 5): wrfref tag
 # rev173-20261204T0450Z, flavor r8, portable (fix/REV173)
 rev173_data.tar
+# the aerosol-aware Thompson on nests from real.exe's mp_physics 28 inputs (TAN3W / TAN3WR: WRF r8d8 on real.exe -r8's
+# inputs, real*4 on real.exe real*4's; TAN3WR: restarted at 30 min, run.segment=1800; wrfref tag mp28n; feat/MP28N)
+mp28n_data.tar

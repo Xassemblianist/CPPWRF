@@ -17,6 +17,18 @@ resumes across versions from WRF's wrfrst files.
   calc_aerosol_rrtmg_sw with the spectral properties from the relative humidity. aer_aod550_opt = 2 and the other
   *_opt = 2 (auxinput15), aer_opt on nests and with the adaptive time step, and swint_opt = 2 (FARMS) stay
   unsupported.
+- The aerosol-aware Thompson (mp_physics 28) on two-way nests from real.exe's mp_physics 28 inputs (wif_input_opt 1,
+  aer_init_opt 0: wrfinput_d0N with zero QNWFA / QNIFA / QNBCA / QNWFA2D / QNIFA2D): the nest's input replaces the
+  parent's interpolated aerosols and the nest's thompson_init (med_initialdata_input's start_domain) makes its own
+  profiles and QNWFA2D emission. Suite cases TAN3W (3 parent steps, 1 h) and TAN3WR (restarted at 30 min, against
+  WRF's run resumed there) in CPU FP64 against WRF 4.8.0 -r8d8 on real.exe -r8's inputs and CPU FP32 against WRF
+  real\*4 on real.exe real\*4's (wrfref tag mp28n, data mp28n_data.tar), CUDA FP64 and FP32 identity twins. The
+  translator no longer refuses wif_input_opt = 1 with nests.
+
+### Fixed
+- A nest's QNWFA2D with mp_physics 28 when its wrfinput holds QNWFA / QNWFA2D: the file's zeros replaced the emission
+  of the nest's own aerosol profile (WRF keeps the emission thompson_init writes after reading the input); a nest
+  input with QNWFA but without QNWFA2D took the parent's interpolated emission instead of its own.
 
 ## 1.7.4 (2026-12-04)
 

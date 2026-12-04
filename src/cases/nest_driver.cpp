@@ -1027,9 +1027,9 @@ void med_nest_initial(const io::Config& parent_cfg, Model& parent,
   // 3b. aerosol-aware Thompson (mp_physics 28): med_interp_domain gives the nest the parent's QNWFA, QNIFA, QNBCA
   // (scalars, Registry i0rhusdf: interp_fcn) and QNWFA2D / QNIFA2D (i01rhdu: interp_fcn); the nest's input then
   // replaces the variables wrfinput_d0N holds, and the nest's thompson_init (start_domain) keeps nonzero aerosols
-  // (MAXVAL(nwfa) >= eps). The child's own init (init_real_aerosols) made its profiles from its input: the
-  // variables missing from wrfinput_d0N come from the parent instead, and a present QNWFA2D / QNIFA2D is the file's
-  // (the child's init may have replaced it with the emission of its own profile)
+  // (MAXVAL(nwfa) >= eps) or, all below eps, makes its own profile. The child's own init (init_real_aerosols) made
+  // its profiles from its input as that start_domain does: the variables missing from wrfinput_d0N come from the
+  // parent instead
   // (a run of zero steps, run.run_time = 0, builds no time integration: child.rk / parent.rk are null)
   if (dyn::PhysicsCoupling* cpc = child.rk ? child.rk->physics() : nullptr; cpc && cpc->params().mp_physics == 28) {
     dyn::PhysicsCoupling* ppc = parent.rk ? parent.rk->physics() : nullptr;
@@ -1053,12 +1053,22 @@ void med_nest_initial(const io::Config& parent_cfg, Model& parent,
                    nest::KSintView3D<decltype(c), decltype(n)>{c, n, ipos, jpos, nri, nrj, false, false});
       nest::exchange_field(child.st->q_2[std::size_t(cq)]);
     }
+    // QNWFA2D / QNIFA2D: med_initialdata_input reads the file's, then its start_domain(nest) runs thompson_init on the
+    // nest's input state. A QNWFA all below eps there (the file's: real.exe's aer_init_opt = 0 writes zeros) gives
+    // the nest its own profile and QNWFA2D its emission, as the child's own init (init_real_aerosols on the same
+    // input) did: the child's QNWFA2D then stays, whatever the file or the parent hold. Otherwise QNWFA2D is the
+    // file's if present (the child's init may have put the emission of its own profile there), else the parent's;
+    // thompson_init leaves QNIFA2D alone, so it is the file's (the child's) if present, else the parent's
+    const bool nest_profile = in_file("QNWFA") && cpc->nwfa_profile;
     for (auto [pf, cf, name] : {std::tuple{&ppc->qnwfa2d, &cpc->qnwfa2d, "QNWFA2D"},
                                 std::tuple{&ppc->qnifa2d, &cpc->qnifa2d, "QNIFA2D"}}) {
+      const bool wfa = cf == &cpc->qnwfa2d;
+      if ((in_file(name) || (wfa && nest_profile)) && tile::tiled())
+        throw std::runtime_error(child_spec.tag + ": mp_physics = 28 with " + name + " or QNWFA in the nest's input "
+                                 "is not supported in a decomposed run");
+      if (wfa && nest_profile) continue;
       if (in_file(name)) {
-        if (tile::tiled())
-          throw std::runtime_error(child_spec.tag + ": mp_physics = 28 with " + name + " in the nest's input is not "
-                                   "supported in a decomposed run");
+        if (!wfa) continue;
         std::vector<double> v(std::size_t(nx) * ny, 0.0);
         int id = 0;
         nc_inq_varid(nc, name, &id);

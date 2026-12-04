@@ -803,6 +803,7 @@ void PhysicsCoupling::step(State& s, const BaseState& b, real dt) {
 // (WRF's unused top memory level) is only a lane of that loop.
 void PhysicsCoupling::init_aerosols(State& s, const BaseState& b) {
   if (p_.mp_physics != 28) return;
+  nwfa_profile = false;
   const Grid& g = g_;
   const int nz = g.nz;
   std::vector<real> ph, phb, nw, w2d;
@@ -826,6 +827,7 @@ void PhysicsCoupling::init_aerosols(State& s, const BaseState& b) {
         for (int i = LM.i0(); i < LM.i1(); ++i) max_test = CPPWRF_STD_MAX(max_test, double(nw[LM.index(i, j, k)]));
     max_test = tile::max(max_test);
     if (!(max_test < phys::mp_thompson::eps_val)) return;
+    if (emission) nwfa_profile = true;
     if (emission) qnwfa2d.download(w2d);
     for (int j = LM.j0(); j < LM.j1(); ++j)
       for (int i = LM.i0(); i < LM.i1(); ++i) {
@@ -861,6 +863,7 @@ void PhysicsCoupling::init_aerosols(State& s, const BaseState& b) {
         for (int i = LM.i0(); i < LM.i1(); ++i) max_test = CPPWRF_STD_MAX(max_test, float(nw[LM.index(i, j, k)]));
     max_test = float(tile::max(double(max_test)));
     if (!(max_test < float(phys::mp_thompson::eps_val))) return;
+    if (emission) nwfa_profile = true;
     if (emission) qnwfa2d.download(w2d);
     const float gf = float(cst::g);
     auto hgtf = [&](int i, int k, int j) {

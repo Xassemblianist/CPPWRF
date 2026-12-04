@@ -38,7 +38,7 @@ The historical [release notes](RELEASE_NOTES.md) give the other runs and their s
 |---|---|---|
 | Dynamics | RK3 split-explicit, adaptive time step (use_adaptive_time_step, real-data runs on one domain or on a two-way nest with adaptation_domain 1 (ADN3, ADN3B, ADN3R): target_cfl, target_hcfl, max_step_increase_pct, starting / max / min_time_step per domain, step_to_output_time, restarts), hybrid_opt 0/2, hypsometric_opt 1/2, map factors, Coriolis and curvature, terrain, specified (spec_zone 1, relax_zone 4), open, periodic and symmetric lateral boundaries (symmetric: no wind across the walls), w_damping, damp_opt 1, 2 and 3, h_adv_order 5/6, v_adv_order 3/4, positive-definite moisture, scalar and TKE advection (h_adv_order 5 and 6), monotonic (2) and WENO (3, 4) moist / scalar / TKE advection (moist_adv_opt, scalar_adv_opt, tke_adv_opt), WENO momentum advection (momentum_adv_opt 3) | verified |
 | Diffusion | diff_opt 1 with km_opt 1 (constant K), 3 (3-D Smagorinsky) and 4 (2-D Smagorinsky); diff_opt 2 with km_opt 2 (1.5-order TKE, advected TKE) and km_opt 5 (SMS-3DTKE scale-adaptive 3-D TKE with bl_pbl_physics 0 and sf_sfclay_physics 1 or 5 on one real-data domain, one patch; nests, tiles / MPI ranks, the adaptive time step, IEVA and the other surface layers refused); 6th-order diffusion (diff_6th_opt 1, 2) | verified |
-| Microphysics | Kessler (1), WSM6 (6, with effective radii), Thompson (8), Morrison two-moment (10: morr_rimed_ice 0 / 1, progn 0, real data), aerosol-aware Thompson (28: aer_init_opt 0, wif_input_opt 0 / 1; not with MYNN; on two-way nests in FP64 and FP32: the nest's QNWFA / QNIFA / QNWFA2D interpolated from the parent, fed back, suite cases TAN3 / TAN3R, in FP32 against WRF real\*4), P3 with one ice category (50, 51: predicted droplet number; real data, not with do_radar_ref 1 or MYNN; on two-way nests: TH_OLD / QV_OLD fed back and smoothed, 50 and 51 in FP64 (suite cases P3N3 / P3N3R / P3NCN3), 50 only in FP32 (P3N3 / P3N3R against WRF real\*4)), NSSL 2-moment with hail, CCN and graupel / hail volume (18 with the default nssl_\* options, and 17; real data; on two-way nests in FP64 and FP32: suite cases NSN3 / NSN3R) | verified |
+| Microphysics | Kessler (1), WSM6 (6, with effective radii), Thompson (8), Morrison two-moment (10: morr_rimed_ice 0 / 1, progn 0, real data), aerosol-aware Thompson (28: aer_init_opt 0, wif_input_opt 0 / 1; not with MYNN; on two-way nests in FP64 and FP32: the nest's QNWFA / QNIFA / QNWFA2D interpolated from the parent, fed back, suite cases TAN3 / TAN3R, or, from real.exe's mp_physics 28 inputs (wif_input_opt 1), the nest's own thompson_init profiles and QNWFA2D emission, suite cases TAN3W / TAN3WR; in FP32 against WRF real\*4), P3 with one ice category (50, 51: predicted droplet number; real data, not with do_radar_ref 1 or MYNN; on two-way nests: TH_OLD / QV_OLD fed back and smoothed, 50 and 51 in FP64 (suite cases P3N3 / P3N3R / P3NCN3), 50 only in FP32 (P3N3 / P3N3R against WRF real\*4)), NSSL 2-moment with hail, CCN and graupel / hail volume (18 with the default nssl_\* options, and 17; real data; on two-way nests in FP64 and FP32: suite cases NSN3 / NSN3R) | verified |
 | Microphysics | Purdue Lin (2): module_mp_lin.F bit for bit in the column driver tests/phys/mp_lin (WRF -r8 and real\*4: ggamma's values and every output); real data, not with do_radar_ref 1 / nwp_diagnostics or progn 1; CPU FP64 against WRF -r8 (suite cases L4, L4R restarted at 30 min; two-way nests: LINN3, LINN3R) and CPU FP32 against WRF real\*4 (L4; nests LINN3, LINN3R) | verified |
 | Microphysics | WSM3 (3, simple ice: qc and qr hold the ice and the snow below 0 C) and WSM5 (4, with qi and qs), both with the effective radii for RRTMG; real data, not with do_radar_ref 1: module_mp_wsm3.F / module_mp_wsm5.F bit for bit in the column driver tests/phys/mp_wsm35 (wsm3init / wsm5init constants and every output); suite cases W3 / W5 | verified |
 | Microphysics | WDM6 (16, `hail_opt` 0 / 1) and WDM5 (14): double-moment warm rain with the CCN, cloud and rain numbers QNCCN / QNCLOUD / QNRAIN (start_em's ccn_conc fill, the first step's CCN reset, flow_dep_bdy_qnn at the boundaries), the effective radii for RRTMG; real data, one domain or two-way nests in FP64 and FP32 (the numbers interpolated, fed back and smoothed as the other scalars; FP32 nests against WRF real\*4: D6N3, D6N3R, D5N3), not with do_radar_ref 1: module_mp_wdm6.F / module_mp_wdm5.F bit for bit in the column driver tests/phys/mp_wdm; suite cases D6, D6H, D6C, D5, on nests D6N3, D6N3R, D5N3, D6HN3, D6CN3 | verified |
@@ -328,6 +328,7 @@ CPU, FP64 against WRF real\*8 (tolerance 0: every compared value identical):
 | N3 | two-way nest with the P4 physics on both domains (physics feedback, nest ozone from the parent) | 1 h |
 | NMPN3 / NMPN3R | N3 with Noah-MP on both domains (WRF with the Registry fix of the Noah-MP integer fields' nest interpolation); NMPN3R restarted at 30 min | 3 parent steps, 1 h |
 | TAN3 / TAN3R | N3 with the aerosol-aware Thompson (mp_physics 28) on both domains (nest aerosols from the parent, fed back); TAN3R restarted at 30 min | 3 parent steps, 1 h |
+| TAN3W / TAN3WR | TAN3 on real.exe's mp_physics 28 inputs (wif_input_opt 1: the nest's own aerosol profiles and QNWFA2D emission); TAN3WR restarted at 30 min (WRF restarted there) | 3 parent steps, 1 h |
 | P3N3 / P3N3R / P3NCN3 | N3 with P3 (mp_physics 50; P3NCN3: 51) on both domains (TH_OLD / QV_OLD fed back and smoothed); P3N3R restarted at 30 min | 3 parent steps, 1 h |
 | RUCN3 / RUCN3R | N3 with the RUC LSM (9 soil levels) on both domains, inputs from real.exe with RUC (RUCLSMINIT on the parent after the feedback); RUCN3R restarted at 30 min | 3 parent steps, 1 h |
 | UCN3 / UCN3R | N3 with the single-layer UCM (sf_urban_physics 1) on both domains (urban_var_init on the parent after the feedback); UCN3R restarted at 30 min (WRF restarted there) | 3 parent steps, 1 h |
@@ -682,12 +683,12 @@ the same tables, the same code path and the same unit-test hashes. What was chec
 ### FP32 against WRF real\*4
 
 The CPU FP32 build (`-DCPPWRF_ENABLE_CUDA=OFF -DCPPWRF_DOUBLE=OFF`) is bit-identical to stock WRF v4.8.0 real\*4 (gfortran 14.2, glibc 2.41,
-the default real\*4 build) on 71 configurations: P1, P2, P3, P4, P9, NMP1 (Noah-MP), P6 (Thompson), MYNN, C01
+the default real\*4 build) on 72 configurations: P1, P2, P3, P4, P9, NMP1 (Noah-MP), P6 (Thompson), MYNN, C01
 (aerosol-aware Thompson), D6 (WDM6), D5 (WDM5), L4 (Lin), MORR and MORG (Morrison with hail / graupel), G2 (GWDO), the nests N1
 (one-way) and N3 (two-way, P4 physics), MON3 (monotonic advection on N3), KESSKF (Kessler), ACM7 (ACM2 + Pleim-Xiu),
 Q4 (QNSE), T6 (Tiedtke), P7 (New Tiedtke), DUD4 (Dudhia shortwave), SLAB1 (5-layer slab LSM) and the moving nests MV1
 (prescribed moves), VX1 (vortex following) and the two-way nests with Lin (LINN3), WDM6 (D6N3), WDM5 (D5N3), the
-aerosol-aware Thompson (TAN3), Noah-MP (NMPN3), P3 (P3N3), NSSL (NSN3), RUC (RUCN3), the lake model (LKN3, and LKN3M with lake points of one
+aerosol-aware Thompson (TAN3, and TAN3W on real.exe's mp_physics 28 inputs), Noah-MP (NMPN3), P3 (P3N3), NSSL (NSN3), RUC (RUCN3), the lake model (LKN3, and LKN3M with lake points of one
 domain only under the nest) and the UCM (UCN3), the three domains of N3T20 (d01 dt 20 s: d03 runs with WRF real\*4's
 REAL grid%dt, its parent's REAL grid%dt / 3, one ulp from 20 / 9 s), and on one domain RUC4 (RUC LSM), N18 (NSSL 2-moment), P3MP (P3), LK1
 (the lake model), U4 (the UCM), PLZ (P4 with p_lev_diags and z_lev_diags), IEV and IEVK (implicit-explicit vertical
@@ -698,12 +699,12 @@ drag), SH and SHO (Shin-Hong; against WRF 4.8.0 real\*4 with the one patch of WR
 ADN3 (the adaptive time step on the nest), these restarted at 30 min from their own wrfrst files (LINN3R, D6N3R, TAN3R,
 NMPN3R, P3N3R, NSN3R, RUCN3R, LKN3R, RUC4, N18, P3MP, LK1, and N3T20R at 15 min; the wrfrst files identical to WRF real\*4's, but RUC4's TSNAV: WRF's
 uninitialised ILNB, src/phys/lsm_ruc/ruc.hpp), and the UCM restarted at 30 min against WRF real\*4 restarted there (U4R,
-UCN3R; wrfrst FLXHUMVG_URB / FLXHUMT_URB not compared:
+UCN3R, TAN3WR; wrfrst FLXHUMVG_URB / FLXHUMT_URB not compared:
 uninitialised locals in WRF), STA (STAR), PLK2N3 (PLK2N3R), FER1, OML1, PWP1, SMS1 and FEN3 (FEN3R, against WRF real\*4's run
 resumed from its wrfrst files) restarted at 30 min, BP4 (BP4R) restarted at 30 min against WRF real\*4 restarted
-there, and U4, BP4 and BM4 resumed from CPPWRF's own restart files. With the spectral nudging cases SN4A-C / SN5A-C and two drop-in cases, the 176 `cpu_sp` cases run each
-configuration for 1 h (100 cases; N3T20: 30 min, 2 cases; PLN3: 3 parent steps only) and most of them also for
-3 minutes, 3 steps or 3 parent steps (74 cases) with history every step (every minute on the nests of N3 and MON3), every variable of the WRF
+there, and U4, BP4 and BM4 resumed from CPPWRF's own restart files. With the spectral nudging cases SN4A-C / SN5A-C and two drop-in cases, the 179 `cpu_sp` cases run each
+configuration for 1 h (102 cases; N3T20: 30 min, 2 cases; PLN3: 3 parent steps only) and most of them also for
+3 minutes, 3 steps or 3 parent steps (75 cases) with history every step (every minute on the nests of N3 and MON3), every variable of the WRF
 real\*4 history at tolerance 0. The default CUDA FP32 build (`-DCPPWRF_ENABLE_CUDA=ON -DCPPWRF_DOUBLE=OFF`,
 `CPPWRF_CUDA_FP32_IDENTITY=ON` by default: no FMA contraction, glibc 2.41's float functions on the device) gives the
 same bits on the GPU: the `cuda_sp_id` cases passed on an RTX 2060 (sm_75) and on a Colab G4 (sm_120) (44 cases

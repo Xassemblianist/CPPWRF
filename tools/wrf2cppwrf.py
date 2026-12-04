@@ -2853,13 +2853,9 @@ class WrfTranslator:
                 # wif_input_opt 0 and 1 run wrf.exe alike (real.exe needs 1); 2 adds the black-carbon aerosols
                 if wif == 1:  # 2 and other values: error above
                     sections["phys"]["wif_input_opt"] = wif
-                if self._max_dom > 1 and wif == 1:
-                    # wrfinput_d0N with QNWFA / QNIFA / QNWFA2D (the nest's input replaces the interpolated aerosols):
-                    # not proven
-                    self.error("WRF mp_physics = 28 with nests and wif_input_opt = 1 is not supported by CPPWRF "
-                               "(proven with wif_input_opt = 0: the nest's aerosols from the parent).")
-                # with nests: the nest's aerosols interpolated from the parent, fed back; proven in FP64 and FP32
-                # (suite cases TAN3, TAN3R)
+                # with nests: the nest's aerosols interpolated from the parent where its wrfinput has none (TAN3, TAN3R),
+                # or, from real.exe with mp_physics 28 (wif_input_opt 1, aer_init_opt 0: zeros), the nest's own
+                # thompson_init profile and emission (TAN3W, TAN3WR); fed back; proven in FP64 and FP32
             self.get_opt("physics", "write_thompson_tables", True)
             # morr_two_moment_init: IHAIL = 1 (hail) if morr_rimed_ice = 1 (WRF's default), else 0 (graupel); the
             # option is read by Morrison (10, 40) only

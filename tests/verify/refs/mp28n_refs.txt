@@ -1,0 +1,13 @@
+# WRF v4.8.0 reference runs of the aerosol-aware Thompson (mp_physics 28) on the two-way nest N3 from real.exe's
+# mp_physics 28 inputs (wif_input_opt = 1, aer_init_opt = 0: zero QNWFA / QNIFA / QNBCA / QNWFA2D / QNIFA2D in
+# wrfinput_d01 / d02), tests/verify/cases/60_nests.py TAN3W / TAN3WR, for the cppwrf-data wrfref workflow (lines NAME
+# BASE_RUN FLAVOR section.key=value ...; tools/gcp/wrf_ref_run.py) with the prep script tests/verify/refs/mp28n_prep.sh.
+# Dispatch: flavors r8 r8d8 r4, restart_refs none, portable, data n3_data.tar,port_c01_data.tar,v17rucn_met.tar,
+# fp32id4_data.tar,fp32id3_data.tar (tag mp28n-20261203T224520Z). real.exe -r8 / real*4 on met_N3 (v17rucn_met.tar);
+# 1 h, history every 10 min, wrfrst at 30 min, the 3-step run (steps/); *R: the same run in two parts resumed from
+# its wrfrst files at 30 min (run.segment). mp28n_data.tar: the run_* directories with their links to base_* resolved
+# (files), the met_em files left out.
+TAN3W_r8d8 base_TAN3W r8d8 physics.mp_physics=28,28 domains.wif_input_opt=1 domains.num_metgrid_levels=34 domains.num_metgrid_soil_levels=4 run.real=WRF-4.8.0-r8/main/real.exe:wrf_runs/met_N3 time_control.run_seconds=3600 time_control.history_interval_s=600,600 time_control.restart_interval=30
+TAN3WR_r8d8 base_TAN3W r8d8 physics.mp_physics=28,28 domains.wif_input_opt=1 domains.num_metgrid_levels=34 domains.num_metgrid_soil_levels=4 run.real=WRF-4.8.0-r8/main/real.exe:wrf_runs/met_N3 time_control.run_seconds=3600 time_control.history_interval_s=600,600 time_control.restart_interval=30 run.segment=1800 run.steps=0
+TAN3W_r4 base_TAN3WR4 r4 physics.mp_physics=28,28 domains.wif_input_opt=1 domains.num_metgrid_levels=34 domains.num_metgrid_soil_levels=4 run.real=WRF-4.8.0-r4/main/real.exe:wrf_runs/met_N3 time_control.run_seconds=3600 time_control.history_interval_s=600,600 time_control.restart_interval=30
+TAN3WR_r4 base_TAN3WR4 r4 physics.mp_physics=28,28 domains.wif_input_opt=1 domains.num_metgrid_levels=34 domains.num_metgrid_soil_levels=4 run.real=WRF-4.8.0-r4/main/real.exe:wrf_runs/met_N3 time_control.run_seconds=3600 time_control.history_interval_s=600,600 time_control.restart_interval=30 run.segment=1800 run.steps=0
