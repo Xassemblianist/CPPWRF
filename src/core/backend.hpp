@@ -979,6 +979,9 @@ struct ColumnBlock {
   int x, y;
 };
 ColumnBlock column_block();
+// one kernel's own block from the environment variable env (XxY as CPPWRF_COLUMN_BLOCK; X dividing column_block().x
+// and Y = column_block().y, so the column work buffer's layout bound holds); {0, 0} when unset: column_block()
+ColumnBlock column_block_env(const char* env);
 
 // nvcc 13.1 (sm_120): a non-inlined operator() of a by-value kernel parameter reads its members with local loads
 // through the parameter's address (illegal memory access). Built with nvcc 13.1, k3d, k2d, kred and kred_seq call a
@@ -1144,13 +1147,14 @@ template <class K> void parallel_for(const Range3D& r0, const K& k) {
   gpu_check_launch("parallel_for");
   if (kt) ktime::end(typeid(K).name());
 }
-template <class K> void column_for(const Range2D& r0, const K& k) {
+template <class K> void column_for(const Range2D& r0, const K& k, ColumnBlock over = ColumnBlock{0, 0}) {
   static_assert(CPPWRF_IS_GPU_KERNEL_TYPE(K),
                 "kernels are copied to the device: trivially copyable structs/lambdas only (no std::string, std::vector, ...)");
   Range2D r = r0;
   tile::clip(r);
   if (r.i1 <= r.i0 || r.j1 <= r.j0) return;
-  static const ColumnBlock cb = column_block();
+  static const ColumnBlock cb0 = column_block();
+  const ColumnBlock cb = over.x > 0 ? over : cb0;  // a launch's own block (column_block_env)
   dim3 b(cb.x, cb.y, 1);
   dim3 g((r.i1 - r.i0 + cb.x - 1) / cb.x, (r.j1 - r.j0 + cb.y - 1) / cb.y, 1);
 #if !defined(CPPWRF_HIP_KSLOT)
@@ -1244,7 +1248,7 @@ template <class K> void parallel_for(const Range3D& r0, const K& k) {
   }
   tile::after_launch(typeid(K).name());
 }
-template <class K> void column_for(const Range2D& r0, const K& k) {
+template <class K> void column_for(const Range2D& r0, const K& k, ColumnBlock = ColumnBlock{0, 0}) {
   static_assert(std::is_trivially_copyable_v<K>, "kernels are copied to the device: trivially copyable structs/lambdas only (no std::string, std::vector, ...)");
   Range2D r = r0;
   tile::clip(r);

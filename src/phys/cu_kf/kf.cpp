@@ -7,17 +7,19 @@ namespace cppwrf::phys::cu_kf {
 template <typename T>
 void run_kf(KFKernel<T> kernel, const Range2D& range) {
     check_limit("Kain-Fritsch", "nz", kernel.nz, kMaxLevels);
+    // CPPWRF_KF_COLUMN_BLOCK: KF's own column block (e.g. 8x1: a warp's path is the union of 8 columns' paths)
+    static const ColumnBlock kb = column_block_env("CPPWRF_KF_COLUMN_BLOCK");
 #if defined(CPPWRF_SPLIT_PATHS)  // the column arrays in the work buffer (kf.hpp)
     if (kernel.nz <= 48) {
-        column_for_work(range, KFRunner<T, 48>{kernel});
+        column_for_work(range, KFRunner<T, 48>{kernel}, kb);
     } else {
-        column_for_work(range, KFRunner<T, kMaxLevels>{kernel});
+        column_for_work(range, KFRunner<T, kMaxLevels>{kernel}, kb);
     }
 #else
     if (kernel.nz <= 48) {
-        column_for(range, KFRunner<T, 48>{kernel});
+        column_for(range, KFRunner<T, 48>{kernel}, kb);
     } else {
-        column_for(range, KFRunner<T, kMaxLevels>{kernel});
+        column_for(range, KFRunner<T, kMaxLevels>{kernel}, kb);
     }
 #endif
     fatal_check();

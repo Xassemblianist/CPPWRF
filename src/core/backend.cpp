@@ -739,6 +739,17 @@ ColumnBlock column_block() {
   return b;
 }
 
+ColumnBlock column_block_env(const char* env) {
+  const char* e = std::getenv(env);
+  if (!e || !*e) return ColumnBlock{0, 0};
+  const ColumnBlock d = column_block();
+  int x = 0, y = 0;
+  if (std::sscanf(e, "%dx%d", &x, &y) == 2 && x > 0 && x <= d.x && d.x % x == 0 && 32 % std::min(x, 32) == 0 && y == d.y)
+    return ColumnBlock{x, y};
+  throw std::runtime_error(std::string(env) + "=" + e + ": XxY with X dividing " + std::to_string(d.x) + " and Y = " +
+                           std::to_string(d.y));
+}
+
 namespace {
 struct ThreadStaging {
   void* p = nullptr;

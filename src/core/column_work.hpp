@@ -193,15 +193,17 @@ void column_work_chunks(const Range2D& r0, std::size_t bytes_per_col, F f) {
 // column_for(r, k) with k.work set (or k.set_work): on the GPU in chunks of rows that fit the buffer (one launch when
 // it holds every column; every column is computed by itself, so the chunks do not change any value). K::kWorkBytes
 // is the bytes per column.
+// over: the launch's own block (column_block_env; X divides column_block().x, the same Y: the buffer's bound holds)
 template <class K>
-void column_for_work(const Range2D& r, K k) {
+void column_for_work(const Range2D& r, K k, ColumnBlock over = ColumnBlock{0, 0}) {
 #if defined(CPPWRF_USE_GPU)
   column_work_chunks(r, K::kWorkBytes, [&](const Range2D& c, const ColumnWork& w) {
     if constexpr (requires { k.set_work(w); }) k.set_work(w);
     else k.work = w;
-    column_for(c, k);
+    column_for(c, k, over);
   });
 #else
+  (void)over;
   column_for(r, k);
 #endif
 }
