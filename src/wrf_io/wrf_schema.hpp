@@ -123,6 +123,13 @@ class WrfSchema {
   // a line with a '#' anywhere is skipped.
   IofieldsResult apply_iofields(const std::string& path, const WrfConfig& c);
   const SchemaVar* find(const std::string& varname) const;
+  // every state variable and 4-D array member of the Registry (all configurations), in the schema's order
+  const std::vector<SchemaVar>& vars() const { return vars_; }
+  const std::vector<SchemaMember>& members() const { return members_; }
+  // a variable (or a member of a 4-D array, with v its array) as a stream writes it for `c`: name, type, NetCDF
+  // dimensions and attributes; false where WRF's netCDF output writes no such variable (fill_out)
+  bool out_var(const SchemaVar& v, const SchemaMember* m, const WrfConfig& c, int ide, int jde, int kde,
+               int real_bytes, OutVar& o) const;
 
  private:
   std::map<std::string, std::pair<std::string, std::string>> defaults_;

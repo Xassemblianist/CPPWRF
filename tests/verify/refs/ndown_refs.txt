@@ -1,0 +1,8 @@
+# WRF v4.8.0 references of offline one-way nesting (ndown.exe, WRF's run_1way workflow), tests/verify/cases/84_ndown.py
+# and tests/init_real/run_ndown_test.sh, for the cppwrf-data wrfref workflow (lines NAME BASE_RUN FLAVOR
+# section.key=value ...; tools/gcp/wrf_ref_run.py) with the prep script tests/verify/refs/ndown_prep.sh (coarse run
+# base_NDC_*, ndown.exe base_NDN_*, fine inputs base_NDF_*). Data: suite_data.tar, n3_data.tar (run_N3h_r8),
+# fp32id4_data.tar (run_N3_cpu_sp). Flavors r8 r4.
+# NDF: the fine run (N3's d02 grid as domain 1, 30 s) on ndown's wrfinput / wrfbdy, 1 h, history every 10 min.
+NDF_r8 /w/wrf_runs/base_NDF_r8 r8 time_control.run_seconds=3600 time_control.history_interval_s=600
+NDF_r4 /w/wrf_runs/base_NDF_r4 r4 time_control.run_seconds=3600 time_control.history_interval_s=600

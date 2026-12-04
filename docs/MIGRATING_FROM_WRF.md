@@ -86,7 +86,7 @@ running.
   the thread count.
 - **Options without a port** stop the run at start-up with the option, the value and what is supported. They are:
   - moving nests outside the supported prescribed and vortex-following modes for a single nest of domain 1 ([NESTING.md](NESTING.md));
-  - vertical nest refinement, ndown.exe;
+  - vertical nest refinement (ndown.exe without it is `cppwrf_ndown`);
   - the urban models other than the single-layer UCM with Noah; the lake model on FP32 nests with a land surface model
     other than Noah, with land surface models other than Noah or Noah-MP, or with WRF's lake depth in use; the lake
     model and the UCM on moving nests;

@@ -18,3 +18,6 @@ suite_data.tar
 n3_data.tar
 # sfdda_decomp_guard (CMakeLists.txt, tests/verify/sfdda_decomp_guard_test.py): run_SF1_r8 (feat/SFDDA)
 sfdda_data.tar
+# ndown_vs_wrf (CMakeLists.txt, tests/init_real/run_ndown_test.sh): WRF ndown.exe's runs base_NDN_r8 / base_NDN_r4
+# (wrfref tag ndown3, tests/verify/refs/ndown_refs.txt)
+ndown_data.tar

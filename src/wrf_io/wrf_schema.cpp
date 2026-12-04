@@ -504,6 +504,20 @@ bool fill_out(OutVar& o, const SchemaVar& v, const WrfConfig& c, int ide, int jd
 
 }  // namespace
 
+bool WrfSchema::out_var(const SchemaVar& v, const SchemaMember* m, const WrfConfig& c, int ide, int jde, int kde,
+                        int real_bytes, OutVar& o) const {
+  o = OutVar{};
+  o.var = &v;
+  if (m) {
+    o.name = m->dname; o.desc = m->desc; o.units = m->units; o.member = m;
+  } else {
+    o.name = v.dataname;
+    if (v.ntl > 0) o.name = o.name.substr(0, o.name.size() - 2);
+    o.desc = v.desc; o.units = v.units;
+  }
+  return fill_out(o, v, c, ide, jde, kde, real_bytes);
+}
+
 std::vector<OutVar> WrfSchema::stream_vars(const WrfConfig& c, int ide, int jde, int kde, int real_bytes, int word,
                                            int bit, bool all_levels) const {
   const std::uint32_t mask = 1u << bit;

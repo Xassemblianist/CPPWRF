@@ -311,3 +311,7 @@ rev173_data.tar
 # the aerosol-aware Thompson on nests from real.exe's mp_physics 28 inputs (TAN3W / TAN3WR: WRF r8d8 on real.exe -r8's
 # inputs, real*4 on real.exe real*4's; TAN3WR: restarted at 30 min, run.segment=1800; wrfref tag mp28n; feat/MP28N)
 mp28n_data.tar
+# offline one-way nesting, WRF's run_1way workflow on N3's domains (NDC coarse run, ndown.exe base_NDN, NDF fine run;
+# real*8 with the r8 build's ndown.exe message buffer enlarged, real*4 stock; tests/verify/refs/ndown_refs.txt and
+# ndown_prep.sh; feat/NDOWN)
+ndown_data.tar

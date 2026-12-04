@@ -100,4 +100,4 @@ selects one:
 - `surface_input_source` other than 3, or lake and urban initialization. Use WRF's `real.exe` for these inputs.
 - `sf_surface_physics` other than 0, 1, 2 and 4 (RUC, PX, CLM and SSiB soil handling). For RUC and PX model runs, prepare the inputs with WRF's `real.exe`;
 - `chem_opt` and `tracer_opt` (the 4-D chemistry and tracer arrays);
-- `vert_refine_method` and `vert_refine_fact` other than 1 (ndown).
+- `vert_refine_method` and `vert_refine_fact` other than 1 (vertical nest refinement; ndown itself is `cppwrf_ndown`, USER_GUIDE).
