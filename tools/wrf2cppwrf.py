@@ -1333,6 +1333,11 @@ class WrfTranslator:
         self.notice("&stoch (stochastic physics): CPPWRF's FP32 build only (the FP64 build stops: WRF's -r8 build "
                     "passes real(8) arrays to FFTPACK5's real(kind=4) cfft1i / cfft1b, so only WRF's default real*4 "
                     "build gives the patterns).")
+        # the scheme switches: 0 or 1 (WRF updates the SPP patterns for == 1 only while its packages turn on for /= 0;
+        # the model refuses other values, src/cases/stoch_setup.cpp)
+        for k, vals in on.items():
+            if vals[0] not in (0, 1):
+                self.error(f"WRF {k} = {vals[0]} is not supported by CPPWRF (0 or 1).")
 
     def translate_obs(self, sections: Dict[str, Dict[str, Any]], max_dom: int, has_physics_suite: bool,
                       case_name: str):

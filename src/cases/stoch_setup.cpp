@@ -31,13 +31,24 @@ phys::stoch::StochOptions stoch_options(const io::Config& cfg) {
   auto gi = [&](const char* k, int d) { return int(cfg.get_int(k, d)); };
   // a REAL namelist value: gfortran's READ rounds the decimal once to real*4 (strtof), not through double
   auto gf = [&](const char* k, float d) { return cfg.has(k) ? sto_kind<float>(cfg.get_string(k)) : d; };
-  o.skebs = gi("stoch.skebs", 0) != 0 || gi("stoch.stoch_force_opt", 0) == 1 ? 1 : 0;
-  o.sppt = gi("stoch.sppt", 0) != 0 ? 1 : 0;
-  o.rand_perturb = gi("stoch.rand_perturb", 0) != 0 ? 1 : 0;
-  const bool spp = gi("stoch.spp", 0) != 0;
-  o.spp_conv = spp || gi("stoch.spp_conv", 0) != 0 ? 1 : 0;
-  o.spp_pbl = spp || gi("stoch.spp_pbl", 0) != 0 ? 1 : 0;
-  o.spp_lsm = spp || gi("stoch.spp_lsm", 0) != 0 ? 1 : 0;
+  // the scheme switches are 0 or 1: WRF turns a scheme's package on for a value /= 0 (check_a_mundo) but updates the
+  // SPP patterns for == 1 only (module_first_rk_step_part2.F: spp_conv 2 writes a zero PATTERN_SPP_CONV); other
+  // values are refused (tools/wrf2cppwrf.py translate_stoch too)
+  auto sw = [&](const char* k) {
+    const int v = gi(k, 0);
+    if (v != 0 && v != 1)
+      throw std::runtime_error(std::string("stochastic physics (&stoch): ") + k + " = " + std::to_string(v) +
+                               " is not supported (0 or 1)");
+    return v;
+  };
+  const int skebs = sw("stoch.skebs"), force = sw("stoch.stoch_force_opt");
+  o.skebs = skebs != 0 || force == 1 ? 1 : 0;
+  o.sppt = sw("stoch.sppt") != 0 ? 1 : 0;
+  o.rand_perturb = sw("stoch.rand_perturb") != 0 ? 1 : 0;
+  const bool spp = sw("stoch.spp") != 0;
+  o.spp_conv = spp || sw("stoch.spp_conv") != 0 ? 1 : 0;
+  o.spp_pbl = spp || sw("stoch.spp_pbl") != 0 ? 1 : 0;
+  o.spp_lsm = spp || sw("stoch.spp_lsm") != 0 ? 1 : 0;
   o.nens = gi("stoch.nens", o.nens);
   o.skebs_vertstruc = gi("stoch.stoch_vertstruc_opt", 0) == 1 ? 1 : gi("stoch.skebs_vertstruc", 0);
   o.sppt_vertstruc = gi("stoch.sppt_vertstruc", 0);

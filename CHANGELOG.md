@@ -112,6 +112,9 @@ resumes across versions from WRF's wrfrst files.
 - A nest without PBL (bl_pbl_physics = 0) with the QNSE surface layer (sf_sfclay_physics 4) is refused by the model and
   the translator: WRF's QNSESFC reads TKE_PBL, which the package qnsesfcscheme does not allocate. The MYJSFC refusal on
   such a nest names its real reason (myjsfcscheme allocates TKE_PBL, which no PBL scheme computes there: not proven).
+- &stoch scheme switches (skebs, stoch_force_opt, sppt, rand_perturb, spp, spp_conv, spp_pbl, spp_lsm) other than 0
+  / 1 are refused by the model and the translator: WRF turns a package on for any non-zero value but updates the SPP
+  patterns for 1 only, where CPPWRF took any non-zero value as 1.
 
 ### Changed
 - CUDA: Kain-Fritsch (cu_physics = 1) runs on a second stream of the thread beside the surface layer, land surface

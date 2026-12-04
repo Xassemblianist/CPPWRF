@@ -3539,6 +3539,17 @@ class TestWrfNamelistSemantics(unittest.TestCase):
         self.assertEqual(t.errors, [])
         self.assertEqual(t.warnings, [])
 
+    def test_model_refusals_known_to_the_translator(self):
+        # what the model refuses (src/cases/dfi.cpp, stoch_setup.cpp, nest_driver.cpp) is an error of the translator
+        # too: &stoch scheme switches other than 0 / 1
+        single = self.NEST.replace("max_dom = 2", "max_dom = 1")
+        phys = self.FDDA_PHYS.replace("2*", "")
+        t, _ = self.translate(single + phys + "&stoch spp = 1 /\n")
+        self.assertEqual(t.errors, [])
+        for k in ("skebs", "sppt", "rand_perturb", "spp", "spp_conv", "spp_pbl", "spp_lsm", "stoch_force_opt"):
+            t, _ = self.translate(single + phys + f"&stoch {k} = 2 /\n")
+            self.assertTrue(any(f"{k} = 2 is not supported by CPPWRF (0 or 1)" in e for e in t.errors), (k, t.errors))
+
     def test_moving_nest_registry_defaults_accepted(self):
         # Moving-nest options at WRF Registry defaults must not be rejected
         defaults = ("vortex_interval = 15, max_vortex_speed = 40, corral_dist = 8, track_level = 50000,"
