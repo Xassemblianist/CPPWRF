@@ -115,6 +115,9 @@ resumes across versions from WRF's wrfrst files.
 - &stoch scheme switches (skebs, stoch_force_opt, sppt, rand_perturb, spp, spp_conv, spp_pbl, spp_lsm) other than 0
   / 1 are refused by the model and the translator: WRF turns a package on for any non-zero value but updates the SPP
   patterns for 1 only, where CPPWRF took any non-zero value as 1.
+- The translator refuses what only the model refused: dfi_opt with do_radar_ref or nwp_diagnostics; spp (or spp_pbl)
+  with MYNN and spp (or spp_lsm) with RUC; fine_input_stream = 2 on a nest with urban, the lake model, a land
+  surface model other than 0 / 1 / 2, MYNN or mp_physics 28 / 38.
 
 ### Changed
 - CUDA: Kain-Fritsch (cu_physics = 1) runs on a second stream of the thread beside the surface layer, land surface

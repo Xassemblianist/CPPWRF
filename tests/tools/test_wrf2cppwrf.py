@@ -3541,7 +3541,26 @@ class TestWrfNamelistSemantics(unittest.TestCase):
 
     def test_model_refusals_known_to_the_translator(self):
         # what the model refuses (src/cases/dfi.cpp, stoch_setup.cpp, nest_driver.cpp) is an error of the translator
-        # too: &stoch scheme switches other than 0 / 1
+        # too: DFI with do_radar_ref / nwp_diagnostics; &stoch scheme switches other than 0 / 1, spp (or spp_pbl) with
+        # MYNN, spp (or spp_lsm) with RUC; fine_input_stream = 2 with urban, the lake model, Noah-MP / RUC, MYNN,
+        # mp_physics 28 / 38
+        start = "&time_control run_hours = 1, start_year = 2026, start_month = 10, start_day = 12, start_hour = 0 /\n"
+        p4 = ("&physics mp_physics = 6, cu_physics = 1, ra_lw_physics = 4, ra_sw_physics = 4, bl_pbl_physics = 1,"
+              " sf_sfclay_physics = 1, sf_surface_physics = 2, num_soil_layers = 4 X/\n")
+        base = self.FULL.replace("&time_control /\n", start).replace("&physics mp_physics = 0, cu_physics = 0, "
+                                 "ra_lw_physics = 0, ra_sw_physics = 0, bl_pbl_physics = 0, sf_sfclay_physics = 0, "
+                                 "sf_surface_physics = 0 /\n", p4)
+        dfi = ("&dfi_control dfi_opt = 3, dfi_bckstop_year = 2026, dfi_bckstop_month = 10, dfi_bckstop_day = 11,"
+               " dfi_bckstop_hour = 23, dfi_bckstop_minute = 40, dfi_fwdstop_year = 2026, dfi_fwdstop_month = 10,"
+               " dfi_fwdstop_day = 12, dfi_fwdstop_hour = 0, dfi_fwdstop_minute = 20 /\n")
+        t, _ = self.translate(base.replace(" X/", " /") + dfi)
+        self.assertEqual(t.errors, [])
+        t, _ = self.translate(base.replace(" X/", ", do_radar_ref = 1 /") + dfi)
+        self.assertTrue(any("dfi_opt = 3 with do_radar_ref" in e for e in t.errors), t.errors)
+        t, _ = self.translate(base.replace(" X/", " /").replace("start_hour = 0", "start_hour = 0, nwp_diagnostics = 1")
+                              + dfi)
+        self.assertTrue(any("dfi_opt = 3 with nwp_diagnostics" in e for e in t.errors), t.errors)
+
         single = self.NEST.replace("max_dom = 2", "max_dom = 1")
         phys = self.FDDA_PHYS.replace("2*", "")
         t, _ = self.translate(single + phys + "&stoch spp = 1 /\n")
@@ -3549,6 +3568,31 @@ class TestWrfNamelistSemantics(unittest.TestCase):
         for k in ("skebs", "sppt", "rand_perturb", "spp", "spp_conv", "spp_pbl", "spp_lsm", "stoch_force_opt"):
             t, _ = self.translate(single + phys + f"&stoch {k} = 2 /\n")
             self.assertTrue(any(f"{k} = 2 is not supported by CPPWRF (0 or 1)" in e for e in t.errors), (k, t.errors))
+        mynn = phys.replace("sf_sfclay_physics = 1", "sf_sfclay_physics = 5").replace("bl_pbl_physics = 1",
+                                                                                     "bl_pbl_physics = 5")
+        ruc = phys.replace("sf_surface_physics = 2", "sf_surface_physics = 3, num_soil_layers = 6")
+        for ph, st, msg in ((mynn, "spp = 1", "spp_pbl (or spp) with MYNN"),
+                            (ruc, "spp = 1", "spp_lsm (or spp) with the RUC"),
+                            (ruc, "spp_lsm = 1", "spp_lsm (or spp) with the RUC")):
+            t, _ = self.translate(single + ph + f"&stoch {st} /\n")
+            self.assertTrue(any(msg in e for e in t.errors), (st, t.errors))
+        t, _ = self.translate(single + ruc + "&stoch spp_conv = 1 /\n")
+        self.assertFalse(any("spp_lsm (or spp)" in e for e in t.errors), t.errors)
+
+        def fis(phys):
+            t = WrfTranslator(parse_namelist(real_case(
+                "&time_control input_from_file = .true., .true. fine_input_stream = 0, 2, io_form_auxinput2 = 2 /\n"
+                "&domains time_step = 60, max_dom = 2, e_we = 100, 61, e_sn = 100, 61, e_vert = 45, 45,"
+                " parent_id = 0, 1, i_parent_start = 1, 30, j_parent_start = 1, 30, parent_grid_ratio = 1, 3,"
+                " parent_time_step_ratio = 1, 3 /\n" + f"&physics {phys} /\n")))
+            t.translate()
+            return t.errors
+        for ph, why in (("sf_urban_physics = 1, 1", "sf_urban_physics /= 0"),
+                        ("sf_lake_physics = 1, 1", "sf_lake_physics /= 0"),
+                        ("sf_surface_physics = 4, 4", "sf_surface_physics other than 0 / 1 / 2"),
+                        ("bl_pbl_physics = 5, 5", "bl_pbl_physics = 5 / 6"),
+                        ("mp_physics = 28, 28", "mp_physics = 28 / 38")):
+            self.assertIn(f"fine_input_stream = 2 with {why}", " ".join(fis(ph)), ph)
 
     def test_moving_nest_registry_defaults_accepted(self):
         # Moving-nest options at WRF Registry defaults must not be rejected
