@@ -1324,6 +1324,9 @@ class WrfTranslator:
                        "in CPPWRF.")
         if self.get_opt("domains", "use_adaptive_time_step", False):
             self.error("WRF &stoch with use_adaptive_time_step is not supported by CPPWRF.")
+        # the NOAA/GSL drag reads pattern_spp_pbl (module_bl_gwdo_gsl.F rstoch): not ported (as the model refuses)
+        if (on["spp"][0] or on["spp_pbl"][0]) and self.get_opt("dynamics", "gwd_opt", 0) == 3:
+            self.error("WRF spp_pbl (or spp) with gwd_opt = 3 (NOAA/GSL drag) is not supported by CPPWRF.")
         st: Dict[str, Any] = {k: vals[0] for k, vals in on.items() if vals[0] != 0}
         for k, df in STOCH_OPTIONS:
             v = self.get_dom_opt("stoch", k, 0, df, fallback_d0=False)

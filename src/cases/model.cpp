@@ -306,6 +306,7 @@ Model Model::build(const io::Config& cfg) {
   Grid& g = m.g;
   const std::string cname = cfg.get_string("run.case");
   const bool wrf_ideal = is_wrf_ideal_case(cname);
+  check_stoch_config(cfg);  // &stoch combinations refused before any input is read
   if (cname == "real") init_real_case(cfg, m);
   else if (wrf_ideal) init_wrf_ideal(cfg, m, cname);
   else init_ideal(cfg, m, cname);

@@ -2636,6 +2636,12 @@ class TestWrfNamelistSemantics(unittest.TestCase):
         for k in ("multi_perturb = 1", "perturb_bdy = 1"):
             t, _ = self.translate(single + phys + f"&stoch {k} /\n")
             self.assertTrue(t.errors, k)
+        # spp_pbl perturbs the NOAA/GSL drag in WRF (not ported): refused with gwd_opt = 3, accepted with gwd_opt 0
+        for k in ("spp = 1", "spp_pbl = 1"):
+            t, _ = self.translate(single + phys.replace("&physics", "&dynamics gwd_opt = 3 /\n&physics", 1)
+                                  + f"&stoch {k} /\n")
+            self.assertTrue(any("with gwd_opt = 3 (NOAA/GSL drag) is not supported" in e for e in t.errors),
+                            (k, t.errors))
 
     def test_grid_fdda_errors(self):
         base = ("&fdda grid_fdda = 1, 1, gfdda_inname = 'wrffdda_d<domain>', gfdda_interval_m = 360, 360,"

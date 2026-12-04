@@ -550,11 +550,12 @@ if(TARGET cppwrf)
            $<TARGET_FILE:cppwrf> ${CMAKE_BINARY_DIR}/fp32_guard WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
   set_tests_properties(fp32_guard PROPERTIES LABELS unit SKIP_RETURN_CODE 77
                        ENVIRONMENT "OMP_NUM_THREADS=2;OMP_WAIT_POLICY=passive")
-  # aer_opt = 1 and swint_opt = 1 with the adaptive time step refused as tools/wrf2cppwrf.py refuses them, the plain
-  # adaptive run starts (tests/verify/aer_guard_test.py; B01, skipped without ${CPPWRF_WRF_RUNS}/run_P4_r8/steps)
-  add_test(NAME aer_guard COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/verify/aer_guard_test.py
-           $<TARGET_FILE:cppwrf> ${CMAKE_BINARY_DIR}/aer_guard WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
-  set_tests_properties(aer_guard PROPERTIES LABELS unit SKIP_RETURN_CODE 77
+  # option combinations refused by the model as by tools/wrf2cppwrf.py (aer_opt / swint_opt with the adaptive time
+  # step, spp_pbl with gwd_opt 3, ...); the plain adaptive run starts (tests/verify/combo_guard_test.py; P4 / B01,
+  # skipped without ${CPPWRF_WRF_RUNS}/run_P4_r8/steps)
+  add_test(NAME combo_guard COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/verify/combo_guard_test.py
+           $<TARGET_FILE:cppwrf> ${CMAKE_BINARY_DIR}/combo_guard WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+  set_tests_properties(combo_guard PROPERTIES LABELS unit SKIP_RETURN_CODE 77
                        ENVIRONMENT "OMP_NUM_THREADS=2;OMP_WAIT_POLICY=passive")
   # runs resumed from CPPWRF's own restart file and from a wrfrst file with changed intervals
   # (tests/verify/restart_resume_test.py; P1, skipped without ${CPPWRF_WRF_RUNS}/run_P1_r8/steps)
