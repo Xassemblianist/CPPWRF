@@ -16,3 +16,5 @@ real_exe_data.tar
 # them they skip
 suite_data.tar
 n3_data.tar
+# sfdda_decomp_guard (CMakeLists.txt, tests/verify/sfdda_decomp_guard_test.py): run_SF1_r8 (feat/SFDDA)
+sfdda_data.tar

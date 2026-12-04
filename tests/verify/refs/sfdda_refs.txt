@@ -1,0 +1,26 @@
+# WRF v4.8.0 reference runs of the surface analysis nudging (grid_sfdda = 1 with grid_fdda = 1; tests/verify/cases/
+# 27_fdda.py), for the cppwrf-data wrfref workflow (lines NAME BASE_RUN FLAVOR section.key=value ...;
+# tools/gcp/wrf_ref_run.py), with the prep script tests/verify/refs/sfdda_prep.sh (base_SF*: the grid nudging runs
+# with wrfsfdda_d0N of tools/fdda/make_wrfsfdda.py, analyses every 30 min). Data: port_b03_data.tar (SF1, SF2, SF3,
+# SF9; with real_exe_data.tar SF1_r4), port_b03n_data.tar (SFN).
+# SF1: FD1 (P4 physics, grid nudging toward wrffdda) with surface nudging (guv_sfc = gt_sfc = gq_sfc = 5e-4, rinblw
+#      250 km, sgfdda_interval_m 30, sgfdda_end_h 6): 1 h, history every 10 min, wrfrst at 30 and 60 min, steps/
+#      (restart_refs: rst_SF1_r8, rsm_SF1_r8)
+# SF1S: SF1 in two parts of 30 min (wrf_ref_run.py run.segment 1800): WRF's run resumed from its wrfrst at 30 min,
+#      the reference of the case restarted there (a resumed run's curr_mins2 counts from the restart time, so its
+#      3-D analysis nudging weights differ from the uninterrupted run's)
+# SF2: SF1 with the surface nudging ending at 1 h, if_ramping 1, dtramp_min 30 (its rampdown 60 to 90 min toward the
+#      old analyses only, then off; the upper-air nudging on to 6 h); 100 min
+# SF3: SF1 without upper-air nudging (guv = gt = gq = 0), the lowest layers' weights (if_zfac_* with k_zfac_uv 1,
+#      k_zfac_t 2, k_zfac_q 0), fgdt 2 (the tendencies kept between the calls), both ends at 1 h with if_ramping 1,
+#      dtramp_min -30; 100 min
+# SF9: FD9 (P9: MYJ surface layer, REGIME from PBLH in fddagd_driver) with SF1's surface nudging; 1 h + steps/
+# SFN: FDN (N3, grid nudging on both domains) with surface nudging on both (d02: guv_sfc 8e-4, its own wrfsfdda_d02)
+# SF1_r4: SF1 in WRF's real*4 build on WRF r4 real.exe's inputs (base_SF1R4); 1 h + steps/
+SF1_r8 /w/wrf_runs/base_SF1 r8 fdda.grid_sfdda=1 fdda.sgfdda_inname='wrfsfdda_d<domain>' fdda.sgfdda_interval_m=30 fdda.sgfdda_end_h=6 fdda.io_form_sgfdda=2 fdda.guv_sfc=0.0005 fdda.gt_sfc=0.0005 fdda.gq_sfc=0.0005 fdda.rinblw=250. time_control.run_seconds=3600 time_control.history_interval_s=600 time_control.restart_interval=30
+SF1S_r8 /w/wrf_runs/base_SF1 r8 fdda.grid_sfdda=1 fdda.sgfdda_inname='wrfsfdda_d<domain>' fdda.sgfdda_interval_m=30 fdda.sgfdda_end_h=6 fdda.io_form_sgfdda=2 fdda.guv_sfc=0.0005 fdda.gt_sfc=0.0005 fdda.gq_sfc=0.0005 fdda.rinblw=250. time_control.run_seconds=3600 time_control.history_interval_s=600 time_control.restart_interval=30 run.segment=1800 run.steps=0
+SF2_r8 /w/wrf_runs/base_SF1 r8 fdda.grid_sfdda=1 fdda.sgfdda_inname='wrfsfdda_d<domain>' fdda.sgfdda_interval_m=30 fdda.sgfdda_end_h=1 fdda.io_form_sgfdda=2 fdda.guv_sfc=0.0005 fdda.gt_sfc=0.0005 fdda.gq_sfc=0.0005 fdda.rinblw=250. fdda.if_ramping=1 fdda.dtramp_min=30 time_control.run_seconds=6000 time_control.history_interval_s=600 run.steps=0
+SF3_r8 /w/wrf_runs/base_SF1 r8 fdda.grid_sfdda=1 fdda.sgfdda_inname='wrfsfdda_d<domain>' fdda.sgfdda_interval_m=30 fdda.sgfdda_end_h=1 fdda.io_form_sgfdda=2 fdda.guv_sfc=0.0005 fdda.gt_sfc=0.0005 fdda.gq_sfc=0.0005 fdda.rinblw=250. fdda.guv=0. fdda.gt=0. fdda.gq=0. fdda.if_zfac_uv=1 fdda.k_zfac_uv=1 fdda.if_zfac_t=1 fdda.k_zfac_t=2 fdda.if_zfac_q=1 fdda.k_zfac_q=0 fdda.fgdt=2 fdda.gfdda_end_h=1 fdda.if_ramping=1 fdda.dtramp_min=-30 time_control.run_seconds=6000 time_control.history_interval_s=600 run.steps=0
+SF9_r8 /w/wrf_runs/base_SF9 r8 fdda.grid_sfdda=1 fdda.sgfdda_inname='wrfsfdda_d<domain>' fdda.sgfdda_interval_m=30 fdda.sgfdda_end_h=6 fdda.io_form_sgfdda=2 fdda.guv_sfc=0.0005 fdda.gt_sfc=0.0005 fdda.gq_sfc=0.0005 fdda.rinblw=250. time_control.run_seconds=3600 time_control.history_interval_s=600
+SFN_r8 /w/wrf_runs/base_SFN r8 fdda.grid_sfdda=1,1 fdda.sgfdda_inname='wrfsfdda_d<domain>' fdda.sgfdda_interval_m=30,30 fdda.sgfdda_end_h=6,6 fdda.io_form_sgfdda=2 fdda.guv_sfc=0.0005,0.0008 fdda.gt_sfc=0.0005,0.0005 fdda.gq_sfc=0.0005,0.0005 fdda.rinblw=250.,250. time_control.run_seconds=3600 time_control.history_interval_s=600,600
+SF1_r4 /w/wrf_runs/base_SF1R4 r4 fdda.grid_sfdda=1 fdda.sgfdda_inname='wrfsfdda_d<domain>' fdda.sgfdda_interval_m=30 fdda.sgfdda_end_h=6 fdda.io_form_sgfdda=2 fdda.guv_sfc=0.0005 fdda.gt_sfc=0.0005 fdda.gq_sfc=0.0005 fdda.rinblw=250. fdda.gfdda_end_h=6 time_control.run_seconds=3600 time_control.history_interval_s=600

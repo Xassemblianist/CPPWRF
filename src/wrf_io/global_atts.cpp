@@ -150,6 +150,9 @@ void write_global_atts(NcOut& nc, const WrfConfig& c, const DomainAtts& d, Strea
       cr("FGDT", "fgdt"); cr("GUV", "guv"); cr("GT", "gt"); cr("GPH", "gph"); cr("GQ", "gq");
       ci("IF_RAMPING", "if_ramping"); cr("DTRAMP_MIN", "dtramp_min");
     }
+    if (c.integer("grid_sfdda") >= 1) {  // output_wrf.F:755-760
+      cr("GUV_SFC", "guv_sfc"); cr("GT_SFC", "gt_sfc"); cr("GQ_SFC", "gq_sfc"); cr("RINBLW", "rinblw");
+    }
     ci("OBS_NUDGE_OPT", "obs_nudge_opt");
     if (c.integer("obs_nudge_opt") == 1) {  // output_wrf.F:762-776 (obs_ionf, obs_idynin, obs_dtramp: domain 1's)
       cr("FDDA_END", "fdda_end");

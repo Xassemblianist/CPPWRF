@@ -11,6 +11,7 @@
 //   - start_em: CTOPO = CTOPO2 = 1 (topo_wind = 0; topo_wind 1 / 2, slope_rad, topo_shading: PhysicsSuite::init_topo).
 // Every other surface field starts at zero (WRF allocates grid fields zeroed).
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <filesystem>
 #include <initializer_list>
@@ -140,6 +141,9 @@ void read_wrflowinp(const std::string&, const std::string&, phys::driver::Physic
 }
 void read_wrffdda(const std::string&, const std::string&, phys::driver::PhysicsSuite&) {
   throw std::runtime_error("grid_fdda needs NetCDF");
+}
+void read_wrfsfdda(const std::string&, const std::string&, phys::driver::PhysicsSuite&) {
+  throw std::runtime_error("grid_sfdda needs NetCDF");
 }
 #else
 namespace {
@@ -300,6 +304,64 @@ void read_wrffdda(const std::string& path, const std::string& date, phys::driver
     if (nc_inq_varid(id, name, &v) != NC_NOERR || nc_get_vara_double(id, v, st, ct, buf.data()) != NC_NOERR) {
       nc_close(id);
       throw std::runtime_error(std::string("grid_fdda: cannot read ") + name + " of " + path);
+    }
+    f->fill_host([&](int i, int j, int) { return buf[i + std::size_t(nx) * j]; });
+  }
+  nc_close(id);
+}
+
+// med_auxinput_in for auxinput9 (sgfdda_inname, wrfsfdda_d0N, OBSGRID's surface analyses): the record at `date`
+// overwrites the Registry i9 fields (U10_NDG_OLD ... ODIS_NDG_NEW; U10 on the u points, V10 on the v points)
+void read_wrfsfdda(const std::string& path, const std::string& date, phys::driver::PhysicsSuite& su) {
+  int id = -1;
+  if (nc_open(path.c_str(), NC_NOWRITE, &id) != NC_NOERR) throw std::runtime_error("grid_sfdda: cannot open " + path);
+  int vt = -1, dims[2];
+  std::size_t nt = 0, sl = 0;
+  if (nc_inq_varid(id, "Times", &vt) != NC_NOERR) {
+    nc_close(id);
+    throw std::runtime_error("grid_sfdda: " + path + " has no Times");
+  }
+  nc_inq_vardimid(id, vt, dims);
+  nc_inq_dimlen(id, dims[0], &nt);
+  nc_inq_dimlen(id, dims[1], &sl);
+  long rec = -1;
+  for (std::size_t t = 0; t < nt && rec < 0; ++t) {
+    std::string s(sl, '\0');
+    const std::size_t st[2] = {t, 0}, ct[2] = {1, sl};
+    nc_get_vara_text(id, vt, st, ct, s.data());
+    if (s.compare(0, date.size(), date) == 0) rec = long(t);
+  }
+  if (rec < 0) {
+    nc_close(id);
+    // input_wrf: "Could not find matching time in input file"
+    throw std::runtime_error("grid_sfdda: " + path + " has no record for " + date);
+  }
+  std::vector<double> buf;
+  for (Field2* f : su.sfdda_fields()) {
+    const Layout& L = f->layout();
+    const int nx = L.nx, ny = L.ny;  // the field's points (u: nx + 1, v: ny + 1)
+    std::string name = f->name();
+    for (char& ch : name) ch = char(std::toupper(static_cast<unsigned char>(ch)));
+    int v = -1, nd = 0;
+    if (nc_inq_varid(id, name.c_str(), &v) != NC_NOERR || nc_inq_varndims(id, v, &nd) != NC_NOERR || nd != 3) {
+      nc_close(id);
+      throw std::runtime_error("grid_sfdda: cannot read " + name + " of " + path);
+    }
+    int vd[3];
+    nc_inq_vardimid(id, v, vd);
+    std::size_t fy = 0, fx = 0;
+    nc_inq_dimlen(id, vd[1], &fy);
+    nc_inq_dimlen(id, vd[2], &fx);
+    if (fy != std::size_t(ny) || fx != std::size_t(nx)) {
+      nc_close(id);
+      throw std::runtime_error("grid_sfdda: " + name + " of " + path + " is " + std::to_string(fx) + " x " +
+                               std::to_string(fy) + ", the domain's " + std::to_string(nx) + " x " + std::to_string(ny));
+    }
+    buf.assign(std::size_t(nx) * ny, 0.0);
+    const std::size_t st[3] = {std::size_t(rec), 0, 0}, ct[3] = {1, fy, fx};
+    if (nc_get_vara_double(id, v, st, ct, buf.data()) != NC_NOERR) {
+      nc_close(id);
+      throw std::runtime_error("grid_sfdda: cannot read " + name + " of " + path);
     }
     f->fill_host([&](int i, int j, int) { return buf[i + std::size_t(nx) * j]; });
   }
@@ -478,8 +540,17 @@ void init_real_physics(const io::Config& cfg, Model& m) {
   o.fdda.dk_zfac_q = int(cfg.get_int("fdda.dk_zfac_q", 1));
   o.fdda.ktrop = int(cfg.get_int("fdda.ktrop", 0));
   o.fdda.spn_q_unfiltered = cfg.get_bool("fdda.spnudging_serial_q", false);
-  if (int(cfg.get_int("fdda.grid_sfdda", 0)) != 0)
-    throw std::runtime_error("grid_sfdda (surface analysis nudging) is not supported: it needs wrfsfdda_d0N from OBSGRID");
+  // surface analysis nudging (grid_sfdda = 1; sgfdda_interval_m / sgfdda_end_h are WRF's auxinput9_interval_m /
+  // auxinput9_end_h): the analyses come from wrfsfdda_d0N (OBSGRID's surface analyses, auxinput9)
+  o.fdda.grid_sfdda = int(cfg.get_int("fdda.grid_sfdda", 0));
+  if (o.fdda.grid_sfdda != 0) {
+    o.fdda.sinterval_m = int(cfg.get_int("fdda.sgfdda_interval_m", 0));
+    o.fdda.send_h = int(cfg.get_int("fdda.sgfdda_end_h", 0));
+    o.fdda.guv_sfc = cfg.get_double("fdda.guv_sfc", 0.0);
+    o.fdda.gt_sfc = cfg.get_double("fdda.gt_sfc", 0.0);
+    o.fdda.gq_sfc = cfg.get_double("fdda.gq_sfc", 0.0);
+    o.fdda.rinblw = cfg.get_double("fdda.rinblw", 0.0);
+  }
   if (o.fdda.grid_fdda != 0 && cfg.get_bool("time.adaptive", false))
     throw std::runtime_error("grid_fdda with the adaptive time step (use_adaptive_time_step) is not supported");
   {  // observation nudging (&fdda obs_*; max_domains entries this domain's, fdda.obs_* of [d0N] for a nest)

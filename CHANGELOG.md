@@ -24,6 +24,17 @@ resumes across versions from WRF's wrfrst files.
   WRF's run resumed there) in CPU FP64 against WRF 4.8.0 -r8d8 on real.exe -r8's inputs and CPU FP32 against WRF
   real\*4 on real.exe real\*4's (wrfref tag mp28n, data mp28n_data.tar), CUDA FP64 and FP32 identity twins. The
   translator no longer refuses wif_input_opt = 1 with nests.
+- Surface analysis nudging (grid_sfdda = 1 with grid_fdda = 1; phys/module_fdda_psufddagd.F sfddagd): the lowest
+  model levels inside the PBL nudged toward the 10-m wind (scaled to the lowest level in free convection), 2-m
+  potential temperature and 2-m mixing ratio (capped at saturation) of OBSGRID's wrfsfdda_d0N, read through auxinput9
+  every sgfdda_interval_m up to sgfdda_end_h, interpolated in time and weighted by the distance to the observations
+  (rinblw, the one-pass smoother); with it the upper-air nudging stays above the PBL, as in WRF. Options guv_sfc,
+  gt_sfc, gq_sfc, rinblw, sgfdda_* per domain, if_ramping / dtramp_min (WRF's rampdown toward the old analyses), restarts
+  (the analyses and AUXINPUT9_ALARM in wrfrst), nests, tiles and MPI ranks. Suite cases SF1 (3 steps, 1 h, restarted
+  at 30 min; the files test sf1), SF2 (rampdown), SF3 (without upper-air nudging, if_zfac_*, fgdt 2), SF9 (MYJ surface
+  layer) and SFN (N3, both domains) in CPU and CUDA FP64 against WRF -r8, SF1 in CPU FP32 against WRF real\*4 (data
+  sfdda_data.tar); the surface analyses of the tests come from tools/fdda/make_wrfsfdda.py (a WRF-readable
+  wrfsfdda_d0N built from real.exe's wrffdda_d0N and wrfinput_d0N). Refused: FASDAS (grid_sfdda = 2).
 
 ### Fixed
 - A nest's QNWFA2D with mp_physics 28 when its wrfinput holds QNWFA / QNWFA2D: the file's zeros replaced the emission

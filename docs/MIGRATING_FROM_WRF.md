@@ -9,7 +9,8 @@ stays the same, which options are ported, what differs, and how to check CPPWRF 
 - **Inputs:**
   - `namelist.input`, unchanged;
   - `wrfinput_d0N` and `wrfbdy_d01` from WRF's real.exe or from `cppwrf-realexe`;
-  - `wrflowinp_d0N` (`sst_update = 1`) and `wrffdda_d0N` (`grid_fdda = 1`);
+  - `wrflowinp_d0N` (`sst_update = 1`), `wrffdda_d0N` (`grid_fdda = 1`) and OBSGRID's `wrfsfdda_d0N`
+    (`grid_sfdda = 1`);
   - WRF's restart files (`wrfrst_d0N_<date>`);
   - the tables of WRF's `run/` directory;
   - the `input_sounding` of WRF's idealized cases.
@@ -250,7 +251,6 @@ CPPWRF runs these features only at WRF's default value (another value is an erro
 | `&physics.kf_edrates` | `0` | KF entrainment / detrainment rate outputs (UDR_KF, DDR_KF, UER_KF, DER_KF, TIMEC_KF) |
 | `&physics.ra_sw_eclipse` | `0` | solar eclipse in the shortwave radiation (ECOBSC, ECMASK) |
 | `&diags.solar_diagnostics` | `0` | solar diagnostics (radiation_driver's Solar_step every step, SZA, CLRNIDX ...) |
-| `&fdda.grid_sfdda` | `0` | surface grid nudging (needs wrfsfdda_d0N from OBSGRID) |
 | `&fire.ifire` | `0` | wildland fire model |
 | `&stoch.multi_perturb` | `0` | stochastic multi-physics perturbations |
 | `&stoch.perturb_bdy` | `0` | perturbed lateral boundary tendencies (spec_bdy_dry_perturb) |

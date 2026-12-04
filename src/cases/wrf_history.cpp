@@ -245,6 +245,13 @@ WrfHistory::WrfHistory(const io::Config& cfg, const Model& m, std::string out_di
     c.set("output_diagnostics", std::to_string(o.output_diagnostics));
     c.set("nwp_diagnostics", std::to_string(o.nwp_diagnostics));  // package nwp_output (schema: do_radar_ref too)
     c.set("lightning_option", std::to_string(o.lightning_option));  // packages ltng_*: IC_FLASHCOUNT ..., LPI
+    c.set("grid_sfdda", std::to_string(o.fdda.grid_sfdda));  // package psusfddagd, GRID_SFDDA and GUV_SFC ...
+    if (o.fdda.grid_sfdda >= 1) {
+      c.set("sgfdda_interval_m", std::to_string(o.fdda.sinterval_m));
+      c.set("sgfdda_end_h", std::to_string(o.fdda.send_h));
+      c.set("guv_sfc", str(o.fdda.guv_sfc)); c.set("gt_sfc", str(o.fdda.gt_sfc)); c.set("gq_sfc", str(o.fdda.gq_sfc));
+      c.set("rinblw", str(o.fdda.rinblw));
+    }
     c.set("obs_nudge_opt", std::to_string(o.obs.obs_nudge_opt));  // OBS_NUDGE_OPT and the OBS_* attributes
     if (o.obs.obs_nudge_opt == 1) {
       c.set("fdda_end", str(o.obs.fdda_end));
@@ -316,8 +323,10 @@ WrfHistory::WrfHistory(const io::Config& cfg, const Model& m, std::string out_di
   }
   wrf_io::derive_config(*wc_, std::max(1, wc_->integer("max_dom")), false);
   // iofields_filename (input_wrf / output_wrf: modify_io_masks) for the variables in use in this run; the model
-  // reads wrfinput (i:0), wrflowinp (i:4) and wrffdda (i:10, auxinput10: bit 35) whole
-  wrf_io::apply_iofields_option(*schema_, *wc_, std::filesystem::path(nl_path).parent_path().string(), {25, 29, 35});
+  // reads wrfinput (i:0), wrflowinp (i:4), wrfsfdda (i:9, auxinput9: bit 34) and wrffdda (i:10, auxinput10: bit 35)
+  // whole
+  wrf_io::apply_iofields_option(*schema_, *wc_, std::filesystem::path(nl_path).parent_path().string(),
+                                {25, 29, 34, 35});
   frames_per_outfile_ = std::max(1, wc_->integer("frames_per_outfile"));
   if (cfg.get_int("phys.sst_update", 0) == 1)
     auxinput4_interval_s_ = cfg.get_double("phys.auxinput4_interval", 0.0) * 60.0;
@@ -1647,6 +1656,14 @@ void WrfHistory::write_restart(long step, double time_sec, double history_interv
       long last = el;
       if (aux10_stop_s_ >= 0 && el > std::lround(aux10_stop_s_)) last = std::lround(aux10_stop_s_);
       const long lsince = last - std::lround(aux10_ref_s_);
+      secs = int(lsince < 0 ? iv - (el - std::lround(restart_sec_)) : iv - (el - (last - lsince % iv)));
+      if ((step == m_.nsteps || d.grid_id > 1) && since >= 0 && since % iv == 0 && last == el) ring = 1;
+    } else if (a == 35 && aux9_iv_s_ > 0) {  // AUXINPUT9_ALARM (grid_sfdda), as the auxinput10 alarm
+      const long iv = std::lround(aux9_iv_s_), since = el - std::lround(aux9_ref_s_);
+      // PrevRingTime: the last ring up to the alarm's StopTime (no ring after it)
+      long last = el;
+      if (aux9_stop_s_ >= 0 && el > std::lround(aux9_stop_s_)) last = std::lround(aux9_stop_s_);
+      const long lsince = last - std::lround(aux9_ref_s_);
       secs = int(lsince < 0 ? iv - (el - std::lround(restart_sec_)) : iv - (el - (last - lsince % iv)));
       if ((step == m_.nsteps || d.grid_id > 1) && since >= 0 && since % iv == 0 && last == el) ring = 1;
     } else if (a == 51) {

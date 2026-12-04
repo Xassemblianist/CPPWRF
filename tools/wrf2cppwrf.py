@@ -601,7 +601,6 @@ DEFAULT_ONLY_OPTIONS = {
     ("physics", "kf_edrates"): (0, "KF entrainment / detrainment rate outputs (UDR_KF, DDR_KF, UER_KF, DER_KF, TIMEC_KF)"),
     ("physics", "ra_sw_eclipse"): (0, "solar eclipse in the shortwave radiation (ECOBSC, ECMASK)"),
     ("diags", "solar_diagnostics"): (0, "solar diagnostics (radiation_driver's Solar_step every step, SZA, CLRNIDX ...)"),
-    ("fdda", "grid_sfdda"): (0, "surface grid nudging (needs wrfsfdda_d0N from OBSGRID)"),
     ("fire", "ifire"): (0, "wildland fire model"),
     ("stoch", "multi_perturb"): (0, "stochastic multi-physics perturbations"),
     ("stoch", "perturb_bdy"): (0, "perturbed lateral boundary tendencies (spec_bdy_dry_perturb)"),
@@ -782,7 +781,7 @@ NO_EFFECT_OPTIONS = {
     # radiation_driver reads it only with cu_physics = 10 (KF-CuP, rejected)
     "shallowcu_forced_ra": "KF-CuP (cu_physics = 10) only",
     # grid nudging: the spectral nudging options (read with grid_fdda = 2) and the surface analysis nudging ones
-    # (grid_sfdda, rejected; check_a_mundo zeroes the sgfdda end and interval without it)
+    # (read with grid_sfdda = 1; check_a_mundo zeroes the sgfdda end and interval without it)
     **{k: "spectral nudging (grid_fdda = 2) only" for k in (
         "gph", "if_no_pbl_nudging_ph", "if_zfac_ph", "k_zfac_ph", "dk_zfac_uv", "dk_zfac_t", "dk_zfac_ph",
         "dk_zfac_q", "xwavenum", "ywavenum", "ktrop")},
@@ -819,6 +818,12 @@ FDDA_OPTIONS = (
     ("gfdda_interval_m", 0), ("gfdda_end_h", 0), ("guv", 0.0), ("gt", 0.0), ("gq", 0.0), ("fgdt", 0.0),
     ("fgdtzero", 0), ("if_no_pbl_nudging_uv", 0), ("if_no_pbl_nudging_t", 0), ("if_no_pbl_nudging_q", 0),
     ("if_zfac_uv", 0), ("k_zfac_uv", 0), ("if_zfac_t", 0), ("k_zfac_t", 0), ("if_zfac_q", 0), ("k_zfac_q", 0),
+)
+# surface analysis nudging (grid_sfdda = 1 with grid_fdda = 1, sfddagd): its &fdda options, WRF's Registry defaults
+# (max_domains entries; rinblw -1 on a nest: domain 1's, check_a_mundo)
+SFDDA_OPTIONS = (
+    ("sgfdda_interval_m", 0), ("sgfdda_end_h", 0), ("guv_sfc", 0.0), ("gt_sfc", 0.0), ("gq_sfc", 0.0),
+    ("rinblw", 0.0),
 )
 # spectral nudging (grid_fdda = 2, module_fdda_spnudging.F; domain 1 only in CPPWRF): its further &fdda options,
 # WRF's Registry defaults (max_domains entries but ktrop)
@@ -1212,6 +1217,9 @@ class WrfTranslator:
             if self.get_dom_opt("fdda", "grid_fdda", d, 0, fallback_d0=False) in (1, 2):
                 check("gfdda_interval_m", self.get_dom_opt("fdda", "gfdda_interval_m", d, 0, fallback_d0=False), d,
                       "wrffdda")
+            if self.get_dom_opt("fdda", "grid_sfdda", d, 0, fallback_d0=False) == 1:
+                check("sgfdda_interval_m", self.get_dom_opt("fdda", "sgfdda_interval_m", d, 0, fallback_d0=False), d,
+                      "wrfsfdda")
 
     def translate_fdda(self, sections: Dict[str, Dict[str, Any]], max_dom: int, has_physics_suite: bool,
                        case_name: str):
@@ -1221,6 +1229,10 @@ class WrfTranslator:
         n = max(1, max_dom)
         gf = [self.get_dom_opt("fdda", "grid_fdda", d, 0, fallback_d0=False) for d in range(n)]
         if all(v == 0 for v in gf):
+            for d in range(n):
+                if self.get_dom_opt("fdda", "grid_sfdda", d, 0, fallback_d0=False) > 0:  # check_a_mundo (fatal)
+                    self.error(f"If grid_sfdda >= 1, then grid_fdda must also = 1 for that domain (WRF stops; domain "
+                               f"{d + 1}).")
             return
         for d, v in enumerate(gf):
             if v == 2 and d > 0:
@@ -1230,6 +1242,18 @@ class WrfTranslator:
                 self.error(f"WRF grid_fdda = {v} is not supported; CPPWRF supports 0, 1 and 2 (domain {d + 1}).")
         if 2 in gf and n > 1:
             self.error("WRF grid_fdda = 2 (spectral nudging) with nests is not supported by CPPWRF.")
+        sf = [self.get_dom_opt("fdda", "grid_sfdda", d, 0, fallback_d0=False) for d in range(n)]
+        for d, v in enumerate(sf):
+            if v == 0:
+                continue
+            if v == 2:
+                self.error(f"WRF grid_sfdda = 2 (FASDAS, the flux-adjusting surface data assimilation) is not supported "
+                           f"by CPPWRF (domain {d + 1}).")
+            elif v != 1:
+                self.error(f"WRF grid_sfdda = {v} is not supported; CPPWRF supports 0 and 1 (domain {d + 1}).")
+            if gf[d] != 1:  # check_a_mundo (fatal)
+                self.error(f"If grid_sfdda >= 1, then grid_fdda must also = 1 for that domain (WRF stops; domain "
+                           f"{d + 1}).")
         if case_name != "real" or not has_physics_suite:
             self.error(f"WRF grid_fdda = {max(gf)} needs a real-data case with the physics suite in CPPWRF.")
         if self.get_opt("domains", "use_adaptive_time_step", False):
@@ -1262,6 +1286,27 @@ class WrfTranslator:
             for k, name in (("guv", "Guv"), ("gt", "Gt"), ("gq", "Gq")) + ((("gph", "Gph"),) if gf[d] == 2 else ()):
                 if float(dv(k, 0.0)) < 0.0:
                     self.error(f"In grid FDDA, {name} must be positive (WRF stops; domain {d + 1}).")
+            if sf[d] == 1:
+                # fddagd_driver's fatal checks of the sgfdda options (module_fddagd_driver.F:428-500)
+                for u in ("y", "d", "h", "m", "s"):
+                    if dv(f"sgfdda_begin_{u}") != 0:
+                        self.error("WRF currently assumes analysis nudging starts at the model start time and so "
+                                   "analysis nudging start time cannot be specified via "
+                                   f"sgfdda_begin_{u} (domain {d + 1}).")
+                for u in ("y", "d", "m", "s"):
+                    if dv(f"sgfdda_end_{u}") != 0:
+                        self.error(f"The option sgfdda_end_{u} is ignored, use sgfdda_end_h instead (WRF stops; domain "
+                                   f"{d + 1}).")
+                for u in ("y", "d", "h", "s"):
+                    if dv(f"sgfdda_interval_{u}") != 0:
+                        self.error(f"The option sgfdda_interval_{u} is ignored, use sgfdda_interval_m instead (WRF "
+                                   f"stops; domain {d + 1}).")
+                for k in ("sgfdda_begin", "sgfdda_end"):
+                    if dv(k) != 0:
+                        self.error(f"WRF {k} = {dv(k)} (minutes) is not supported; CPPWRF reads sgfdda_end_h.")
+                self.get_dom_opt("fdda", "sgfdda_interval", d, 0, fallback_d0=False)  # ignored: _m > 0
+                if dv("sgfdda_interval_m") <= 0:  # sfddagd
+                    self.error(f"In grid sfc FDDA, sgfdda_interval_m must be > 0 (WRF stops; domain {d + 1}).")
             if gf[d] == 2:
                 for k in ("dk_zfac_uv", "dk_zfac_t", "dk_zfac_ph", "dk_zfac_q"):
                     if dv(k, 1) == 0:  # float(k - kpbl) / float(dk_zfac) in spectral_nudging
@@ -1281,6 +1326,23 @@ class WrfTranslator:
                         "filtered as in WRF's dmpar build; WRF's serial build leaves them unfiltered (its STUBMPI "
                         "transposes are empty): for that build's result set the CPPWRF-only key "
                         "fdda.spnudging_serial_q = true (cppwrf-wrf --set fdda.spnudging_serial_q=true).")
+        # surface analysis nudging: rinblw of each domain with it (-1 on a nest: domain 1's; check_a_mundo)
+        rin = [self.get_dom_opt("fdda", "rinblw", d, 0.0, fallback_d0=False) for d in range(n)]
+        if any(v == 1 for v in sf):
+            if self.get_opt("fdda", "io_form_sgfdda", 2) != 2:
+                self.error("WRF grid_sfdda = 1 needs io_form_sgfdda = 2 (NetCDF) in CPPWRF.")
+            for d in range(1, n):
+                if rin[d] == -1:
+                    rin[d] = rin[0]
+            if rin[0] == -1:
+                self.error("--- ERROR: rinblw needs to be set in the namelist.input file (WRF stops).")
+            for d in range(n):
+                if sf[d] == 1 and float(rin[d]) < 0.001:  # sfddagd
+                    self.error(f"Error in rinblw, please specify a reasonable value (WRF stops; domain {d + 1}).")
+        if sf[0] == 1:
+            fd["grid_sfdda"] = 1
+            for k, df in SFDDA_OPTIONS:
+                fd[k] = rin[0] if k == "rinblw" else self.get_dom_opt("fdda", k, 0, df, fallback_d0=False)
         sections["fdda"] = fd
         for d in range(1, n):
             tag = f"d{d + 1:02d}"
@@ -1290,6 +1352,32 @@ class WrfTranslator:
                 v = self.get_dom_opt("fdda", k, d, df, fallback_d0=False)
                 if v != fd[k]:
                     sections.setdefault(tag, {})[f"fdda_{k}"] = v
+            if sf[d] != sf[0]:
+                sections.setdefault(tag, {})["fdda_grid_sfdda"] = sf[d]
+            if sf[d] == 1:
+                for k, df in SFDDA_OPTIONS:
+                    v = rin[d] if k == "rinblw" else self.get_dom_opt("fdda", k, d, df, fallback_d0=False)
+                    if v != fd.get(k):
+                        sections.setdefault(tag, {})[f"fdda_{k}"] = v
+        # auxinput9_inname = sgfdda_inname (default "sgfdda_d<domain>"); OBSGRID writes wrfsfdda_d0N
+        if any(v == 1 for v in sf):
+            # the namelist says nothing of CPPWRF's run.tiles / run.ranks: the model refuses them with grid_sfdda
+            self.warn("WRF grid_sfdda = 1: CPPWRF runs surface analysis nudging in one patch only (proven there); "
+                      "run.tiles / run.ranks are refused.")
+            sname = str(self.get_opt("fdda", "sgfdda_inname", "sgfdda_d<domain>")).strip("'\"")
+            if any(t != "<domain>" for t in re.findall(r"<[^>]*>", sname)):
+                self.error(f"WRF sgfdda_inname = '{sname}': only <domain> is supported in the file name.")
+            if "<domain>" not in sname and sum(1 for v in sf if v == 1) > 1:
+                self.error(f"WRF sgfdda_inname = '{sname}' without <domain> names one file for every domain.")
+            if sname != "wrfsfdda_d<domain>":
+                for d in range(n):
+                    if sf[d] != 1:
+                        continue
+                    name = sname.replace("<domain>", f"{d + 1:02d}")
+                    if d == 0:
+                        sections.setdefault("real", {})["wrfsfdda"] = name
+                    else:
+                        sections.setdefault(f"d{d + 1:02d}", {})["wrfsfdda"] = name
         # auxinput10_inname = gfdda_inname (default "gfdda_d<domain>"); real.exe writes wrffdda_d0N
         inname = str(self.get_opt("fdda", "gfdda_inname", "gfdda_d<domain>")).strip("'\"")
         if any(t != "<domain>" for t in re.findall(r"<[^>]*>", inname)):

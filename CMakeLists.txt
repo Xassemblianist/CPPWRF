@@ -566,6 +566,12 @@ if(TARGET cppwrf)
            $<TARGET_FILE:cppwrf> ${CMAKE_BINARY_DIR}/urban_input_guard WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
   set_tests_properties(urban_input_guard PROPERTIES LABELS unit SKIP_RETURN_CODE 77
                        ENVIRONMENT "OMP_NUM_THREADS=2;OMP_WAIT_POLICY=passive")
+  # grid_sfdda = 1 with run.tiles refused (one patch proven only; tests/verify/sfdda_decomp_guard_test.py; SF1,
+  # skipped without ${CPPWRF_WRF_RUNS}/run_SF1_r8/steps)
+  add_test(NAME sfdda_decomp_guard COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/verify/sfdda_decomp_guard_test.py
+           $<TARGET_FILE:cppwrf> ${CMAKE_BINARY_DIR}/sfdda_decomp_guard WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+  set_tests_properties(sfdda_decomp_guard PROPERTIES LABELS unit SKIP_RETURN_CODE 77
+                       ENVIRONMENT "OMP_NUM_THREADS=2;OMP_WAIT_POLICY=passive")
   # runs resumed from CPPWRF's own restart file and from a wrfrst file with changed intervals
   # (tests/verify/restart_resume_test.py; P1, skipped without ${CPPWRF_WRF_RUNS}/run_P1_r8/steps)
   add_test(NAME restart_resume COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/verify/restart_resume_test.py

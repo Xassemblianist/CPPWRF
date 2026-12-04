@@ -2604,6 +2604,57 @@ class TestWrfNamelistSemantics(unittest.TestCase):
         self.assertEqual(t.errors, [])
         self.assertNotIn("fdda", sec)
 
+    SFDDA = ("&fdda grid_fdda = 1, 1, gfdda_inname = 'wrffdda_d<domain>', gfdda_interval_m = 360, 360,"
+             " gfdda_end_h = 6, 6, io_form_gfdda = 2, guv = 0.0003, 0.0003, gt = 0.0003, 0.0003, gq = 0.0003, 0.0003,"
+             " grid_sfdda = 1, 1, sgfdda_inname = 'wrfsfdda_d<domain>', sgfdda_interval_m = 30, 30,"
+             " sgfdda_end_h = 6, 3, io_form_sgfdda = 2, guv_sfc = 0.0005, 0.0008, gt_sfc = 0.0005, 0.0005,"
+             " gq_sfc = 0.0005, 0.0005, rinblw = 250., -1 X /\n")
+
+    def test_grid_sfdda(self):
+        # grid_sfdda = 1 (sfddagd): its &fdda options to [fdda], a nest's own entries to [d02] fdda_* (rinblw = -1 on
+        # a nest: domain 1's, check_a_mundo), the auxinput9 file name from sgfdda_inname (WRF's default sgfdda_d<domain>)
+        t, sec = self.translate(self.NEST + self.FDDA_PHYS + self.SFDDA.replace(" X", ""))
+        self.assertEqual(t.errors, [])
+        f = sec["fdda"]
+        self.assertEqual((f["grid_sfdda"], f["sgfdda_interval_m"], f["sgfdda_end_h"], f["rinblw"]), (1, 30, 6, 250.0))
+        self.assertEqual((f["guv_sfc"], f["gt_sfc"], f["gq_sfc"]), (0.0005, 0.0005, 0.0005))
+        self.assertEqual((sec["d02"]["fdda_guv_sfc"], sec["d02"]["fdda_sgfdda_end_h"]), (0.0008, 3))
+        self.assertNotIn("fdda_rinblw", sec["d02"])
+        self.assertNotIn("wrfsfdda", sec.get("real", {}))
+        # one patch only: the model refuses run.tiles / run.ranks with grid_sfdda; the translator says so
+        self.assertTrue(any("grid_sfdda" in w and "run.tiles / run.ranks are refused" in w for w in t.warnings))
+        t, sec = self.translate(self.NEST + self.FDDA_PHYS +
+                                self.SFDDA.replace(" X", "").replace("sgfdda_inname = 'wrfsfdda_d<domain>',", ""))
+        self.assertEqual(t.errors, [])
+        self.assertEqual((sec["real"]["wrfsfdda"], sec["d02"]["wrfsfdda"]), ("sgfdda_d01", "sgfdda_d02"))
+        # on the nest only
+        t, sec = self.translate(self.NEST + self.FDDA_PHYS + self.SFDDA.replace(" X", "").replace(
+            "grid_sfdda = 1, 1", "grid_sfdda = 0, 1"))
+        self.assertEqual(t.errors, [])
+        self.assertNotIn("grid_sfdda", sec["fdda"])
+        self.assertEqual((sec["d02"]["fdda_grid_sfdda"], sec["d02"]["fdda_rinblw"]), (1, 250.0))
+        # WRF's fatal checks (check_a_mundo, fddagd_driver, sfddagd) and FASDAS
+        for extra, expected in [
+                (", grid_sfdda = 2, 1", "grid_sfdda = 2 (FASDAS"),
+                (", grid_fdda = 0, 1", "grid_fdda must also = 1"),
+                (", sgfdda_begin_h = 1, 1", "sgfdda_begin_h"),
+                (", sgfdda_end_m = 1, 1", "sgfdda_end_m is ignored"),
+                (", sgfdda_interval_s = 6, 6", "sgfdda_interval_s is ignored"),
+                (", sgfdda_interval_m = 0, 30", "sgfdda_interval_m must be > 0"),
+                (", rinblw = 0., 250.", "rinblw"),
+                (", rinblw = -1, -1", "rinblw needs to be set"),
+                (", io_form_sgfdda = 0", "io_form_sgfdda = 2"),
+                (", sgfdda_inname = 'sfc'", "without <domain>")]:
+            t, _ = self.translate(self.NEST + self.FDDA_PHYS + self.SFDDA.replace(" X", extra))
+            self.assertTrue(any(expected in e for e in t.errors), (extra, t.errors))
+        # sgfdda_interval_m not a multiple of the time step (70 s): the AUXINPUT9 alarm finds no record (WRF stops)
+        t, _ = self.translate(self.NEST.replace("time_step = 60,", "time_step = 70,") + self.FDDA_PHYS +
+                              self.SFDDA.replace(" X", ""))
+        self.assertTrue(any("sgfdda_interval_m" in e and "time step" in e for e in t.errors), t.errors)
+        # grid_sfdda without grid_fdda anywhere
+        t, _ = self.translate(self.NEST + self.FDDA_PHYS + "&fdda grid_sfdda = 1, 0, rinblw = 250. /\n")
+        self.assertTrue(any("grid_fdda must also = 1" in e for e in t.errors), t.errors)
+
     def test_spectral_nudging(self):
         # grid_fdda = 2 (module_fdda_spnudging.F) on domain 1: the &fdda options of PSUFDDAGD and the spectral ones
         # (gph, xwavenum, ywavenum, the ph / dk_zfac weights, ktrop) to [fdda]; nests, negative Gph and dk_zfac = 0
@@ -2668,7 +2719,7 @@ class TestWrfNamelistSemantics(unittest.TestCase):
                 " gfdda_end_h = 6, 6, guv = 0.0003, 0.0003 X /\n")
         for extra, expected in [
                 (", grid_fdda = 2, 1", "grid_fdda = 2 (spectral nudging)"),
-                (", grid_sfdda = 1, 1", "grid_sfdda"),
+                (", grid_sfdda = 2, 1", "grid_sfdda = 2 (FASDAS"),
                 (", gfdda_begin_h = 1, 1", "gfdda_begin_h"),
                 (", gfdda_end_d = 1, 1", "gfdda_end_d is ignored"),
                 (", gfdda_interval_h = 6, 6", "gfdda_interval_h is ignored"),

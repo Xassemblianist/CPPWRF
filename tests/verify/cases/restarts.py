@@ -21,7 +21,8 @@ RESTARTS = (("p1", "configs/real_p1_r8.ini", "run_P1_r8"), ("a01", "configs/real
             ("fer1", "configs/real_fer1_r8.ini", "run_FER1_r8"), ("fern", "configs/real_fern_r8.ini", "run_FERN_r8"),
             ("god1", "configs/real_god1_r8.ini", "run_GOD1_r8"), ("godr", "configs/real_godr_r8.ini", "run_GODR_r8"),
             ("oml1", "configs/real_oml1_r8.ini", "run_OML1_r8"), ("pwp1", "configs/real_pwp1_r8.ini", "run_PWP1_r8"),
-            ("sms1", "configs/real_sms1_r8.ini", "run_SMS1_r8"))
+            ("sms1", "configs/real_sms1_r8.ini", "run_SMS1_r8"),
+            ("sf1", "configs/real_sf1_r8.ini", "run_SF1_r8"))
 
 # tag: (the suite case whose configuration (config, --set list) and WRF reference the check uses, WRF's run with
 # restart files every minute (rst_<C>_r8: the uninterrupted reference of a straight run that writes restart files at
@@ -56,6 +57,7 @@ RESTART_WRF = {
     "oml1": ("real_oml1_r8_fp64_cpu", "rst_OML1_r8", "rsm_OML1_r8", 60),
     "pwp1": ("real_pwp1_r8_fp64_cpu", "rst_PWP1_r8", "rsm_PWP1_r8", 60),
     "sms1": ("real_sms1_r8_fp64_cpu", "rst_SMS1_r8", "rsm_SMS1_r8", 60),
+    "sf1": ("real_sf1_r8_fp64_cpu", "rst_SF1_r8", "rsm_SF1_r8", 60),
 }
 
 # the data tars (tests/verify/vm_data.txt) each case reads, in that file's order (tests/verify/case_data.py
@@ -89,6 +91,7 @@ DATA = {
     'restart_oml1_fp64': 'ocean_data.tar',
     'restart_pwp1_fp64': 'pwp_data.tar',
     'restart_sms1_fp64': 'sms3d_data.tar',
+    'restart_sf1_fp64': 'sfdda_data.tar',
     'restart_p1_fp64_cuda': 'suite_data.tar,v05_files_data.tar,v05_files_links.tar',
     'restart_a01_fp64_cuda': 'suite_data.tar,port_a01_data.tar,v05_files_links.tar',
     'restart_p7_fp64_cuda': 'suite_data.tar,v05_files_data.tar,v05_files_links.tar',
@@ -116,4 +119,5 @@ DATA = {
     'restart_oml1_fp64_cuda': 'ocean_data.tar',
     'restart_pwp1_fp64_cuda': 'pwp_data.tar',
     'restart_sms1_fp64_cuda': 'sms3d_data.tar',
+    'restart_sf1_fp64_cuda': 'sfdda_data.tar',
 }

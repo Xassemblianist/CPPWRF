@@ -134,6 +134,8 @@ void check_phy_init_moved(const io::Config& cfg, const Model& m, const std::stri
 void read_wrflowinp(const std::string& path, const std::string& date, phys::driver::PhysicsSuite& su);
 // grid_fdda = 1: the auxinput10 record of `date` from wrffdda_d0N into the suite's analyses (fdda3d, fdda2d)
 void read_wrffdda(const std::string& path, const std::string& date, phys::driver::PhysicsSuite& su);
+// grid_sfdda = 1: the auxinput9 record of `date` from wrfsfdda_d0N into the suite's surface analyses (Registry i9)
+void read_wrfsfdda(const std::string& path, const std::string& date, phys::driver::PhysicsSuite& su);
 // phy_init's landuse_init (LANDUSE.TBL for the season of julday) on the wrfinput LU_INDEX, SEAICE, SNOWC;
 // usemonalb: ALBBCK keeps the wrfinput value (albbck_in) and snow-covered points take ALBEDO = SNOALB
 // (snoalb_in, the wrfinput SNOALB); both may be empty without usemonalb
