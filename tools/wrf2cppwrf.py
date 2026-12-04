@@ -3889,7 +3889,7 @@ class WrfTranslator:
         # ocean models: sf_ocean_physics = 1, the 1-D ocean mixed layer (phys/module_sf_oml.F: omlinit, OML1D at the
         # water points after the land surface model), and 2, the 3-D PWP ocean (phys/module_sf_3dpwp.F: omlinit, then
         # DPWP every omdt minutes on the OM_* fields that real.exe writes from ocean_z / ocean_t / ocean_s), with the
-        # revised MM5 surface layer and Noah / Noah-MP, a fixed time step, without the lake model, sst_update and
+        # revised MM5 surface layer and Noah / Noah-MP (PWP: Noah), a fixed time step, without the lake model, sst_update and
         # sst_skin; the OML on two-way nests (FP64) with oml_hml0 > 0, the PWP ocean on a single domain without
         # run.tiles. omlcall (the option's old name) stops WRF (check_a_mundo)
         if self.get_opt("physics", "omlcall", 0) not in (0, False):
@@ -3934,6 +3934,10 @@ class WrfTranslator:
                     ok = False
                 else:
                     self.warn("sf_ocean_physics = 1 with nests: verified in FP64 only; the FP32 builds stop.")
+            if ocean == 2 and sfc == 1 and sfs == 4:  # PWP1, PWP2, PWPV: Noah
+                self.error("WRF sf_ocean_physics = 2 (the 3-D PWP ocean) with sf_surface_physics = 4 (Noah-MP) is not "
+                           "supported by CPPWRF (proven with Noah only).")
+                ok = False
             if ocean == 2:
                 omdt = float(self.get_opt("physics", "omdt", 1.0))
                 levels = int(self.get_opt("domains", "ocean_levels", 30))

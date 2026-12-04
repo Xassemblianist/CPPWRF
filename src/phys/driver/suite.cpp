@@ -495,7 +495,7 @@ PhysicsSuite::PhysicsSuite(const Grid& g, const SuiteOptions& o)
   }
   // the ocean models at the water points after the land surface model: the 1-D ocean mixed layer (module_sf_oml.F,
   // sf_ocean_physics = 1) and the 3-D PWP ocean (module_sf_3dpwp.F, 2; omlinit runs for it too). Proven with the
-  // revised MM5 surface layer and Noah / Noah-MP (the PWP ocean with Noah); not with the lake model, the SST update or
+  // revised MM5 surface layer and Noah / Noah-MP (the PWP ocean with Noah only); not with the lake model, the SST update or
   // the skin SST (they set TSK at water points too)
   if (o.sf_ocean_physics != 0 && o.sf_ocean_physics != 1 && o.sf_ocean_physics != 2)
     throw std::runtime_error("PhysicsSuite: sf_ocean_physics = " + std::to_string(o.sf_ocean_physics) +
@@ -510,6 +510,9 @@ PhysicsSuite::PhysicsSuite(const Grid& g, const SuiteOptions& o)
                                "against a WRF run)");
   }
   if (o.sf_ocean_physics == 2) {
+    if (o.sf_surface_physics != 2)  // PWP1, PWP2, PWPV: Noah (the OML is proven with Noah-MP too)
+      throw std::runtime_error("PhysicsSuite: sf_ocean_physics = 2 (the 3-D PWP ocean) is supported with Noah "
+                               "(sf_surface_physics = 2) only (not proven with Noah-MP)");
     if (o.ocean_levels < 2) throw std::runtime_error("PhysicsSuite: sf_ocean_physics = 2 needs ocean_levels >= 2");
     if (!(o.omdt > 0.)) throw std::runtime_error("PhysicsSuite: sf_ocean_physics = 2 needs omdt > 0");
   }

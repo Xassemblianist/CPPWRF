@@ -11,6 +11,7 @@ ported), each on P4's inputs (${CPPWRF_WRF_RUNS}/run_P4_r8/steps, one minute):
    stages carry no TKE nor SMS's GAMU / GAMV);
  - TDFI on P4 with swint_opt = 1, aer_opt = 1 or icloud = 2 / 3 (proven with a plain start only): refused before the
    model reads its input or the aerosol tables;
+ - P4 with the 3-D PWP ocean and Noah-MP (sf_ocean_physics = 2, sf_surface_physics = 4; the PWP cases run Noah).
 
   combo_guard_test.py CPPWRF_BINARY WORK_DIR   (from the repository root; exit 77 without
                                                ${CPPWRF_WRF_RUNS}/run_P4_r8/steps/wrfinput_d01 or without NetCDF)
@@ -70,6 +71,9 @@ def main():
     expect("dfi_aer_opt1", P4, dfi + ["phys.aer_opt=1"], "dfi.opt with aer_opt /= 0 is not supported")
     expect("dfi_icloud2", P4, dfi + ["phys.icloud=2"], "dfi.opt with icloud = 2 or 3 is not supported")
     expect("dfi_icloud3", P4, dfi + ["phys.icloud=3"], "dfi.opt with icloud = 2 or 3 is not supported")
+    # the 3-D PWP ocean with Noah-MP (PWP1, PWP2, PWPV: Noah): refused when the suite is built, before the OM_* fields
+    expect("pwp_noahmp", P4, ["phys.sf_surface_physics=4", "phys.sf_ocean_physics=2"],
+           "sf_ocean_physics = 2 (the 3-D PWP ocean) is supported with Noah (sf_surface_physics = 2) only")
     return 1 if fails else 0
 
 

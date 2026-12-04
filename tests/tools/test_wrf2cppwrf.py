@@ -2168,6 +2168,14 @@ class TestWrfNamelistSemantics(unittest.TestCase):
         t, sec = self.translate(noah.replace("&physics ", "&physics sf_ocean_physics = 2, "))
         self.assertEqual(t.errors, [])
         self.assertEqual((sec["phys"]["omdt"], sec["phys"]["ocean_levels"]), (1.0, 30))
+        # proven with Noah only (PWP1, PWP2, PWPV): Noah-MP is an error (the OML accepts it)
+        t, _ = self.translate(noah.replace("sf_surface_physics = 2", "sf_surface_physics = 4")
+                              .replace("&physics ", "&physics sf_ocean_physics = 2, "))
+        self.assertTrue(any("(the 3-D PWP ocean) with sf_surface_physics = 4 (Noah-MP)" in e for e in t.errors),
+                        t.errors)
+        t, _ = self.translate(noah.replace("sf_surface_physics = 2", "sf_surface_physics = 4")
+                              .replace("&physics ", "&physics sf_ocean_physics = 1, "))
+        self.assertFalse(any("Noah-MP" in e and "sf_ocean_physics" in e for e in t.errors), t.errors)
 
     def test_terrain_options(self):
         # topo_wind 1 / 2, slope_rad 1, topo_shading 1 (with shadlen) on one real-data domain; other values, nests and

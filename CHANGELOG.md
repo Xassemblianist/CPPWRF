@@ -65,8 +65,8 @@ resumes across versions from WRF's wrfrst files.
   then DPWP at itimestep 1 and every omdt minutes after the land surface model (upwind horizontal and centred
   vertical advection, the pressure gradient of the density anomaly, radiation boundaries and the PWP column mixing on
   ocean_levels levels; TSK = OM_TMP at the water points; dx and dy below 3 km: TSK from OM_TMP only) with the
-  revised MM5 surface layer and Noah or Noah-MP, on one real-data domain without tiles or MPI ranks (WRF's DPWP
-  depends on the patch); the OM_\* fields (OM_TMP, OM_S, OM_U, OM_V, OM_DEPTH, OM_TINI, OM_SINI, OM_LAT, OM_LON,
+  revised MM5 surface layer and Noah (Noah-MP is refused: no case), on one real-data domain without tiles or MPI
+  ranks (WRF's DPWP depends on the patch); the OM_\* fields (OM_TMP, OM_S, OM_U, OM_V, OM_DEPTH, OM_TINI, OM_SINI, OM_LAT, OM_LON,
   OM_ML) come from the wrfinput of WRF's real.exe run with sf_ocean_physics = 2 and the ocean_z / ocean_t / ocean_s
   profile, and are history and restart fields. Suite cases PWP1, PWP2 (omdt 3 min, 20 levels, isftcflx 1) on P4,
   PWPV (V1, Bay of Bengal, isftcflx 1), restart_pwp1 and PWP1 restarted at 30 min in CPU / CUDA FP64 against WRF -r8;
