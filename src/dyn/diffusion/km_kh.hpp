@@ -448,11 +448,15 @@ struct KSmagKm {
 
     real pr  = prandtl;
     real arg = def2 - bn2(i, j, k) / pr;
-    // tmp**0.5 in smag_km's vectorised i loops: gfortran turns it into sqrtpd for the iteration
-    // pairs and keeps pow for an odd remainder iteration (module_diffusion_em.o of WRF -r8); WRF real*4: sqrtps for
-    // the groups of 4 iterations, powf for the n mod 4 remaining ones (module_diffusion_em.o of WRF real*4)
+    // tmp**0.5 in smag_km's vectorised i loops (module_diffusion_em.o, gfortran 14.2 -O2 -ftree-vectorize):
+    // WRF -r8: sqrtpd for the iteration pairs, pow for an odd remainder iteration, in both branches.
+    // WRF real*4, mix_isotropic = 0: sqrtps for the groups of 4 iterations and for a pair of the remaining ones (the
+    //   2-lane vector epilogue), powf only for an odd last iteration: the pair pattern, as -r8.
+    // WRF real*4, mix_isotropic = 1 (deltas through _ZGVbN4vv_powf): sqrtps for the groups of 4 iterations, powf for
+    //   the n mod 4 remaining ones (scalar remainder, no 2-lane epilogue).
     const real tmp0 = CPPWRF_SEL_GT(arg, real(0.0));
-    const bool vec = std::is_same_v<real, float> ? cppwrf::vm::lane4(lane_i, ni) : cppwrf::vm::lane(lane_i, ni);
+    const bool vec = (std::is_same_v<real, float> && isotropic != 0) ? cppwrf::vm::lane4(lane_i, ni)
+                                                                      : cppwrf::vm::lane(lane_i, ni);
     real tmp = vec ? std::sqrt(tmp0) : rpow(tmp0, real(0.5));
 
     if (isotropic == 0) {
