@@ -15,6 +15,7 @@
 #include "phys/ra_rrtm_lw/rrtm_lw_tables.hpp"
 #include "phys/ra_rrtmg_common/cam_gases.hpp"
 #include "phys/ra_rrtmg_common/cam_ozone.hpp"
+#include "phys/ra_rrtmg_common/aer_rrtmg.hpp"
 #include "phys/ra_rrtmg_common/parkind.hpp"
 #include "phys/ra_rrtmg_common/tegen_aerosol.hpp"
 #include "phys/ra_rrtmg_lw/rrtmg_lw.hpp"
@@ -288,6 +289,45 @@ struct KTegen {
     if (has_aod) aod(i, j) = real(t);
   }
 };
+// aer_opt = 2 per column: calc_aerosol_rrtmg_sw on the staged p, t, qv, dz8w, ht (aerp: the layer properties) and the
+// diagnostics AOD5502D, ANGEXP2D, AERSSA2D, AERASY2D, AOD5503D (each when not nullptr)
+struct KAerRrtmg {
+  int nx, nz, ncol, ci0, cj0;
+  AerRrtmgParams P;
+  const rb *p, *t, *qv, *dz, *ht;
+  rb* aerp;
+  bool has2[4], has3;
+  View2<real> d2[4];
+  View3<real> d3;
+  // aer_opt = 3: QNWFA, QNIFA, gt_aod's layer AODs (scratch), TAOD5503D, TAOD5502D
+  const rb *nwfa = nullptr, *nifa = nullptr;
+  rb* taod = nullptr;
+  bool has_t3 = false, has_t2 = false;
+  View3<real> t3;
+  View2<real> t2;
+  CPPWRF_HD void operator()(int i, int j) const {
+    const int col = (i - ci0) + nx * (j - cj0);
+    rb o[4];
+    const SD prop{aerp + col, ncol};
+    const CSD cp{p + col, ncol}, ct{t + col, ncol}, cqv{qv + col, ncol}, cdz{dz + col, ncol};
+    rb aod2 = rb(0);
+    CSD aod3{};
+    if (taod) {  // aer_opt = 3: gt_aod (TAOD5503D, TAOD5502D)
+      const SD ta{taod + col, ncol};
+      aod2 = gt_aod_column(nz, cp, ct, cqv, cdz, CSD{nwfa + col, ncol}, CSD{nifa + col, ncol}, ta);
+      aod3 = CSD(ta);
+      if (has_t3)
+        for (int k = 0; k < nz; ++k) t3(i, j, k) = real(ta[k]);
+      if (has_t2) t2(i, j) = real(aod2);
+    }
+    aer_rrtmg_column(P, nz, taod ? rb(0) : ht[col], cp, ct, cqv, cdz, aod3, aod2, rb(0), prop, o[0], o[1], o[2],
+                     o[3]);
+    for (int m = 0; m < 4; ++m)
+      if (has2[m]) d2[m](i, j) = real(o[m]);
+    if (has3)
+      for (int k = 0; k < nz; ++k) d3(i, j, k) = real(prop[9 * nz + k]);
+  }
+};
 // Dudhia SWRAD per column (module_ra_sw.F) on the staged inputs: rsw = TTEN1D(NK)/pi3D, gsw; rswc = 0
 struct KDudhia {
   int nx, nz, ncol;
@@ -398,6 +438,8 @@ struct RadiationDriver::Impl {
   std::vector<rb> own_xlat, own_xlong;  // swint_opt = 1: the worker's columns, row by row
   TegenAerosol tegen;            // aer_opt = 1: the climatology's levels
   std::vector<rb> aerodm;        // aer_opt = 1: [the worker's column][s][m][k] (aerosol_in)
+  AerRrtmgParams aer;            // aer_opt = 2: calc_aerosol_rrtmg_sw's options (lut: aer_lut, on the device aerlut_d)
+  std::vector<rb> aer_lut;
   const rb *sw_xlat = nullptr, *sw_xlong = nullptr;  // their copies where the kernels run
 #if defined(CPPWRF_USE_GPU)
   std::unique_ptr<RrtmgLwBatch> lwb;
@@ -415,6 +457,8 @@ struct RadiationDriver::Impl {
   rb *qr = nullptr, *qg = nullptr, *ht = nullptr;  // Dudhia SW
   rb* cld3 = nullptr;  // icloud = 3: cal_cldfra3's scratch (3 nz values per column)
   rb *aerodm_d = nullptr, *pina_d = nullptr, *ecaer = nullptr;  // aer_opt = 1: aerosol_in, levels, layer AODs
+  rb *aerlut_d = nullptr, *aerp = nullptr;  // aer_opt = 2 / 3: aer_type's tables, the layer properties (42 per level)
+  rb *nwfa = nullptr, *nifa = nullptr, *taod = nullptr;  // aer_opt = 3: QNWFA, QNIFA, gt_aod's layer AODs
   rb *tsk, *emiss, *xland, *xice, *snow, *albedo, *cz;
   rb *rlw, *rsw, *glw, *gsw, *olr, *lwd, *swd, *rlwc, *rswc, *lwcf, *swcf, *sws;
   ~Impl() {
@@ -429,13 +473,30 @@ RadiationDriver::RadiationDriver(const Grid& g, const RadiationOptions& o, const
   if ((o.ra_lw_physics != 4 && o.ra_lw_physics != 1) || (o.ra_sw_physics != 4 && o.ra_sw_physics != 1))
     throw std::runtime_error("radiation: only ra_lw_physics = 4 (RRTMG) or 1 (RRTM) with ra_sw_physics = 4 (RRTMG) or "
                              "1 (Dudhia) are ported");
-  // aer_opt = 1 (the Tegen climatology into the RRTMG shortwave, domain 1 only in WRF); 2 and 3 are not ported
-  if (o.aer_opt != 0 && o.aer_opt != 1)
-    throw std::runtime_error("radiation: aer_opt = " + std::to_string(o.aer_opt) + " is not ported (0 or 1)");
-  if (o.aer_opt == 1 && o.ra_sw_physics != 4)
-    throw std::runtime_error("radiation: aer_opt = 1 is ported with the RRTMG shortwave only");
+  // aer_opt = 1 (the Tegen climatology into the RRTMG shortwave, domain 1 only in WRF), 2 (calc_aerosol_rrtmg_sw:
+  // the namelist's AOD, Angstrom exponent, single scattering albedo and asymmetry, constant or from aer_type and the
+  // relative humidity), 3 (gt_aod: the aerosol-aware Thompson's QNWFA / QNIFA as the layer AODs at 550 nm, then
+  // calc_aerosol_rrtmg_sw with aer_type 1 and the spectral properties from the relative humidity)
+  if (o.aer_opt < 0 || o.aer_opt > 3)
+    throw std::runtime_error("radiation: aer_opt = " + std::to_string(o.aer_opt) + " is not ported (0 to 3)");
+  if (o.aer_opt != 0 && o.ra_sw_physics != 4)
+    throw std::runtime_error("radiation: aer_opt = " + std::to_string(o.aer_opt) +
+                             " is ported with the RRTMG shortwave only");
   if (o.aer_opt == 1 && !o.oznini)
     throw std::runtime_error("radiation: aer_opt = 1 on a nest is not ported (WRF reads the climatology on domain 1)");
+  if (o.aer_opt >= 2 && !o.oznini)
+    throw std::runtime_error("radiation: aer_opt = " + std::to_string(o.aer_opt) + " on a nest is not ported");
+  // aer_opt = 3 without the aerosol-aware Thompson (F_QNWFA) leaves the shortwave without aerosols in WRF: unproven
+  if (o.aer_opt == 3 && !o.aer_qnwfa)
+    throw std::runtime_error("radiation: aer_opt = 3 is ported with mp_physics = 28 (QNWFA, QNIFA) only");
+  // aer_opt = 3 is proven against WRF r8d8 only (no real*4 reference of the aerosol-aware Thompson with it)
+  if (o.aer_opt == 3 && sizeof(rb) == 4)
+    throw std::runtime_error("radiation: aer_opt = 3 is not ported in the FP32 builds (FP64 only)");
+  if (o.aer_opt >= 2)  // calc_aerosol_rrtmg_sw's checks; aod_rate and the tables of aer_type
+    p_->aer = aer_rrtmg_params(o.aer_opt, o.aer_type, o.aer_aod550_opt, o.aer_angexp_opt, o.aer_ssa_opt,
+                               o.aer_asy_opt, o.aer_aod550_val, o.aer_angexp_val, o.aer_ssa_val, o.aer_asy_val,
+                               p_->aer_lut);
+  p_->aer.lut = p_->aer_lut.data();
   if (o.o3input != 2 && o.o3input != 0) throw std::runtime_error("radiation: o3input must be 0 or 2");
   // cldovrlp 0 (clear sky only) and the McICA overlaps 1-5 (mcica_subcol_lw/_sw stop for any other icld)
   if (o.cldovrlp < 0 || o.cldovrlp > 5) throw std::runtime_error("radiation: cldovrlp must be 0 to 5");
@@ -582,11 +643,20 @@ RadiationDriver::RadiationDriver(const Grid& g, const RadiationOptions& o, const
     if (rrtmg_lw)
       q.lwb = std::make_unique<RrtmgLwBatch>(*q.lw, rrtmg_lw_call_config(g.nz, lc, false, false, false).nlayers,
                                              int(nc));
-    if (rrtmg_sw) q.swb = std::make_unique<RrtmgSwBatch>(*q.sw, g.nz + 1, int(nc), o.aer_opt == 1);
+    if (rrtmg_sw) q.swb = std::make_unique<RrtmgSwBatch>(*q.sw, g.nz + 1, int(nc), o.aer_opt != 0);
     if (o.aer_opt == 1) {
       q.aerodm_d = up(q.aerodm);
       q.pina_d = up(q.tegen.pin);
       q.ecaer = q.dev(6 * n3);
+    }
+    if (o.aer_opt >= 2) {
+      q.aerlut_d = up(q.aer_lut);
+      q.aerp = q.dev(42 * n3);
+    }
+    if (o.aer_opt == 3) {
+      q.nwfa = q.dev(n3);
+      q.nifa = q.dev(n3);
+      q.taod = q.dev(n3);
     }
     for (rb** a : {&q.qr, &q.qg}) *a = q.dev(n3);
     q.ht = q.dev(nc);
@@ -707,8 +777,12 @@ void RadiationDriver::run_radiation(long itimestep, rb xtime, rb julian, int yr,
     // RRTMG's "MP option 3" (WSM3: qc without qi): below 273.15 K the cloud water is ice and the rain snow
     const bool split3 = in.qc && !in.qi && !o_.warm_rain;
     if (dudhia || rrtm || split3) add3(in.qr, q.qr);
-    if (dudhia) {
-      add3(in.qg, q.qg);
+    if (dudhia) add3(in.qg, q.qg);
+    if (o_.aer_opt == 3) {  // gt_aod
+      add3(in.qnwfa, q.nwfa);
+      add3(in.qnifa, q.nifa);
+    }
+    if (dudhia || o_.aer_opt == 2) {  // Dudhia: the direct / diffuse split; aer_opt = 2: aod_profiler
       ks.ht = in.ht->view();
       ks.dht = q.ht;
     }
@@ -758,6 +832,27 @@ void RadiationDriver::run_radiation(long itimestep, rb xtime, rb julian, int yr,
                 out.aodtot != nullptr, {}};
       if (out.aodtot) kt.aod = out.aodtot->view();
       column_for(Range2D{ob.i0, ob.i1, ob.j0, ob.j1}, kt);
+    }
+    if (o_.aer_opt >= 2) {
+      KAerRrtmg ka{};
+      ka.nx = cnx; ka.nz = nz; ka.ncol = ncol; ka.ci0 = ob.i0; ka.cj0 = ob.j0;
+      ka.P = q.aer;
+      ka.P.lut = q.aerlut_d;
+      ka.p = q.p3d; ka.t = q.t3d; ka.qv = q.qv; ka.dz = q.dz; ka.ht = q.ht; ka.aerp = q.aerp;
+      if (o_.aer_opt == 3) {
+        ka.nwfa = q.nwfa; ka.nifa = q.nifa; ka.taod = q.taod;
+        ka.has_t3 = out.taod5503d != nullptr;
+        if (ka.has_t3) ka.t3 = out.taod5503d->view();
+        ka.has_t2 = out.taod5502d != nullptr;
+        if (ka.has_t2) ka.t2 = out.taod5502d->view();
+      }
+      for (int m = 0; m < 4; ++m) {
+        ka.has2[m] = out.aer2d[m] != nullptr;
+        if (ka.has2[m]) ka.d2[m] = out.aer2d[m]->view();
+      }
+      ka.has3 = out.aod5503d != nullptr;
+      if (ka.has3) ka.d3 = out.aod5503d->view();
+      column_for(Range2D{ob.i0, ob.i1, ob.j0, ob.j1}, ka);
     }
     LwBatchInput li{};
     li.ncol = ncol;
@@ -818,6 +913,7 @@ void RadiationDriver::run_radiation(long itimestep, rb xtime, rb julian, int yr,
       si.split3 = li.split3; si.qr = li.qr;
       si.re_cloud = li.re_cloud; si.re_ice = li.re_ice; si.re_snow = li.re_snow;
       si.ecaer = o_.aer_opt == 1 ? q.ecaer : nullptr;
+      si.aerp = o_.aer_opt >= 2 ? q.aerp : nullptr;
       q.swb->run(rrtmg_sw_call_config(nz, sc), si,
                  SwBatchOutput{q.rsw, q.gsw, q.swd, q.rswc, q.swcf, out.swsfc[0] ? q.sws : nullptr});
     }
@@ -861,9 +957,12 @@ void RadiationDriver::run_radiation(long itimestep, rb xtime, rb julian, int yr,
   if (in.qs) in.qs->download(qs);
   const bool dudhia = o_.ra_sw_physics == 1, rrtm = o_.ra_lw_physics == 1;
   if ((dudhia || rrtm || (in.qc && !in.qi && !o_.warm_rain)) && in.qr) in.qr->download(qr);
-  if (dudhia) {
-    if (in.qg) in.qg->download(qg);
-    in.ht->download(ht);
+  if (dudhia && in.qg) in.qg->download(qg);
+  if (dudhia || o_.aer_opt == 2) in.ht->download(ht);
+  std::vector<real> nwfa, nifa;  // aer_opt = 3: gt_aod
+  if (o_.aer_opt == 3) {
+    in.qnwfa->download(nwfa);
+    in.qnifa->download(nifa);
   }
   if (in.re_cloud) in.re_cloud->download(rec);
   if (in.re_ice) in.re_ice->download(rei);
@@ -891,6 +990,14 @@ void RadiationDriver::run_radiation(long itimestep, rb xtime, rb julian, int yr,
       gsw(out.gsw->layout().total, real(0)), swdown(out.swdown->layout().total, real(0)),
       coszen(out.coszen->layout().total, real(0)), cldfra(out.cldfra ? out.cldfra->layout().total : 0, real(0)),
       aodtot(out.aodtot ? out.aodtot->layout().total : 0, real(0));
+  // aer_opt = 2: AOD5502D, ANGEXP2D, AERSSA2D, AERASY2D, AOD5503D
+  std::vector<std::vector<real>> aer2(4);
+  for (int m = 0; m < 4; ++m)
+    if (out.aer2d[m]) aer2[std::size_t(m)].assign(out.aer2d[m]->layout().total, real(0));
+  std::vector<real> aod3(out.aod5503d ? out.aod5503d->layout().total : 0, real(0));
+  // aer_opt = 3: TAOD5503D, TAOD5502D
+  std::vector<real> taod3(out.taod5503d ? out.taod5503d->layout().total : 0, real(0)),
+      taod2(out.taod5502d ? out.taod5502d->layout().total : 0, real(0));
   const Layout &Lo3 = out.rthraten->layout(), &Lo2 = out.glw->layout();
   const bool diag = out.rthratlw != nullptr;
   const bool o3nest = !o_.oznini && out.o3rad;  // a nest: o3rad as the parent forced it
@@ -918,7 +1025,9 @@ void RadiationDriver::run_radiation(long itimestep, rb xtime, rb julian, int yr,
     std::vector<rb> cp8w(nz + 1), ct8w(nz + 1), cp(nz), cpi(nz), cdz(nz), ct(nz), crho(nz), cqv(nz),
         zero(nz, rb(0.0)), ccf(nz, rb(0.0)), co3(nz, rb(0.0)), rlw(nz), rlwc(nz), rsw(nz), rswc(nz), cqc(nz, rb(0.0)),
         cqi(nz, rb(0.0)), cqs(nz, rb(0.0)), crec(nz), crei(nz), cres(nz), cqr(nz, rb(0.0)), cqg(nz, rb(0.0)),
-        sqc(nz), sqi(nz), sqs(nz), scr(o_.icloud == 3 ? 3 * nz : 0), caer(o_.aer_opt == 1 ? 6 * nz : 0);
+        sqc(nz), sqi(nz), sqs(nz), scr(o_.icloud == 3 ? 3 * nz : 0), caer(o_.aer_opt == 1 ? 6 * nz : 0),
+        caerp(o_.aer_opt >= 2 ? 42 * nz : 0), cnwfa(o_.aer_opt == 3 ? nz : 0), cnifa(o_.aer_opt == 3 ? nz : 0),
+        ctaod(o_.aer_opt == 3 ? nz : 0);
     // RRTMG_LWRAD / RRTMG_SWRAD "for MP option 3" (no F_QI, not warm_rain): QI1D = QC1D, QS1D = QR1D, QC1D = 0
     // below 273.15 K, on copies (cqc stays as cal_cldfra1 and Dudhia see it)
     const bool split3 = in.qc && !in.qi && !o_.warm_rain;
@@ -1019,6 +1128,29 @@ void RadiationDriver::run_radiation(long itimestep, rb xtime, rb julian, int yr,
                                   p_->tegen.pin.data(), nz, sd(cp.data()), sd(cp8w.data()), sd(caer.data()));
         if (out.aodtot) aodtot[o2i] = real(t);
       }
+      if (o_.aer_opt >= 2) {  // (aer_opt = 3: gt_aod, then) calc_aerosol_rrtmg_sw (every column)
+        rb a2[4], aod2 = rb(0);
+        if (o_.aer_opt == 3) {
+          for (int k = 0; k < nz; ++k) {
+            const std::size_t q = Lm.index(i, j, k);
+            cnwfa[std::size_t(k)] = nwfa[q];
+            cnifa[std::size_t(k)] = nifa[q];
+          }
+          aod2 = gt_aod_column(nz, CSD{cp.data(), 1}, CSD{ct.data(), 1}, CSD{cqv.data(), 1}, CSD{cdz.data(), 1},
+                               CSD{cnwfa.data(), 1}, CSD{cnifa.data(), 1}, sd(ctaod.data()));
+          if (out.taod5503d)
+            for (int k = 0; k < nz; ++k) taod3[out.taod5503d->layout().index(i, j, k)] = real(ctaod[std::size_t(k)]);
+          if (out.taod5502d) taod2[out.taod5502d->layout().index(i, j, 0)] = real(aod2);
+        }
+        const rb hgt = o_.aer_opt == 2 ? rb(ht[in.ht->layout().index(i, j, 0)]) : rb(0);
+        aer_rrtmg_column(p_->aer, nz, hgt, CSD{cp.data(), 1}, CSD{ct.data(), 1}, CSD{cqv.data(), 1},
+                         CSD{cdz.data(), 1}, o_.aer_opt == 3 ? CSD{ctaod.data(), 1} : CSD{}, aod2, rb(0),
+                         sd(caerp.data()), a2[0], a2[1], a2[2], a2[3]);
+        for (int m = 0; m < 4; ++m)
+          if (out.aer2d[m]) aer2[std::size_t(m)][out.aer2d[m]->layout().index(i, j, 0)] = real(a2[m]);
+        if (out.aod5503d)
+          for (int k = 0; k < nz; ++k) aod3[out.aod5503d->layout().index(i, j, k)] = real(caerp[std::size_t(9 * nz + k)]);
+      }
       rb g_lw, olr, lwcf = 0, a1 = 0, a2 = 0, a3 = 0, a4 = 0, a5 = 0, a6 = 0, a7 = 0, a8 = 0;
       if (rrtm) {  // RRTMLWRAD: no LW flux diagnostics, LWCF untouched (0)
         // RRTM LW is double in every build (rrtm_lw.cpp): the column as double, the results rounded once to rb
@@ -1078,7 +1210,8 @@ void RadiationDriver::run_radiation(long itimestep, rb xtime, rb julian, int yr,
         rrtmg_sw_column(nz, sc, *p_->sw, cz, alb[q2], xland[q2], xice[q2], snow[q2], p_->xlat[c], cp8w.data(),
                         ct8w.data(), cp.data(), cpi.data(), cdz.data(), ct.data(), crho.data(), cqv.data(), sqc.data(),
                         zero.data(), sqi.data(), sqs.data(), zero.data(), ccf.data(), co3.data(), so, rsw.data(),
-                        rswc.data(), *sws, prc, pri, prs, o_.aer_opt == 1 ? caer.data() : nullptr);
+                        rswc.data(), *sws, prc, pri, prs, o_.aer_opt == 1 ? caer.data() : nullptr,
+                        o_.aer_opt >= 2 ? caerp.data() : nullptr);
         g_sw = so.gsw;
         if (diag) {
           const rb d[8] = {so.swupt, so.swuptc, so.swdnt, so.swdntc, so.swupb, so.swupbc, so.swdnb, so.swdnbc};
@@ -1133,6 +1266,16 @@ void RadiationDriver::run_radiation(long itimestep, rb xtime, rb julian, int yr,
     copy_to_dev(out.cldfra->data() - out.cldfra->layout().offset, cldfra.data(), cldfra.size() * sizeof(real));
   if (out.aodtot)
     copy_to_dev(out.aodtot->data() - out.aodtot->layout().offset, aodtot.data(), aodtot.size() * sizeof(real));
+  for (int m = 0; m < 4; ++m)
+    if (out.aer2d[m])
+      copy_to_dev(out.aer2d[m]->data() - out.aer2d[m]->layout().offset, aer2[std::size_t(m)].data(),
+                  aer2[std::size_t(m)].size() * sizeof(real));
+  if (out.aod5503d)
+    copy_to_dev(out.aod5503d->data() - out.aod5503d->layout().offset, aod3.data(), aod3.size() * sizeof(real));
+  if (out.taod5503d)
+    copy_to_dev(out.taod5503d->data() - out.taod5503d->layout().offset, taod3.data(), taod3.size() * sizeof(real));
+  if (out.taod5502d)
+    copy_to_dev(out.taod5502d->data() - out.taod5502d->layout().offset, taod2.data(), taod2.size() * sizeof(real));
   if (diag) {
     copy_to_dev(out.rthratlw->data() - Lo3.offset, rthlw.data(), rthlw.size() * sizeof(real));
     copy_to_dev(out.rthratsw->data() - Lo3.offset, rthsw.data(), rthsw.size() * sizeof(real));

@@ -112,11 +112,12 @@ void rrtmg_sw_column(
     const rb* re_cloud,
     const rb* re_ice,
     const rb* re_snow,
-    const rb* ecaer
+    const rb* ecaer,
+    const rb* aerp
 ) {
   (void)rho3d; (void)qr3d; (void)qg3d;
   const RrtmgSwCallConfig c = rrtmg_sw_call_config(num_levels, config);
-  SwLayout lay(c.nlayers, ecaer != nullptr);
+  SwLayout lay(c.nlayers, ecaer != nullptr || aerp != nullptr);
   ensure_workspace(ws, lay);
   const SwViews v = lay.views(ws.d.data(), ws.i.data(), 0, 1);
   std::vector<rb> zero;
@@ -131,6 +132,7 @@ void rrtmg_sw_column(
   in.re_cloud = sd_const(re_cloud); in.re_ice = sd_const(re_ice); in.re_snow = sd_const(re_snow);
   in.has_qc = in.has_qi = in.has_qs = true;  // absent species are passed as zero arrays
   in.ecaer = ecaer ? sd_const(ecaer) : SD{nullptr, 0};
+  in.aerp = aerp ? sd_const(aerp) : SD{nullptr, 0};
   rrtmg_sw_prep(c, in, v, tables, rrtmg_lw_consts());
   for (int g = 0; g < 112; ++g) rrtmg_sw_gpoint(c, g, v, tables);
   for (int lev = 0; lev <= c.nlayers; ++lev) rrtmg_sw_level(lev, v, tables);

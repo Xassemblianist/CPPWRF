@@ -606,9 +606,20 @@ void init_real_physics(const io::Config& cfg, Model& m) {
     r.oznini = !cfg.get_bool("real.nested", false);
     r.ghg_input = int(cfg.get_int("phys.ghg_input", 1));
     r.aer_opt = int(cfg.get_int("phys.aer_opt", 0));
-    // aer_opt = 1 is proven with the fixed time step only
+    // aer_opt = 1 / 2 are proven with the fixed time step only
     if (r.aer_opt != 0 && cfg.get_bool("time.adaptive", false))
       throw std::runtime_error("phys.aer_opt with the adaptive time step (use_adaptive_time_step) is not supported");
+    // aer_opt = 2 (calc_aerosol_rrtmg_sw): the namelist's aerosol options (Registry defaults)
+    r.aer_type = int(cfg.get_int("phys.aer_type", 1));
+    r.aer_aod550_opt = int(cfg.get_int("phys.aer_aod550_opt", 1));
+    r.aer_angexp_opt = int(cfg.get_int("phys.aer_angexp_opt", 1));
+    r.aer_ssa_opt = int(cfg.get_int("phys.aer_ssa_opt", 1));
+    r.aer_asy_opt = int(cfg.get_int("phys.aer_asy_opt", 1));
+    r.aer_aod550_val = phys::rb(cfg.get_double("phys.aer_aod550_val", 0.12));
+    r.aer_angexp_val = phys::rb(cfg.get_double("phys.aer_angexp_val", 1.3));
+    r.aer_ssa_val = phys::rb(cfg.get_double("phys.aer_ssa_val", 0.85));
+    r.aer_asy_val = phys::rb(cfg.get_double("phys.aer_asy_val", 0.90));
+    r.aer_qnwfa = cfg.get_int("phys.mp_physics", 0) == 28;  // aer_opt = 3: F_QNWFA (aerosol-aware Thompson)
     r.swint_opt = int(cfg.get_int("phys.swint_opt", 0));
     // swint_opt = 1 is proven with the fixed time step (the adaptive one decides the radiation steps by time)
     if (r.swint_opt != 0 && cfg.get_bool("time.adaptive", false))

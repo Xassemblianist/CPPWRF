@@ -881,6 +881,15 @@ PhysicsSuite::PhysicsSuite(const Grid& g, const SuiteOptions& o)
     swddir_ref = Field2(g, Stagger::M, "swddir_ref");
   }
   if (o.rad.aer_opt == 1) aodtot = Field2(g, Stagger::M, "aodtot");
+  if (o.rad.aer_opt >= 2) {
+    aod5502d = Field2(g, Stagger::M, "aod5502d"); angexp2d = Field2(g, Stagger::M, "angexp2d");
+    aerssa2d = Field2(g, Stagger::M, "aerssa2d"); aerasy2d = Field2(g, Stagger::M, "aerasy2d");
+  }
+  if (o.rad.aer_opt == 2) aod5503d = Field3(g, Stagger::M, "aod5503d");
+  if (o.rad.aer_opt == 3) {
+    taod5503d = Field3(g, Stagger::M, "taod5503d");
+    taod5502d = Field2(g, Stagger::M, "taod5502d");
+  }
   if (o.bl_pbl_physics == 5) {
     mk3(qke, g, "qke"); mk3(tsq, g, "tsq"); mk3(qsq, g, "qsq"); mk3(cov, g, "cov"); mk3(sh3d, g, "sh3d");
     mk3(sm3d, g, "sm3d"); mk3(qc_bl, g, "qc_bl"); mk3(qi_bl, g, "qi_bl"); mk3(cldfra_bl, g, "cldfra_bl");
@@ -1775,6 +1784,9 @@ std::vector<std::pair<std::string, Field2*>> PhysicsSuite::carried2() {
     for (Field2* f : {&swint_bb, &swint_bx, &swint_gg, &swint_gx, &coszen_ref, &swdown_ref, &swddir_ref})
       v.emplace_back("sfc_" + f->name(), f);
   if (o_.rad.aer_opt == 1) v.emplace_back("sfc_aodtot", &aodtot);
+  if (o_.rad.aer_opt >= 2)
+    for (Field2* f : {&aod5502d, &angexp2d, &aerssa2d, &aerasy2d}) v.emplace_back("sfc_" + f->name(), f);
+  if (o_.rad.aer_opt == 3) v.emplace_back("sfc_taod5502d", &taod5502d);
   if (o_.bl_pbl_physics == 5)
     for (Field2* f : {&maxwidth, &maxmf, &ztop_plume, &excess_h, &excess_q}) v.emplace_back("sfc_" + f->name(), f);
   if (o_.fractional_seaice == 1 || o_.sst_update == 1) {
@@ -1889,6 +1901,8 @@ std::vector<std::pair<std::string, Field3*>> PhysicsSuite::carried3() {
                     &pt.rqicuten, &pt.rqscuten})
     v.emplace_back("sfc_" + f->name(), f);
   if (o_.tmn_update == 1) v.emplace_back("sfc_tlag", &tlag);
+  if (o_.rad.aer_opt == 2) v.emplace_back("sfc_aod5503d", &aod5503d);
+  if (o_.rad.aer_opt == 3) v.emplace_back("sfc_taod5503d", &taod5503d);
   if (myj_family(o_)) {
     v.emplace_back("sfc_tke_pbl", &tke_pbl);
     v.emplace_back("sfc_el_pbl", &el_pbl);
@@ -2069,6 +2083,17 @@ void PhysicsSuite::part1(dyn::State& s, const dyn::BaseState& b, dyn::Tendencies
       std::copy(sw, sw + 7, ro.swint);
     }
     if (o_.rad.aer_opt == 1) ro.aodtot = &aodtot;
+    if (o_.rad.aer_opt >= 2) {
+      Field2* a[4] = {&aod5502d, &angexp2d, &aerssa2d, &aerasy2d};
+      std::copy(a, a + 4, ro.aer2d);
+    }
+    if (o_.rad.aer_opt == 2) ro.aod5503d = &aod5503d;
+    if (o_.rad.aer_opt == 3) {
+      ro.taod5503d = &taod5503d;
+      ro.taod5502d = &taod5502d;
+      ri.qnwfa = q(s.P_QNWFA);
+      ri.qnifa = q(s.P_QNIFA);
+    }
     rad_->run(itimestep, xtime, julian, yr, ri, ro, adapt_step_flag, wrf_time::real_time<real>(elapsed), &radtacttime);
     vmdump::dump("vm_rad", 1, {&rthratenlw, &rthratensw, &cldfra}, {&glw, &gsw, &swdown, &coszen, &lwupb, &swupb, &olr});
   }
@@ -2452,6 +2477,8 @@ std::vector<const Field2*> PhysicsSuite::fields2() const {
   if (o_.rad.swint_opt == 1)
     v.insert(v.end(), {&swint_bb, &swint_bx, &swint_gg, &swint_gx, &coszen_ref, &swdown_ref, &swddir_ref});
   if (o_.rad.aer_opt == 1) v.push_back(&aodtot);
+  if (o_.rad.aer_opt >= 2) v.insert(v.end(), {&aod5502d, &angexp2d, &aerssa2d, &aerasy2d});
+  if (o_.rad.aer_opt == 3) v.push_back(&taod5502d);
   if (o_.bl_pbl_physics == 5 && o_.mynn.edmf > 0)  // package mynn_dmp_edmf1
     v.insert(v.end(), {&maxwidth, &maxmf, &ztop_plume, &excess_h, &excess_q});
   if (o_.fractional_seaice == 1 || o_.sst_update == 1) v.insert(v.end(), {&sst, &tsk_save});
@@ -2516,6 +2543,8 @@ std::vector<const Field3*> PhysicsSuite::fields3() const {
     v.insert(v.end(), {&dtaux3d_ls, &dtauy3d_ls, &dtaux3d_bl, &dtauy3d_bl, &dtaux3d_ss, &dtauy3d_ss, &dtaux3d_fd,
                        &dtauy3d_fd});
   if (o_.tmn_update == 1) v.push_back(&tlag);
+  if (o_.rad.aer_opt == 2) v.push_back(&aod5503d);
+  if (o_.rad.aer_opt == 3) v.push_back(&taod5503d);
   if (o_.bl_pbl_physics == 8) v.insert(v.end(), {&wu_tur, &wv_tur, &wt_tur, &wq_tur});
   if (o_.bl_pbl_physics == 4 && o_.mfshconv == 1) v.push_back(&rc_mf);
   if (o_.bl_pbl_physics == 5) {

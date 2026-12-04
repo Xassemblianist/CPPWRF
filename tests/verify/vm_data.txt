@@ -289,6 +289,11 @@ aerrad_tables.tar
 pwp_data.tar
 # the SMS-3DTKE references (SMS1, SMS5, SMS1 real*4; rst / rsm of SMS1) and their inputs (tests/verify/cases/86_sms3d.py)
 sms3d_data.tar
+# aer_opt 2 references AER2, AER2S (real*8 and real*4, P4 at 06 UTC) with their real.exe inputs and tables
+aerrad2_data.tar
+# the aerosol-aware Thompson references M28 and AER3 (aer_opt 3; WRF r8d8, P4 at 06 UTC) with their real.exe inputs
+# and the Thompson tables their wrf.exe wrote
+aerrad3_data.tar
 # not here: the slow cases' data (gcp_run.sh --slow --data ...,long_data.tar,long72_data.tar,long72n3_data.tar)
 # Moving nests with WRF's CONUS and tropical suites and their input files (MNC, MNT; one-rank WRF dmpar r8d8 built
 # with preset moves; tests/verify/refs/movephys_refs.txt)

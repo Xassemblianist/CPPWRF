@@ -300,6 +300,10 @@ CPU, FP64 against WRF real\*8 (tolerance 0: every compared value identical):
 | PWP1 | P4 with the 3-D PWP ocean (sf_ocean_physics 2, omdt 1 min, the 30-level warm ocean profile of WRF's examples.namelist) | 1 h |
 | PWP2 | PWP1 with omdt 3 min, 20 ocean levels, isftcflx 1 | 1 h |
 | PWPV | V1 (Bay of Bengal) with the 3-D PWP ocean and isftcflx 1 | 1 h |
+| AER2 | P4 at 06 UTC with aer_opt 2 (the namelist's constant AOD, Angstrom exponent, SSA and asymmetry in the RRTMG shortwave; restarted at 30 min) | 1 h |
+| M28 | P4 at 06 UTC with the aerosol-aware Thompson (mp_physics 28; WRF r8d8; restarted at 30 min) | 1 h |
+| AER3 | M28 with aer_opt 3 (gt_aod of QNWFA / QNIFA, spectral properties from the relative humidity; restarted at 30 min) | 1 h |
+| AER2S | P4 at 06 UTC with aer_opt 2, aer_type 3 and aer_angexp_opt / aer_ssa_opt / aer_asy_opt 3 (spectral properties from the relative humidity; restarted at 30 min) | 1 h |
 | SLAB1 / SLAB4 | P1 / P4 with the 5-layer thermal diffusion land surface (sf_surface_physics 1; inputs from real.exe) | 1 h |
 | NMP1 | P1 with Noah-MP | 1 h |
 | RUC4 | P4 with the RUC LSM (sf_surface_physics 3, 9 levels) instead of Noah; restarted at 30 min | 1 h |

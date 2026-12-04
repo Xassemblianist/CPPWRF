@@ -298,8 +298,16 @@ at 30 min between two radiation steps). aer_opt = 1 (RRTMG SW, one domain, the f
 types' AOD per Pa on 12 levels, bilinear with interp_vec's periodic brackets), per radiation call aer_time_int (the CAM
 ozone's month weights) and aer_p_int (hPa brackets as ozn_p_int, extrapolation above / below, times the layer's p8w
 difference; AODTOT, a wrfrst field), RRTMG SW iaer = 6 (ztaua / zomga / zasya from swaerpr's rsrtaua, rsrpiza,
-rsrasya; the layer above the model top 0) in spcvmc_sw's clear and cloudy optical depths. Suite case AER1. Not yet:
-aer_opt = 2 / 3, swint_opt = 2 (FARMS).
+rsrasya; the layer above the model top 0) in spcvmc_sw's clear and cloudy optical depths. Suite case AER1.
+aer_opt = 2 (`src/phys/ra_rrtmg_common/aer_rrtmg.hpp`, every column on every radiation call): calc_aerosol_rrtmg_sw
+with aer_aod550_opt = 1; the band AODs from the Angstrom exponent (aer_angexp_opt = 1, scalar pow) or from
+calc_spectral_aod_rrtmg_sw's Lagrange interpolation in the surface relative humidity (3; ANGEXP2D from the log
+regression over bands 8-11), aod_profiler's exponential profile (scale height 2500 m; libmvec exp lanes in the level
+loop, as calc_relative_humidity's), SSA and asymmetry constant (1) or per layer from the relative humidity (3);
+rrtmg_sw iaer = 10 (the layer above the top 0, 1, 0). AOD5502D, ANGEXP2D, AERSSA2D, AERASY2D, AOD5503D are restart
+fields. aer_opt = 3 (mp_physics = 28): gt_aod (TAOD5503D, TAOD5502D) as the layer AODs, then the same with aer_type 1
+and the three options 3. Suite cases AER2, AER2S. Not yet: aer_aod550_opt = 2 and the *_opt = 2 (auxinput15),
+aer_opt on nests or with the adaptive time step, swint_opt = 2 (FARMS).
 Acceptance (wrf_suite.py): real_p3_r8_fp64_cpu bit-identical (steps 1-3); real_p3_fp32_1h U 1.9e-4,
 THM 7.4e-7.
 
