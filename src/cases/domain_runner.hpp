@@ -204,6 +204,15 @@ class DomainRunner {
   bool aux10_on() const;
   bool aux10_due(long s) const;
   void read_aux10(long s);
+  // grid_sfdda: AUXINPUT9_ALARM (sgfdda_interval_m, StopTime the start + sgfdda_end_h) as AUXINPUT10_ALARM; a ring
+  // reads the surface analyses of that time from wrfsfdda_d0N
+  double aux9_first_s_ = 0.0, aux9_stop_s_ = -1.0;
+  bool aux9_no_stop_ = false;
+  int aux9_ring_at_start_ = -1;
+  long aux9_read_step_ = -1;
+  bool aux9_on() const;
+  bool aux9_due(long s) const;
+  void read_aux9(long s);
   long rst_end_ = 0;  // restart.end: last step with a restart file (0: no end)
   bool stop_on_nonfinite_ = true;
   bool nonfinite_every_step_ = false;  // run.check_nonfinite_every_step

@@ -571,6 +571,35 @@ PhysicsSuite::PhysicsSuite(const Grid& g, const SuiteOptions& o)
     pt.rqvndgdten = Field3(g, Stagger::M, "rqvndgdten");
     if (o.fdda.grid_fdda == 2) spnudging_alloc(g);
   }
+  // surface analysis nudging: package psusfddagd (grid_sfdda == 1); check_a_mundo: grid_fdda must be 1
+  if (o.fdda.grid_sfdda != 0) {
+    if (o.fdda.grid_sfdda == 2)
+      throw std::runtime_error("PhysicsSuite: grid_sfdda = 2 (FASDAS, the flux-adjusting surface data assimilation) is "
+                               "not ported");
+    if (o.fdda.grid_sfdda != 1)
+      throw std::runtime_error("PhysicsSuite: grid_sfdda = " + std::to_string(o.fdda.grid_sfdda) + " (0 or 1)");
+    if (o.fdda.grid_fdda != 1)
+      throw std::runtime_error("--- ERROR: If grid_sfdda >= 1, then grid_fdda must also = 1 for that domain");
+    // sfddagd's fatal checks
+    if (o.fdda.sinterval_m <= 0) throw std::runtime_error("In grid sfc FDDA, sgfdda_interval_m must be > 0");
+    if (real(o.fdda.rinblw) < real(0.001))
+      throw std::runtime_error("Error in rinblw, please specify a reasonable value *** (In grid FDDA)");
+    auto two = [&](Field2& f, Stagger st, const char* name) { f = Field2(g, st, name); };
+    two(u10_ndg_old, Stagger::U, "u10_ndg_old");
+    two(v10_ndg_old, Stagger::V, "v10_ndg_old");
+    two(u10_ndg_new, Stagger::U, "u10_ndg_new");
+    two(v10_ndg_new, Stagger::V, "v10_ndg_new");
+    for (auto [f, name] : std::initializer_list<std::pair<Field2*, const char*>>{
+             {&t2_ndg_old, "t2_ndg_old"}, {&th2_ndg_old, "th2_ndg_old"}, {&q2_ndg_old, "q2_ndg_old"},
+             {&rh_ndg_old, "rh_ndg_old"}, {&psl_ndg_old, "psl_ndg_old"}, {&ps_ndg_old, "ps_ndg_old"},
+             {&tob_ndg_old, "tob_ndg_old"}, {&odis_ndg_old, "odis_ndg_old"}, {&t2_ndg_new, "t2_ndg_new"},
+             {&th2_ndg_new, "th2_ndg_new"}, {&q2_ndg_new, "q2_ndg_new"}, {&rh_ndg_new, "rh_ndg_new"},
+             {&psl_ndg_new, "psl_ndg_new"}, {&ps_ndg_new, "ps_ndg_new"}, {&tob_ndg_new, "tob_ndg_new"},
+             {&odis_ndg_new, "odis_ndg_new"}, {&sfdda_blw_raw_old, "sfdda_blw_raw_old"},
+             {&sfdda_blw_raw_new, "sfdda_blw_raw_new"}, {&sfdda_blw_old, "sfdda_blw_old"},
+             {&sfdda_blw_new, "sfdda_blw_new"}})
+      two(*f, Stagger::M, name);
+  }
   if (o.obs.obs_nudge_opt != 0 && o.obs.obs_nudge_opt != 1)
     throw std::runtime_error("PhysicsSuite: obs_nudge_opt = " + std::to_string(o.obs.obs_nudge_opt) + " (0 or 1)");
   if (o.obs.obs_nudge_opt == 1) obs_ = std::make_unique<ObsNudging>(g, o.obs);
@@ -1570,6 +1599,12 @@ PhysicsSuite::BepFields::BepFields(const Grid& g) {
     *f = Field2(g, Stagger::M, n);
 }
 
+std::vector<Field2*> PhysicsSuite::sfdda_fields() {
+  return {&u10_ndg_old, &v10_ndg_old, &t2_ndg_old, &th2_ndg_old, &q2_ndg_old, &rh_ndg_old, &psl_ndg_old, &ps_ndg_old,
+          &tob_ndg_old, &odis_ndg_old, &u10_ndg_new, &v10_ndg_new, &t2_ndg_new, &th2_ndg_new, &q2_ndg_new,
+          &rh_ndg_new, &psl_ndg_new, &ps_ndg_new, &tob_ndg_new, &odis_ndg_new};
+}
+
 std::vector<std::pair<std::string, Field2*>> PhysicsSuite::carried2() {
   std::vector<std::pair<std::string, Field2*>> v;
   for (Field2* f : {&tsk, &xland, &xice, &lakemask, &water_depth, &mavail, &tmn, &vegfra, &shdmin, &shdmax, &snoalb,
@@ -1643,6 +1678,8 @@ std::vector<std::pair<std::string, Field2*>> PhysicsSuite::carried2() {
   for (Field2* f : ltng_) v.emplace_back("sfc_" + f->name(), f);  // lightning_option (Registry r)
   if (o_.fdda.grid_fdda >= 1)  // fdda2d members (Registry i{10}r)
     for (Field2* f : {&mu_ndg_old, &mu_ndg_new}) v.emplace_back("sfc_" + f->name(), f);
+  if (o_.fdda.grid_sfdda == 1)  // package psusfddagd: the surface analyses (Registry i9r)
+    for (Field2* f : sfdda_fields()) v.emplace_back("sfc_" + f->name(), f);
   if (o_.cu_physics == 2)  // package bmjscheme and CLDEFI (Registry r)
     for (Field2* f : {&cldefi, &convcld}) v.emplace_back("sfc_" + f->name(), f);
   if (o_.cu_physics == 5)  // Grell-3D: APR_* (Registry r), MASS_FLUX, XMB_SHALLOW
@@ -2217,6 +2254,8 @@ std::vector<const Field2*> PhysicsSuite::fields2() const {
     if (o_.sf_sfclay_physics != 5) v.push_back(&cqs);
   }
   if (o_.fdda.grid_fdda >= 1) v.insert(v.end(), {&mu_ndg_old, &mu_ndg_new});
+  if (o_.fdda.grid_sfdda == 1)
+    for (Field2* f : const_cast<PhysicsSuite*>(this)->sfdda_fields()) v.push_back(f);
   if (o_.cu_physics == 2) v.insert(v.end(), {&cldefi, &convcld});
   if (o_.cu_physics == 5)
     v.insert(v.end(), {&apr_gr, &apr_w, &apr_mc, &apr_st, &apr_as, &apr_capma, &apr_capme, &apr_capmi, &mass_flux,

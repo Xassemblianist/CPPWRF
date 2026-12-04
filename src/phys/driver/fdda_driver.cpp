@@ -75,7 +75,47 @@ struct FddaScalars {
   int nz;                                       // ktf = kde - 1 levels
   int no_pbl_uv, no_pbl_t, no_pbl_q;            // if_no_pbl_nudging_* (grid_sfdda = 0)
   int if_zfac_uv, k_zfac_uv, if_zfac_t, k_zfac_t, if_zfac_q, k_zfac_q;
+  // grid_sfdda = 1 (sfddagd): its time weight of the analyses (0 in the rampdown), tfac_sfc, its coefficients and
+  // the trip count of its vectorised qsat loop (itf - its + 1 = nx: WRF's real*8 build calls _ZGVbN2v_exp for
+  // the pairs of i from its on, exp for the last i of an odd count; real*4 _ZGVbN4v_expf, expf for the rest)
+  int sfdda;
+  real coef_s, tfac_s, guv_s, gt_s, gq_s;
+  int nx;
 };
+
+// sfddagd's surface analysis fields and observation density weights (grid_sfdda = 1; empty views otherwise)
+struct SfddaIn {
+  C2 old_a, new_a;        // u10 / v10 (on the u / v points), or th2
+  C2 q_old, q_new;        // q2 (the mass kernel)
+  C2 blw_old, blw_new;    // the smoothed weights (mass points)
+  C2 regime, znt;
+  C3 z, t3d;              // grid%z (wndcor), t_phy (qsat)
+};
+
+// log(40.0/0.05) and log(40.0/1.0): constants of WRF's compiled sfddagd (gfortran folds them; real*8 / real*4)
+CPPWRF_HD inline real sfdda_wr14() { return real(6.684611727667927); }
+CPPWRF_HD inline real sfdda_wr24() { return real(3.6888794541139363); }
+
+// sfddagd: the surface wind's scaling to the lowest model level in the free convection regime (iwinds = 1), from the
+// mean regime, height of the first half level, roughness of the two points a (west / south) and b of a u / v point
+CPPWRF_HD inline real sfdda_wndcor(real reg_a, real reg_b, real z_a, real ht_a, real z_b, real ht_b, real znt_a,
+                                   real znt_b) {
+  real wndcor = real(1.0);
+  const real reg = real(0.5) * (reg_a + reg_b);
+  const real difz = real(0.5) * (z_a - ht_a + z_b - ht_b);
+  if (reg > real(3.5) && difz > real(10.0)) {
+    const real znt0 = real(0.5) * (znt_a + znt_b);
+    if (znt0 <= real(0.2)) wndcor = real(1.0) + real(0.320) * rpow(znt0, real(0.2));
+    else wndcor = real(1.169) + real(0.315) * znt0;
+    const real wr14 = sfdda_wr14();
+    const real wr1z = rlog(difz / real(0.05));
+    const real wr24 = sfdda_wr24();
+    const real wr2z = rlog(difz / real(1.0));
+    const real wndfac = real(0.5) * (wr1z / wr14 + wr2z / wr24);
+    wndcor = wndfac * wndcor;
+  }
+  return wndcor;
+}
 
 // wzfac(k): 0 up to k_zfac, 0.1 at k_zfac + 1, 1 above (k = WRF level, 1-based); 1 without if_zfac
 CPPWRF_HD inline real wzfac(int kw, int if_zfac, int k_zfac) {
@@ -97,16 +137,19 @@ CPPWRF_HD inline real wpbl_of(int kw, int kpbl) {
   return w;
 }
 
-// fddagd: RUNDGDTEN at the u points i = itsu..itf (C++ 1..nx-1), all rows (module_fdda_psufddagd.F:351-380, 621-629)
+// fddagd: RUNDGDTEN at the u points i = itsu..itf (C++ 1..nx-1), all rows (module_fdda_psufddagd.F:351-380, 621-629);
+// grid_sfdda = 1: sfddagd's surface term first (it sets RUNDGDTEN, :1191-1207), the analysis term added to it
 struct KFddagdU {
   FddaScalars c;
   V3 ru;
   C3 u_old, u_new, u3d, z_at_w;
   C2 pblh;
   B2 ht;
+  SfddaIn sf;
   CPPWRF_HD void operator()(int i, int j) const {
     int kpbl = 1;
-    if (c.no_pbl_uv == 1) {
+    const bool pbl = c.no_pbl_uv == 1 || c.sfdda >= 1;  // wpbl (grid_sfdda >= 1: always)
+    if (pbl) {
       const real zpbl = real(0.5) * (pblh(i - 1, j) + pblh(i, j));
       for (int kw = 1; kw <= c.nz; ++kw) {
         const int k = kw - 1;
@@ -118,11 +161,23 @@ struct KFddagdU {
         }
       }
     }
+    real blw = real(1.0), val_sfc = real(0.0);
+    if (c.sfdda >= 1) {
+      const real wndcor = sfdda_wndcor(sf.regime(i - 1, j), sf.regime(i, j), sf.z(i - 1, j, 0), ht(i - 1, j),
+                                       sf.z(i, j, 0), ht(i, j), sf.znt(i - 1, j), sf.znt(i, j));
+      blw = real(0.5) * (sf.blw_old(i - 1, j) + sf.blw_old(i, j)) * (real(1.0) - c.coef_s) +
+            real(0.5) * (sf.blw_new(i - 1, j) + sf.blw_new(i, j)) * c.coef_s;
+      val_sfc = sf.old_a(i, j) * (real(1.0) - c.coef_s) + sf.new_a(i, j) * c.coef_s;
+      val_sfc = val_sfc * wndcor;
+    }
     for (int kw = 1; kw <= c.nz; ++kw) {
       const int k = kw - 1;
-      const real wpbl = c.no_pbl_uv == 1 ? wpbl_of(kw, kpbl) : real(1.0);
+      const real wpbl = pbl ? wpbl_of(kw, kpbl) : real(1.0);
+      const real wz = wzfac(kw, c.if_zfac_uv, c.k_zfac_uv);
+      if (c.sfdda >= 1)
+        ru(i, j, k) = c.guv_s * (real(1.0) - wpbl) * wz * c.tfac_s * blw * (val_sfc - u3d(i, j, 0));
       const real val_analysis = u_old(i, j, k) * (real(1.0) - c.coef) + u_new(i, j, k) * c.coef;
-      ru(i, j, k) = ru(i, j, k) + c.guv * wpbl * wzfac(kw, c.if_zfac_uv, c.k_zfac_uv) * c.tfac * (val_analysis - u3d(i, j, k));
+      ru(i, j, k) = ru(i, j, k) + c.guv * wpbl * wz * c.tfac * (val_analysis - u3d(i, j, k));
     }
   }
 };
@@ -134,9 +189,11 @@ struct KFddagdV {
   C3 v_old, v_new, v3d, z_at_w;
   C2 pblh;
   B2 ht;
+  SfddaIn sf;
   CPPWRF_HD void operator()(int i, int j) const {
     int kpbl = 1;
-    if (c.no_pbl_uv == 1) {
+    const bool pbl = c.no_pbl_uv == 1 || c.sfdda >= 1;
+    if (pbl) {
       const real zpbl = real(0.5) * (pblh(i, j - 1) + pblh(i, j));
       for (int kw = 1; kw <= c.nz; ++kw) {
         const int k = kw - 1;
@@ -148,11 +205,23 @@ struct KFddagdV {
         }
       }
     }
+    real blw = real(1.0), val_sfc = real(0.0);
+    if (c.sfdda >= 1) {
+      const real wndcor = sfdda_wndcor(sf.regime(i, j - 1), sf.regime(i, j), sf.z(i, j - 1, 0), ht(i, j - 1),
+                                       sf.z(i, j, 0), ht(i, j), sf.znt(i, j - 1), sf.znt(i, j));
+      blw = real(0.5) * (sf.blw_old(i, j - 1) + sf.blw_old(i, j)) * (real(1.0) - c.coef_s) +
+            real(0.5) * (sf.blw_new(i, j - 1) + sf.blw_new(i, j)) * c.coef_s;
+      val_sfc = sf.old_a(i, j) * (real(1.0) - c.coef_s) + sf.new_a(i, j) * c.coef_s;
+      val_sfc = val_sfc * wndcor;
+    }
     for (int kw = 1; kw <= c.nz; ++kw) {
       const int k = kw - 1;
-      const real wpbl = c.no_pbl_uv == 1 ? wpbl_of(kw, kpbl) : real(1.0);
+      const real wpbl = pbl ? wpbl_of(kw, kpbl) : real(1.0);
+      const real wz = wzfac(kw, c.if_zfac_uv, c.k_zfac_uv);
+      if (c.sfdda >= 1)
+        rv(i, j, k) = c.guv_s * (real(1.0) - wpbl) * wz * c.tfac_s * blw * (val_sfc - v3d(i, j, 0));
       const real val_analysis = v_old(i, j, k) * (real(1.0) - c.coef) + v_new(i, j, k) * c.coef;
-      rv(i, j, k) = rv(i, j, k) + c.guv * wpbl * wzfac(kw, c.if_zfac_uv, c.k_zfac_uv) * c.tfac * (val_analysis - v3d(i, j, k));
+      rv(i, j, k) = rv(i, j, k) + c.guv * wpbl * wz * c.tfac * (val_analysis - v3d(i, j, k));
     }
   }
 };
@@ -172,33 +241,95 @@ CPPWRF_HD inline int kpbl_mass(real zpbl, const C3& z_at_w, real ht, int i, int 
   return kpbl;
 }
 
-// fddagd: RTHNDGDTEN, HFX_FDDA and RQVNDGDTEN at the mass points (module_fdda_psufddagd.F:405-461, 641-670)
+// fddagd: RTHNDGDTEN, HFX_FDDA and RQVNDGDTEN at the mass points (module_fdda_psufddagd.F:405-461, 641-670);
+// grid_sfdda = 1: sfddagd's surface terms first (:1213-1290: theta toward th2 from the lowest level's theta, qv toward
+// q2 capped at the saturation mixing ratio of each level, iqsat = 1)
 struct KFddagdTQ {
   FddaScalars c;
   V3 rth, rqv, hfx_fdda;
   C3 t_old, t_new, q_old, q_new, th3d, qv3d, p3d, dz8w, z_at_w;
   C2 pblh;
   B2 ht;
+  SfddaIn sf;
   CPPWRF_HD void operator()(int i, int j) const {
-    const int kpbl_t = c.no_pbl_t == 1 ? kpbl_mass(pblh(i, j), z_at_w, ht(i, j), i, j, c.nz) : 1;
-    const int kpbl_q = c.no_pbl_q == 1 ? kpbl_mass(pblh(i, j), z_at_w, ht(i, j), i, j, c.nz) : 1;
+    const bool pbl_t = c.no_pbl_t == 1 || c.sfdda >= 1, pbl_q = c.no_pbl_q == 1 || c.sfdda >= 1;
+    const int kpbl_t = pbl_t ? kpbl_mass(pblh(i, j), z_at_w, ht(i, j), i, j, c.nz) : 1;
+    const int kpbl_q = pbl_q ? kpbl_mass(pblh(i, j), z_at_w, ht(i, j), i, j, c.nz) : 1;
+    real blw = real(1.0), th_sfc = real(0.0), q_sfc = real(0.0);
+    if (c.sfdda >= 1) {
+      blw = sf.blw_old(i, j) * (real(1.0) - c.coef_s) + sf.blw_new(i, j) * c.coef_s;
+      th_sfc = sf.old_a(i, j) * (real(1.0) - c.coef_s) + sf.new_a(i, j) * c.coef_s;
+      q_sfc = sf.q_old(i, j) * (real(1.0) - c.coef_s) + sf.q_new(i, j) * c.coef_s;
+    }
     for (int kw = 1; kw <= c.nz; ++kw) {
       const int k = kw - 1;
-      const real wpbl_t = c.no_pbl_t == 1 ? wpbl_of(kw, kpbl_t) : real(1.0);
-      const real wpbl_q = c.no_pbl_q == 1 ? wpbl_of(kw, kpbl_q) : real(1.0);
+      const real wpbl_t = pbl_t ? wpbl_of(kw, kpbl_t) : real(1.0);
+      const real wpbl_q = pbl_q ? wpbl_of(kw, kpbl_q) : real(1.0);
+      const real wz_t = wzfac(kw, c.if_zfac_t, c.k_zfac_t), wz_q = wzfac(kw, c.if_zfac_q, c.k_zfac_q);
+      if (c.sfdda >= 1) {
+        rth(i, j, k) = c.gt_s * (real(1.0) - wpbl_t) * wz_t * c.tfac_s * blw * (th_sfc - th3d(i, j, 0));
+        // qsat (the loop before the tendencies, :1049-1058)
+        const real t = sf.t3d(i, j, k);
+        const real es = real(cst::svp1) *
+                        vm::exp(real(cst::svp2) * (t - real(cst::svpt0)) / (t - real(cst::svp3)), i, c.nx) *
+                        real(10.0);  // mb
+        const real qsat = real(cst::ep_2) * es / (p3d(i, j, k) / real(100.0) - es);
+        real val_q = q_sfc;
+        if (val_q > qsat) val_q = qsat;
+        rqv(i, j, k) = c.gq_s * (real(1.0) - wpbl_q) * wz_q * c.tfac_s * blw * (val_q - qv3d(i, j, k));
+      }
       real val_analysis = t_old(i, j, k) * (real(1.0) - c.coef) + t_new(i, j, k) * c.coef;
-      rth(i, j, k) = rth(i, j, k) + c.gt * wpbl_t * wzfac(kw, c.if_zfac_t, c.k_zfac_t) * c.tfac *
+      rth(i, j, k) = rth(i, j, k) + c.gt * wpbl_t * wz_t * c.tfac *
                                         (val_analysis - th3d(i, j, k) + real(300.0));
       // TWG 2015 pseudo radiative flux
       const real rho_air = p3d(i, j, k) / (real(287.0) * th3d(i, j, k));
       hfx_fdda(i, j, k) = rho_air * real(1004.0) * rth(i, j, k) * dz8w(i, j, k);
       val_analysis = q_old(i, j, k) * (real(1.0) - c.coef) + q_new(i, j, k) * c.coef;
-      rqv(i, j, k) = rqv(i, j, k) + c.gq * wpbl_q * wzfac(kw, c.if_zfac_q, c.k_zfac_q) * c.tfac *
-                                        (val_analysis - qv3d(i, j, k));
+      rqv(i, j, k) = rqv(i, j, k) + c.gq * wpbl_q * wz_q * c.tfac * (val_analysis - qv3d(i, j, k));
     }
   }
 };
 
+// sfddagd's observation density weights (idd = 1) from the distance to the nearest observation of the analyses
+// (ODIS_NDG_OLD / NEW, km) at every mass point (:1086-1101): 1 within rinblw / 2, falling linearly to 0.2 at rinblw
+// (m x + b, b = 1.8)
+struct KSfddaBlw {
+  V2 bo, bn;
+  C2 odis_old, odis_new;
+  real rinblw, dx, rindx, m;
+  CPPWRF_HD real one(real odis) const {
+    if (odis < real(0.5) * rinblw) return real(1.0);
+    real x = odis * real(1000.) / dx;
+    x = x < rindx ? x : rindx;  // min(odis * 1000. / dx, rindx)
+    return m * x + real(1.8);
+  }
+  CPPWRF_HD void operator()(int i, int j) const {
+    bo(i, j) = one(odis_old(i, j));
+    bn(i, j) = one(odis_new(i, j));
+  }
+};
+
+// smther (one pass, XNU = 0.50) at the points one in from the domain's edges (the rest keep their values), then the
+// weights limited to [0, 1] (the WHERE statements)
+struct KSfddaSmooth {
+  V2 bo, bn;
+  C2 ro, rn;
+  int nx, ny;
+  CPPWRF_HD real one(const C2& r, int i, int j) const {
+    real v = r(i, j);
+    if (i >= 1 && i <= nx - 2 && j >= 1 && j <= ny - 2) {
+      const real avg = (r(i + 1, j) + r(i - 1, j) + r(i, j + 1) + r(i, j - 1)) * real(0.25);
+      v = r(i, j) + real(0.50) * (avg - r(i, j));
+    }
+    if (v > real(1.0)) v = real(1.0);
+    if (v < real(0.0)) v = real(0.0);
+    return v;
+  }
+  CPPWRF_HD void operator()(int i, int j) const {
+    bo(i, j) = one(ro, i, j);
+    bn(i, j) = one(rn, i, j);
+  }
+};
 
 // ---- spectral nudging (module_fdda_spnudging.F, the serial path; WRF's real*4 build) -----------------------------
 // The weights of spectral_nudging, WRF array wpbl(:,:,:,v) (1 where not set): v = 0 u, 1 v, 2 t, 3 ph, 4 q
@@ -322,7 +453,7 @@ struct KSnZeroPh {
 
 void PhysicsSuite::fddagd_driver(const dyn::State& s, const dyn::BaseState& b) {
   const FddaOptions& f = o_.fdda;
-  if (f.grid_fdda == 0) return;  // (grid_sfdda: not ported, always 0)
+  if (f.grid_fdda == 0) return;  // (grid_sfdda >= 1 needs grid_fdda = 1: check_a_mundo)
   const int nx = g_.nx, ny = g_.ny, nz = g_.nz;
   const Range3D mr{0, nx, 0, ny, 0, nz};
   const KFddaZero zero{pt.rundgdten.view(), pt.rvndgdten.view(), pt.rthndgdten.view(), pt.rqvndgdten.view()};
@@ -355,7 +486,9 @@ void PhysicsSuite::fddagd_driver(const dyn::State& s, const dyn::BaseState& b) {
   const real xtime = wrf_time::minutes<real>(clock_since_start());
   // solve_em: curr_mins2 = REAL(real_time_r8(current - start) / 60.0d0)
   const real curr_mins2 = real(wrf_time::real_time<double>(clock_since_run_start()) / 60.0);
-  const int end_h = f.end_h, end_h_sfc = 0;  // auxinput9_end_h: check_a_mundo sets it to 0 without grid_sfdda
+  // auxinput9_end_h (sgfdda_end_h): check_a_mundo sets it to 0 without grid_sfdda (and pxlsm_soil_nudge, refused)
+  const int sfdda = f.grid_sfdda;
+  const int end_h = f.end_h, end_h_sfc = sfdda >= 1 ? f.send_h : 0;
   const real dtramp = real(f.dtramp_min);
   real actual_end_fdda_min = real(end_h) * real(60.0);
   real actual_end_fdda_min_sfc = real(end_h) * real(60.0);
@@ -373,7 +506,7 @@ void PhysicsSuite::fddagd_driver(const dyn::State& s, const dyn::BaseState& b) {
   real coef = (curr_mins2 - xtime_old) / (xtime_new - xtime_old);  // int4 = 1: temporal interpolation
 
   // the ramp of the nudging coefficients near the end of the nudging period
-  real tfac = real(1.0);
+  real tfac = real(1.0), tfac_sfc = real(1.0);
   if (f.if_ramping == 1 && std::fabs(dtramp) > real(0.0)) {
     if (dtramp <= real(0.0)) actual_end_fdda_min = real(end_h) * real(60.0);
     else actual_end_fdda_min = real(end_h) * real(60.0) + dtramp;
@@ -385,6 +518,15 @@ void PhysicsSuite::fddagd_driver(const dyn::State& s, const dyn::BaseState& b) {
     } else {
       tfac = real(0.0);
     }
+    if (dtramp <= real(0.0)) actual_end_fdda_min_sfc = real(end_h_sfc) * real(60.0);
+    else actual_end_fdda_min_sfc = real(end_h_sfc) * real(60.0) + dtramp;
+    if (xtime < actual_end_fdda_min_sfc - std::fabs(dtramp)) {
+      tfac_sfc = real(1.0);
+    } else if (xtime >= actual_end_fdda_min_sfc - std::fabs(dtramp) && xtime <= actual_end_fdda_min_sfc) {
+      tfac_sfc = (actual_end_fdda_min_sfc - xtime) / std::fabs(dtramp);
+    } else {
+      tfac_sfc = real(0.0);
+    }
   }
 
   FddaScalars c{};
@@ -394,17 +536,51 @@ void PhysicsSuite::fddagd_driver(const dyn::State& s, const dyn::BaseState& b) {
   c.no_pbl_uv = f.if_no_pbl_nudging_uv; c.no_pbl_t = f.if_no_pbl_nudging_t; c.no_pbl_q = f.if_no_pbl_nudging_q;
   c.if_zfac_uv = f.if_zfac_uv; c.k_zfac_uv = f.k_zfac_uv; c.if_zfac_t = f.if_zfac_t; c.k_zfac_t = f.k_zfac_t;
   c.if_zfac_q = f.if_zfac_q; c.k_zfac_q = f.k_zfac_q;
+  c.sfdda = sfdda;
+  c.nx = nx;
+  SfddaIn su{}, sv{}, sm{};
+  if (sfdda >= 1) {  // sfddagd (module_fdda_psufddagd.F:693-1320)
+    const int analysis_interval_sfc = f.sinterval_m;
+    const real xtime_old_sfc =
+        real(int(std::floor(curr_mins2 / real(analysis_interval_sfc))) * analysis_interval_sfc) * real(1.0);
+    const real xtime_new_sfc = xtime_old_sfc + real(analysis_interval_sfc);
+    real coef_s = (curr_mins2 - xtime_old_sfc) / (xtime_new_sfc - xtime_old_sfc);
+    if (xtime >= actual_end_fdda_min_sfc - std::fabs(dtramp) && xtime <= actual_end_fdda_min_sfc &&
+        dtramp > real(0.0) && f.if_ramping == 1)
+      coef_s = real(0.0);  // the rampdown: the *_ndg_old analyses only
+    c.coef_s = coef_s;
+    c.tfac_s = tfac_sfc;
+    c.guv_s = real(f.guv_sfc); c.gt_s = real(f.gt_sfc); c.gq_s = real(f.gq_sfc);
+    // the observation density weights: rindx = rinblw * 1000. / dx, m = -0.8 * 2.0 / rindx (b = 1.8)
+    const real rinblw = real(f.rinblw), dx = real(g_.dx);
+    const real rindx = rinblw * real(1000.0) / dx;
+    const real m = real(-0.8) * real(2.0) / rindx;
+    column_for(g_.columns(), KSfddaBlw{sfdda_blw_raw_old.view(), sfdda_blw_raw_new.view(), odis_ndg_old.cview(),
+                                       odis_ndg_new.cview(), rinblw, dx, rindx, m});
+    tile::exchange(sfdda_blw_raw_old, sfdda_blw_raw_new);  // the smoother reads the neighbours
+    column_for(g_.columns(), KSfddaSmooth{sfdda_blw_old.view(), sfdda_blw_new.view(), sfdda_blw_raw_old.cview(),
+                                          sfdda_blw_raw_new.cview(), nx, ny});
+    // the u / v points read the west / south neighbours' weights, regime, z and znt (WRF: HALO_EM_FDDA_SFC)
+    tile::exchange(sfdda_blw_old, sfdda_blw_new, regime, znt, prep.z);
+    su = {u10_ndg_old.cview(), u10_ndg_new.cview(), C2{}, C2{}, sfdda_blw_old.cview(), sfdda_blw_new.cview(),
+          regime.cview(), znt.cview(), prep.z.cview(), C3{}};
+    sv = su;
+    sv.old_a = v10_ndg_old.cview();
+    sv.new_a = v10_ndg_new.cview();
+    sm = {th2_ndg_old.cview(), th2_ndg_new.cview(), q2_ndg_old.cview(), q2_ndg_new.cview(), sfdda_blw_old.cview(),
+          sfdda_blw_new.cview(), C2{}, C2{}, C3{}, prep.t_phy.cview()};
+  }
   // the u / v weights read the west / south neighbours' PBL heights and levels (WRF: HALO_EM_FDDA_SFC)
-  if (c.no_pbl_uv == 1) tile::exchange(pblh, prep.z_at_w);
+  if (c.no_pbl_uv == 1 || sfdda >= 1) tile::exchange(pblh, prep.z_at_w);
   column_for(Range2D{1, nx, 0, ny}, KFddagdU{c, pt.rundgdten.view(), u_ndg_old.cview(), u_ndg_new.cview(),
-                                             s.u_2.cview(), prep.z_at_w.cview(), pblh.cview(), b.ht.view()});
+                                             s.u_2.cview(), prep.z_at_w.cview(), pblh.cview(), b.ht.view(), su});
   column_for(Range2D{0, nx, 1, ny}, KFddagdV{c, pt.rvndgdten.view(), v_ndg_old.cview(), v_ndg_new.cview(),
-                                             s.v_2.cview(), prep.z_at_w.cview(), pblh.cview(), b.ht.view()});
+                                             s.v_2.cview(), prep.z_at_w.cview(), pblh.cview(), b.ht.view(), sv});
   column_for(g_.columns(),
              KFddagdTQ{c, pt.rthndgdten.view(), pt.rqvndgdten.view(), hfx_fdda.view(), t_ndg_old.cview(),
                        t_ndg_new.cview(), q_ndg_old.cview(), q_ndg_new.cview(), prep.th_phy.cview(),
                        s.q_2[s.P_QV].cview(), prep.p_phy.cview(), prep.dz8w.cview(), prep.z_at_w.cview(), pblh.cview(),
-                       b.ht.view()});
+                       b.ht.view(), sm});
 }
 
 }  // namespace cppwrf::phys::driver

@@ -110,6 +110,13 @@ struct FddaOptions {
   // #ifdef DM_PARALLEL), which are empty stubs there (trans_z2x / trans_x2y: return): the q differences reach the
   // tendency unfiltered. Its dm build filters them as u, v, t and ph (one rank). true: the serial build's result.
   bool spn_q_unfiltered = false;
+  // surface analysis nudging (grid_sfdda = 1 with grid_fdda = 1: sfddagd in module_fdda_psufddagd.F) toward the
+  // analyses of wrfsfdda_d0N (auxinput9, OBSGRID's surface analyses): the minutes between them (auxinput9_interval_m
+  // = sgfdda_interval_m), the end of the nudging (auxinput9_end_h = sgfdda_end_h), the coefficients [s-1] and the
+  // radius of influence of the observation density weight [km]
+  int grid_sfdda = 0;
+  int sinterval_m = 0, send_h = 0;
+  double guv_sfc = 0, gt_sfc = 0, gq_sfc = 0, rinblw = 0;
 };
 
 // Namelist options of the P1/P2 suite (WRF Registry defaults unless noted).
@@ -380,6 +387,14 @@ class PhysicsSuite : public dyn::ColumnPhysics {
   Field3 u_ndg_old, v_ndg_old, t_ndg_old, q_ndg_old, ph_ndg_old, u_ndg_new, v_ndg_new, t_ndg_new, q_ndg_new,
       ph_ndg_new, hfx_fdda;
   Field2 mu_ndg_old, mu_ndg_new;
+  // grid_sfdda = 1 (allocated then): the surface analyses before and after the current time from wrfsfdda (Registry
+  // i9r, package psusfddagd: u10 on the u points, v10 on the v points, the rest on the mass points) and the
+  // observation density weights blw_old / blw_new of sfddagd (scratch: before and after the smoothing)
+  Field2 u10_ndg_old, v10_ndg_old, t2_ndg_old, th2_ndg_old, q2_ndg_old, rh_ndg_old, psl_ndg_old, ps_ndg_old,
+      tob_ndg_old, odis_ndg_old, u10_ndg_new, v10_ndg_new, t2_ndg_new, th2_ndg_new, q2_ndg_new, rh_ndg_new,
+      psl_ndg_new, ps_ndg_new, tob_ndg_new, odis_ndg_new;
+  Field2 sfdda_blw_raw_old, sfdda_blw_raw_new, sfdda_blw_old, sfdda_blw_new;
+  std::vector<Field2*> sfdda_fields();  // the 20 analyses (wrfsfdda's variables, Registry order)
   // grid_fdda = 2 (spectral nudging; allocated then): WRF's dif_analysis as the transform's rows (i fastest, nx + 1
   // points with the zero WRF puts at ide, ny + 1 rows; the levels of the mass grid), the FFTPACK5 work arrays of
   // the x and y transforms (wsave of rfftmi, set once on the host) and a scratch row pair (r, work) per row

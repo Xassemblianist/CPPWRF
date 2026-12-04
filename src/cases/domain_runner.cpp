@@ -433,6 +433,9 @@ void DomainRunner::save_restart_file(const std::string& path, long step, double 
   meta.scalars.emplace_back("AUX10_FIRST_S", aux10_first_s_);
   meta.scalars.emplace_back("AUX10_READ", aux10_read_step_ == step ? 1.0 : 0.0);
   meta.scalars.emplace_back("AUX10_NO_STOP", aux10_no_stop_ ? 1.0 : 0.0);
+  meta.scalars.emplace_back("AUX9_FIRST_S", aux9_first_s_);
+  meta.scalars.emplace_back("AUX9_READ", aux9_read_step_ == step ? 1.0 : 0.0);
+  meta.scalars.emplace_back("AUX9_NO_STOP", aux9_no_stop_ ? 1.0 : 0.0);
 
   const io_netcdf::DType dt = sizeof(real) == 8 ? io_netcdf::DType::F64 : io_netcdf::DType::F32;
   std::vector<std::vector<real>> bufs;
@@ -787,6 +790,9 @@ void DomainRunner::load_restart_file(const std::string& path) {
     aux10_first_s_ = meta.scalar("AUX10_FIRST_S", aux10_first_s_);
     if (meta.scalar("AUX10_READ", 0.0) != 0.0) aux10_read_step_ = meta.step;
     aux10_no_stop_ = meta.scalar("AUX10_NO_STOP", 0.0) != 0.0;
+    aux9_first_s_ = meta.scalar("AUX9_FIRST_S", aux9_first_s_);
+    if (meta.scalar("AUX9_READ", 0.0) != 0.0) aux9_read_step_ = meta.step;
+    aux9_no_stop_ = meta.scalar("AUX9_NO_STOP", 0.0) != 0.0;
   }
 
   if (meta.nx != g.nx || meta.ny != g.ny || meta.nz != g.nz) {
@@ -881,6 +887,10 @@ void DomainRunner::load_restart_file(const std::string& path) {
     if (secs10 >= 0 && secs10 < 1700000000) aux10_first_s_ = double(start_step) * g.clock_dt() + double(secs10);
     aux10_ring_at_start_ = ring10 == 1 ? 1 : 0;
     if (secs10 >= 0) aux10_no_stop_ = true;  // input_wrf's WRFU_AlarmSet without StopTime
+    const auto [ring9, secs9] = wrf_alarm(path, 35);  // AUXINPUT9_ALARM (grid_sfdda)
+    if (secs9 >= 0 && secs9 < 1700000000) aux9_first_s_ = double(start_step) * g.clock_dt() + double(secs9);
+    aux9_ring_at_start_ = ring9 == 1 ? 1 : 0;
+    if (secs9 >= 0) aux9_no_stop_ = true;
     if (aux3_iv_ > 0) {  // AUXHIST3_ALARM: an output alarm as the history one (share/input_wrf.F:290-325)
       const auto [ring3, secs3] = wrf_alarm(path, 4);
       if (secs3 >= 1700000000) {
@@ -1228,6 +1238,8 @@ bool DomainRunner::start() {
       check_iv(cfg_.get_double("phys.auxinput4_interval", 0.0) * 60.0, "phys.auxinput4_interval", "wrflowinp");
     if (aux10_on())
       check_iv(double(m_.suite->options().fdda.interval_m) * 60.0, "fdda.gfdda_interval_m", "wrffdda");
+    if (aux9_on())
+      check_iv(double(m_.suite->options().fdda.sinterval_m) * 60.0, "fdda.sgfdda_interval_m", "wrfsfdda");
   }
   prepare_output();  // reads the output.* keys
   check_config_keys(cfg_);  // a key no code reads (misspelled, wrong section, not ported) is an error
@@ -1292,6 +1304,13 @@ bool DomainRunner::start() {
                                                   : -1.0;
     if (wrfout_)
       wrfout_->set_auxinput10_alarm(double(m_.suite->options().fdda.interval_m) * 60.0, aux10_first_s_, aux10_stop_s_);
+  }
+  if (aux9_on()) {  // set_timekeeping: AUXINPUT9_ALARM's StopTime = the run's start + auxinput9_end_h
+    const int end_h = m_.suite->options().fdda.send_h;
+    aux9_stop_s_ = end_h > 0 && !aux9_no_stop_ ? double(m_.suite->run_start_step) * g.clock_dt() + double(end_h) * 3600.0
+                                                : -1.0;
+    if (wrfout_)
+      wrfout_->set_auxinput9_alarm(double(m_.suite->options().fdda.sinterval_m) * 60.0, aux9_first_s_, aux9_stop_s_);
   }
 
   // a decomposed run: the writer (core/tiles.hpp) makes the files; every worker takes part in the gathers
@@ -1552,6 +1571,8 @@ void DomainRunner::before_step(long n) {
   // sst_update: med_before_solve_io reads auxinput4 after the history output when its alarm rings
   if (m_.suite && m_.suite->options().sst_update == 1 && aux4_read_step_ != n - 1 && aux4_due(n - 1))
     read_aux4(n - 1);
+  // grid_sfdda: med_before_solve_io reads auxinput9 (wrfsfdda_d0N) when its alarm rings (the streams in order)
+  if (aux9_on() && aux9_read_step_ != n - 1 && aux9_due(n - 1)) read_aux9(n - 1);
   // grid_fdda: med_before_solve_io reads auxinput10 (wrffdda_d0N) when its alarm rings
   if (aux10_on() && aux10_read_step_ != n - 1 && aux10_due(n - 1)) read_aux10(n - 1);
 #endif
@@ -1593,6 +1614,22 @@ void DomainRunner::read_aux10(long s) {
   read_wrffdda(cfg_.get_string("real.dir") + "/" + cfg_.get_string("real.wrffdda", "wrffdda_" + domain_tag_),
                wrf_io::add_seconds(start_date_, std::lround(double(s) * m_.g.clock_dt())), *m_.suite);
   aux10_read_step_ = s;
+}
+
+bool DomainRunner::aux9_on() const { return m_.suite && m_.suite->options().fdda.grid_sfdda >= 1; }
+
+bool DomainRunner::aux9_due(long s) const {
+  if (s == start_step && start_step > 0 && aux9_ring_at_start_ >= 0) return aux9_ring_at_start_ == 1;
+  const double t = double(s) * m_.g.clock_dt(), iv = double(m_.suite->options().fdda.sinterval_m) * 60.0;
+  if (aux9_stop_s_ >= 0 && t > aux9_stop_s_ + 1e-6) return false;  // ESMF_ClockAdvance: CurrTime > StopTime
+  return iv > 0 && t >= aux9_first_s_ - 1e-6 &&
+         std::fabs((t - aux9_first_s_) - iv * std::round((t - aux9_first_s_) / iv)) < 1e-6;
+}
+
+void DomainRunner::read_aux9(long s) {
+  read_wrfsfdda(cfg_.get_string("real.dir") + "/" + cfg_.get_string("real.wrfsfdda", "wrfsfdda_" + domain_tag_),
+                wrf_io::add_seconds(start_date_, std::lround(double(s) * m_.g.clock_dt())), *m_.suite);
+  aux9_read_step_ = s;
 }
 
 void DomainRunner::read_aux4(long s) {
@@ -1672,6 +1709,7 @@ bool DomainRunner::after_step(long n) {
   // this time (a nest reads in its own med_before_solve_io, after the parent's med_restart_out)
   if (ring && !last && domain_tag_ == "d01" && m_.suite && m_.suite->options().sst_update == 1 && aux4_due(n))
     read_aux4(n);
+  if (ring && !last && domain_tag_ == "d01" && aux9_on() && aux9_due(n)) read_aux9(n);
   if (ring && !last && domain_tag_ == "d01" && aux10_on() && aux10_due(n)) read_aux10(n);
   last_step_ = n;
   rst_last_ring_ = ring;
