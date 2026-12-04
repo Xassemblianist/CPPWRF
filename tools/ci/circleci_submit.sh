@@ -19,9 +19,10 @@
 # prints tools/gcp/suite_status.sh's summary (exit 0 only for status 0).
 #
 # Environment: CIRCLE_TOKEN (a CircleCI personal API token; never stored by this script), CIRCLECI_PROJECT_SLUG
-# (Project Settings > Overview; default gh/Xassemblianist/CPPWRF), CIRCLECI_DEFINITION_ID (Project Settings >
-# Pipelines: the pipeline's ID; required for projects connected through the CircleCI GitHub App, whose slug looks like
-# circleci/<org id>/<project id>). Needs curl, python3 and, for bundles and long case lists, gh.
+# (Project Settings > Overview; default gh/Xassemblianist/CPPWRF; --status reads the pipeline's own slug),
+# CIRCLECI_DEFINITION_ID (Project Settings > Pipelines: the pipeline's ID; required for projects connected through the
+# CircleCI GitHub App, whose slug looks like circleci/<org id>/<project id>). Needs curl, python3 and, for bundles and
+# long case lists, gh.
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 CI=${CPPWRF_CI_REPO:-Xassemblianist/cppwrf-data}
@@ -29,51 +30,111 @@ API=https://circleci.com/api/v2
 SLUG=${CIRCLECI_PROJECT_SLUG:-gh/Xassemblianist/CPPWRF}
 STATE=${CPPWRF_SCRATCH:-$HOME/cppwrf_scratch}/circleci
 say() { echo "[circleci_submit] $*"; }
+py() { python3 -I -c "$@"; }
 api() {  # METHOD PATH [JSON]: the token goes in a header read from a file descriptor (not on the command line)
   [ -n "${CIRCLE_TOKEN:-}" ] || { say "CIRCLE_TOKEN is not set" >&2; exit 2; }
-  local a=(-fsS --retry 3 -X "$1" -H @<(printf 'Circle-Token: %s\n' "$CIRCLE_TOKEN") -H 'Content-Type: application/json')
+  local tmp code msg a=(-sS --retry 3 -X "$1" -H 'Content-Type: application/json')
   [ $# -ge 3 ] && a+=(--data-binary "$3")
-  curl "${a[@]}" "$API$2"
+  tmp=$(mktemp)
+  if ! code=$(curl "${a[@]}" -o "$tmp" -w '%{http_code}' -H @<(printf 'Circle-Token: %s\n' "$CIRCLE_TOKEN") "$API$2"); then
+    rm -f "$tmp"; say "API $1 $2 failed" >&2; return 1
+  fi
+  if [[ ! $code =~ ^2[0-9][0-9]$ ]]; then
+    msg=$(py 'import json,sys
+s=sys.stdin.read(2000).strip()
+try: d=json.loads(s); m=d.get("message") if isinstance(d,dict) else None
+except Exception: m=None
+print(" ".join((str(m) if m else s).split())[:300])' < "$tmp" 2> /dev/null || true)
+    rm -f "$tmp"; say "API $1 $2 failed: HTTP $code${msg:+ ($msg)}" >&2; return 1
+  fi
+  if ! msg=$(py 'import json,sys
+s=sys.stdin.read()
+if not s.strip(): print("empty response"); sys.exit(1)
+try: d=json.loads(s)
+except Exception: print("invalid JSON: " + " ".join(s.split())[:200]); sys.exit(1)
+if not isinstance(d, dict): print("unexpected JSON type"); sys.exit(1)' < "$tmp"); then
+    rm -f "$tmp"; say "API $1 $2 (HTTP $code): ${msg:-invalid response}" >&2; return 1
+  fi
+  cat "$tmp"; rm -f "$tmp"
 }
-py() { python3 -I -c "$@"; }
+api_list() {  # PATH: fetch all pages of a CircleCI v2 list endpoint, printing {"items":[...]}
+  local path=$1 tok= page pages=()
+  while true; do
+    page=$(api GET "$path${tok:+?page-token=$tok}") || return 1
+    pages+=("$page")
+    tok=$(printf '%s\n' "$page" | py 'import json,sys,urllib.parse
+d=json.load(sys.stdin)
+if not isinstance(d.get("items"), list): sys.exit(1)
+print(urllib.parse.quote(d.get("next_page_token") or "", safe=""))') || {
+      say "API GET $path: unexpected response (missing items list)" >&2; return 1
+    }
+    [ -n "$tok" ] || break
+  done
+  if [ ${#pages[@]} = 1 ]; then
+    printf '%s\n' "${pages[0]}"
+  else
+    printf '%s\n' "${pages[@]}" | py 'import json,sys
+s,i,dec,items=sys.stdin.read(),0,json.JSONDecoder(),[]
+while i < len(s):
+    while i < len(s) and s[i].isspace(): i += 1
+    if i >= len(s): break
+    d,i=dec.raw_decode(s,i); items.extend(d["items"])
+print(json.dumps({"items": items}))'
+  fi
+}
 
 if [ "${1:-}" = --status ]; then
   PID=${2:?pipeline id}; OUT=$STATE/$PID
   [ "${3:-}" = --out ] && OUT=${4:?dir}
   p=$(api GET "/pipeline/$PID")
-  echo "$p" | py 'import json,sys; p=json.load(sys.stdin); print("pipeline", p["number"], p["state"], p["created_at"], (p.get("errors") or ""))'
-  wfs=$(api GET "/pipeline/$PID/workflow")
+  printf '%s\n' "$p" | py 'import json,sys; p=json.load(sys.stdin); print("pipeline", p.get("number", "?"), p.get("state", "?"), p.get("created_at", "?"), (p.get("errors") or ""))'
+  pslug=$(printf '%s\n' "$p" | py 'import json,sys; print(json.load(sys.stdin).get("project_slug") or "")')
+  wfs=$(api_list "/pipeline/$PID/workflow")
+  wf_lines=$(printf '%s\n' "$wfs" | py 'import json,sys; [print(w.get("id", ""), w.get("status", ""), w.get("name", "")) for w in json.load(sys.stdin)["items"]]')
   ended=1 gate=
-  while read -r wid wname wst; do
+  while read -r wid wst wname; do
     [ -n "$wid" ] || continue
-    jobs=$(api GET "/workflow/$wid/job")
-    echo "$jobs" | WN="$wname" WS="$wst" py '
+    jobs=$(api_list "/workflow/$wid/job")
+    printf '%s\n' "$jobs" | WN="$wname" WS="$wst" py '
 import json, os, sys, collections
 j = json.load(sys.stdin)["items"]
-c = collections.Counter(x["status"] for x in j)
+c = collections.Counter(x.get("status", "unknown") for x in j)
 print("workflow", os.environ["WN"], os.environ["WS"], "|", ", ".join(f"{v} {k}" for k, v in sorted(c.items())))
 for x in j:
-    if x["status"] in ("failed", "infrastructure_fail", "timedout", "canceled"):
-        print("  ", x["name"], x["status"])'
+    if x.get("status") in ("failed", "infrastructure_fail", "timedout", "canceled"):
+        print("  ", x.get("name", "?"), x["status"])'
     case $wst in running|on_hold|failing) ended=0 ;; esac
-    if [ "$wname" = suite ]; then
-      gate=$(echo "$jobs" | py 'import json,sys; [print(x.get("job_number", ""), x["status"]) for x in json.load(sys.stdin)["items"] if x["name"] == "gate"]')
+    if [ "$wname" = suite ] && [ -z "$gate" ]; then
+      gate=$(printf '%s\n' "$jobs" | py '
+import json, sys
+for x in json.load(sys.stdin)["items"]:
+    if x.get("name") == "gate":
+        print(x.get("status") or "")
+        print("" if x.get("job_number") is None else x["job_number"])
+        print(x.get("project_slug") or "")
+        break')
     fi
-  done < <(echo "$wfs" | py 'import json,sys; [print(w["id"], w["name"], w["status"]) for w in json.load(sys.stdin)["items"]]')
-  [ -n "$wfs" ] && [ "$(echo "$wfs" | py 'import json,sys; print(len(json.load(sys.stdin)["items"]))')" -gt 0 ] || ended=0
+  done <<< "$wf_lines"
+  [ -n "$wf_lines" ] || ended=0
   if [ $ended = 1 ] && [ -f "$STATE/$PID.assets" ]; then  # the bundle / case list of this run
     while read -r a; do gh release delete-asset jobs "$a" -R "$CI" -y > /dev/null 2>&1 || true; done < "$STATE/$PID.assets"
     rm -f "$STATE/$PID.assets"
   fi
-  read -r gnum gst <<< "${gate:-}"
+  { IFS= read -r gst || true; IFS= read -r gnum || true; IFS= read -r gslug || true; } <<< "$gate"
   case ${gst:-} in success|failed) ;; *) say "gate: ${gst:-not started}"; exit 3 ;; esac
-  url=$(api GET "/project/$SLUG/$gnum/artifacts" | py 'import json,sys; print(next((a["url"] for a in json.load(sys.stdin)["items"] if a["path"] == "results.tgz"), ""))')
-  [ -n "$url" ] || { say "no results.tgz artifact on the gate job ($gnum)"; exit 1; }
+  [ -n "$gnum" ] || { say "gate job has no job_number (status: $gst)" >&2; exit 1; }
+  gslug=${gslug:-${pslug:-$SLUG}}
+  arts=$(api_list "/project/$gslug/$gnum/artifacts")
+  url=$(printf '%s\n' "$arts" | py 'import json,sys; print(next((a.get("url", "") for a in json.load(sys.stdin)["items"] if a.get("path", "").lstrip("/") == "results.tgz"), ""))')
+  [ -n "$url" ] || { say "no results.tgz artifact on the gate job ($gnum)" >&2; exit 1; }
   mkdir -p "$OUT"
-  curl -fsSL --retry 3 -H @<(printf 'Circle-Token: %s\n' "$CIRCLE_TOKEN") -o "$OUT/results.tgz" "$url"
+  curl -fsSL --retry 3 -H @<(printf 'Circle-Token: %s\n' "$CIRCLE_TOKEN") -o "$OUT/results.tgz" "$url" || {
+    rm -f "$OUT/results.tgz"; say "failed to download results.tgz from gate job $gnum" >&2; exit 1
+  }
   tar xzf "$OUT/results.tgz" -C "$OUT" && rm -f "$OUT/results.tgz"
   say "results in $OUT/results"
-  cat "$OUT/results/circleci.txt" "$OUT/results/jobs.txt" "$OUT/results/summary.txt" 2> /dev/null
+  cat "$OUT/results/circleci.txt" "$OUT/results/jobs.txt" "$OUT/results/summary.txt" 2> /dev/null || true
+  [ -f "$OUT/results/summary.txt" ] || { say "results.tgz had no results/summary.txt" >&2; exit 1; }
   grep -qx 'status 0' "$OUT/results/summary.txt"
   exit
 fi
@@ -144,8 +205,9 @@ print(json.dumps(b))')
 if [ -n "${CIRCLECI_DEFINITION_ID:-}" ]; then EP="/project/$SLUG/pipeline/run"; else EP="/project/$SLUG/pipeline"; fi
 if [ $DRY = 1 ]; then say "(dry run) POST $API$EP"; echo "$BODY" | py 'import json,sys; print(json.dumps(json.load(sys.stdin), indent=1))'; exit 0; fi
 R=$(api POST "$EP" "$BODY") || { say "trigger failed (assets left: ${ASSETS[*]:-none})"; exit 1; }
-PID=$(echo "$R" | py 'import json,sys; print(json.load(sys.stdin)["id"])')
-NUM=$(echo "$R" | py 'import json,sys; print(json.load(sys.stdin).get("number", ""))')
+PID=$(printf '%s\n' "$R" | py 'import json,sys; print(json.load(sys.stdin).get("id") or "")')
+[ -n "$PID" ] || { say "trigger response missing pipeline id (assets left: ${ASSETS[*]:-none})" >&2; exit 1; }
+NUM=$(printf '%s\n' "$R" | py 'import json,sys; print(json.load(sys.stdin).get("number") or "")')
 mkdir -p "$STATE"
 [ ${#ASSETS[@]} = 0 ] || printf '%s\n' "${ASSETS[@]}" > "$STATE/$PID.assets"
 echo "$TAG $SHA $PID $NUM" >> "$STATE/runs.txt"
