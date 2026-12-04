@@ -6,7 +6,7 @@
 # objects that origin/main lacks) uploaded to its `jobs` release and deleted again after the run.
 #
 #   tools/ci/ci_submit.sh [COMMIT] [--cases NAME,... | --affected BASE] [--full] [--data TAR,...] [--slow]
-#       [--suite-jobs N] [--data-tag TAG] [--out DIR] [--hours H] [--no-wait]
+#       [--suite-jobs N] [--diff-jobs N] [--data-tag TAG] [--out DIR] [--hours H] [--no-wait]
 #
 # COMMIT: default HEAD. Without --cases the full suite: every CPU FP64 case of wrf_suite.py but the slow ones (packed
 # into --suite-jobs jobs, default 32, by their recorded times), the output files tests (run_wrf_files_test.sh), the
@@ -26,12 +26,12 @@
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 CI=${CPPWRF_CI_REPO:-Xassemblianist/cppwrf-data}
-COMMIT=HEAD CASES= FULL=0 DATA= SLOW=0 NJ=32 DTAG=data-v1 OUT= HOURS=8 WAIT=1 AFFECTED=
+COMMIT=HEAD CASES= FULL=0 DATA= SLOW=0 NJ=32 DJ=3 DTAG=data-v1 OUT= HOURS=8 WAIT=1 AFFECTED=
 while [ $# -gt 0 ]; do
   case $1 in
     --cases) CASES=$2; shift 2 ;; --full) FULL=1; shift ;; --data) DATA=$2; shift 2 ;; --slow) SLOW=1; shift ;;
     --affected) AFFECTED=$2; shift 2 ;;
-    --suite-jobs) NJ=$2; shift 2 ;; --data-tag) DTAG=$2; shift 2 ;; --out) OUT=$2; shift 2 ;;
+    --suite-jobs) NJ=$2; shift 2 ;; --diff-jobs) DJ=$2; shift 2 ;; --data-tag) DTAG=$2; shift 2 ;; --out) OUT=$2; shift 2 ;;
     --hours) HOURS=$2; shift 2 ;; --no-wait) WAIT=0; shift ;;
     -*) sed -n '3,26p' "$0"; exit 2 ;;
     *) COMMIT=$1; shift ;;
@@ -74,7 +74,7 @@ if ! git -C "$REPO" merge-base --is-ancestor "$SHA" "$BASE"; then
 fi
 cleanup_bundle() { [ -z "$BUNDLE" ] || gh release delete-asset jobs "$BUNDLE" -R "$CI" -y > /dev/null 2>&1 || true; }
 gh workflow run suite.yml -R "$CI" -f ref="$SHA" -f bundle="$BUNDLE" -f cases="$CASES" -f full="$FULL" -f data="$DATA" \
-  -f slow="$SLOW" -f suite_jobs="$NJ" -f data_tag="$DTAG" -f tag="$TAG" > /dev/null
+  -f slow="$SLOW" -f suite_jobs="$NJ" -f diff_jobs="$DJ" -f data_tag="$DTAG" -f tag="$TAG" > /dev/null
 RUN=
 for _ in $(seq 30); do  # the run of this dispatch, by its name
   sleep 5
