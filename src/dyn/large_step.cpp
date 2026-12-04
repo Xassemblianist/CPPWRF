@@ -9,6 +9,7 @@
 #include "core/halo.hpp"
 #include "core/limits.hpp"
 #include "dyn/diffusion_driver.hpp"
+#include "dyn/dyn_gather.hpp"
 #include "dyn/ieva.hpp"
 #include "dyn/kernels_common.hpp"
 #include "dyn/lateral_bc.hpp"
@@ -86,6 +87,7 @@ struct KWW {  // calc_ww_cp: mass-coupled eta velocity from the column-integrate
   // WRF recomputes its own MUU/MUV here, summed as 0.5*(MUP(i)+MUB(i)+MUP(i-1)+MUB(i-1)) (a different
   // order from calc_mu_uv) and with the halo column at the domain edge
   C3 u, v; C2 mu; B2 mub; V3 ww; B2 msftx, msfuy, msfvx_inv; VCoef c; real rdx, rdy; int nz;
+  bool gather = false;  // the chunked sweeps (dyn/dyn_gather.hpp)
   CPPWRF_HD real mu_u(int i, int j) const { return H * (mu(i, j) + mub(i, j) + mu(i - 1, j) + mub(i - 1, j)); }
   CPPWRF_HD real mu_v(int i, int j) const { return H * (mu(i, j) + mub(i, j) + mu(i, j - 1) + mub(i, j - 1)); }
   CPPWRF_HD real divv(int i, int j, int k) const {
@@ -101,14 +103,46 @@ struct KWW {  // calc_ww_cp: mass-coupled eta velocity from the column-integrate
 #if defined(CPPWRF_LOCAL_ROUNDING)
     // divv once per level: kept in ww one level up (ww(k + 1) = divv(k)) until the sweep, which reads ww(k) before it
     // writes it
-    for (int k = 0; k < nz; ++k) {
+    constexpr int CH = kGatherLevels;
+    int k = 0;
+    if (gather) {  // chunks of CH levels: divv of each level (its loads), the sum in level order, the stores
+      for (; k + CH <= nz; k += CH) {
+        real d[CH];
+CPPWRF_GATHER_UNROLL
+        for (int q = 0; q < CH; ++q) d[q] = divv(i, j, k + q);
+CPPWRF_GATHER_UNROLL
+        for (int q = 0; q < CH; ++q) dmdt += d[q];
+CPPWRF_GATHER_UNROLL
+        for (int q = 0; q < CH; ++q) ww(i, j, k + q + 1) = d[q];
+      }
+    }
+    for (; k < nz; ++k) {
       const real d = divv(i, j, k);
       dmdt += d;
       ww(i, j, k + 1) = d;
     }
     real w = 0;
     ww(i, j, 0) = 0;
-    for (int k = 1; k < nz; ++k) {
+    k = 1;
+    if (gather) {
+      for (; k + CH <= nz; k += CH) {
+        real dn[CH], c1[CH], wv[CH];
+CPPWRF_GATHER_UNROLL
+        for (int q = 0; q < CH; ++q) {
+          dn[q] = c.dnw(k + q - 1);
+          c1[q] = c.c1h(k + q - 1);
+          wv[q] = ww(i, j, k + q);
+        }
+CPPWRF_GATHER_UNROLL
+        for (int q = 0; q < CH; ++q) {
+          w = w - dn[q] * c1[q] * dmdt - wv[q];
+          wv[q] = w;
+        }
+CPPWRF_GATHER_UNROLL
+        for (int q = 0; q < CH; ++q) ww(i, j, k + q) = wv[q];
+      }
+    }
+    for (; k < nz; ++k) {
       w = w - c.dnw(k - 1) * c.c1h(k - 1) * dmdt - ww(i, j, k);
       ww(i, j, k) = w;
     }
@@ -877,7 +911,8 @@ void LargeStep::prep(State& s, const BaseState& b) const {
   fill_halos({s.ru, s.rv, s.rw, s.alt, s.php, HaloField(s.muu, Parity::OddFace, Parity::Even),
               HaloField(s.muv, Parity::Even, Parity::Odd)}, g);
   column_for(g.columns(), KWW{s.u_2.cview(), s.v_2.cview(), s.mu_2.cview(), b.mub.view(), s.ww.view(), b.msftx.view(),
-                              b.msfuy.view(), b.msfvx_inv.view(), c, real(b.rdx), real(b.rdy), g.nz});
+                              b.msfuy.view(), b.msfvx_inv.view(), c, real(b.rdx), real(b.rdy), g.nz,
+                              dyn_gather()});
   fill_halo(s.ww, g);
   if (s.n_moist > 0) {  // calc_cq: per species, sum of the two neighbours (WRF summation order)
     if (s.n_moist > KCq::kMax) throw std::runtime_error("calc_cq: too many moist species");

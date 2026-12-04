@@ -506,6 +506,14 @@ CPPWRF_FORCEINLINE void rrtmg_lw_bandstage(int nlayers, int iband, const LwViews
                          v.fracs, v.taug, v.icldlyr, v.bu, v.bd, v.bcu, v.bcd, tables, CSI(v.iscal)[4] == 0);
 }
 
+// stage 3 as rtrnmc per (column, band) with the levels outer (rrtmg_lw_bandsweep: the same bu / bd / bcu / bcd as
+// rrtmg_lw_bandstage; the GPU batch's CPPWRF_LW_BANDSWEEP form, followed by rrtmg_lw_level per level)
+CPPWRF_FORCEINLINE void rrtmg_lw_bandsweepstage(int nlayers, int iband, const LwViews& v,
+                                                const RrtmgLwTables& CPPWRF_RESTRICT tables) {
+  rrtmg_lw_bandsweep(nlayers, iband, v.secdiff, v.semiss, v.cldfmc, v.taucmc, v.planklay, v.planklev, v.plankbnd,
+                     v.fracs, v.taug, v.icldlyr, v.bu, v.bd, v.bcu, v.bcd, tables, CSI(v.iscal)[4] == 0);
+}
+
 // ---- stage 3 (GPU batch): per g-point igc (0..139) ------------------------------------------------
 // rtrnmc's sweeps of one g-point (rrtmg_lw_gpoint) store the radiances of each level in place of the g-point's
 // inputs: the down sweep's radld / radclrd of level l in taug[l][igc] / fracs[l][igc] (read at layer l just before),

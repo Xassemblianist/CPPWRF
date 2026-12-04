@@ -2,6 +2,7 @@
 #include "phys/ra_rrtmg_lw/rrtmg_lw_batch.hpp"
 
 #include <algorithm>
+#include <cstdlib>
 #include <stdexcept>
 
 #include "core/backend.hpp"
@@ -114,6 +115,25 @@ struct KLwGpoint {
   }
 };
 
+// CPPWRF_LW_BANDSWEEP: rtrnmc per (column, band), levels outer (rrtmg_lw_bandsweep), then the level sums of the
+// band sums (rrtmg_lw_level, the CPU column driver's stage); in place of KLwGpoint + KLwLevel
+struct KLwBandSweep {
+  LwChunk ch;
+  int nlayers;
+  const RrtmgLwTables* t;
+  CPPWRF_HD void operator()(int a, int b, int cc) const {
+    rrtmg_lw_bandsweepstage(nlayers, LW_X(a, b, cc), ch.views(LW_CI(a, b, cc)), *t);
+  }
+};
+
+struct KLwLevelSum {
+  LwChunk ch;
+  const RrtmgLwTables* t;
+  CPPWRF_HD void operator()(int a, int b, int cc) const {
+    rrtmg_lw_level(LW_X(a, b, cc), ch.views(LW_CI(a, b, cc)), *t);
+  }
+};
+
 struct KLwLevel {
   LwChunk ch;
   int nlayers;
@@ -148,8 +168,20 @@ struct KLwFinish {
 
 }  // namespace
 
+namespace {
+// CPPWRF_LW_BANDSWEEP=1: the band sweep form (KLwBandSweep + KLwLevelSum; the layout then holds the band sums);
+// default 0: KLwGpoint + KLwLevel. The same bits either way (tests/unit/test_lw_bandsweep.cpp)
+bool lw_bandsweep_env() {
+  static const bool on = [] {
+    const char* e = std::getenv("CPPWRF_LW_BANDSWEEP");
+    return e && e[0] == '1';
+  }();
+  return on;
+}
+}  // namespace
+
 RrtmgLwBatch::RrtmgLwBatch(const RrtmgLwTables& tables, int nlayers, int ncol)
-    : lay_(nlayers, false), chunk_(rrtmg_chunk_columns(ncol, lay_.nd * sizeof(rb) + lay_.ni * sizeof(int))) {
+    : bandsweep_(lw_bandsweep_env()), lay_(nlayers, bandsweep_), chunk_(rrtmg_chunk_columns(ncol, lay_.nd * sizeof(rb) + lay_.ni * sizeof(int))) {
   if (nlayers > RRTMG_LW_SWEEP_MAX) throw std::runtime_error("RRTMG LW: too many layers");
   d_tables_ = static_cast<RrtmgLwTables*>(rrtmg_shared_dev_copy(&tables, sizeof(RrtmgLwTables)));
   d_consts_ = static_cast<RrtmgLwConsts*>(rrtmg_shared_dev_copy(&rrtmg_lw_consts(), sizeof(RrtmgLwConsts)));
@@ -181,13 +213,18 @@ void RrtmgLwBatch::run(const RrtmgLwCallConfig& c, const LwBatchInput& in, const
 #else
     parallel_for(lw_range(n, c.nlayers), KLwLayer<0, 16>{ch, c.nlayers, d_tables_});
 #endif
-    // CPPWRF_LW_GPOINT_PAD: fewer resident blocks per SM (the threads' stack arrays nearer to fitting L2)
-    static const int pad_kb = launch_pad_kb("CPPWRF_LW_GPOINT_PAD");
-    if (c.nlayers <= 60)
-      parallel_for_pad(lw_range(n, 140), KLwGpoint<60>{ch, c.nlayers, d_tables_}, pad_kb);
-    else
-      parallel_for(lw_range(n, 140), KLwGpoint<RRTMG_LW_SWEEP_MAX>{ch, c.nlayers, d_tables_});
-    parallel_for(lw_range(n, c.nlayers + 1), KLwLevel{ch, c.nlayers, d_tables_});
+    if (bandsweep_) {
+      parallel_for(lw_range(n, 16), KLwBandSweep{ch, c.nlayers, d_tables_});
+      parallel_for(lw_range(n, c.nlayers + 1), KLwLevelSum{ch, d_tables_});
+    } else {
+      // CPPWRF_LW_GPOINT_PAD: fewer resident blocks per SM (the threads' stack arrays nearer to fitting L2)
+      static const int pad_kb = launch_pad_kb("CPPWRF_LW_GPOINT_PAD");
+      if (c.nlayers <= 60)
+        parallel_for_pad(lw_range(n, 140), KLwGpoint<60>{ch, c.nlayers, d_tables_}, pad_kb);
+      else
+        parallel_for(lw_range(n, 140), KLwGpoint<RRTMG_LW_SWEEP_MAX>{ch, c.nlayers, d_tables_});
+      parallel_for(lw_range(n, c.nlayers + 1), KLwLevel{ch, c.nlayers, d_tables_});
+    }
     lw_per_column(n, KLwFinish{ch, c, in, out});
   }
 }
