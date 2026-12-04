@@ -11,8 +11,13 @@ maximum-random overlap; both forms) and ICL3 (icloud 3, 06 UTC); the FP64 build 
 OVL1 (random), OVL3 (maximum), OVL4I (exponential, idcor 1), OVL5 (exponential-random) of 69_coverage.py. No WRF
 real*4 run of an OVL configuration exists, so the overlaps other than maximum-random have FP64 arms only.
 
-CASES: see tests/verify/cases/__init__.py. Each case is NAME_lwbsV: the case NAME with
-suite.env=CPPWRF_LW_BANDSWEEP=V added (same configuration, reference, time, tolerances and data);
+CPPWRF_SW_GATHER (src/phys/ra_rrtmg_sw/rrtmg_sw_batch.cpp; tests/unit/test_sw_gather.cpp): RRTMG SW's g-point kernel
+with layer-chunk gathers (rrtmg_sw_gpoint_gather) at 1; default 0 = rrtmg_sw_gpoint. Arms (daylight: the 06 UTC
+cases of 52_aerrad.py): ICL3 (icloud 3) and AER1 (aer_opt 1: the aerosol arrays) in the FP32 identity build, AER1 in
+the FP64 build.
+
+CASES: see tests/verify/cases/__init__.py. Each case is NAME_lwbsV (NAME_swgV): the case NAME with
+suite.env=CPPWRF_LW_BANDSWEEP=V (CPPWRF_SW_GATHER=V) added (same configuration, reference, time, tolerances and data);
 a cpu_sp NAME gives its cuda_sp_id case."""
 import importlib.util
 import os
@@ -42,6 +47,8 @@ _LWBS = [("real_p4_fp32_cpu_1h", 1), ("real_p4_fp32_cpu_1h", 2), ("real_icl3_fp3
          ("real_p4_r8_fp64_cuda_1h", 2), ("real_ovl1_r8_fp64_cuda_1h", 1)]
 _LWBS += [(f"real_{t}_r8_fp64_cuda_1h", 2) for t in ("ovl1", "ovl3", "ovl4i", "ovl5")]
 _ARMS = [(n, "CPPWRF_LW_BANDSWEEP", v, "lwbs") for n, v in _LWBS]
+_ARMS += [(n, "CPPWRF_SW_GATHER", 1, "swg") for n in ("real_icl3_fp32_cpu_1h", "real_aer1_fp32_cpu_1h",
+                                                       "real_aer1_r8_fp64_cuda_1h")]
 
 CASES, DATA = [], {}
 for _n, _env, _v, _sfx in _ARMS:

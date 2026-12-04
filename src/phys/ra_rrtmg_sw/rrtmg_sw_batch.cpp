@@ -2,6 +2,7 @@
 #include "phys/ra_rrtmg_sw/rrtmg_sw_batch.hpp"
 
 #include <algorithm>
+#include <cstdlib>
 #include <stdexcept>
 
 #include "core/backend.hpp"
@@ -108,6 +109,18 @@ struct KSwGpoint {
   }
 };
 
+// CPPWRF_SW_GATHER=1: the g-point kernel with layer-chunk gathers (rrtmg_sw_gpoint_gather; the same bits,
+// tests/unit/test_sw_gather.cpp), same launch
+template <int ML>
+struct KSwGpointGather {
+  SwChunk ch;
+  RrtmgSwCallConfig c;
+  const RrtmgSwTables* t;
+  CPPWRF_HD void operator()(int a, int b, int cc) const {
+    rrtmg_sw_gpoint_gather<ML>(c, SW_X(b, cc), ch.views(SW_CI(a, cc)), *t);
+  }
+};
+
 struct KSwLevel {
   SwChunk ch;
   const RrtmgSwTables* t;
@@ -168,7 +181,17 @@ void RrtmgSwBatch::run(const RrtmgSwCallConfig& c, const SwBatchInput& in, const
     parallel_for(sw_range(n, c.nlayers), KSwLayer{ch, c.nlayers, d_tables_});
     // CPPWRF_SW_GPOINT_PAD: fewer resident blocks per SM (the threads' stack arrays nearer to fitting L2)
     static const int pad_kb = launch_pad_kb("CPPWRF_SW_GPOINT_PAD");
-    if (c.nlayers <= 48)
+    // CPPWRF_SW_GATHER=1: KSwGpointGather (default 0: KSwGpoint)
+    static const bool gather = [] {
+      const char* e = std::getenv("CPPWRF_SW_GATHER");
+      return e && e[0] == '1';
+    }();
+    if (gather) {
+      if (c.nlayers <= 48)
+        parallel_for_pad(sw_range(n, 112), KSwGpointGather<48>{ch, c, d_tables_}, pad_kb);
+      else
+        parallel_for(sw_range(n, 112), KSwGpointGather<RRTMG_SW_COL_MAX>{ch, c, d_tables_});
+    } else if (c.nlayers <= 48)
       parallel_for_pad(sw_range(n, 112), KSwGpoint<48>{ch, c, d_tables_}, pad_kb);
     else
       parallel_for(sw_range(n, 112), KSwGpoint<RRTMG_SW_COL_MAX>{ch, c, d_tables_});
