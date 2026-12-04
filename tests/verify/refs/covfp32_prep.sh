@@ -11,6 +11,9 @@
 #        gets ELVMAX = HGT + 3 VAR in REAL as well)
 #   N3:  base_CN3R4 = run_N3_cpu_sp (N3's real*4 inputs, fp32id4_data.tar)
 #   P4:  base_CP4R4 = run_P4_cpu_sp (P4's real*4 inputs, fp32id_data.tar)
+#   FD1: base_CFD1R4 = base_CP4R4 (P4 made first) with gfdda_inname = 'wrffdda_d<domain>' and io_form_gfdda = 2 in
+#        &fdda, as run_FD1_r8's namelist: WRF's default gfdda_inname is 'gfdda_d<domain>', while real.exe writes
+#        wrffdda_d01 (with the default, wrf.exe stops at its first nudging read: input_wrf "Possibly missing file")
 set -e
 D=/w/data/wrf_runs
 R4=/w/wrf/WRF-4.8.0-r4
@@ -53,6 +56,20 @@ for b in $BASES; do
     SU1) copy_base $D/run_SU1_r8 base_CSU1R4; real4 base_CSU1R4 run_SU1_r8 run_SU1_r8 ;;
     N3) copy_base $D/run_N3_cpu_sp base_CN3R4 ;;
     P4) copy_base $D/run_P4_cpu_sp base_CP4R4 ;;
+    FD1) [ -d base_CP4R4 ] || copy_base $D/run_P4_cpu_sp base_CP4R4
+         rm -rf base_CFD1R4; cp -a base_CP4R4 base_CFD1R4
+         python3 - base_CFD1R4/namelist.input <<'PY'
+import re, sys
+p = sys.argv[1]
+nl = open(p).read()
+add = " gfdda_inname = 'wrffdda_d<domain>',\n io_form_gfdda = 2,\n"
+m = re.search(r"&fdda\b[^\n]*\n", nl, re.I)
+nl = nl[:m.end()] + add + nl[m.end():] if m else nl.rstrip("\n") + "\n\n&fdda\n" + add + "/\n"
+for k in ("gfdda_inname", "io_form_gfdda"):
+    assert len(re.findall(rf"^\s*{k}\s*=", nl, re.M | re.I)) == 1, k
+open(p, "w").write(nl)
+PY
+         sed -n '/&fdda/,/^ *\//p' base_CFD1R4/namelist.input ;;
     *) echo "unknown base $b"; exit 1 ;;
   esac
 done

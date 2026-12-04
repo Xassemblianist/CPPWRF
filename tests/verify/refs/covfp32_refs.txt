@@ -24,6 +24,8 @@ BL4_r4 /w/wrf_runs/base_CP4R4 r4 physics.bl_pbl_physics=8 time_control.run_secon
 RRTMP4_r4 /w/wrf_runs/base_CP4R4 r4 physics.ra_lw_physics=1 time_control.run_seconds=3600 time_control.history_interval_s=600
 # OB1: P4 with obs nudging (OB1_r8's options; OBS_DOMAIN101 = tests/data/obs/OBS_DOMAIN101_P4)
 OB1_r4 /w/wrf_runs/base_CP4R4 r4 fdda.obs_nudge_opt=1 fdda.max_obs=1000 fdda.fdda_end=360 fdda.obs_nudge_wind=1 fdda.obs_coef_wind=6.E-4 fdda.obs_nudge_temp=1 fdda.obs_coef_temp=6.E-4 fdda.obs_nudge_mois=1 fdda.obs_coef_mois=6.E-4 fdda.obs_rinxy=240. fdda.obs_twindo=0.6666667 fdda.obs_ionf=2 time_control.run_seconds=3600 time_control.history_interval_s=600 run.copy=tests/data/obs/OBS_DOMAIN101_P4:OBS_DOMAIN101
-# FD1: P4 with grid nudging (FD1_r8's options; gfdda_inname / io_form_gfdda WRF's defaults), the inputs and
-# wrffdda_d01 from real.exe real*4 on run_P4_r8's met_em files
-FD1_r4 /w/wrf_runs/base_CP4R4 r4 fdda.grid_fdda=1 fdda.gfdda_interval_m=360 fdda.gfdda_end_h=6 fdda.guv=0.0003 fdda.gt=0.0003 fdda.gq=0.0003 time_control.run_seconds=3600 time_control.history_interval_s=600 run.real=WRF-4.8.0-r4/main/real.exe:wrf_runs/real/run_P4_r8
+# FD1: P4 with grid nudging (FD1_r8's options; base_CFD1R4 = base_CP4R4 with FD1_r8's gfdda_inname 'wrffdda_d<domain>'
+# and io_form_gfdda 2), the inputs and wrffdda_d01 from real.exe real*4 on run_P4_r8's met_em files.
+# Dispatch 4 (flavor r4, data fp32id_data.tar,real_exe_data.tar, prep BASES="FD1"): FD1_r4 alone (dispatch 3's FD1_r4
+# stopped on WRF's default gfdda_inname)
+FD1_r4 /w/wrf_runs/base_CFD1R4 r4 fdda.grid_fdda=1 fdda.gfdda_interval_m=360 fdda.gfdda_end_h=6 fdda.guv=0.0003 fdda.gt=0.0003 fdda.gq=0.0003 time_control.run_seconds=3600 time_control.history_interval_s=600 run.real=WRF-4.8.0-r4/main/real.exe:wrf_runs/real/run_P4_r8
