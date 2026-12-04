@@ -1197,7 +1197,10 @@ template <class K, int PADKB> __global__ void k3d_pad(K k, Range3D r CPPWRF_KSLO
     CPPWRF_KFUNCTOR(K, kl, k);
     kl(i, j, kk);
   }
-  if (r.k0 == INT_MIN) pad[threadIdx.x] = 1;  // never true (k0 is a level index): keeps the array
+  if (r.k0 == INT_MIN) {  // never true (k0 is a level index); a volatile store keeps the array (a plain one is dropped)
+    volatile unsigned char* v = pad;
+    v[threadIdx.x] = 1;
+  }
 }
 template <class K, int PADKB> void parallel_for_pad_launch(const Range3D& r0, const K& k) {
   Range3D r = r0;
