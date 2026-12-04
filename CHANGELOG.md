@@ -5,6 +5,25 @@ a verified configuration, of a configuration key or of an output file is a new m
 restart files (`restart_<step>.nc`) are not a stable interface: they are bound to the commit that wrote them; a run
 resumes across versions from WRF's wrfrst files.
 
+## Unreleased
+
+### Added
+- `cppwrf_ndown` (src/init_real/main_ndown.cpp): WRF 4.8.0's ndown.exe, offline one-way nesting. From the coarse run's
+  wrfout_d01 files and the nest's wrfndi_d02 it writes wrfinput_d02 and wrfbdy_d02 identical to WRF's in every
+  variable, frame and attribute, real\*8 and real\*4 (`--precision double|float`): input_history of the coarse grid,
+  vert_cor, init_domain_constants, med_interp_domain (every Registry "d" field, the moving nests' interpolation
+  kernels, now templated on the precision), vertical_interp (monotone cubic; with the coarse run's levels it keeps
+  the values), input_auxinput2, blend_terrain, land use and check_consistency / check_consistency2, rebalance,
+  couple / stuff_bdy / stuff_bdytend of U, V, T, PH, MU and every moist and scalar array (ndown couples T and the
+  scalars with c1f / c2f). WRF's run_1way.csh workflow on N3's domains with the P4 physics (wrfref tag ndown3,
+  data ndown_data.tar): ctest ndown_vs_wrf (both files byte for byte, r8 and r4), ctest ndown_guard (the refusals),
+  suite cases NDC (the coarse run) and NDF (the fine run on ndown's files) in CPU FP64 and FP32 (CUDA twins
+  defined). Refused: vert_refine_fact other than 1, vert_refine_method, chemistry / tracers, a nest whose levels
+  differ from the coarse run's, a nest whose interpolation stencil leaves the coarse grid, land use from the
+  category fractions only (land_percentages), use_baseparam_fr_nml, max_dom other than 2. WRF 4.8.0's -r8
+  ndown.exe stops at its first time (the debug message 'CFV' overflows a 256-character buffer): the real\*8
+  references use that build with the buffer at 512 characters, every other routine's object code unchanged.
+
 ## 1.7.3 (2026-12-03)
 
 ### Added
