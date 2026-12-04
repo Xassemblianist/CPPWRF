@@ -1,0 +1,5 @@
+# WRF v4.8.0 real*4 reference of the FP32 restart case D0R (tests/verify/cases/87_fp32_cov.py), for the cppwrf-data
+# wrfref workflow (lines NAME BASE_RUN FLAVOR section.key=value ...; tools/gcp/wrf_ref_run.py). Dispatch (flavor r4,
+# data covfp32_data.tar, src_ref 6a8d128f, no prep): D0_r4's directory (WRF's default em_real namelist on the P2
+# domain, real.exe real*4's inputs) for 1 h with wrfrst every 30 min (the case restarts there). Data: covtile32_data.tar.
+D0R_r4 wrf_runs/run_D0_r4 r4 time_control.run_seconds=3600 time_control.history_interval_s=600 time_control.restart_interval=30

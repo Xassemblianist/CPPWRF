@@ -69,7 +69,12 @@ CASES = [
     # N3 (WRF: CHN3_r8, both domains)
     ("real_n3_r8_fp64_cpu_chain", "cpu_dp", "configs/real_n3.ini", _N3 + ["suite.chain=600,300", _wrf("CHN3")],
      _ref("CHN3", ("d01", "d02")), 1200, {}),
-    # the same on the GPU (CUDA FP64: deterministic, resumed = straight bit for bit, and = WRF)
+    # the same on the GPU (CUDA FP64: deterministic, resumed = straight bit for bit, and = WRF); D0: Tiedtke, MYJ,
+    # Eta, Thompson and gwd_opt 1 resumed on the GPU
+    ("real_d0_r8_fp64_cuda_chain", "cuda_dp", "configs/real_d0_r8.ini",
+     ["output.out_interval=3", "output.diag_interval=3", "suite.chain=360,180",
+      f"suite.chain_wrf={WR}/run_D0_r8/steps/wrfout_d01_{_D}"],
+     f"{WR}/run_D0_r8/steps/wrfout_d01_{_D}", 1200, {}),
     ("real_p4_r8_fp64_cuda_chain", "cuda_dp", "configs/real_p4_r8.ini", _P4 + ["suite.chain=360,180", _wrf("CHP4")],
      _ref("CHP4"), 900, {}),
     ("real_n3_r8_fp64_cuda_chain", "cuda_dp", "configs/real_n3.ini", _N3 + ["suite.chain=600,300", _wrf("CHN3")],
@@ -94,5 +99,6 @@ DATA = {
     'real_sr1_r8_fp64_cpu_chain': 'suite_data.tar,port_a0204_data.tar',
     'real_slab1_r8_fp64_cpu_chain': 'chain_wrf_data.tar',
     'real_p4_r8_fp64_cuda_chain': 'chain_wrf_data.tar',
+    'real_d0_r8_fp64_cuda_chain': 'suite_data.tar',
     'real_n3_r8_fp64_cuda_chain': 'chain_wrf_data.tar',
 }
