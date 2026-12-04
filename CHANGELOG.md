@@ -96,6 +96,10 @@ resumes across versions from WRF's wrfrst files.
 - lightning_option in an MPI run started without run.ranks (mpirun alone or CPPWRF_RANKS) is refused, as with
   run.tiles / run.ranks: the check read the configuration keys only and let the CRM options run on patches with the
   domain's indices (cases::decomposed_run; unit test test_decomposed_run).
+- DFI with microphysics and no column physics: the forward stage's and the forecast's start reset RAINNCV, SNOWNCV,
+  GRAUPELNCV (phy_init) and RAINNC, SNOWNC, GRAUPELNC (mp_init) as WRF's start_em does; the forecast started with the
+  forward stage's accumulations. Suite cases MP6N (P4's WSM6 alone) and DFI3MP (the same with DFI3's TDFI) in CPU and
+  CUDA FP64 against WRF -r8 (data rev173_data.tar).
 
 ### Changed
 - CUDA: Kain-Fritsch (cu_physics = 1) runs on a second stream of the thread beside the surface layer, land surface

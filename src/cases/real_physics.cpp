@@ -1414,17 +1414,14 @@ std::vector<double> phy_init_moved(const io::Config& cfg, Model& m, const std::v
 //   cu_init (start_of_simulation): RAINC, RAINCV = 0; kf_eta_init: RTHCUTEN, RQVCUTEN, RQCCUTEN, RQRCUTEN, RQICUTEN,
 //     RQSCUTEN = 0, NCA = -100, W0AVG = 0; shcu_init: RAINC, RAINCV = 0 again;
 //   mp_init (start_of_simulation): RAINNC, SNOWNC, GRAUPELNC = 0.
-// Every other field keeps its value (the stage before left it). The physics set is check_phy_init_moved's.
+// The microphysics' fields (RAINNCV, SNOWNCV, GRAUPELNCV, RAINNC, SNOWNC, GRAUPELNC) are reset first, also without
+// column physics (a microphysics-only run: the rest needs the suite). Every other field keeps its value (the stage
+// before left it). The physics set is check_phy_init_moved's.
 void phy_init_dfi(const io::Config& cfg, Model& m, int julday) {
-  if (!m.suite) return;  // no column physics: phy_init sets no field the model keeps (the microphysics' below)
-  check_phy_init_moved(cfg, m, "digital filter initialisation");
-  phys::driver::PhysicsSuite& su = *m.suite;
-  const phys::driver::SuiteOptions& o = su.options();
   const Grid& g = m.g;
   const int nx = g.nx, ny = g.ny;
   const std::size_t n2 = std::size_t(nx) * ny;
   if (tile::tiled() || tile::count() > 1) throw std::runtime_error("digital filter initialisation: one patch only");
-  const NcIn in(cfg.get_string("real.dir") + "/" + cfg.get_string("real.wrfinput", "wrfinput_d01"));
   auto get2 = [&](const Field2& f) {
     std::vector<real> h;
     f.download(h);
@@ -1456,15 +1453,33 @@ void phy_init_dfi(const io::Config& cfg, Model& m, int julday) {
   };
   dyn::PhysicsCoupling* pc = m.rk ? m.rk->physics() : nullptr;
 
+  // the microphysics' fields, whatever the column physics: phy_init's RAINNCV, SNOWNCV, GRAUPELNCV (IF .NOT. moved)
+  // and mp_init's RAINNC, SNOWNC, GRAUPELNC (start_of_simulation); start_em.F calls phy_init at every stage but the
+  // backward one without column physics too
+  if (pc) {
+    set2(pc->rainncv, 0.0);
+    set2(pc->rainnc, 0.0);
+    if (pc->ice_precip()) {
+      set2(pc->snowncv, 0.0);
+      set2(pc->graupelncv, 0.0);
+      set2(pc->snownc, 0.0);
+      set2(pc->graupelnc, 0.0);
+    }
+  }
+  if (!m.suite) {  // no column physics: phy_init sets no other field the model keeps
+    dev_sync();
+    return;
+  }
+  check_phy_init_moved(cfg, m, "digital filter initialisation");
+  phys::driver::PhysicsSuite& su = *m.suite;
+  const phys::driver::SuiteOptions& o = su.options();
+  const NcIn in(cfg.get_string("real.dir") + "/" + cfg.get_string("real.wrfinput", "wrfinput_d01"));
+
   // phy_init
   set2(su.dx2d, g.dx);
   for (Field2* f : {&su.gsw, &su.glw, &su.mol, &su.pblh, &su.hfx, &su.qfx, &su.rainbl, &su.rainncv, &su.acsnow})
     set2(*f, 0.0);
   set2(su.ust, 0.0001);
-  if (pc) {
-    set2(pc->rainncv, 0.0);
-    if (pc->ice_precip()) { set2(pc->snowncv, 0.0); set2(pc->graupelncv, 0.0); }
-  }
   set3(su.exch_h, 0.0, true);
   set2(su.raincv_a, 0.0);
   set2(su.raincv_b, 0.0);
@@ -1545,12 +1560,6 @@ void phy_init_dfi(const io::Config& cfg, Model& m, int julday) {
     if (s.P_QS >= 0) set3(su.pt.rqscuten, 0.0);
     set2(su.nca, -100.0);
     set3(su.w0avg, 0.0);
-  }
-
-  // mp_init
-  if (pc) {
-    set2(pc->rainnc, 0.0);
-    if (pc->ice_precip()) { set2(pc->snownc, 0.0); set2(pc->graupelnc, 0.0); }
   }
   dev_sync();
 }
