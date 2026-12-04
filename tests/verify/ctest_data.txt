@@ -11,7 +11,7 @@ port_v111_data.tar
 # directories: namelist.input, met_em files, precision, real.exe's wrfinput / wrfbdy; 1.7 GB, the met_em files as
 # files, not links)
 real_exe_data.tar
-# input_interval, fp32_guard, combo_guard, urban_input_guard, nest_guard, kessler_sr_resume, ensemble_cumulus, restart_resume
+# input_interval, fp32_guard, combo_guard, urban_input_guard, dfi_guard, nest_guard, kessler_sr_resume, ensemble_cumulus, restart_resume
 # (CMakeLists.txt): the suite's run_P1 / run_P4 inputs and WRF runs (suite_data.tar) and N3's (n3_data.tar); without
 # them they skip
 suite_data.tar
