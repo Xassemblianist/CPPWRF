@@ -361,7 +361,6 @@ WRF reads them but they do not change the run here (WPS / real.exe options, infr
 | `guv` | grid_fdda = 1 / 2 only |
 | `guv_sfc` | surface analysis nudging (grid_sfdda) only |
 | `h_sca_adv_order` | Scalar horizontal advection order (equal to h_mom_adv_order on every domain in CPPWRF) |
-| `hrrr_cycling` | restart runs only |
 | `hybrid_opt` | Real case hybrid coordinate flag read directly from wrfinput_d01 global attribute |
 | `i_parent_start` | Domain nesting starting index |
 | `if_no_pbl_nudging_ph` | spectral nudging (grid_fdda = 2) only |

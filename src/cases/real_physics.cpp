@@ -159,6 +159,22 @@ class NcIn {
     int v = 0;
     return nc_inq_varid(id_, name, &v) == NC_NOERR;
   }
+  // the values of name's first record (all its values without a leading dimension Time; 0 when it is missing)
+  std::size_t record_size(const char* name) const {
+    int v = 0, nd = 0;
+    if (nc_inq_varid(id_, name, &v) != NC_NOERR || nc_inq_varndims(id_, v, &nd) != NC_NOERR) return 0;
+    std::vector<int> dids(std::size_t(nd) + 1);
+    if (nc_inq_vardimid(id_, v, dids.data()) != NC_NOERR) return 0;
+    std::size_t total = 1;
+    for (int d = 0; d < nd; ++d) {
+      std::size_t len = 0;
+      char dn[NC_MAX_NAME + 1] = {};
+      if (nc_inq_dimlen(id_, dids[std::size_t(d)], &len) != NC_NOERR) return 0;
+      if (d == 0 && nc_inq_dimname(id_, dids[0], dn) == NC_NOERR && std::string(dn) == "Time") continue;
+      total *= len;
+    }
+    return total;
+  }
   // name's n values: the whole variable holds n values, or its first record does (a record dimension Time of more
   // records); any other size is an error before anything is read
   std::vector<double> var(const char* name, std::size_t n) const {
@@ -453,6 +469,11 @@ void init_real_physics(const io::Config& cfg, Model& m) {
     throw std::runtime_error("sf_urban_physics = " + std::to_string(o.sf_urban_physics) +
                              (o.sf_urban_physics == 2 ? " (BEP)" : " (BEP+BEM)") +
                              " with the adaptive time step (use_adaptive_time_step) is not supported (not proven)");
+  // ... and in one patch: no BEP / BEP+BEM case runs decomposed (tests/verify/cases/85_tiles.py)
+  if ((o.sf_urban_physics == 2 || o.sf_urban_physics == 3) && (tile::tiled() || tile::count() > 1))
+    throw std::runtime_error("sf_urban_physics = " + std::to_string(o.sf_urban_physics) +
+                             (o.sf_urban_physics == 2 ? " (BEP)" : " (BEP+BEM)") +
+                             " with run.tiles or run.ranks is not supported (not proven)");
   // the lake model (module_sf_lake.F); on nests: the same lake options on every domain, in FP32 with Noah only
   // (nest_driver)
   o.sf_lake_physics = int(cfg.get_int("phys.sf_lake_physics", 0));
@@ -943,6 +964,25 @@ void init_real_physics(const io::Config& cfg, Model& m) {
     if (in.has("SMCREL")) put_soil(su.smcrel, in.var("SMCREL", n2 * ns));
     // phy_init passes FNDSNOWH = .true. to LSMINIT: SNOWH is never derived from SNOW (0 when not in the input)
     if (in.has("SNOWH")) put2(su.snowh, rd2("SNOWH"));
+    // BEP / BEP+BEM: NUDAPT morphology at an urban point (module_sf_bep.F:368-399: a positive HI_URB2D gives the point
+    // its own building heights through icBEPHI_XY; LP_URB2D, LB_URB2D, HGT_URB2D its street geometry) is not ported:
+    // the wrfinput's HEIGHT_HISTOGRAMS, BUILD_AREA_FRACTION, BUILD_SURF_RATIO and BUILD_HEIGHT (Registry.EM_COMMON)
+    if (su.urb_ && (o.sf_urban_physics == 2 || o.sf_urban_physics == 3)) {
+      std::vector<unsigned char> morph(n2, 0);
+      for (const char* name : {"HEIGHT_HISTOGRAMS", "BUILD_AREA_FRACTION", "BUILD_SURF_RATIO", "BUILD_HEIGHT"}) {
+        const std::size_t n = in.record_size(name);
+        if (n == 0 || n % n2 != 0) {
+          if (n != 0)
+            throw std::runtime_error(std::string("real physics: ") + name + " holds " + std::to_string(n) +
+                                     " values per record, not a multiple of the domain's " + std::to_string(n2));
+          continue;
+        }
+        const std::vector<double> v = in.var(name, n);  // levels outermost (HEIGHT_HISTOGRAMS: XZY)
+        for (std::size_t q = 0; q < n; ++q)
+          if (v[q] > 0.) morph[q % n2] = 1;
+      }
+      su.check_bep_input(morph, nx);
+    }
     // phy_init: urban_param_init (the PhysicsSuite constructor) and urban_var_init after LSMINIT
     if (su.urb_) {
       // input_wrf.F:805-822: the wrfinput's SF_URBAN_PHYSICS attribute must equal the namelist's value

@@ -522,6 +522,20 @@ PhysicsSuite::PhysicsSuite(const Grid& g, const SuiteOptions& o)
     throw std::runtime_error("PhysicsSuite: kfeta_trigger=2 is not supported");
   if (o.fractional_seaice != 0 && o.fractional_seaice != 1)
     throw std::runtime_error("PhysicsSuite: fractional_seaice must be 0 or 1");
+  // BEP / BEP+BEM are proven with the revised MM5 surface layer and without fractional sea ice (BP4, BPL4, BM4); the
+  // 1-D ocean mixed layer without fractional sea ice (OML cases: the driver splits TSK / HFX / LH into ice and open
+  // water before OML1D reads them)
+  if ((o.sf_urban_physics == 2 || o.sf_urban_physics == 3) && o.sf_sfclay_physics != 1)
+    throw std::runtime_error("PhysicsSuite: sf_urban_physics = " + std::to_string(o.sf_urban_physics) +
+                             (o.sf_urban_physics == 2 ? " (BEP)" : " (BEP+BEM)") + " with sf_sfclay_physics = " +
+                             std::to_string(o.sf_sfclay_physics) + " is not supported (proven with 1 only)");
+  if ((o.sf_urban_physics == 2 || o.sf_urban_physics == 3) && o.fractional_seaice != 0)
+    throw std::runtime_error("PhysicsSuite: sf_urban_physics = " + std::to_string(o.sf_urban_physics) +
+                             (o.sf_urban_physics == 2 ? " (BEP)" : " (BEP+BEM)") +
+                             " with fractional_seaice = 1 is not supported (not proven)");
+  if (o.sf_ocean_physics == 1 && o.fractional_seaice != 0)
+    throw std::runtime_error("PhysicsSuite: sf_ocean_physics = 1 with fractional_seaice = 1 is not supported (not "
+                             "proven against a WRF run)");
   if (o.sst_update != 0 && o.sst_update != 1) throw std::runtime_error("PhysicsSuite: sst_update must be 0 or 1");
   if (o.fractional_seaice == 1 || o.sst_update == 1) {
     sst = Field2(g, Stagger::M, "sst");
@@ -1612,6 +1626,37 @@ void PhysicsSuite::urban_var_init(bool restart) {
     throw std::runtime_error("sf_urban_physics = " + std::to_string(o_.sf_urban_physics) +
                              ": an urban class beyond the categories of the URBPARM table is not supported (the urban "
                              "model reads its parameters past the table)");
+}
+
+void PhysicsSuite::check_bep_input(const std::vector<unsigned char>& morph, int nx_in) const {
+  if (!urb_ || (o_.sf_urban_physics != 2 && o_.sf_urban_physics != 3)) return;
+  const std::string so = "sf_urban_physics = " + std::to_string(o_.sf_urban_physics) +
+                         (o_.sf_urban_physics == 2 ? " (BEP)" : " (BEP+BEM)");
+  std::vector<int> iv;
+  ivgtyp.download(iv);
+  const Layout& L = ivgtyp.layout();
+  int bad_morph = 0, bad_class = 0;
+  for (int j = L.j0(); j < L.j1(); ++j)
+    for (int i = L.i0(); i < L.i1(); ++i) {
+      const int v = iv[L.index(i, j, 0)];
+      int ut = 0;  // urban_var_init's UTYPE (KUrbanInit)
+      if (v == o_.isurban) {
+        ut = o_.use_wudapt_lcz == 0 ? 2 : 5;
+      } else {
+        for (int n = 0; n < 11; ++n)
+          if (v == noah_tables_.lcz[n]) { ut = n + 1; break; }
+      }
+      if (ut == 0) continue;
+      if (morph[std::size_t(i) + std::size_t(nx_in) * std::size_t(j)] != 0) bad_morph = 1;
+      if (ut == 1 || ut == 3) bad_class = 1;  // above 3: phy_init's own stop (urban_var_init)
+    }
+  if (tile::max(double(bad_morph)) > 0.)
+    throw std::runtime_error(so + ": urban morphology input (NUDAPT: HEIGHT_HISTOGRAMS, BUILD_AREA_FRACTION, "
+                             "BUILD_SURF_RATIO or BUILD_HEIGHT > 0 at an urban point) is not supported (BEP's NUDAPT "
+                             "branch is not ported)");
+  if (tile::max(double(bad_class)) > 0.)
+    throw std::runtime_error(so + " with the urban classes 1 or 3 (low-intensity residential, commercial) is not "
+                             "supported (not proven: the verified cases run class 2 only)");
 }
 
 void PhysicsSuite::init_noahmp(bool fndsnowh) {

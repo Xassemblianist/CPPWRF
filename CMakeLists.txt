@@ -567,6 +567,14 @@ if(TARGET cppwrf)
            $<TARGET_FILE:cppwrf> ${CMAKE_BINARY_DIR}/tile_nest_stress WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
   set_tests_properties(tile_nest_stress PROPERTIES LABELS unit SKIP_RETURN_CODE 77 TIMEOUT 3600 RUN_SERIAL TRUE
                        ENVIRONMENT "OMP_NUM_THREADS=2;OMP_WAIT_POLICY=passive")
+  # BEP / BEP+BEM, the ocean mixed layer and IEVA combinations without a WRF reference refused: NUDAPT morphology in the
+  # wrfinput (HEIGHT_HISTOGRAMS, BUILD_AREA_FRACTION, BUILD_SURF_RATIO, BUILD_HEIGHT), BEP with run.tiles,
+  # fractional_seaice or another surface layer, the OML with fractional_seaice, IEVA with the adaptive step, WENO,
+  # adv_opt 0, km_opt 3 or tracers (tests/verify/port_guard_test.py; P4, skipped without ${CPPWRF_WRF_RUNS}/run_P4_r8/steps)
+  add_test(NAME port_guard COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/verify/port_guard_test.py
+           $<TARGET_FILE:cppwrf> ${CMAKE_BINARY_DIR}/port_guard WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+  set_tests_properties(port_guard PROPERTIES LABELS unit SKIP_RETURN_CODE 77
+                       ENVIRONMENT "OMP_NUM_THREADS=2;OMP_WAIT_POLICY=passive")
   # options without a WRF real*4 reference refused by the FP32 build (tslist, p_lev_diags / z_lev_diags,
   # nwp_diagnostics; tests/verify/fp32_guard_test.py; P4, skipped without ${CPPWRF_WRF_RUNS}/run_P4_r8/steps)
   add_test(NAME fp32_guard COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/verify/fp32_guard_test.py

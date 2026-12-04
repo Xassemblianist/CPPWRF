@@ -426,6 +426,24 @@ Model Model::build(const io::Config& cfg) {
   if (mom_adv != 1 && mom_adv != 3)
     throw std::runtime_error("dyn.momentum_adv_opt must be 1 (standard) or 3 (WENO)");
   lp.weno_mom = mom_adv == 3;
+  // IEVA is proven with moist / scalar_adv_opt 1 and 2, standard momentum advection, km_opt 4, no passive tracers, at
+  // a fixed time step (IEV, IEVK): the rest is refused (advect_s_implicit runs for every scalar family in WRF)
+  if (lp.zadvect_implicit > 0) {
+    const std::string ie = "dyn.zadvect_implicit = 1 (IEVA) with ";
+    if (cfg.get_bool("time.adaptive", false))
+      throw std::runtime_error(ie + "the adaptive time step is not supported (not proven)");
+    if (lp.weno_theta || lp.weno_mom)
+      throw std::runtime_error(ie + "WENO advection (moist / scalar_adv_opt 3, 4, momentum_adv_opt 3) is not "
+                               "supported (not proven)");
+    if (sp.moist_adv_opt == 0 || sp.scalar_adv_opt == 0)
+      throw std::runtime_error(ie + "moist_adv_opt or scalar_adv_opt = 0 is not supported (not proven)");
+    const int km = int(cfg.get_int("dyn.km_opt", 1));
+    if (km == 2 || km == 3)
+      throw std::runtime_error(ie + "km_opt = " + std::to_string(km) + " is not supported (not proven: IEV / IEVK run "
+                               "km_opt = 4)");
+    if (!split_list(cfg.get_string("tracers.names", "")).empty())
+      throw std::runtime_error(ie + "passive tracers (tracers.names) is not supported (not proven)");
+  }
   m.dt_clock = wrf_time::from_seconds(g.clock_dt(), cfg.get_int("time.dt_den", 1));
   if (cfg.get_bool("time.adaptive", false)) init_adaptive(cfg, m, cname);
   // the adaptive time step sets time_step_sound = 0 (start_em.F:979)

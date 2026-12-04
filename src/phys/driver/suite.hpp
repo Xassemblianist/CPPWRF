@@ -516,6 +516,10 @@ class PhysicsSuite : public dyn::ColumnPhysics {
   // urban_var_init on the fields in place (UrbanFields::u10_urb: HGT_URB2D); restart: its restart = .true. path on
   // the state a wrfrst file gave (restarted)
   void urban_var_init(bool restart);
+  // BEP / BEP+BEM input check before init_urban, on the input's IVGTYP (the class urban_var_init gives each point):
+  // refused at an urban point with morph[i + nx_in * j] != 0 (NUDAPT morphology, not ported) and on an urban class
+  // other than 2 (the one class BP4 / BM4 run: MODIS ISURBAN without use_wudapt_lcz)
+  void check_bep_input(const std::vector<unsigned char>& morph, int nx_in) const;
   Field3 w0avg, cldfra_dp, cldfra_sh, qc_cu, qi_cu, gd_cloud, gd_cloud2, gd_cloud_a, gd_cloud2_a, gd_cldfr;  // cumulus 3D state and diagnostics
   Field2 cldefi, convcld;           // BMJ (cu_physics = 2): precipitation efficiency (restart), convective cloud
   Field3 ccldfra, qcconv, qiconv;   // BMJ: convective cloud fraction, cloud water and ice (restart)
