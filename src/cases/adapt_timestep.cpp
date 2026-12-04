@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <stdexcept>
 
 namespace cppwrf::cases {
 
@@ -140,6 +141,9 @@ void AdaptTimeStep::adapt_timestep(long itimestep, const Interval& now, real dtb
   // step (num_small_steps = CEILING(parent%dt / dt), dtInterval = the parent's clock step / num_small_steps)
   if (parent_) {
     const double dtn = double(wrf_time::real_time<real>(dtInterval));
+    // a step rounded to 0 (below 0.005 s with min_time_step 0): WRF's CEILING of the infinite quotient is undefined
+    if (!(dtn > 0.0))
+      throw std::runtime_error("time.adaptive: the nest's adapted step rounds to 0 s (set min_time_step > 0)");
     const long num_small_steps = ceil_quotient(double(parent_->dt_), dtn);
     dtInterval = parent_->timestep_ / int(num_small_steps);
   }
@@ -166,6 +170,12 @@ void AdaptTimeStep::adapt_timestep(long itimestep, const Interval& now, real dtb
   } else {
     stepping_to_bc = false;
   }
+  // a nested run whose step is shortened for a lateral boundary time (domain 1's, and the nest's CEILING of it): no
+  // case proves it (ADN3, ADN3B, ADN3R end before the first boundary time); the nest driver refuses runs as long as
+  // interval_seconds up front, this catches a resumed or shorter run that comes within two steps of one
+  if (stepping_to_bc && (has_nest_ || parent_))
+    throw std::runtime_error("time.adaptive (use_adaptive_time_step) with nests: a step shortened to reach a lateral "
+                             "boundary time is not supported (not proven)");
 
   // step_to_output_time: fall on an output time, looking out two time steps (no very short step); not a nest
   if (o_.step_to_output_time && !stepping_to_bc && !parent_) {

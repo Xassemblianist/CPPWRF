@@ -705,6 +705,12 @@ std::vector<NestDomainSpec> parse_nest_specs(const io::Config& root_cfg) {
     double child_dt = 0.0;
     if (id >= 2) {
       const NestDomainSpec& parent_sp = specs[sp.parent_id - 1];
+      // WRF: every domain's step comes from the namelist's time_step (domain 1's) over the parent_time_step_ratios;
+      // there is no fallback. A nested run takes [time] dt explicitly (domain 1 alone falls back to the wrfinput's DT,
+      // which a nest's step would otherwise not see); the adaptive time step replaces it by the starting step
+      if (!parent_sp.cfg.has("time.dt") && !root_cfg.get_bool("time.adaptive", false))
+        throw std::runtime_error(sp.tag + ": a nested run needs [time] dt (WRF's time_step): a nest's step is its "
+                                 "parent's divided by parent_time_step_ratio");
       const double parent_dt = parent_sp.cfg.get_double("time.dt", 60.0);
       child_dt = parent_dt / sp.parent_time_step_ratio;
       // WRF's REAL grid%dt: the parent's REAL grid%dt / parent_time_step_ratio (set_timekeeping.F:368), while the clock
@@ -956,9 +962,19 @@ void med_nest_initial(const io::Config& parent_cfg, Model& parent,
     if (tile::tiled())
       throw std::runtime_error(child_spec.tag + ": fine_input_stream = 2 in a decomposed run (run.tiles, MPI ranks) "
                                "is not supported");
-    if ((child.suite == nullptr) != (parent.suite == nullptr))
-      throw std::runtime_error(child_spec.tag + ": fine_input_stream = 2 needs column physics on both domains or "
-                               "on neither");
+    if (child.suite == nullptr || parent.suite == nullptr)
+      throw std::runtime_error(child_spec.tag + ": fine_input_stream = 2 needs column physics on both domains (proven "
+                               "with the P4 physics)");
+    // the Registry i0 (not i2) scalars of a microphysics with number concentrations (Thompson's qni / qnr, Morrison,
+    // WDM, NSSL, P3 ...): taken from the parent's interpolation on a stream-2 nest, which no case proves
+    for (int s = 0; s < child.st->n_scalars(); ++s) {
+      const std::string& qn = child.st->q_names[std::size_t(s)];
+      if (s != child.st->P_TKE && qn != "qv" && qn != "qc" && qn != "qr" && qn != "qi" && qn != "qs" && qn != "qg" &&
+          qn != "qh")
+        throw std::runtime_error(child_spec.tag + ": fine_input_stream = 2 with the scalar " + qn + " (a microphysics "
+                                 "with number concentrations, or another scalar) is not supported (not proven on a "
+                                 "nest initialised from input stream 2)");
+    }
     if (const phys::driver::PhysicsSuite* su = child.suite.get()) {
       const auto& o = su->options();
       const dyn::PhysicsCoupling* pc = child.rk->physics();
@@ -1397,17 +1413,30 @@ int run_nested(const io::Config& root_cfg, const std::string& out_dir) {
       throw std::runtime_error("time.adaptive (use_adaptive_time_step) with nests in a decomposed run (run.tiles, MPI "
                                "ranks) is not supported");
   }
-  // a nest started from input stream 2 (fine_input_stream = 2) is proven with the P4 physics at a fixed time step (FIS3,
-  // FIS3R); with the adaptive time step, the Ferrier-Aligo microphysics or the ocean mixed layer it is not (no case).
-  // A resumed run reads its restart files instead (WRF reads no input then), as with stream 0.
+  // a nest started from input stream 2 (fine_input_stream = 2) is proven with the P4 physics at a fixed time step on
+  // two domains with two-way feedback (FIS3, FIS3R); with the adaptive time step, the Ferrier-Aligo microphysics or the
+  // ocean mixed layer it is not (no case), nor are the branches of the stream-2 start that P4 does not reach: a third
+  // domain (a nest from stream 2 or under one), a one-way nest (WRF's start_domain(parent) after the nest's start),
+  // the MYJ / QNSE surface layers (u10e / v10e from the interpolated U10 / V10), land surface models other than Noah
+  // (P4's), cumulus other than Kain-Fritsch (P4's), km_opt 2 / 3; microphysics with number concentrations are refused
+  // when the nest is built (its scalar list). A resumed run reads its restart files instead (WRF reads no input then),
+  // as with stream 0.
   for (const NestDomainSpec& sp : specs) {
     if (sp.fine_input_stream != 2 || !sp.cfg.get_string("run.restart_file", "").empty()) continue;
     std::string bad;
+    const long sfclay = sp.cfg.get_int("phys.sf_sfclay_physics", 0), lsm = sp.cfg.get_int("phys.sf_surface_physics", 0);
+    const long cu = sp.cfg.get_int("phys.cu_physics", 0), km = sp.cfg.get_int("dyn.km_opt", 1);
     if (adaptive) bad = "the adaptive time step (time.adaptive, use_adaptive_time_step)";
     else if (sp.cfg.get_int("phys.mp_physics", 0) == 5 || root_cfg.get_int("phys.mp_physics", 0) == 5)
       bad = "the Ferrier-Aligo microphysics (mp_physics = 5)";
     else if (sp.cfg.get_int("phys.sf_ocean_physics", 0) != 0 || root_cfg.get_int("phys.sf_ocean_physics", 0) != 0)
       bad = "the ocean mixed layer (sf_ocean_physics = 1)";
+    else if (max_dom > 2) bad = "more than two domains (max_dom = " + std::to_string(max_dom) + ")";
+    else if (sp.feedback == 0) bad = "a one-way nest (feedback = 0)";
+    else if (sfclay == 2 || sfclay == 4) bad = "sf_sfclay_physics = " + std::to_string(sfclay) + " (MYJ / QNSE)";
+    else if (lsm != 2) bad = "sf_surface_physics = " + std::to_string(lsm) + " (Noah, 2, only)";
+    else if (cu != 1) bad = "cu_physics = " + std::to_string(cu) + " (Kain-Fritsch, 1, only)";
+    else if (km == 2 || km == 3) bad = "km_opt = " + std::to_string(km);
     if (!bad.empty())
       throw std::runtime_error(sp.tag + ": fine_input_stream = 2 with " + bad + " is not supported (not proven on a "
                                "nest initialised from input stream 2)");
@@ -1644,6 +1673,15 @@ int run_nested(const io::Config& root_cfg, const std::string& out_dir) {
   }
   for (int i = 0; i < max_dom && moves.any(); ++i)
     if (doms[i].model.adapt) throw std::runtime_error("moving nests with the adaptive time step are not supported");
+  // the adaptive time step with a nest over a lateral boundary time (adapt_timestep's halved step and the step that
+  // lands on the boundary time, the nest's CEILING of that parent step): no case reaches it (ADN3, ADN3B, ADN3R run
+  // 3 min to 1 h with 6-hourly boundaries); a run as long as interval_seconds reaches one (AdaptTimeStep refuses
+  // the shortened step itself in shorter or resumed runs)
+  if (adaptive && max_dom > 1 && doms[0].model.run_time >= double(doms[0].model.adapt->options().interval_seconds))
+    throw std::runtime_error("time.adaptive (use_adaptive_time_step) with nests over a lateral boundary time "
+                             "(run.run_time >= interval_seconds = " +
+                             std::to_string(doms[0].model.adapt->options().interval_seconds) +
+                             " s) is not supported (not proven)");
   // module_convtrans_prep.F's SAVE stepave_count: one counter for every domain of the run (the first suite's)
   for (int i = 0, first = -1; i < max_dom; ++i)
     if (doms[i].model.suite) {
@@ -1697,6 +1735,28 @@ int run_nested(const io::Config& root_cfg, const std::string& out_dir) {
       nestmove::check_window(pg, cg, r, cs.i_parent_start, cs.j_parent_start, cs.tag);
       // start_domain's phy_init on the new points at every move: its options checked before the first step
       check_phy_init_moved(cs.cfg, doms[i].model, cs.tag);
+      // branches of the move no case reaches (MNC, MNT: prescribed moves, the same cumulus on both domains, cudt 0,
+      // no NLCD40 input, rdmaxalb .true.): refused
+      const phys::driver::SuiteOptions& o = doms[i].model.suite->options();
+      const long mp = cs.cfg.get_int("phys.mp_physics", 0);
+      const long cu0 = doms[0].model.suite ? doms[0].model.suite->options().cu_physics : 0;
+      const bool new_scheme = mp == 8 || o.cu_physics == 6 || o.cu_physics == 16 || o.bl_pbl_physics == 2 ||
+                              o.sf_sfclay_physics == 2;
+      std::string bad;
+      if (moves.vortex && new_scheme)
+        bad = "vortex following with Thompson (mp_physics 8), Tiedtke / New Tiedtke (cu_physics 6 / 16) or MYJ / Eta "
+              "(bl_pbl_physics 2, sf_sfclay_physics 2)";
+      else if (o.cu_physics != cu0)
+        bad = "cu_physics = " + std::to_string(o.cu_physics) + " differing from domain 1's (" + std::to_string(cu0) +
+              ")";
+      else if ((o.cu_physics == 6 || o.cu_physics == 16) && o.cudt > 0)
+        bad = "Tiedtke / New Tiedtke (cu_physics " + std::to_string(o.cu_physics) + ") and cudt > 0";
+      else if (o.sf_surface_physics == 2 && o.mminlu == "NLCD40")
+        bad = "Noah on NLCD40 land use (the moved strip's IVGTYP remapping)";
+      else if (o.sf_surface_physics == 2 && !cs.cfg.get_bool("phys.rdmaxalb", true))
+        bad = "Noah with rdmaxalb = .false. (the moved strip's SNOALB from the table)";
+      if (!bad.empty())
+        throw std::runtime_error(cs.tag + ": a moving nest with " + bad + " is not supported (not proven)");
     }
   }
   // A resumed run opens every nest before the restart files are read (they overwrite the initial state).

@@ -524,7 +524,7 @@ an error, never silently:
 | `sst_update = 1` without surface-layer, land-surface, PBL, cumulus or radiation physics | not ported (WRF still reads wrflowinp into SST, VEGFRA, LAI, ... of the history output; CPPWRF reads it with the column physics suite) |
 | `omlcall` (WRF stops: renamed `sf_ocean_physics`); the ocean mixed layer or the 3-D PWP ocean with another surface layer or land surface model, the lake model, `sst_update`, `sst_skin`, the adaptive time step, moving nests or a nest from input stream 2 (`fine_input_stream = 2`); the ocean mixed layer on nests with `oml_hml0` <= 0, with Ferrier-Aligo (`mp_physics = 5`) or in FP32; the 3-D PWP ocean on nests or with tiles / MPI ranks | not ported (no reference run; the nest's H0ML from the parent's interp_mask_field and the nest's OM_\* fields are not ported; WRF's DPWP depends on the patch) |
 | cppwrf_real with `sf_lake_physics` /= 0, `sf_ocean_physics = 2`, `seaice_albedo_opt = 2`, `seaice_snowdepth_opt = 1` or `seaice_thickness_opt = 1` | not ported (real.exe's LAKE_DEPTH, the PWP ocean's OM_\* profiles, ALBSI, SNOWSI, ICEDEPTH and their flags) |
-| the adaptive time step with `adaptation_domain` > 1, more than two domains, a one-way nest, a nest in a decomposed run or a nest from input stream 2 (`fine_input_stream = 2`), BEP (`sf_urban_physics = 2`), `sst_update`, `sst_skin`, `tmn_update`, `grid_fdda`, ideal cases or `output_diagnostics` | not ported |
+| the adaptive time step with `adaptation_domain` > 1, more than two domains, a one-way nest, a nest in a decomposed run, a nest from input stream 2 (`fine_input_stream = 2`) or a nest over a lateral boundary time (a run as long as `interval_seconds`, or a step shortened to reach a boundary time while a nest runs), BEP (`sf_urban_physics = 2`), `sst_update`, `sst_skin`, `tmn_update`, `grid_fdda`, ideal cases or `output_diagnostics` | not ported |
 | `sst_skin = 1` or `tmn_update = 1` with a land surface model other than Noah | not ported (no reference run); `tmn_update` resumes from wrfrst files only (NYEAR, NDAY) |
 | a wind across a symmetric wall (ideal cases) | WRF's solution breaks down within a minute there (the wall keeps the normal velocity while the sign of `muu` flips) |
 | real-data runs with `periodic_*`, `open_*` or `symmetric_*` sides | WRF's channel set-up is not ported; WRF stops with the others |
@@ -540,11 +540,12 @@ several children of one parent and nests inside nests, odd `parent_grid_ratio` a
 nest reading its own `wrfinput_d0N` (`input_from_file = .true.`, as real.exe or cppwrf_real makes them), through
 input stream 0 or, with `fine_input_stream = 2` and `io_form_auxinput2 = 2` (`[d0N] fine_input_stream = 2`), through
 input stream 2: the nest then takes only the Registry i2 fields (terrain, map factors, land use, soil and surface
-fields) from its file and its atmosphere from the parent's interpolation (case FIS3; not with moving nests, a
-decomposed run, the UCM, the lake model, the land surface models other than the slab and Noah, the MYNN PBL
-(bl_pbl_physics 5, 6), the
-aerosol-aware Thompson (mp_physics 28, 38), Ferrier-Aligo (mp_physics 5), the ocean mixed layer
-(sf_ocean_physics 1) or the adaptive time step, which the model and the translator refuse). The parent
+fields) from its file and its atmosphere from the parent's interpolation (case FIS3: two domains, two-way, the P4
+physics; not with moving nests, a decomposed run, more than two domains, a one-way nest, column physics missing on
+either domain, the UCM, the lake model, land surface models other than Noah, cumulus other than Kain-Fritsch
+(cu_physics 1), the MYJ / QNSE surface layers (sf_sfclay_physics 2, 4), the MYNN PBL (bl_pbl_physics 5, 6), km_opt
+2 / 3, a microphysics with number concentrations (Thompson, Morrison, WDM, NSSL, P3, ...), Ferrier-Aligo (mp_physics
+5), the ocean mixed layer (sf_ocean_physics 1) or the adaptive time step, which the model and the translator refuse). The parent
 forces the nest boundary as WRF's `med_nest_force` does (`bdy_interp1`, SINT), and two-way nests feed back with
 `copy_fcn` and the sm121 / smdsm smoothers, `blend_terrain` and `adjust_tempqv`. `cu_physics`, `cudt`, `radt`, `bldt`,
 `cu_rad_feedback`, `bmj_rad_feedback` and `prec_acc_dt` may differ between domains, and a nest's `bl_pbl_physics` may be 0 under
@@ -568,7 +569,9 @@ bl_pbl_physics 0 / 1 / 2, sf_sfclay_physics 0 / 1 / 2, sf_surface_physics 0 / 2,
 urban physics, fractional_seaice, sst_update, tmn_update, usemonalb, gwd_opt on the moving nest (domain 1's gwd_opt
 is fine), the terrain options and grid_fdda (the translator and the model check these before the first step), in a
 run without tiles or MPI ranks, without the adaptive time step and not resumed from a restart file, on the CPU and the
-GPU; Thompson, Tiedtke, New Tiedtke and MYJ / Eta on a moving nest in FP64 only (the FP32 build refuses them). The
+GPU; Thompson, Tiedtke, New Tiedtke and MYJ / Eta on a moving nest in FP64 only (the FP32 build refuses them) and
+not with vortex following. Not proven and refused: a moving nest whose cu_physics differs from domain 1's, Tiedtke /
+New Tiedtke with cudt > 0, Noah with NLCD40 land use or with rdmaxalb = .false. on the moving nest. The
 suite cases MV1 (four moves, 3 parent steps and 1 h) and MV2 (moves cancelled by the corral) are identical to WRF's
 dmpar runs (one MPI rank, preset moves) on both domains at tolerance 0 on the CPU and in CUDA FP64, MV1 also in CPU
 FP32 against WRF real\*4; MNC (WRF's CONUS suite with gwd_opt 1 on domain 1) and MNT (the tropical suite) with MV1's
@@ -728,9 +731,9 @@ nested; a `[d0N]` key reaches that domain's configuration and is checked there.
 | `[case]` | `sounding_file` | string | `"input_sounding"` | WRF `input_sounding` of an `em_*` case | `input_sounding` |
 | `[case]` | `hm` | double | `100.0` | Hill height in m (`em_hill2d_x`; WRF hard-codes 100) | `hm` |
 | `[case]` | `xa` | double | `5.0` | Hill half-width in grid points (`em_hill2d_x`; WRF hard-codes 5) | `xa` |
-| `[time]` | `dt` | double | *required* | Large time step in seconds ($\Delta t$) | `time_step` |
+| `[time]` | `dt` | double | *required* | Large time step in seconds ($\Delta t$); a real-data run on one domain without it takes the wrfinput's `DT`, a nested run without it is refused (a nest's step is domain 1's over `parent_time_step_ratio`; adaptive runs: the starting step) | `time_step` |
 | `[time]` | `time_step_sound` | integer | `0` (auto) | Acoustic small steps per RK stage (0 = auto-computed CFL rule) | `time_step_sound` |
-| `[time]` | `adaptive` | bool | `false` | Adaptive time step (real-data, one domain or one two-way nest with `adaptation_domain = 1`; `dt` is then replaced by the starting step) | `use_adaptive_time_step` |
+| `[time]` | `adaptive` | bool | `false` | Adaptive time step (real-data, one domain or one two-way nest with `adaptation_domain = 1`, the nest not over a lateral boundary time; `dt` is then replaced by the starting step). FP64: the step's 1/100 rounding is that of gfortran `-r8` (DOUBLE PRECISION 16 bytes: `dt*100` exact); a WRF whose DOUBLE PRECISION stays 8 bytes (`-r8 -fdefault-double-8`, Intel `-r8`) rounds a tie such as 3.105 s the other way (about 1 % of the steps), so its adaptive runs separate from CPPWRF's | `use_adaptive_time_step` |
 | `[time]` | `target_cfl`, `target_hcfl`, `max_step_increase_pct` | double, double, integer | `1.2`, `0.84`, `5` | Adaptive step: target vertical / horizontal CFL and the largest increase per step | same names (`&domains`) |
 | `[time]` | `starting_time_step`, `max_time_step`, `min_time_step` (and `_den`) | integer | `-1` (4, 8, 3 × min(dx,dy)/1000 s) | Adaptive step limits in seconds (a fraction with `_den` > 0) | same names (`&domains`) |
 | `[time]` | `step_to_output_time` | bool | `true` | Adaptive step: land on the history times | `step_to_output_time` |

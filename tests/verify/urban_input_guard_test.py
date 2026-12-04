@@ -52,8 +52,11 @@ def main():
         with netCDF4.Dataset(wi, "a") as nc:
             nc.setncattr("SF_URBAN_PHYSICS", 1)
             iv = nc["IVGTYP"][:]
-            v = nc.createVariable("BUILD_HEIGHT", "f4", ("Time", "south_north", "west_east"))
-            v.MemoryOrder, v.units, v.description, v.stagger = "XY ", "m", "Average building height", ""
+            if "BUILD_HEIGHT" in nc.variables:  # an input that has it already: overwritten
+                v = nc["BUILD_HEIGHT"]
+            else:
+                v = nc.createVariable("BUILD_HEIGHT", "f4", ("Time", "south_north", "west_east"))
+                v.MemoryOrder, v.units, v.description, v.stagger = "XY ", "m", "Average building height", ""
             v[:] = (iv == int(nc.getncattr("ISURBAN"))) * height
             nurb = int((iv == int(nc.getncattr("ISURBAN"))).sum())
         cmd = [binary, P4, "--set", f"output.dir={os.path.join(d, 'out')}",

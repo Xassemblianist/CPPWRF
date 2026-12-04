@@ -1195,12 +1195,16 @@ class TestValidationAndWarnings(unittest.TestCase):
     def test_fine_input_stream(self):
         # fine_input_stream = 2 (a nest's wrfinput through input stream 2) with io_form_auxinput2 = 2: [d02]
         # fine_input_stream = 2; without io_form_auxinput2 WRF stops (check_a_mundo); other streams and forms refused
-        def nest(tc, dom="", phys=""):
+        # the P4 physics (FIS3's) unless a test gives its own &physics
+        p4 = ("mp_physics = 6, 6, sf_sfclay_physics = 1, 1, sf_surface_physics = 2, 2, bl_pbl_physics = 1, 1, "
+              "cu_physics = 1, 1")
+
+        def nest(tc, dom="", phys=p4, dyn=""):
             t = WrfTranslator(parse_namelist(real_case(
                 f"&time_control input_from_file = .true., .true. {tc} /\n&domains time_step = 60, max_dom = 2, "
                 f"{dom}e_we = 100, 61, e_sn = 100, 61, e_vert = 45, 45, parent_id = 0, 1, i_parent_start = 1, 30, "
                 "j_parent_start = 1, 30, parent_grid_ratio = 1, 3, parent_time_step_ratio = 1, 3 /\n"
-                + (f"&physics {phys} /\n" if phys else ""))))
+                + (f"&physics {phys} /\n" if phys else "") + (f"&dynamics {dyn} /\n" if dyn else ""))))
             return t, t.translate()
         t, g = nest("fine_input_stream = 0, 2, io_form_auxinput2 = 2")
         self.assertEqual(t.errors, [])
@@ -1225,6 +1229,19 @@ class TestValidationAndWarnings(unittest.TestCase):
             self.assertIn(msg, " ".join(t.errors), kw)
             t, _ = nest("fine_input_stream = 0, 0, io_form_auxinput2 = 2", **kw)
             self.assertNotIn("fine_input_stream = 2 with", " ".join(t.errors), kw)
+        # the branches of the stream-2 start FIS3 does not reach (as src/cases/nest_driver.cpp refuses them)
+        for kw, why in (({"phys": p4.replace("mp_physics = 6, 6", "mp_physics = 8, 8")},
+                         "a microphysics with number concentrations"),
+                        ({"dom": "feedback = 0, "}, "a one-way nest (feedback = 0)"),
+                        ({"phys": p4.replace("sf_sfclay_physics = 1, 1", "sf_sfclay_physics = 2, 2").replace(
+                            "bl_pbl_physics = 1, 1", "bl_pbl_physics = 2, 2")}, "sf_sfclay_physics = 2 / 4 (MYJ / QNSE)"),
+                        ({"phys": p4.replace("sf_surface_physics = 2, 2", "sf_surface_physics = 1, 1")},
+                         "sf_surface_physics other than 2 (Noah)"),
+                        ({"phys": p4.replace("cu_physics = 1, 1", "cu_physics = 0, 0")},
+                         "cu_physics other than 1 (Kain-Fritsch)"),
+                        ({"dyn": "diff_opt = 2, km_opt = 2, 2"}, "km_opt = 2 / 3")):
+            t, _ = nest(fis2, **kw)
+            self.assertIn(f"fine_input_stream = 2 with {why} is not supported", " ".join(t.errors), kw)
 
     def test_pleim_xiu_lsm(self):
         # sf_surface_physics = 7 (module_sf_pxlsm.F): 2 soil layers (check_a_mundo), with PXSFCLAY and ACM2,
@@ -3133,7 +3150,7 @@ class TestWrfNamelistSemantics(unittest.TestCase):
         entry: the Registry default) go to [d02] time_<key> where they differ from d01's, its history interval to
         [d02] time_history_interval_s; more than two domains, adaptation_domain > 1 and a one-way nest are errors."""
         nest = self.NEST.replace("input_from_file = .true., .true.", "input_from_file = .true., .true., "
-                                 "history_interval_s = 600, 300")
+                                 "history_interval_s = 600, 300, run_days = 0, run_hours = 1")
         adapt = "time_step = 60, use_adaptive_time_step = .true., "
         t, sec = self.translate(nest.replace("time_step = 60,", adapt + "target_cfl = 1.0, 0.9, "
                                                          "max_step_increase_pct = 5, 51, starting_time_step = 60, "
@@ -3147,6 +3164,10 @@ class TestWrfNamelistSemantics(unittest.TestCase):
                           d2["time_max_time_step"], d2["time_history_interval_s"], d2["out_interval"]),
                          (0.9, 51, -1, 30, 300, 10**9))
         self.assertNotIn("time_target_hcfl", d2)
+        # a run as long as interval_seconds reaches a boundary time (the shortened step: not proven on nests)
+        t, _ = self.translate(nest.replace("run_hours = 1", "run_hours = 3").replace("time_step = 60,", adapt))
+        self.assertIn("with a nest over a lateral boundary time (run length 10800 s >= interval_seconds = 10800)",
+                      " ".join(t.errors))
         for extra, err in (("adaptation_domain = 2,", "adaptation_domain > 1"),
                            ("feedback = 0,", "one-way nest"),
                            ("max_dom = 3,", "more than two domains")):
@@ -3761,7 +3782,7 @@ class TestWrfNamelistSemantics(unittest.TestCase):
             return t.errors
         for ph, why in (("sf_urban_physics = 1, 1", "sf_urban_physics /= 0"),
                         ("sf_lake_physics = 1, 1", "sf_lake_physics /= 0"),
-                        ("sf_surface_physics = 4, 4", "sf_surface_physics other than 0 / 1 / 2"),
+                        ("sf_surface_physics = 4, 4", "sf_surface_physics other than 2 (Noah)"),
                         ("bl_pbl_physics = 5, 5", "bl_pbl_physics = 5 / 6"),
                         ("mp_physics = 28, 28", "mp_physics = 28 / 38")):
             self.assertIn(f"fine_input_stream = 2 with {why}", " ".join(fis(ph)), ph)
@@ -3956,6 +3977,19 @@ class TestWrfNamelistSemantics(unittest.TestCase):
         # the lake model: bl_init's lakeini on a moved nest's new points is not ported
         t, _ = self.translate(mv.replace("&physics ", "&physics sf_lake_physics = 1, 1, use_lakedepth = 0, 0, "))
         self.assertTrue(any("moving nest d02 with" in e and "sf_lake_physics = 1" in e for e in t.errors), t.errors)
+        # branches of the move no case reaches (MNC / MNT: prescribed moves, the same cumulus on both domains, cudt 0,
+        # rdmaxalb .true.): errors, as the model refuses them
+        for old, new, msg in (("cu_physics = 1, 1,", "cu_physics = 1, 0,", "cu_physics = 0 differing from domain 1's"),
+                              ("cu_physics = 1, 1,", "cu_physics = 16, 16, cudt = 5, 5,",
+                               "cu_physics = 16 and cudt > 0"),
+                              ("&physics ", "&physics rdmaxalb = .false., ", "Noah and rdmaxalb = .false.")):
+            t, _ = self.translate(mv.replace(old, new))
+            self.assertTrue(any(msg in e for e in t.errors), (new, t.errors))
+        vx = self.NEST + self.MOVEPHYS
+        t, _ = self.translate(vx, vortex_following=True)  # vortex following with the P4 physics (VX1)
+        self.assertEqual(t.errors, [])
+        t, _ = self.translate(vx.replace("cu_physics = 1, 1,", "cu_physics = 16, 16,"), vortex_following=True)
+        self.assertTrue(any("vortex following with cu_physics = 16" in e for e in t.errors), t.errors)
         # a nest that does not move: no check
         t, _ = self.translate((self.NEST + self.MOVEPHYS.replace("mp_physics = 6, 6,", "mp_physics = 8, 8,")))
         self.assertFalse(any("moving nest" in e for e in t.errors), t.errors)

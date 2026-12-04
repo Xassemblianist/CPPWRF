@@ -12,6 +12,8 @@ ported), each on P4's inputs (${CPPWRF_WRF_RUNS}/run_P4_r8/steps, one minute):
  - TDFI on P4 with swint_opt = 1, aer_opt = 1 or icloud = 2 / 3 (proven with a plain start only): refused before the
    model reads its input or the aerosol tables;
  - P4 with the 3-D PWP ocean and Noah-MP (sf_ocean_physics = 2, sf_surface_physics = 4; the PWP cases run Noah).
+The FP32 build refuses digital filter initialisation altogether (src/main.cpp: "supported in FP64 only"), before
+these checks: there the TDFI rows expect that refusal (as dfi_guard_test.py does).
 
   combo_guard_test.py CPPWRF_BINARY WORK_DIR   (from the repository root; exit 77 without
                                                ${CPPWRF_WRF_RUNS}/run_P4_r8/steps/wrfinput_d01 or without NetCDF)
@@ -22,6 +24,7 @@ import subprocess
 import sys
 
 ADAPT = "with the adaptive time step (use_adaptive_time_step) is not supported"
+DFI_FP32 = "dfi.opt (digital filter initialisation) is supported in FP64 only (not identical to WRF real*4)"
 B01, P4 = "configs/real_b01_r8.ini", "configs/real_p4_r8.ini"
 
 
@@ -33,6 +36,7 @@ def main():
         return 77
     os.makedirs(work, exist_ok=True)
     fails = 0
+    fp32 = "float32" in subprocess.run([binary, "--version"], capture_output=True, text=True).stdout
 
     def expect(name, ini, sets, message):
         """message: the run must stop with it; None: the run must end with exit 0."""
@@ -65,12 +69,16 @@ def main():
     # digital filter initialisation (TDFI on P4, the windows of fp32_guard_test.py): refused before the filtering
     dfi = ["dfi.opt=3", "dfi.bckstop=2026-10-11_23:40:00", "dfi.fwdstop=2026-10-12_00:10:00", "dfi.nfilter=7",
            "dfi.cutoff_seconds=3600"]
+    # (the FP32 build stops earlier: DFI in FP64 only)
+    def dfi_msg(message):
+        return DFI_FP32 if fp32 else message
+
     expect("dfi_km_opt5", P4, dfi + ["dyn.diff_opt=2", "dyn.km_opt=5", "phys.bl_pbl_physics=0"],
-           "dfi.opt with km_opt = 5 (SMS-3DTKE) is not supported")
-    expect("dfi_swint_opt1", P4, dfi + ["phys.swint_opt=1"], "dfi.opt with swint_opt = 1 is not supported")
-    expect("dfi_aer_opt1", P4, dfi + ["phys.aer_opt=1"], "dfi.opt with aer_opt /= 0 is not supported")
-    expect("dfi_icloud2", P4, dfi + ["phys.icloud=2"], "dfi.opt with icloud = 2 or 3 is not supported")
-    expect("dfi_icloud3", P4, dfi + ["phys.icloud=3"], "dfi.opt with icloud = 2 or 3 is not supported")
+           dfi_msg("dfi.opt with km_opt = 5 (SMS-3DTKE) is not supported"))
+    expect("dfi_swint_opt1", P4, dfi + ["phys.swint_opt=1"], dfi_msg("dfi.opt with swint_opt = 1 is not supported"))
+    expect("dfi_aer_opt1", P4, dfi + ["phys.aer_opt=1"], dfi_msg("dfi.opt with aer_opt /= 0 is not supported"))
+    expect("dfi_icloud2", P4, dfi + ["phys.icloud=2"], dfi_msg("dfi.opt with icloud = 2 or 3 is not supported"))
+    expect("dfi_icloud3", P4, dfi + ["phys.icloud=3"], dfi_msg("dfi.opt with icloud = 2 or 3 is not supported"))
     # the 3-D PWP ocean with Noah-MP (PWP1, PWP2, PWPV: Noah): refused when the suite is built, before the OM_* fields
     expect("pwp_noahmp", P4, ["phys.sf_surface_physics=4", "phys.sf_ocean_physics=2"],
            "sf_ocean_physics = 2 (the 3-D PWP ocean) is supported with Noah (sf_surface_physics = 2) only")
