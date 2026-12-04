@@ -275,6 +275,7 @@ CPU, FP64 against WRF real\*8 (tolerance 0: every compared value identical):
 | N18 | P4 with NSSL 2-moment (mp_physics 18: hail, CCN, graupel / hail volume) and KF; restarted at 30 min | 1 h |
 | N17 | P4 with WRF mp_physics 17 (= 18 with its defaults) | 3 steps |
 | N18V | V3 (3 km, Noah-MP, no cumulus) with NSSL 2-moment (mp_physics 18) | 30 min |
+| N18VH | N18V with nwp_diagnostics = 1 (NSSL hailmaxd: HAIL_MAX2D, HAIL_MAXK1) | 54 min |
 | TW1 | P1 with YSU topo_wind = 1 (VAR_SSO = VAR**2); restarted at 30 min | 1 h |
 | TW2 | P1 with YSU topo_wind = 2; restarted at 30 min | 1 h |
 | TW4 | P4 with YSU topo_wind = 1 (VAR_SSO = VAR**2) | 1 h |

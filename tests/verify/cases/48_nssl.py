@@ -41,6 +41,18 @@ CASES = [
     ("real_p4n18_fp32_1h", "cuda", _C, ["real.dir=" + _R] + _1H, f"{_R}/wrfout_d01_{_D}", 3600,
      {"U": 1.3e-2, "W": 0.4, "THM": 1.7e-4, "QV": 6e-3}),
 ]
+# N18VH: N18V with nwp_diagnostics = 1 (54 min, history and WRF's history_interval every 9 min = 30 steps): NSSL's
+# hailmaxd fills HAIL_MAX2D / HAIL_MAXK1 inside the microphysics, diagnostic_output_nwp the other maxima (WRF r8d8,
+# wrfref tag nsslhail-*: run_V3_r8's inputs)
+_NWP = ("WSPD10MAX", "UP_HELI_MAX", "W_UP_MAX", "W_DN_MAX", "W_MEAN", "GRPL_MAX", "REFD_MAX", "HAIL_MAXK1",
+        "HAIL_MAX2D")
+_RH = f"{WR}/run_N18VH_r8"
+CASES += [
+    ("real_v3n18h_r8_fp64_cpu_54min", "cpu_dp", "configs/real_v3n18h_r8.ini", [], f"{_RH}/wrfout_d01_{_D}", 3240,
+     dict(_T, **{v: 0.0 for v in _NWP})),
+    ("real_v3n18h_r8_fp64_cuda_54min", "cuda_dp", "configs/real_v3n18h_r8.ini", [], f"{_RH}/wrfout_d01_{_D}", 3240,
+     {v: 0.0 for v in ("U", "W", "THM", "QV", "QGRAUP", "QHAIL", "REFL_10CM") + _NWP}),
+]
 # CUDA FP64 twin (tolerance 0) of N17's CPU case (WRF's mp_physics 17 run; N18 and N18V have CUDA FP64 cases): the
 # same configuration, overrides, reference and variables
 CASES += [(c[0].replace("_fp64_cpu", "_fp64_cuda"), "cuda_dp") + tuple(c[2:]) for c in list(CASES)
@@ -62,7 +74,9 @@ STATUS = [
      '1 h'),
     ('N17', 'P4 with WRF mp_physics 17 (= 18 with its defaults)', '3 steps'),
     ('N18V', 'V3 (3 km, Noah-MP, no cumulus) with NSSL 2-moment (mp_physics 18)', '30 min'),
+    ('N18VH', 'N18V with nwp_diagnostics = 1 (NSSL hailmaxd: HAIL_MAX2D, HAIL_MAXK1)', '54 min'),
 ]
 
 DATA = {c[0]: 'suite_data.tar,port_c08_data.tar' for c in CASES}
+DATA.update({c[0]: 'suite_data.tar,port_nsslhail_data.tar' for c in CASES if c[0].startswith('real_v3n18h_')})
 DATA.update({c[0]: 'v17fp32s_data.tar' for c in CASES if '_fp32_c' in c[0] and c[1] in ('cpu_sp', 'cuda_sp_id')})

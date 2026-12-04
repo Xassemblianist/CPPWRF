@@ -89,6 +89,8 @@ port_b05_data.tar
 port_b05w_data.tar
 # the NSSL 2-moment references (N18, N17, N18V: mp_physics 18 / 17, tests/verify/cases/48_nssl.py); links into run_P4_r8 / run_V3_r8
 port_c08_data.tar
+# N18VH: N18V with nwp_diagnostics = 1 (NSSL hailmaxd: HAIL_MAX2D, HAIL_MAXK1; tests/verify/cases/48_nssl.py); links into run_V3_r8
+port_nsslhail_data.tar
 # the Noah-MP option references (N*, X4*, V*: tests/verify/cases/57_noahmp_opts.py); links into run_NMP1_r8 /
 # run_V3_r8
 port_a14n1_data.tar

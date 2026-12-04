@@ -710,6 +710,11 @@ void PhysicsCoupling::step(State& s, const BaseState& b, real dt) {
     A.has_reqc = A.has_reqi = A.has_reqs = p_.microp_re ? 1 : 0;
     A.nssl_ssat_output = 0;
     A.do_dbz = true;
+    A.nwp_diagflag = nwp_hail_max2d_ != nullptr && nwp_hail_maxk1_ != nullptr;
+    if (A.nwp_diagflag) {
+      A.hail_max2d = nwp_hail_max2d_->view();
+      A.hail_maxk1 = nwp_hail_maxk1_->view();
+    }
     A.th = th_phy.view(); A.qv = qv.view(); A.qc = s.q_2[s.P_QC].view(); A.qr = s.q_2[s.P_QR].view();
     A.qi = s.q_2[s.P_QI].view(); A.qs = s.q_2[s.P_QS].view(); A.qh = s.q_2[s.P_QG].view();
     A.qhl = s.q_2[s.P_QH].view();
