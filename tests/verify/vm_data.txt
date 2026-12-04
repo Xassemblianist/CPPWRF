@@ -270,6 +270,10 @@ ocean_data.tar
 # BEP (sf_urban_physics = 2) with Noah and YSU against WRF real*8 and real*4 (BP4: run_BP4_r8, run_BP4_r4 with
 # base_BP4 / base_BP4R4, wrfref tag bep-20261202T2251Z; feat/BEP)
 bep_data.tar
+# surface analysis nudging (grid_sfdda = 1): SF1 (wrfrst at 30 min; rst_ / rsm_SF1_r8), SF2, SF3, SF9, SFN (WRF r8)
+# and SF1_r4 (WRF real*4 on WRF r4 real.exe's inputs), with the base_SF* inputs and wrfsfdda_d0N of
+# tools/fdda/make_wrfsfdda.py (tests/verify/refs/sfdda_refs.txt, sfdda_prep.sh; feat/SFDDA)
+sfdda_data.tar
 # not here: the slow cases' data (gcp_run.sh --slow --data ...,long_data.tar,long72_data.tar,long72n3_data.tar)
 # Moving nests with WRF's CONUS and tropical suites and their input files (MNC, MNT; one-rank WRF dmpar r8d8 built
 # with preset moves; tests/verify/refs/movephys_refs.txt)

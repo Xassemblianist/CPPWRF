@@ -774,7 +774,7 @@ NO_EFFECT_OPTIONS = {
     # radiation_driver reads it only with cu_physics = 10 (KF-CuP, rejected)
     "shallowcu_forced_ra": "KF-CuP (cu_physics = 10) only",
     # grid nudging: the spectral nudging options (read with grid_fdda = 2) and the surface analysis nudging ones
-    # (grid_sfdda, rejected; check_a_mundo zeroes the sgfdda end and interval without it)
+    # (read with grid_sfdda = 1; check_a_mundo zeroes the sgfdda end and interval without it)
     **{k: "spectral nudging (grid_fdda = 2) only" for k in (
         "gph", "if_no_pbl_nudging_ph", "if_zfac_ph", "k_zfac_ph", "dk_zfac_uv", "dk_zfac_t", "dk_zfac_ph",
         "dk_zfac_q", "xwavenum", "ywavenum", "ktrop")},
