@@ -126,6 +126,7 @@ static int run(int argc, char** argv, bool mpi) {
   if (dfi != 0 && sizeof(real) == sizeof(float))
     throw std::runtime_error("dfi.opt (digital filter initialisation) is supported in FP64 only (not identical to "
                              "WRF real*4)");
+  if (dfi != 0) cases::check_dfi_config(cfg);
   // an MPI run's halo transport: device buffers to a GPU-aware MPI, or pinned host buffers (docs/MPI.md)
   const std::string gpu_aware = cfg.get_string("run.gpu_aware_mpi", "auto");
 #ifdef CPPWRF_HAVE_NETCDF

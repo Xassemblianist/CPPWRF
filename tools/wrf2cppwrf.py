@@ -1775,6 +1775,12 @@ class WrfTranslator:
             self.error(f"WRF dfi_opt = {opt} with km_opt = 2 (the prognostic TKE) is not supported by CPPWRF.")
         if self.get_opt("dynamics", "km_opt", 1) == 5:
             self.error(f"WRF dfi_opt = {opt} with km_opt = 5 (SMS-3DTKE) is not supported by CPPWRF.")
+        # RRTMG's options proven with a plain start only (ICL2, ICL3, SWI1, AER1): no WRF DFI reference
+        for k, df, bad in (("swint_opt", 0, lambda v: v != 0), ("aer_opt", 0, lambda v: v != 0),
+                           ("icloud", 1, lambda v: v in (2, 3))):
+            v = self.get_opt("physics", k, df)
+            if bad(v):
+                self.error(f"WRF dfi_opt = {opt} with {k} = {v} is not supported by CPPWRF.")
         # the physics whose phy_init CPPWRF runs again at each stage's start (src/cases/real_physics.cpp
         # check_phy_init_moved: the same set)
         allowed = {"mp_physics": (0, 6), "cu_physics": (0, 1), "bl_pbl_physics": (0, 1), "sf_sfclay_physics": (0, 1),

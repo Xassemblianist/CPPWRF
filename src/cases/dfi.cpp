@@ -404,6 +404,15 @@ int dfi_opt(const io::Config& cfg) {
   return opt;
 }
 
+void check_dfi_config(const io::Config& cfg) {
+  // RRTMG's options proven with a plain start only (ICL2, ICL3, SWI1, AER1): no WRF DFI reference; swint_opt's
+  // between-step state and aer_opt's climatology time are not checked across the stages' re-dated radiation
+  if (cfg.get_int("phys.swint_opt", 0) != 0)
+    throw std::runtime_error("dfi.opt with swint_opt = 1 is not supported");
+  if (cfg.get_int("phys.aer_opt", 0) != 0) throw std::runtime_error("dfi.opt with aer_opt /= 0 is not supported");
+  if (cfg.get_int("phys.icloud", 1) >= 2) throw std::runtime_error("dfi.opt with icloud = 2 or 3 is not supported");
+}
+
 io::Config dfi_forecast_config(const io::Config& cfg) {
   const Options o = read_options(cfg);
   std::vector<std::string> ov;

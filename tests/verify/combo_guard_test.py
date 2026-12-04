@@ -9,6 +9,8 @@ ported), each on P4's inputs (${CPPWRF_WRF_RUNS}/run_P4_r8/steps, one minute):
    any input is read (P4's wrfinput has no GSL statistics), in the FP64 build before its own &stoch refusal.
  - TDFI (dfi.opt = 3) on P4 with SMS-3DTKE (km_opt = 5, diff_opt 2, no PBL scheme): refused (no WRF reference; the
    stages carry no TKE nor SMS's GAMU / GAMV);
+ - TDFI on P4 with swint_opt = 1, aer_opt = 1 or icloud = 2 / 3 (proven with a plain start only): refused before the
+   model reads its input or the aerosol tables;
 
   combo_guard_test.py CPPWRF_BINARY WORK_DIR   (from the repository root; exit 77 without
                                                ${CPPWRF_WRF_RUNS}/run_P4_r8/steps/wrfinput_d01 or without NetCDF)
@@ -64,6 +66,10 @@ def main():
            "dfi.cutoff_seconds=3600"]
     expect("dfi_km_opt5", P4, dfi + ["dyn.diff_opt=2", "dyn.km_opt=5", "phys.bl_pbl_physics=0"],
            "dfi.opt with km_opt = 5 (SMS-3DTKE) is not supported")
+    expect("dfi_swint_opt1", P4, dfi + ["phys.swint_opt=1"], "dfi.opt with swint_opt = 1 is not supported")
+    expect("dfi_aer_opt1", P4, dfi + ["phys.aer_opt=1"], "dfi.opt with aer_opt /= 0 is not supported")
+    expect("dfi_icloud2", P4, dfi + ["phys.icloud=2"], "dfi.opt with icloud = 2 or 3 is not supported")
+    expect("dfi_icloud3", P4, dfi + ["phys.icloud=3"], "dfi.opt with icloud = 2 or 3 is not supported")
     return 1 if fails else 0
 
 
