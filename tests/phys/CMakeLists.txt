@@ -134,6 +134,24 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
 endif()
 target_link_libraries(driver_gfl_cpu_sp PRIVATE OpenMP::OpenMP_CXX mvec m)
 
+# RRTM longwave (rrtm_lw.cpp, templated on the real; libmvec: WRF's vectorised pow in MM5ATM): double against WRF -r8,
+# float against WRF real*4 (glibc 2.41's float functions)
+foreach(t "driver_rrtm_cpu;ON" "driver_rrtm_cpu_sp;OFF")
+  list(GET t 0 exe)
+  list(GET t 1 dbl)
+  add_executable(${exe} ra_rrtm_lw/driver_rrtm.cpp ${CPPWRF_ROOT}/src/phys/ra_rrtm_lw/rrtm_lw.cpp
+                 ${CPPWRF_ROOT}/src/phys/ra_rrtm_lw/rrtm_lw_tables.cpp
+                 ${CPPWRF_ROOT}/src/phys/ra_rrtmg_common/cam_gases.cpp ${CPPWRF_ROOT}/src/core/backend.cpp)
+  target_include_directories(${exe} PRIVATE ${CPPWRF_ROOT}/src ${CMAKE_CURRENT_SOURCE_DIR})
+  if(dbl)
+    target_compile_definitions(${exe} PRIVATE CPPWRF_DOUBLE)
+  elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
+    target_sources(${exe} PRIVATE ${CPPWRF_ROOT}/src/core/glibc_mathf_host.cpp)
+  endif()
+  target_compile_options(${exe} PRIVATE -O3 ${CPPWRF_TEST_MARCH} -ffp-contract=off)
+  target_link_libraries(${exe} PRIVATE OpenMP::OpenMP_CXX mvec m)
+endforeach()
+
 # Goddard 4-ice (column kernel + host constants; libmvec: WRF's vectorised pow in the chunk loops)
 add_executable(driver_god_cpu mp_gsfcgce/driver_god.cpp ${CPPWRF_ROOT}/src/phys/mp_gsfcgce/gsfcgce_host.cpp
                ${CPPWRF_ROOT}/src/core/backend.cpp)
@@ -207,6 +225,11 @@ endforeach()
 add_test(NAME test_phys_gfl COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/cu_gfl/run_column_test.sh ${PHYS_BIN}
          WORKING_DIRECTORY ${PHYS_BIN})
 set_tests_properties(test_phys_gfl PROPERTIES LABELS diff SKIP_RETURN_CODE 77
+                     ENVIRONMENT "CPPWRF_LIBMVEC_VENDOR=${CPPWRF_LIBMVEC_VENDOR}")
+# RRTM longwave on synthetic columns (ra_rrtm_lw/run_column_test.sh): -r8 and, with WRF_R4_DIR, real*4
+add_test(NAME test_phys_rrtm_lw COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/ra_rrtm_lw/run_column_test.sh ${PHYS_BIN}
+         WORKING_DIRECTORY ${PHYS_BIN})
+set_tests_properties(test_phys_rrtm_lw PROPERTIES LABELS diff SKIP_RETURN_CODE 77
                      ENVIRONMENT "CPPWRF_LIBMVEC_VENDOR=${CPPWRF_LIBMVEC_VENDOR}")
 # the QNSE, EDKF, lake and Shin-Hong drivers build with the parent's -march choice (CPPWRF_NATIVE)
 set_tests_properties(test_phys_bl_qnse test_phys_bl_mfshconv test_phys_sf_lake test_phys_bl_shinhong PROPERTIES ENVIRONMENT

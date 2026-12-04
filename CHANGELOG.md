@@ -90,6 +90,12 @@ resumes across versions from WRF's wrfrst files.
   -0.0 against tke_seed 0.0) or a NaN (the final RTL of the r8, r8d8 and r4 builds): tke with mix_isotropic = 0; with
   mix_isotropic = 1 tke_seed in the vectorised loop's lanes and tke in its scalar remainder. Only the sign of a zero
   XKMH / XKMV / XKHH / XKHV (mix_isotropic = 1) changes. Unit test test_tke_km_tie, on the host and the device.
+- RRTM longwave (ra_lw_physics = 1) in the FP32 builds: computed in float as WRF real\*4 (REAL arithmetic, expf /
+  logf / powf, MM5ATM's 4-lane vector powf, the lookup and g-point tables built in REAL from WRF real\*4's
+  RRTM_DATA; the trace gases REAL(8) as in WRF), no longer in double; an 8-byte RRTM_DATA_DBL given to an FP32 build
+  is refused. FP64 unchanged. Column test tests/phys/ra_rrtm_lw (test_phys_rrtm_lw) runs RRTMLWRAD against the C++
+  columns (WRF -r8 and, with WRF_R4_DIR, real\*4; clouds, ice / no ice, warm rain, ghg_input 0 and 1), every output
+  at tolerance 0; suite cases real_rrtmp4_fp32_cpu(\_1h) and their CUDA FP32 identity twins against WRF real\*4.
 - Tests: tests/verify/ctest_data.txt stages suite_data.tar and n3_data.tar, so the ctests input_interval, fp32_guard,
   nest_guard, kessler_sr_resume, ensemble_cumulus and restart_resume run instead of skipping when no other test stages
   those archives.

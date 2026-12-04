@@ -151,20 +151,14 @@ struct KStageAll {
     }
   }
 };
-// RRTM LW on the staged arrays (rrtm_lw.cpp computes in double in every build): n device values of rb as double on
-// the host, and host doubles stored on the device as rb (rounded once in the FP32 builds)
-std::vector<double> staged_double(const rb* d, std::size_t n) {
+// RRTM LW on the staged arrays (rrtm_lw.cpp, host code, in rb): n device values on the host, and host values stored
+// on the device
+std::vector<rb> staged(const rb* d, std::size_t n) {
   std::vector<rb> h(n);
   copy_to_host(h.data(), d, n * sizeof(rb));
-  std::vector<double> w(n);
-  std::copy(h.begin(), h.end(), w.begin());
-  return w;
+  return h;
 }
-void store_staged(rb* d, const std::vector<double>& w) {
-  std::vector<rb> h(w.size());
-  std::transform(w.begin(), w.end(), h.begin(), [](double x) { return rb(x); });
-  copy_to_dev(d, h.data(), h.size() * sizeof(rb));
-}
+void store_staged(rb* d, const std::vector<rb>& h) { copy_to_dev(d, h.data(), h.size() * sizeof(rb)); }
 // per column: calc_coszen at xtime + radt/2, CAM ozone (ozn_time_int, ozn_p_int), cal_cldfra1
 struct KRadColumn {
   int nx, nz, ncol;
@@ -389,7 +383,7 @@ struct KRadOut {
 
 struct RadiationDriver::Impl {
   std::unique_ptr<RrtmgLwTables> lw;
-  std::unique_ptr<RrtmLwTables> rrtm;  // RRTM longwave (ra_lw_physics = 1)
+  std::unique_ptr<RrtmLwTablesT<rb>> rrtm;  // RRTM longwave (ra_lw_physics = 1), in rb as WRF's REAL
   int rrtm_nlayers = 0;
   std::unique_ptr<RrtmgSwTables> sw;
   CamGases gases;
@@ -485,10 +479,10 @@ RadiationDriver::RadiationDriver(const Grid& g, const RadiationOptions& o, const
   if (rrtmg_lw && !load_rrtmg_lw_tables(table_file(rrtmg_table_name("lw")), *p_->lw))
     throw std::runtime_error("radiation: cannot read rrtmg_lw_tables.bin");
   if (!rrtmg_lw) {  // rrtminit (phy_init): rrtm_lookuptable reads RRTM_DATA of the run directory
-    p_->rrtm = std::make_unique<RrtmLwTables>();
+    p_->rrtm = std::make_unique<RrtmLwTablesT<rb>>();
     std::string err;
     if (!load_rrtm_lw_tables(o.table_dir + "/RRTM_DATA", *p_->rrtm, err)) throw std::runtime_error("radiation: " + err);
-    p_->rrtm_nlayers = rrtm_lw_nlayers(g.nz, o.p_top);
+    p_->rrtm_nlayers = rrtm_lw_nlayers(g.nz, rb(o.p_top));
     if (p_->rrtm_nlayers > 1022)  // o3data's level array (WRF: automatic arrays)
       throw std::runtime_error("radiation: ra_lw_physics = 1 (RRTM) holds at most 1022 layers (model and buffer "
                                "layers); this domain has " + std::to_string(p_->rrtm_nlayers));
@@ -655,13 +649,19 @@ void RadiationDriver::run_radiation(long itimestep, rb xtime, rb julian, int yr,
   RrtmgLwConfig lc;
   lc.icloud = o_.icloud; lc.cldovrlp = o_.cldovrlp; lc.idcor = o_.idcor; lc.p_top = o_.p_top;
   lc.yr = yr; lc.julian = julian; lc.o3input = o_.o3input;
+  // RRTM's co2vmr, n2ovmr, ch4vmr: REAL(8) in every WRF build (its N2O = n2ovmr / amdn in double)
+  double rrtm_co2, rrtm_n2o, rrtm_ch4;
   if (o_.ghg_input == 1) {
     // read_CAMgases' REAL(8) co2 .. cfc12, rounded to rb where RRTMG stores them (co2vmr(ncol,k) = co2)
     double g[5];
     p_->gases.interpolate(yr, julian, g[0], g[1], g[2], g[3], g[4]);
     lc.co2 = rb(g[0]); lc.n2o = rb(g[1]); lc.ch4 = rb(g[2]); lc.cfc11 = rb(g[3]); lc.cfc12 = rb(g[4]);
+    rrtm_co2 = g[0]; rrtm_n2o = g[1]; rrtm_ch4 = g[2];
   } else {
+    // RRTMLWRAD's co2vmr = (280. + 90.*exp(0.02*(yr-2000)))*1.e-6, n2ovmr = 319.e-9, ch4vmr = 1774.e-9: REAL
+    // expressions (RRTMG's defaults), widened
     rrtmg_default_gases(lc);
+    rrtm_co2 = lc.co2; rrtm_n2o = lc.n2o; rrtm_ch4 = lc.ch4;
   }
   RrtmgSwConfig sc;
   sc.icloud = o_.icloud; sc.cldovrlp = o_.cldovrlp; sc.idcor = o_.idcor; sc.p_top = o_.p_top; sc.yr = yr;
@@ -777,30 +777,30 @@ void RadiationDriver::run_radiation(long itimestep, rb xtime, rb julian, int yr,
     if (o3lw) lo.o3 = q.o3;
     if (rrtm) {
       // RRTMLWRAD on the host from the staged columns (cloud fractions, BL and cumulus clouds included); no LW flux
-      // diagnostics and LWCF (RRTMG only): 0. RRTM LW (rrtm_lw.cpp) is double in every build: the staged rb columns
-      // are read back as double (widened in the FP32 builds), the tendencies and fluxes stored as rb (rounded once)
+      // diagnostics and LWCF (RRTMG only): 0. RRTM LW (rrtm_lw.cpp) computes in rb, as WRF's REAL: the staged
+      // columns are read back, the tendencies and fluxes stored as they are
       const std::size_t nc = std::size_t(ncol), n3 = nc * nz, n3w = nc * (nz + 1);
-      auto col3 = [&](const rb* d) { return staged_double(d, n3); };
-      auto col2 = [&](const rb* d) { return staged_double(d, nc); };
-      auto opt3 = [&](bool has, const rb* d) { return has ? col3(d) : std::vector<double>(); };
-      const std::vector<double> wp8w = staged_double(q.p8w, n3w), wt8w = staged_double(q.t8w, n3w);
-      const std::vector<double> wp = col3(q.p3d), wt = col3(q.t3d), wdz = col3(q.dz), wpi = col3(q.pi3d),
-                                wqv = col3(q.qv), wcf = col3(q.cf), wtsk = col2(q.tsk), wem = col2(q.emiss);
-      const std::vector<double> wqc = opt3(in.qc, q.qc), wqr = opt3(in.qr, q.qr), wqi = opt3(in.qi, q.qi),
-                                wqs = opt3(in.qs, q.qs);
-      const RrtmLwBatchInput bi{ncol, nz, wp8w.data(), wt8w.data(), wp.data(), wt.data(), wdz.data(), wpi.data(),
-                                wqv.data(), in.qc ? wqc.data() : nullptr, in.qr ? wqr.data() : nullptr,
-                                in.qi ? wqi.data() : nullptr, in.qs ? wqs.data() : nullptr, wcf.data(), wtsk.data(),
-                                wem.data(), in.qi != nullptr, lc.co2, lc.n2o, lc.ch4, cst::r_d, cst::g, o_.icloud,
-                                o_.warm_rain, li.col_begin, li.col_end};
-      std::vector<double> wrlw(n3), wrlwc(n3), wglw(nc), wolr(nc);
+      auto col3 = [&](const rb* d) { return staged(d, n3); };
+      auto col2 = [&](const rb* d) { return staged(d, nc); };
+      auto opt3 = [&](bool has, const rb* d) { return has ? col3(d) : std::vector<rb>(); };
+      const std::vector<rb> wp8w = staged(q.p8w, n3w), wt8w = staged(q.t8w, n3w);
+      const std::vector<rb> wp = col3(q.p3d), wt = col3(q.t3d), wdz = col3(q.dz), wpi = col3(q.pi3d),
+                            wqv = col3(q.qv), wcf = col3(q.cf), wtsk = col2(q.tsk), wem = col2(q.emiss);
+      const std::vector<rb> wqc = opt3(in.qc, q.qc), wqr = opt3(in.qr, q.qr), wqi = opt3(in.qi, q.qi),
+                            wqs = opt3(in.qs, q.qs);
+      const RrtmLwBatchInputT<rb> bi{ncol, nz, wp8w.data(), wt8w.data(), wp.data(), wt.data(), wdz.data(), wpi.data(),
+                                     wqv.data(), in.qc ? wqc.data() : nullptr, in.qr ? wqr.data() : nullptr,
+                                     in.qi ? wqi.data() : nullptr, in.qs ? wqs.data() : nullptr, wcf.data(),
+                                     wtsk.data(), wem.data(), in.qi != nullptr, rrtm_co2, rrtm_n2o, rrtm_ch4,
+                                     rb(cst::r_d), rb(cst::g), o_.icloud, o_.warm_rain, li.col_begin, li.col_end};
+      std::vector<rb> wrlw(n3), wrlwc(n3), wglw(nc), wolr(nc);
       rrtm_lw_batch(*q.rrtm, bi, q.rrtm_nlayers, wrlw.data(), wrlwc.data(), wglw.data(), wolr.data());
       store_staged(q.rlw, wrlw);
       store_staged(q.rlwc, wrlwc);
       store_staged(q.glw, wglw);
       store_staged(q.olr, wolr);
-      store_staged(q.lwd, std::vector<double>(8 * nc, 0.0));
-      store_staged(q.lwcf, std::vector<double>(nc, 0.0));
+      store_staged(q.lwd, std::vector<rb>(8 * nc, rb(0.0)));
+      store_staged(q.lwcf, std::vector<rb>(nc, rb(0.0)));
     } else {
       q.lwb->run(rrtmg_lw_call_config(nz, lc, in.re_cloud, in.re_ice, in.re_snow), li, lo);
     }
@@ -911,8 +911,8 @@ void RadiationDriver::run_radiation(long itimestep, rb xtime, rb julian, int yr,
 #pragma omp parallel
   {
     auto lws = std::make_unique<RrtmgLwWorkspace>();
-    std::unique_ptr<RrtmLwWorkspace> rws;
-    if (rrtm) rws = std::make_unique<RrtmLwWorkspace>(nz, p_->rrtm_nlayers);
+    std::unique_ptr<RrtmLwWorkspaceT<rb>> rws;
+    if (rrtm) rws = std::make_unique<RrtmLwWorkspaceT<rb>>(nz, p_->rrtm_nlayers);
     std::string rmsg;
     auto sws = std::make_unique<RrtmgSwWorkspace>();
     std::vector<rb> cp8w(nz + 1), ct8w(nz + 1), cp(nz), cpi(nz), cdz(nz), ct(nz), crho(nz), cqv(nz),
@@ -1021,23 +1021,15 @@ void RadiationDriver::run_radiation(long itimestep, rb xtime, rb julian, int yr,
       }
       rb g_lw, olr, lwcf = 0, a1 = 0, a2 = 0, a3 = 0, a4 = 0, a5 = 0, a6 = 0, a7 = 0, a8 = 0;
       if (rrtm) {  // RRTMLWRAD: no LW flux diagnostics, LWCF untouched (0)
-        // RRTM LW is double in every build (rrtm_lw.cpp): the column as double, the results rounded once to rb
-        auto wide = [](const std::vector<rb>& v) { return std::vector<double>(v.begin(), v.end()); };
-        const std::vector<double> wp8w = wide(cp8w), wt8w = wide(ct8w), wp = wide(cp), wt = wide(ct), wdz = wide(cdz),
-                                  wpi = wide(cpi), wqv = wide(cqv), wqc = wide(cqc), wqr = wide(cqr), wqi = wide(cqi),
-                                  wqs = wide(cqs), wcf = wide(ccf);
-        const RrtmLwColumn rc{wp8w.data(), wt8w.data(), wp.data(), wt.data(), wdz.data(), wpi.data(), wqv.data(),
-                              in.qc ? wqc.data() : nullptr, in.qr ? wqr.data() : nullptr,
-                              in.qi ? wqi.data() : nullptr, in.qs ? wqs.data() : nullptr, wcf.data(),
-                              in.qi != nullptr, double(tsk[q2]), double(ems[q2]), lc.co2, lc.n2o, lc.ch4, cst::r_d,
-                              cst::g, o_.icloud, o_.warm_rain};
-        std::vector<double> wrlw(nz), wrlwc(nz);
-        double wglw = 0, wolr = 0;
-        rrtm_lw_column(*p_->rrtm, rc, *rws, wglw, wolr, wrlw.data(), wrlwc.data(), rmsg);
-        g_lw = rb(wglw);
-        olr = rb(wolr);
-        std::transform(wrlw.begin(), wrlw.end(), rlw.begin(), [](double x) { return rb(x); });
-        std::transform(wrlwc.begin(), wrlwc.end(), rlwc.begin(), [](double x) { return rb(x); });
+        // RRTM LW in rb, as WRF's REAL (rrtm_lw.cpp)
+        const RrtmLwColumnT<rb> rc{cp8w.data(), ct8w.data(), cp.data(), ct.data(), cdz.data(), cpi.data(), cqv.data(),
+                                   in.qc ? cqc.data() : nullptr, in.qr ? cqr.data() : nullptr,
+                                   in.qi ? cqi.data() : nullptr, in.qs ? cqs.data() : nullptr, ccf.data(),
+                                   in.qi != nullptr, tsk[q2], ems[q2], rrtm_co2, rrtm_n2o, rrtm_ch4, rb(cst::r_d),
+                                   rb(cst::g), o_.icloud, o_.warm_rain};
+        g_lw = 0;
+        olr = 0;
+        rrtm_lw_column(*p_->rrtm, rc, *rws, g_lw, olr, rlw.data(), rlwc.data(), rmsg);
         if (!rmsg.empty()) {
 #pragma omp critical(rrtm_lw_message)
           std::fprintf(stderr, "%s\n", rmsg.c_str());

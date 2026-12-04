@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <type_traits>
 #include <fstream>
 #include <vector>
 
@@ -18,58 +19,67 @@ namespace rd = rrtm_data;
 constexpr int MG = 16;
 
 // one record of a big-endian unformatted sequential file with 4-byte markers (WRF: -fconvert=big-endian
-// -frecord-marker=4); its first n reals, false when the record is shorter (Fortran READ: ERR=)
-bool read_record(std::ifstream& f, std::size_t n, std::vector<double>& out) {
+// -frecord-marker=4); its first n reals of sizeof(R) bytes (RRTM_DATA_DBL: 8, RRTM_DATA: 4), false when the record
+// is shorter (Fortran READ: ERR=)
+template <class R>
+bool read_record(std::ifstream& f, std::size_t n, std::vector<R>& out) {
   auto be32 = [](const unsigned char* b) {
     return std::uint32_t(b[0]) << 24 | std::uint32_t(b[1]) << 16 | std::uint32_t(b[2]) << 8 | std::uint32_t(b[3]);
   };
   unsigned char m[4];
   if (!f.read(reinterpret_cast<char*>(m), 4)) return false;
   const std::uint32_t len = be32(m);
-  if (len < n * 8) return false;
+  constexpr std::size_t sz = sizeof(R);
+  if (len < n * sz) return false;
   std::vector<unsigned char> buf(len);
   if (!f.read(reinterpret_cast<char*>(buf.data()), len) || !f.read(reinterpret_cast<char*>(m), 4)) return false;
   out.resize(n);
+  using U = std::conditional_t<sz == 8, std::uint64_t, std::uint32_t>;
+  static_assert(sizeof(U) == sz);
   for (std::size_t i = 0; i < n; ++i) {
-    std::uint64_t u = 0;
-    for (int k = 0; k < 8; ++k) u = u << 8 | buf[i * 8 + std::size_t(k)];
-    std::memcpy(&out[i], &u, 8);
+    U u = 0;
+    for (std::size_t k = 0; k < sz; ++k) u = U(u << 8 | buf[i * sz + k]);
+    std::memcpy(&out[i], &u, sz);
   }
   return true;
 }
 
 // CMBGBn, band b (1..16): the band's NGC(b) combined g-points take NGN(NGS(b-1)+IGC) of its 16 g-points each
 // (NGN(IGC) for band 1), weighted by RWGT(IPRSM + 16*(b-1)). Every CMBGB has this form; the outer loops only order
-// the independent sums.
+// the independent sums. In R (REAL: float in WRF real*4); the DATA coefficients (double here) are read as R, which
+// holds them exactly (their literals rounded to R).
+template <class R>
 struct Combine {
-  const double* rwgt;
+  const R* rwgt;
   int ngc(int b) const { return rd::NGC[b - 1]; }
   int ngn(int b, int igc) const { return rd::NGN[(b == 1 ? 0 : rd::NGS[b - 2]) + igc - 1]; }
   // src(rows, MG) -> out(rows, NGC(b)), weighted: abscoefL / abscoefH (the leading indices flattened), SELFREF(10,MG),
   // FORREF(MG) and the other 1-D coefficients (rows = 1)
-  void weighted(int b, const double* src, int rows, double* out) const {
+  template <class S>
+  void weighted(int b, const S* src, int rows, R* out) const {
     for (int r = 0; r < rows; ++r) {
       int iprsm = 0;
       for (int igc = 1; igc <= ngc(b); ++igc) {
-        double sumk = 0.;
+        R sumk = R(0.);
         for (int ipr = 1; ipr <= ngn(b, igc); ++ipr) {
           iprsm = iprsm + 1;
-          sumk = sumk + src[r + rows * (iprsm - 1)] * rwgt[iprsm + 16 * (b - 1) - 1];
+          sumk = sumk + R(src[r + rows * (iprsm - 1)]) * rwgt[iprsm + 16 * (b - 1) - 1];
         }
         out[r + rows * (igc - 1)] = sumk;
       }
     }
   }
   // CMBGB9's ABSN2O(3*MG) -> ABSN2OC(3*NG9): JND = (JN-1)*16, JNDC = (JN-1)*NGC(9)
-  void weighted_gfirst(int b, const double* src, int cols, double* out) const {
+  template <class S>
+  void weighted_gfirst(int b, const S* src, int cols, R* out) const {
     for (int jn = 1; jn <= cols; ++jn) {
       int iprsm = 0;
       for (int igc = 1; igc <= ngc(b); ++igc) {
-        double sumk = 0.;
+        R sumk = R(0.);
         for (int ipr = 1; ipr <= ngn(b, igc); ++ipr) {
           iprsm = iprsm + 1;
           const int jnd = (jn - 1) * 16;
-          sumk = sumk + src[jnd + iprsm - 1] * rwgt[iprsm + 16 * (b - 1) - 1];
+          sumk = sumk + R(src[jnd + iprsm - 1]) * rwgt[iprsm + 16 * (b - 1) - 1];
         }
         const int jndc = (jn - 1) * ngc(b);
         out[jndc + igc - 1] = sumk;
@@ -77,14 +87,15 @@ struct Combine {
     }
   }
   // FRACREFA(MG, cols) -> FRACREFAC(NGC(b), cols): plain sums
-  void fractions(int b, const double* src, int cols, double* out) const {
+  template <class S>
+  void fractions(int b, const S* src, int cols, R* out) const {
     for (int c = 0; c < cols; ++c) {
       int iprsm = 0;
       for (int igc = 1; igc <= ngc(b); ++igc) {
-        double sumf = 0.;
+        R sumf = R(0.);
         for (int ipr = 1; ipr <= ngn(b, igc); ++ipr) {
           iprsm = iprsm + 1;
-          sumf = sumf + src[iprsm - 1 + MG * c];
+          sumf = sumf + R(src[iprsm - 1 + MG * c]);
         }
         out[igc - 1 + ngc(b) * c] = sumf;
       }
@@ -92,9 +103,9 @@ struct Combine {
   }
 };
 
-template <std::size_t N>
-void copy(double (&dst)[N], const double (&src)[N]) {
-  for (std::size_t i = 0; i < N; ++i) dst[i] = src[i];
+template <class R, std::size_t N>
+void copy(R (&dst)[N], const double (&src)[N]) {
+  for (std::size_t i = 0; i < N; ++i) dst[i] = R(src[i]);
 }
 template <std::size_t N>
 void copy(int (&dst)[N], const int (&src)[N]) {
@@ -103,7 +114,8 @@ void copy(int (&dst)[N], const int (&src)[N]) {
 
 }  // namespace
 
-bool load_rrtm_lw_tables(const std::string& path, RrtmLwTables& t, std::string& error) {
+template <class R>
+bool load_rrtm_lw_tables(const std::string& path, RrtmLwTablesT<R>& t, std::string& error) {
   std::ifstream f(path, std::ios::binary);
   if (!f) {
     error = "module_ra_rrtm: error opening RRTM_DATA (" + path + ")";
@@ -114,12 +126,20 @@ bool load_rrtm_lw_tables(const std::string& path, RrtmLwTables& t, std::string& 
   constexpr int rowsH[16] = {235, 235, 1175, 1410, 1175, 0, 235, 265, 235, 235, 235, 0, 0, 235, 0, 0};
   constexpr bool self[16] = {true, true, true, true, true, true, true, true, true, false, true, true, true, true,
                              true, true};
-  std::vector<double> L[16], H[16], S[16];
+  std::vector<R> L[16], H[16], S[16];
   for (int b = 0; b < 16; ++b) {
     const std::size_t nl = std::size_t(rowsL[b]) * MG, nh = std::size_t(rowsH[b]) * MG, ns = self[b] ? 10 * MG : 0;
-    std::vector<double> rec;
+    std::vector<R> rec;
+    const std::streampos at = f.tellg();
     if (!read_record(f, nl + nh + ns, rec)) {
       error = "module_ra_rrtm: error reading RRTM_DATA (" + path + ")";
+      return false;
+    }
+    // the first record twice the length of RRTM_DATA's: the 8-byte RRTM_DATA_DBL of WRF's -r8 build, which the
+    // float READ of the FP32 build would take apart (the FP64 build stops on RRTM_DATA's short records above)
+    if (sizeof(R) == 4 && b == 0 && f.tellg() - at == std::streamoff(8 + 8 * (nl + nh + ns))) {
+      error = "module_ra_rrtm: " + path + " holds 8-byte reals (RRTM_DATA_DBL of WRF's -r8 build); the FP32 build "
+              "reads WRF real*4's RRTM_DATA";
       return false;
     }
     L[b].assign(rec.begin(), rec.begin() + long(nl));
@@ -128,64 +148,64 @@ bool load_rrtm_lw_tables(const std::string& path, RrtmLwTables& t, std::string& 
   }
 
   // rrtm_lookuptable: the Pade approximation tables
-  t.tau[0] = 0.0;
-  t.tau[5000] = 1.E10;
-  t.trans[0] = 1.0;
-  t.trans[5000] = 0.0;
-  t.tf[0] = 0.0;
-  t.tf[5000] = 1.0;
-  t.bpade = 1. / 0.278;
+  t.tau[0] = R(0.0);
+  t.tau[5000] = R(1.E10);
+  t.trans[0] = R(1.0);
+  t.trans[5000] = R(0.0);
+  t.tf[0] = R(0.0);
+  t.tf[5000] = R(1.0);
+  t.bpade = R(1.) / R(0.278);
   for (int itre = 1; itre <= 4999; ++itre) {
-    const double tfn = double(itre) / 5.E3;
-    t.tau[itre] = t.bpade * tfn / (1. - tfn);
+    const R tfn = R(itre) / R(5.E3);
+    t.tau[itre] = t.bpade * tfn / (R(1.) - tfn);
     t.trans[itre] = libm::exp(-t.tau[itre]);
-    if (t.tau[itre] < 0.1)
-      t.tf[itre] = t.tau[itre] / 6.;
+    if (t.tau[itre] < R(0.1))
+      t.tf[itre] = t.tau[itre] / R(6.);
     else
-      t.tf[itre] = 1. - 2. * ((1. / t.tau[itre]) - (t.trans[itre] / (1. - t.trans[itre])));
+      t.tf[itre] = R(1.) - R(2.) * ((R(1.) / t.tau[itre]) - (t.trans[itre] / (R(1.) - t.trans[itre])));
   }
-  t.corr1[0] = 1.;
-  t.corr1[200] = 1.;
-  t.corr2[0] = 1.;
-  t.corr2[200] = 1.;
+  t.corr1[0] = R(1.);
+  t.corr1[200] = R(1.);
+  t.corr2[0] = R(1.);
+  t.corr2[200] = R(1.);
   for (int i = 1; i <= 199; ++i) {
-    const double fp = 0.005 * double(i);
-    const double rtfp = std::sqrt(fp);
+    const R fp = R(0.005) * R(i);
+    const R rtfp = std::sqrt(fp);
     t.corr1[i] = rtfp / fp;
-    t.corr2[i] = (1. - rtfp) / (1. - fp);
+    t.corr2[i] = (R(1.) - rtfp) / (R(1.) - fp);
   }
   // the g-point weights RWGT
-  double rwgt[MG * 16];
+  R rwgt[MG * 16];
   int igcsm = 0;
   for (int ibnd = 1; ibnd <= 16; ++ibnd) {
     int iprsm = 0;
     if (rd::NGC[ibnd - 1] < 16) {
-      double wtsm[MG];
+      R wtsm[MG];
       for (int igc = 1; igc <= rd::NGC[ibnd - 1]; ++igc) {
         igcsm = igcsm + 1;
-        double wtsum = 0.;
+        R wtsum = R(0.);
         for (int ipr = 1; ipr <= rd::NGN[igcsm - 1]; ++ipr) {
           iprsm = iprsm + 1;
-          wtsum = wtsum + rd::WT[iprsm - 1];
+          wtsum = wtsum + R(rd::WT[iprsm - 1]);
         }
         wtsm[igc - 1] = wtsum;
       }
       for (int ig = 1; ig <= rd::NG[ibnd - 1]; ++ig) {
         const int ind = (ibnd - 1) * 16 + ig;
-        rwgt[ind - 1] = rd::WT[ig - 1] / wtsm[rd::NGM[ind - 1] - 1];
+        rwgt[ind - 1] = R(rd::WT[ig - 1]) / wtsm[rd::NGM[ind - 1] - 1];
       }
     } else {
       for (int ig = 1; ig <= rd::NG[ibnd - 1]; ++ig) {
         igcsm = igcsm + 1;
         const int ind = (ibnd - 1) * 16 + ig;
-        rwgt[ind - 1] = 1.0;
+        rwgt[ind - 1] = R(1.0);
       }
     }
   }
 
   // CMBGB1..16
-  const Combine c{rwgt};
-  auto lhs = [&](int b, double* absa, double* absb, double* selfc) {
+  const Combine<R> c{rwgt};
+  auto lhs = [&](int b, R* absa, R* absb, R* selfc) {
     c.weighted(b, L[b - 1].data(), rowsL[b - 1], absa);
     if (absb) c.weighted(b, H[b - 1].data(), rowsH[b - 1], absb);
     if (selfc) c.weighted(b, S[b - 1].data(), 10, selfc);
@@ -251,10 +271,11 @@ bool load_rrtm_lw_tables(const std::string& path, RrtmLwTables& t, std::string& 
   lhs(16, t.absa16, nullptr, t.selfrefc16);
   c.fractions(16, rd::FRACREFA16, 9, t.fracrefac16);
 
-  // rrtminit: FLUXFAC = PI * 2.D4 with PI = 2.*ASIN(1.); the DATA the column routines read
-  const double pi = 2. * libm::asin(1.);
-  t.fluxfac = pi * 2.E4;
-  t.heatfac = rd::HEATFAC;
+  // rrtminit: FLUXFAC = PI * 2.D4 with PI = 2.*ASIN(1.) (REAL; the product in double, stored as REAL); the DATA the
+  // column routines read
+  const R pi = R(2.) * libm::asin(R(1.));
+  t.fluxfac = R(double(pi) * 2.E4);
+  t.heatfac = R(rd::HEATFAC);
   copy(t.nspa, rd::NSPA);
   copy(t.nspb, rd::NSPB);
   copy(t.ngb, rd::NGB);
@@ -283,5 +304,8 @@ bool load_rrtm_lw_tables(const std::string& path, RrtmLwTables& t, std::string& 
   copy(t.tprof, rd::MM5ATM_TPROF);
   return true;
 }
+
+template bool load_rrtm_lw_tables<double>(const std::string&, RrtmLwTablesT<double>&, std::string&);
+template bool load_rrtm_lw_tables<float>(const std::string&, RrtmLwTablesT<float>&, std::string&);
 
 }  // namespace cppwrf::phys
