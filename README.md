@@ -79,7 +79,8 @@ the same in an installed CPPWRF.
   against METAR, ISD or your own station observations. Turkish: [docs/tr/GOZLEM_DOGRULAMA.md](docs/tr/GOZLEM_DOGRULAMA.md).
 
 Version 1.7.4 ([release notes](docs/RELEASE_NOTES.md), [changelog](CHANGELOG.md#174-2026-12-04)). Concept DOI for
-all versions: [10.5281/zenodo.24442751](https://doi.org/10.5281/zenodo.24442751).
+all versions: [10.5281/zenodo.24442751](https://doi.org/10.5281/zenodo.24442751). Version 1.7.4:
+[10.5281/zenodo.24840346](https://doi.org/10.5281/zenodo.24840346).
 
 ## What is ported
 

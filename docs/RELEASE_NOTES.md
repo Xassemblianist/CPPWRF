@@ -101,9 +101,9 @@ documentation, not GPU kernels. The exact suite comparisons used WRF v4.8.0 real
 
 On the G4 at `027eeb3b`, `test_device_minmax`, `test_device_ieee`, `test_ntiedtke_minmax`, `test_ysu_lean` and
 `test_wsm6_lean` passed in all three CUDA builds, and inspection of the three model binaries found no `FMNMX` or
-`DSETP.MIN/MAX` instruction with a zero operand. ctest: 67 passed and 4 data-dependent tests skipped of 71 in the
-CUDA FP64 build, 68 passed and 4 skipped of 72 in each FP32 build; among them `test_tke_km_tie`, which checks the
-`km_opt = 2` tie on the host and the device.
+`DSETP.MIN/MAX` instruction with a zero operand. ctest: 67 passed and 4 skipped (3 for data not staged,
+`test_libm_special` on glibc 2.39) of 71 in the CUDA FP64 build, 68 passed and 4 skipped of 72 in each FP32 build;
+among them `test_tke_km_tie`, which checks the `km_opt = 2` tie on the host and the device.
 
 ## Known issues and limitations
 
