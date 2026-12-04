@@ -698,28 +698,34 @@ the same tables, the same code path and the same unit-test hashes. What was chec
 ### FP32 against WRF real\*4
 
 The CPU FP32 build (`-DCPPWRF_ENABLE_CUDA=OFF -DCPPWRF_DOUBLE=OFF`) is bit-identical to stock WRF v4.8.0 real\*4 (gfortran 14.2, glibc 2.41,
-the default real\*4 build) on 72 configurations: P1, P2, P3, P4, P9, NMP1 (Noah-MP), P6 (Thompson), MYNN, C01
+the default real\*4 build) on 90 configurations: P1, P2, P3, P4, P9, NMP1 (Noah-MP), P6 (Thompson), MYNN, C01
 (aerosol-aware Thompson), D6 (WDM6), D5 (WDM5), L4 (Lin), MORR and MORG (Morrison with hail / graupel), G2 (GWDO), the nests N1
 (one-way) and N3 (two-way, P4 physics), MON3 (monotonic advection on N3), KESSKF (Kessler), ACM7 (ACM2 + Pleim-Xiu),
-Q4 (QNSE), T6 (Tiedtke), P7 (New Tiedtke), DUD4 (Dudhia shortwave), SLAB1 (5-layer slab LSM) and the moving nests MV1
+Q4 (QNSE), T6 (Tiedtke), P7 (New Tiedtke), DUD4 (Dudhia shortwave), SLAB1 (5-layer slab LSM), D0 (WRF's CONUS suite on
+P2), SU1 (sst_update, 7 h), P4 with one scheme changed: GFP4 (Grell-Freitas), BMJP4 (Betts-Miller-Janjic), M4
+(multi-scale Kain-Fritsch), G3P4 (Grell-3D), P4W3 / P4W5 (WSM3 / WSM5), BL4 (BouLac), RRTMP4 (RRTM longwave), OB1
+(observation nudging), FD1 (grid nudging), NDF and NDC (offline one-way nesting on ndown.exe's files and its coarse
+run) and the moving nests MV1
 (prescribed moves), VX1 (vortex following) and the two-way nests with Lin (LINN3), WDM6 (D6N3), WDM5 (D5N3), the
-aerosol-aware Thompson (TAN3, and TAN3W on real.exe's mp_physics 28 inputs), Noah-MP (NMPN3), P3 (P3N3), NSSL (NSN3), RUC (RUCN3), the lake model (LKN3, and LKN3M with lake points of one
+aerosol-aware Thompson (TAN3, and TAN3W on real.exe's mp_physics 28 inputs), Thompson (TN3), Noah-MP (NMPN3), P3 (P3N3), NSSL (NSN3), RUC (RUCN3), the lake model (LKN3, and LKN3M with lake points of one
 domain only under the nest) and the UCM (UCN3), the three domains of N3T20 (d01 dt 20 s: d03 runs with WRF real\*4's
 REAL grid%dt, its parent's REAL grid%dt / 3, one ulp from 20 / 9 s), and on one domain RUC4 (RUC LSM), N18 (NSSL 2-moment), P3MP (P3), LK1
 (the lake model), U4 (the UCM), PLZ (P4 with p_lev_diags and z_lev_diags), IEV and IEVK (implicit-explicit vertical
 advection, zadvect_implicit 1) and the stochastic physics cases STK, STKV (SKEBS), STP (SPPT), STR (rand_perturb), SPP
 and STA (all of them), FER1 (Ferrier-Aligo), OML1 (the ocean mixed layer), PWP1 (the 3-D PWP ocean), BP4 (BEP), BM4 (BEP+BEM), GS (the NOAA/GSL
-drag), SH and SHO (Shin-Hong; against WRF 4.8.0 real\*4 with the one patch of WRF PR #2376, not stock), ICL2 and ICL3 (icloud 2, 3), SWI1 (swint_opt 1), AER1 (aer_opt 1) and SMS1 (SMS-3DTKE), on two-way nests PLK2N3 and PLN3
+drag), SH and SHO (Shin-Hong; against WRF 4.8.0 real\*4 with the one patch of WRF PR #2376, not stock), ICL2 and ICL3 (icloud 2, 3), SWI1 (swint_opt 1), AER1 (aer_opt 1), AER2 and AER2S (aer_opt 2), SF1 (surface analysis nudging, a drop-in
+run of WRF's namelist) and SMS1 (SMS-3DTKE), on two-way nests PLK2N3 and PLN3
 (LES nest without a PBL scheme under a YSU parent), FEN3 (Ferrier-Aligo), FIS3 (the nest through input stream 2) and
-ADN3 (the adaptive time step on the nest), these restarted at 30 min from their own wrfrst files (LINN3R, D6N3R, TAN3R,
+ADN3 (the adaptive time step on the nest), these restarted at 30 min from their own wrfrst files (LINN3R, D6N3R, TAN3R, TN3R,
 NMPN3R, P3N3R, NSN3R, RUCN3R, LKN3R, RUC4, N18, P3MP, LK1, and N3T20R at 15 min; the wrfrst files identical to WRF real\*4's, but RUC4's TSNAV: WRF's
 uninitialised ILNB, src/phys/lsm_ruc/ruc.hpp), and the UCM restarted at 30 min against WRF real\*4 restarted there (U4R,
 UCN3R, TAN3WR; wrfrst FLXHUMVG_URB / FLXHUMT_URB not compared:
-uninitialised locals in WRF), STA (STAR), PLK2N3 (PLK2N3R), FER1, OML1, PWP1, SMS1 and FEN3 (FEN3R, against WRF real\*4's run
+uninitialised locals in WRF), STA (STAR), PLK2N3 (PLK2N3R), FER1, OML1, PWP1, SMS1, D0 (D0R) and FEN3 (FEN3R, against WRF real\*4's run
 resumed from its wrfrst files) restarted at 30 min, BP4 (BP4R) restarted at 30 min against WRF real\*4 restarted
-there, and U4, BP4 and BM4 resumed from CPPWRF's own restart files. With the spectral nudging cases SN4A-C / SN5A-C and two drop-in cases, the 179 `cpu_sp` cases run each
-configuration for 1 h (102 cases; N3T20: 30 min, 2 cases; PLN3: 3 parent steps only) and most of them also for
-3 minutes, 3 steps or 3 parent steps (75 cases) with history every step (every minute on the nests of N3 and MON3), every variable of the WRF
+there, and U4, BP4 and BM4 resumed from CPPWRF's own restart files; P1, P4, N3, D0 and TN3 run as 2 x 2 and 3 x 1 tiles, TN3R and
+D0R as 2 x 2 tiles, against the same WRF real\*4 runs. With the spectral nudging cases SN4A-C / SN5A-C and two drop-in cases, the 228 `cpu_sp` cases run each
+configuration for 1 h (133 cases; N3T20: 30 min, 2 cases; SU1: 7 h; PLN3: 3 parent steps only) and most of them also for
+3 minutes, 3 steps or 3 parent steps (92 cases) with history every step (every minute on the nests of N3 and MON3), every variable of the WRF
 real\*4 history at tolerance 0. The default CUDA FP32 build (`-DCPPWRF_ENABLE_CUDA=ON -DCPPWRF_DOUBLE=OFF`,
 `CPPWRF_CUDA_FP32_IDENTITY=ON` by default: no FMA contraction, glibc 2.41's float functions on the device) gives the
 same bits on the GPU: the `cuda_sp_id` cases passed on an RTX 2060 (sm_75) and on a Colab G4 (sm_120) (44 cases
