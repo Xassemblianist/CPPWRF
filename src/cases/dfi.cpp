@@ -411,6 +411,20 @@ void check_dfi_config(const io::Config& cfg) {
     throw std::runtime_error("dfi.opt with swint_opt = 1 is not supported");
   if (cfg.get_int("phys.aer_opt", 0) != 0) throw std::runtime_error("dfi.opt with aer_opt /= 0 is not supported");
   if (cfg.get_int("phys.icloud", 1) >= 2) throw std::runtime_error("dfi.opt with icloud = 2 or 3 is not supported");
+  // the schemes whose stage-start resets phy_init_dfi has (kf_eta_init; no myjpblinit, myjsfcinit, tiedtkeinit /
+  // ntiedtkeinit, phy_init's U10E / V10E), and the options translate_dfi refuses with them (tools/wrf2cppwrf.py):
+  // run_dfi's check_phy_init_moved, shared with the moving nests, accepts more
+  for (const auto& [key, what] : {std::pair<const char*, const char*>{"phys.cu_physics", "cu_physics"},
+                                  {"phys.bl_pbl_physics", "bl_pbl_physics"},
+                                  {"phys.sf_sfclay_physics", "sf_sfclay_physics"}})
+    if (const long v = cfg.get_int(key, 0); v != 0 && v != 1)
+      throw std::runtime_error(std::string("dfi.opt is ported for ") + what + " 0 / 1 (phy_init_dfi), not " +
+                               std::to_string(v));
+  if (cfg.get_int("phys.sst_skin", 0) != 0) throw std::runtime_error("dfi.opt with sst_skin is not supported");
+  if (cfg.get_bool("phys.cu_rad_feedback", false))
+    throw std::runtime_error("dfi.opt with cu_rad_feedback is not supported");
+  if (cfg.get_int("diags.p_lev_diags", 0) != 0 || cfg.get_int("diags.z_lev_diags", 0) != 0)
+    throw std::runtime_error("dfi.opt with p_lev_diags / z_lev_diags (the level diagnostics) is not supported");
 }
 
 io::Config dfi_forecast_config(const io::Config& cfg) {
@@ -471,20 +485,6 @@ void run_dfi(const io::Config& cfg, const io::Config& cfg_f, Model& mf) {
     if (mp != 0 && mp != 6)
       throw std::runtime_error("dfi.opt is ported for mp_physics 0 / 6 (phy_init_dfi), not " + std::to_string(mp));
   }
-  // the schemes whose stage-start resets phy_init_dfi has (kf_eta_init; no myjpblinit, myjsfcinit, tiedtkeinit /
-  // ntiedtkeinit, phy_init's U10E / V10E), and the options translate_dfi refuses with them (tools/wrf2cppwrf.py):
-  // check_phy_init_moved below, shared with the moving nests, accepts more
-  for (const auto& [key, what] : {std::pair<const char*, const char*>{"phys.cu_physics", "cu_physics"},
-                                  {"phys.bl_pbl_physics", "bl_pbl_physics"},
-                                  {"phys.sf_sfclay_physics", "sf_sfclay_physics"}})
-    if (const long v = cfg.get_int(key, 0); v != 0 && v != 1)
-      throw std::runtime_error(std::string("dfi.opt is ported for ") + what + " 0 / 1 (phy_init_dfi), not " +
-                               std::to_string(v));
-  if (cfg.get_int("phys.sst_skin", 0) != 0) throw std::runtime_error("dfi.opt with sst_skin is not supported");
-  if (cfg.get_bool("phys.cu_rad_feedback", false))
-    throw std::runtime_error("dfi.opt with cu_rad_feedback is not supported");
-  if (cfg.get_int("diags.p_lev_diags", 0) != 0 || cfg.get_int("diags.z_lev_diags", 0) != 0)
-    throw std::runtime_error("dfi.opt with p_lev_diags / z_lev_diags (the level diagnostics) is not supported");
   if (mf.suite) check_phy_init_moved(cfg_f, mf, "digital filter initialisation");
   const double dt = mf.g.dt;
   if (!(dt > 0) || dt != std::floor(dt)) throw std::runtime_error("dfi.opt: time.dt must be whole seconds");
