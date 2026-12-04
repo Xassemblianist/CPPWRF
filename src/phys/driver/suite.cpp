@@ -18,6 +18,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <stdexcept>
+#include <type_traits>
 
 #include "phys/bl_acm/acm.hpp"
 #include "phys/bl_boulac/boulac.hpp"
@@ -465,6 +466,10 @@ PhysicsSuite::PhysicsSuite(const Grid& g, const SuiteOptions& o)
   if (o.sf_urban_physics == 2 && o.bl_pbl_physics != 1 && o.bl_pbl_physics != 8)
     throw std::runtime_error("PhysicsSuite: sf_urban_physics = 2 (BEP) is supported with the YSU (bl_pbl_physics = 1) "
                              "and BouLac (8) PBL only (MYJ's myjurb is not ported)");
+  // BEP with BouLac: proven against WRF -r8 only (BPL4 in cpu_dp / cuda_dp)
+  if (std::is_same_v<real, float> && o.sf_urban_physics == 2 && o.bl_pbl_physics == 8)
+    throw std::runtime_error("PhysicsSuite: sf_urban_physics = 2 (BEP) with BouLac (bl_pbl_physics = 8) is supported "
+                             "in FP64 only (no real*4 reference)");
   if (o.sf_urban_physics == 3 && o.bl_pbl_physics != 1)
     throw std::runtime_error("PhysicsSuite: sf_urban_physics = 3 (BEP+BEM) is supported with the YSU PBL "
                              "(bl_pbl_physics = 1) only (MYJ's myjurb is not ported, BouLac with BEP+BEM is not "

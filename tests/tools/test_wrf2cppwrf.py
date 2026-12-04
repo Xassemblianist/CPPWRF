@@ -2026,6 +2026,7 @@ class TestWrfNamelistSemantics(unittest.TestCase):
         t, sec = self.translate(boulac.replace("&physics ", "&physics sf_urban_physics = 2, "))
         self.assertEqual(t.errors, [])
         self.assertEqual(sec["phys"]["sf_urban_physics"], 2)
+        self.assertTrue(any("BouLac): CPPWRF matches WRF in FP64 only" in w for w in t.warnings), t.warnings)
         myj = noah.replace("bl_pbl_physics = 1,", "bl_pbl_physics = 2,")
         errs = self.errors(complete(myj.replace("&physics ", "&physics sf_urban_physics = 2, ")))
         self.assertTrue(any("BEP) with bl_pbl_physics = 2" in e for e in errs), errs)

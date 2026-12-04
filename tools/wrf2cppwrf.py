@@ -3767,6 +3767,9 @@ class WrfTranslator:
                            "BEP is ported with the YSU (bl_pbl_physics = 1) and BouLac (8) PBL only (MYJ's myjurb is "
                            "not ported).")
                 ok = False
+            if sf_urban == 2 and pbl == 8:  # BPL4: WRF -r8 only
+                self.warn("WRF sf_urban_physics = 2 (BEP) with bl_pbl_physics = 8 (BouLac): CPPWRF matches WRF in FP64 "
+                          "only (the FP32 build refuses it: no real*4 reference), on one domain.")
             if sf_urban == 3 and pbl != 1:
                 self.error(f"WRF sf_urban_physics = 3 (BEP+BEM) with bl_pbl_physics = {pbl} is not supported by "
                            "CPPWRF; BEP+BEM is ported with the YSU PBL (bl_pbl_physics = 1) only (MYJ's myjurb is not "
