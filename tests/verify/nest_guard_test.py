@@ -9,11 +9,16 @@ On N3s (configs/real_n3_steps.ini, d02 at (40, 30), ratio 3) with d02 moved one 
  - the same nest without either starts (the check is not a blanket refusal of moving nests);
  - a moving nest with a cumulus scheme whose moved-nest phy_init is not ported (cu_physics = 3) is refused; with New
    Tiedtke (cu_physics = 16, proven against WRF -r8 -fdefault-double-8 only: MNT) the FP32 build refuses it ("supported
-   in FP64 only (no real*4 reference)") and the FP64 build starts.
+   in FP64 only (no real*4 reference)") and the FP64 build starts;
+ - moves no case proves: a moving nest whose cu_physics differs from domain 1's, New Tiedtke with cudt > 0, Noah with
+   rdmaxalb = .false., vortex following with New Tiedtke (the FP32 build refuses New Tiedtke on a moving nest first).
 With the adaptive time step: adaptation_domain 2, a one-way nest, d02 without use_adaptive_time_step and a decomposed
-run (run.tiles) are refused, the plain two-way nest runs. A nest from input stream 2 (d02.fine_input_stream = 2) with the
-adaptive time step, the Ferrier-Aligo microphysics or the ocean mixed layer is refused, as is the Ferrier-Aligo
-microphysics with the ocean mixed layer on nests. A nest of a nest whose time step rounds differently from WRF real*4's
+run (run.tiles) are refused, the plain two-way nest runs; a nested adaptive run as long as interval_seconds (over a
+lateral boundary time) is refused. A nested run without [time] dt is refused (WRF's time_step has no fallback). A nest
+from input stream 2 (d02.fine_input_stream = 2) with the adaptive time step, the Ferrier-Aligo microphysics, the ocean
+mixed layer, a one-way nest, a third domain, MYJ / QNSE surface layers, an LSM other than Noah, cumulus other than
+Kain-Fritsch, km_opt 2 / 3 or number-concentration scalars (WDM6) is refused, as is the Ferrier-Aligo microphysics with
+the ocean mixed layer on nests. A nest of a nest whose time step rounds differently from WRF real*4's
 (d01 dt 20 s, ratios 3, 3) passes the nest specification's time step checks in both builds (the FP32 build runs it with
 WRF's grid%dt, time.dt_wrf; suite case N3T20 proves the run), also with d02's dt given as 6.666666667: the run goes on
 to domain 3's input, here a file name no data holds, and stops there. A nest without PBL (bl_pbl_physics = 0) under
@@ -41,11 +46,11 @@ def main():
         return 77
     fails = 0
 
-    def run(name, sets):
+    def run(name, sets, ini="configs/real_n3_steps.ini"):
         d = os.path.join(work, name)
         shutil.rmtree(d, ignore_errors=True)
         os.makedirs(d)
-        cmd = [binary, "configs/real_n3_steps.ini", "--set", f"output.dir={d}", "--set", f"real.dir={data}",
+        cmd = [binary, ini, "--set", f"output.dir={d}", "--set", f"real.dir={data}",
                "--set", f"phys.table_dir={data}", "--set", "run.run_time=60", "--set", "output.diag_interval=1000"]
         for s in sets:
             cmd += ["--set", s]
@@ -56,9 +61,9 @@ def main():
             sys.exit(77)
         return r.returncode, out
 
-    def expect(name, sets, message):
+    def expect(name, sets, message, ini="configs/real_n3_steps.ini"):
         nonlocal fails
-        rc, out = run(name, sets)
+        rc, out = run(name, sets, ini)
         ok = (rc != 0 and message in out) if message else rc == 0
         tail = out.strip().splitlines()[-1:] if out.strip() else []
         print(f"{'ok  ' if ok else 'FAIL'} {name}: exit {rc} {tail}")
@@ -72,6 +77,17 @@ def main():
     fp32 = "float32" in subprocess.run([binary, "--version"], capture_output=True, text=True).stdout
     expect("move_ntiedtke", MOVE + ["phys.cu_physics=16"],
            "are supported in FP64 only (no real*4 reference)" if fp32 else None)
+
+    # branches of the move no case reaches (MNC / MNT: prescribed moves, the same cumulus on both domains, cudt 0,
+    # rdmaxalb .true.; VX1 / VX2: vortex following with the P4 physics); the FP32 build refuses New Tiedtke on a
+    # moving nest before these checks
+    ntd_fp32 = "are supported in FP64 only (no real*4 reference)"
+    expect("move_cu_differs", MOVE + ["d02.phys_cu_physics=0"], "cu_physics = 0 differing from domain 1's (1)")
+    expect("move_ntiedtke_cudt", MOVE + ["phys.cu_physics=16", "phys.cudt=5"],
+           ntd_fp32 if fp32 else "Tiedtke / New Tiedtke (cu_physics 16) and cudt > 0")
+    expect("move_rdmaxalb", MOVE + ["phys.rdmaxalb=false"], "Noah with rdmaxalb = .false.")
+    expect("vortex_ntiedtke", ["domains.vortex_following=true", "phys.cu_physics=16"],
+           ntd_fp32 if fp32 else "a moving nest with vortex following with Thompson (mp_physics 8), Tiedtke")
 
     # a nest without PBL (an LES nest) under a surface layer that reads TKE_PBL: MYJSFC (package myjsfcscheme allocates
     # it, no PBL scheme computes it there: not proven), QNSESFC (WRF does not allocate it without the QNSE PBL)
@@ -97,6 +113,23 @@ def main():
     expect("adapt_mixed", ad + ["d02.time_adaptive=false"], "time.adaptive differs from domain 1's")
     expect("adapt_tiles", ad + ["run.tiles=2x1"], "with nests in a decomposed run")
     expect("adapt_plain", ad, None)
+    # a nested adaptive run as long as interval_seconds reaches a lateral boundary time (the shortened step and the
+    # nest's CEILING of it: no case); refused once the domains are built, before the first step
+    expect("adapt_bdy_time", ad + ["run.run_time=21600"], "with nests over a lateral boundary time")
+
+    # a nested run without [time] dt: WRF has no fallback for time_step (domain 1 alone takes the wrfinput's DT)
+    no_dt = os.path.join(work, "real_n3_steps_no_dt.ini")
+    with open("configs/real_n3_steps.ini") as f:
+        lines = f.read().split("\n")
+    sec, kept = "", []
+    for ln in lines:
+        if ln.strip().startswith("["):
+            sec = ln.strip()
+        if not (sec == "[time]" and ln.replace(" ", "").startswith("dt=")):
+            kept.append(ln)
+    with open(no_dt, "w") as f:
+        f.write("\n".join(kept))
+    expect("nest_no_dt", [], "d02: a nested run needs [time] dt", ini=no_dt)
 
     # a nest from input stream 2 (fine_input_stream = 2) is proven with the P4 physics at a fixed time step (FIS3): with
     # the adaptive time step, the Ferrier-Aligo microphysics or the ocean mixed layer it is refused before any domain
@@ -106,6 +139,17 @@ def main():
     expect("fis_adapt", fis + ad, "fine_input_stream = 2 with the adaptive time step")
     expect("fis_ferrier", fis + fer, "fine_input_stream = 2 with the Ferrier-Aligo microphysics")
     expect("fis_ocean", fis + ["phys.sf_ocean_physics=1"], "fine_input_stream = 2 with the ocean mixed layer")
+    # the branches of the stream-2 start FIS3 (P4, two domains, two-way) does not reach
+    fis_no = "is not supported (not proven on a nest initialised from input stream 2)"
+    expect("fis_oneway", fis + ["domains.feedback=0"], "fine_input_stream = 2 with a one-way nest (feedback = 0)")
+    expect("fis_myj", fis + ["phys.sf_sfclay_physics=2", "phys.bl_pbl_physics=2"],
+           "fine_input_stream = 2 with sf_sfclay_physics = 2 (MYJ / QNSE) " + fis_no)
+    expect("fis_slab", fis + ["phys.sf_surface_physics=1"],
+           "fine_input_stream = 2 with sf_surface_physics = 1 (Noah, 2, only)")
+    expect("fis_cu0", fis + ["phys.cu_physics=0"], "fine_input_stream = 2 with cu_physics = 0 (Kain-Fritsch, 1, only)")
+    expect("fis_km2", fis + ["dyn.diff_opt=2", "dyn.km_opt=2"], "fine_input_stream = 2 with km_opt = 2")
+    expect("fis_wdm6", fis + ["phys.mp_physics=16", "moist.species=qv,qc,qr,qi,qs,qg,qnn,qnc,qnr"],
+           "fine_input_stream = 2 with the scalar qnn")
     expect("ocean_ferrier", fer + ["phys.sf_ocean_physics=1"],
            "sf_ocean_physics = 1 with nests and the Ferrier-Aligo microphysics (mp_physics = 5) is not supported")
 
@@ -117,6 +161,8 @@ def main():
             "d03.i_parent_start=10", "d03.j_parent_start=10", "d03.parent_grid_ratio=3",
             "d03.parent_time_step_ratio=3", f"d03.wrfinput={absent}"]
     rc, out = run("deep_dt", deep)
+    # a nest from input stream 2 with a third domain: refused before any domain-3 input is read
+    expect("fis_deep", deep + fis, "fine_input_stream = 2 with more than two domains (max_dom = 3)")
     # the adaptive time step with more than two domains is refused before any domain-3 input is read
     expect("adapt_deep", deep + ad, "with more than two domains is not supported")
     def past_dt_checks(rc, out):

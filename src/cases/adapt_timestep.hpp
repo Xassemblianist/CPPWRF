@@ -26,7 +26,10 @@ class AdaptTimeStep {
 
   // a nest (grid%nested, adapt_step_using_child = .false.): its parent's grid%dt and clock step decide the nest's
   // step (adapt_timestep_em.F:213-227); set before start_em
-  void set_parent(const AdaptTimeStep* parent) { parent_ = parent; }
+  void set_parent(const AdaptTimeStep* parent) {
+    parent_ = parent;
+    if (parent) parent->has_nest_ = true;
+  }
   bool nested() const { return parent_ != nullptr; }
 
   // start_em.F:932-1000 before phy_init: the unset starting / max / min steps from dx, dy, grid%dt = the starting
@@ -65,6 +68,7 @@ class AdaptTimeStep {
   void adapt_timestep(long itimestep, const wrf_time::Interval& now, real dtbc, bool first);
   AdaptOptions o_;
   const AdaptTimeStep* parent_ = nullptr;
+  mutable bool has_nest_ = false;  // a nest adapts from this domain's step (set_parent)
   real dt_ = 0;
   real max_msftx_ = 0, max_msfty_ = 0;
   wrf_time::Interval timestep_;

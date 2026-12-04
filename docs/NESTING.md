@@ -35,7 +35,7 @@ advances by dt_child (so the child boundary moves linearly to the interpolated p
 | W | zero_grad_bdy after advance_w | relax_bdy_dry also for w (mass_weight w, mut), spec_bdytend rw_tend, spec_bdyupdate w (solve_em 1603), spec_bdy_final w (solve_em 4566) |
 | moist species | qv only (have_bcs_moist .false.), others flow_dep_bdy | all species relax_bdy_scalar + spec_bdy_scalar (solve_em 2257, 4622) |
 | scalars | have_bcs_scalar | all (solve_em 2804) |
-| adaptive dt | its step from the parent's: CEILING(parent dt / dt) steps per parent step, adapted only when dtbc ~ 0 | same (adaptation_domain 1, two domains) |
+| adaptive dt | its step from the parent's: CEILING(parent dt / dt) steps per parent step, adapted only when dtbc ~ 0 | same (adaptation_domain 1, two domains; a step shortened to reach a lateral boundary time is refused while a nest runs: no case reaches one) |
 | microphysics spec-zone skip | yes | same |
 
 ## Initialisation (share/mediation_integrate.F med_nest_initial, input_from_file)
@@ -123,7 +123,9 @@ moving nest that is not a nest of domain 1, has nests or siblings; tiles or MPI 
 `parent_grid_ratio` > 3; observation nudging on the moving nest (WRF's should_not_move disables its movement);
 passive tracers (`tracers.names`); a nest whose interpolation window leaves domain 1's points (i/j_parent_start < 5 or within
 5 parent cells plus the nest of the east / north edge); a resumed run (`run.restart_file`); `time_to_move` with
-prescribed moves (verified with vortex following only). Restart files within the run need `cppwrf.allow_unverified = true`: domain 1's
+prescribed moves (verified with vortex following only); branches of the moved nest's phy_init no case reaches: a
+cu_physics differing from domain 1's, Tiedtke / New Tiedtke with cudt > 0, Noah on NLCD40 land use or with
+rdmaxalb = .false. Restart files within the run need `cppwrf.allow_unverified = true`: domain 1's
 alarm writes them after `med_nest_move` as WRF does, and the history fields of the moved nest are WRF's, but its
 restart-only fields are not yet (start_domain's RHO and the new strip's WW, RUBLTEN / RVBLTEN; DEFOR11 / DEFOR22 / DIV
 at the top level; the preset-moves build's XI / XJ / VC_I / VC_J = -1 and
@@ -187,7 +189,8 @@ tests/verify/refs/vortexnest_refs.txt).
    overflowing `60 * vortex_interval * max_vortex_speed`, the vortex keys without `vortex_following`, restart files
    written within the run (WRF's wrfrst holds XI, XJ, VC_I, VC_J), and everything refused for prescribed moves (the
    physics a moved nest's phy_init is ported for, column physics required, and no grid_fdda on the nest, checked
-   before the first step).
+   before the first step); Thompson, Tiedtke / New Tiedtke and MYJ / Eta are proven with prescribed moves only (MNC,
+   MNT) and refused with vortex following.
    `dx` of the search is check_a_mundo's `dx(1) / REAL(parent_grid_ratio)` from domain 1's grid spacing, in REAL. The differential test tests/nest/vortex (ctest -L diff) checks
    compute_500mb_height of WRF's -r8 build and a copy of the search and move lines against vortex_center.hpp byte for
    byte.

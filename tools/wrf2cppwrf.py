@@ -1436,6 +1436,12 @@ class WrfTranslator:
             if self.get_opt("domains", "feedback", 1) == 0:
                 self.error("WRF use_adaptive_time_step with a one-way nest (feedback = 0) is not supported by CPPWRF "
                            "(proven with two-way feedback).")
+            # the step shortened to land on a lateral boundary time (and the nest's CEILING of it): no case reaches it
+            # (ADN3, ADN3B, ADN3R end before the first boundary time); the model refuses the same
+            ivs = self.get_opt("time_control", "interval_seconds", 10800)
+            if isinstance(ivs, int) and ivs > 0 and total_s >= ivs:
+                self.error(f"WRF use_adaptive_time_step with a nest over a lateral boundary time (run length {total_s} s "
+                           f">= interval_seconds = {ivs}) is not supported by CPPWRF (not proven).")
         if self.get_opt("physics", "sst_update", 0) != 0:
             self.error("WRF use_adaptive_time_step with sst_update = 1 is not supported by CPPWRF (the auxinput4 alarm "
                        "of an adaptive clock is not ported).")
@@ -4361,12 +4367,23 @@ class WrfTranslator:
                                       "sf_urban_physics /= 0 (urban)"),
                                      (self.get_dom_opt("physics", "sf_lake_physics", d, 0) != 0,
                                       "sf_lake_physics /= 0 (the lake model)"),
-                                     (self.get_dom_opt("physics", "sf_surface_physics", d, 0) not in (0, 1, 2),
-                                      "sf_surface_physics other than 0 / 1 / 2 (Noah-MP, RUC, Pleim-Xiu, CLM)"),
                                      (self.get_dom_opt("physics", "bl_pbl_physics", d, 0) in (5, 6),
                                       "bl_pbl_physics = 5 / 6 (MYNN)"),
                                      (self.get_dom_opt("physics", "mp_physics", d, 0) in (28, 38),
-                                      "mp_physics = 28 / 38")):
+                                      "mp_physics = 28 / 38"),
+                                     # the branches of the stream-2 start FIS3 (P4, two domains, two-way) does not
+                                     # reach (src/cases/nest_driver.cpp refuses the same)
+                                     (self.get_dom_opt("physics", "mp_physics", d, 0) not in (0, 1, 2, 3, 4, 5, 6, 7, 28, 38),
+                                      "a microphysics with number concentrations"),
+                                     (max_dom > 2, "more than two domains"),
+                                     (self.get_opt("domains", "feedback", 1) == 0, "a one-way nest (feedback = 0)"),
+                                     (self.get_dom_opt("physics", "sf_sfclay_physics", d, 0) in (2, 4),
+                                      "sf_sfclay_physics = 2 / 4 (MYJ / QNSE)"),
+                                     (self.get_dom_opt("physics", "sf_surface_physics", d, 0) != 2,
+                                      "sf_surface_physics other than 2 (Noah)"),
+                                     (self.get_dom_opt("physics", "cu_physics", d, 0) != 1,
+                                      "cu_physics other than 1 (Kain-Fritsch)"),
+                                     (self.get_dom_opt("dynamics", "km_opt", d, 1) in (2, 3), "km_opt = 2 / 3")):
                         if bad:
                             self.error(f"Domain {tag}: fine_input_stream = 2 with {why} is not supported by CPPWRF "
                                        "(not proven on a nest initialised from input stream 2).")
@@ -4763,6 +4780,21 @@ class WrfTranslator:
                            "0 / 1 / 2, sf_sfclay_physics 0 / 1 / 2, sf_surface_physics 0 / 2, ra_lw / ra_sw_physics 0 / "
                            "4 without urban, the lake model, the ocean mixed layer, fractional_seaice, sst_update, tmn_update, "
                            "usemonalb, gwd_opt on the moving nest, the terrain options and grid_fdda.")
+            # branches of the move no case reaches (MNC, MNT: prescribed moves, the same cumulus on both domains,
+            # cudt 0, rdmaxalb .true.); the model refuses the same (and Noah on NLCD40 input)
+            new_schemes = [f"{k} = {vals[k]}" for k, v in fp64_only.items() if vals[k] in v]
+            if getattr(self, "vortex_following", False) and new_schemes:
+                self.error(f"WRF vortex following with {', '.join(new_schemes)} on the moving nest {tag} is not "
+                           "supported by CPPWRF (not proven).")
+            if (vals["cu_physics"] or 0) != (phys.get("cu_physics", 0) or 0):
+                self.error(f"WRF moving nest {tag} with cu_physics = {vals['cu_physics']} differing from domain 1's is "
+                           "not supported by CPPWRF (not proven).")
+            if vals["cu_physics"] in (6, 16) and (eff("phys", "cudt") or 0) > 0:
+                self.error(f"WRF moving nest {tag} with cu_physics = {vals['cu_physics']} and cudt > 0 is not "
+                           "supported by CPPWRF (not proven).")
+            if vals["sf_surface_physics"] == 2 and phys.get("rdmaxalb", True) is False:
+                self.error(f"WRF moving nest {tag} with Noah and rdmaxalb = .false. is not supported by CPPWRF (not "
+                           "proven).")
             fp64 = [f"{k} = {vals[k]}" for k, v in fp64_only.items() if vals[k] in v]
             if fp64:
                 self.warn(f"WRF moving nest {tag} with {', '.join(fp64)}: CPPWRF matches WRF in FP64 only (the FP32 "
