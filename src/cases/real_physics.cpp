@@ -606,6 +606,9 @@ void init_real_physics(const io::Config& cfg, Model& m) {
     r.oznini = !cfg.get_bool("real.nested", false);
     r.ghg_input = int(cfg.get_int("phys.ghg_input", 1));
     r.aer_opt = int(cfg.get_int("phys.aer_opt", 0));
+    // aer_opt = 1 is proven with the fixed time step only
+    if (r.aer_opt != 0 && cfg.get_bool("time.adaptive", false))
+      throw std::runtime_error("phys.aer_opt with the adaptive time step (use_adaptive_time_step) is not supported");
     r.swint_opt = int(cfg.get_int("phys.swint_opt", 0));
     // swint_opt = 1 is proven with the fixed time step (the adaptive one decides the radiation steps by time)
     if (r.swint_opt != 0 && cfg.get_bool("time.adaptive", false))
