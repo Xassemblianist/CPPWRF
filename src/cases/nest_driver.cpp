@@ -836,6 +836,8 @@ std::vector<NestDomainSpec> parse_nest_specs(const io::Config& root_cfg) {
       sp.cfg = io::Config::from_string(base_ini.str(), ov);
     }
     if (sp.cfg.has("output.dir")) sp.cfg.mark_accessed("output.dir");
+    // run.tiles: main reads it from the root configuration (every domain in the same tiles); a domain's copy is unread
+    if (sp.cfg.has("run.tiles")) sp.cfg.mark_accessed("run.tiles");
     // obs_nudge_opt is a max_domains option: a domain without observation nudging reads none of the [fdda] obs keys
     // that another domain's nudging puts into the shared configuration (WRF ignores them there too)
     if (sp.cfg.get_int("fdda.obs_nudge_opt", 0) == 0)
