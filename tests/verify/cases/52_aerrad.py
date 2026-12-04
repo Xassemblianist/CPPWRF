@@ -67,3 +67,5 @@ CASES += _FP32
 DATA.update({c[0]: 'aerrad_data.tar' for c in _FP32})
 # AER1's run directories also need the Tegen climatology aerosol*.formatted (real copies, aerrad_tables.tar)
 DATA.update({n: 'aerrad_data.tar,aerrad_tables.tar' for n in DATA if '_aer1_' in n})
+# AER2 / AER2S (aer_opt = 2): their own references
+DATA.update({n: 'aerrad2_data.tar' for n in DATA if '_aer2_' in n or '_aer2s_' in n})

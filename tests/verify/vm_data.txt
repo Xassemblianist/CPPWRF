@@ -232,4 +232,6 @@ mgpu3_bench_data.tar
 aerrad_data.tar
 # aer_opt 1's Tegen climatology (aerosol*.formatted) in AER1's run directories, r8 and r4 with steps/
 aerrad_tables.tar
+# aer_opt 2 references AER2, AER2S (real*8 and real*4, P4 at 06 UTC) with their real.exe inputs and tables
+aerrad2_data.tar
 # not here: the slow cases' data (gcp_run.sh --slow --data ...,long_data.tar,long72_data.tar,long72n3_data.tar)
