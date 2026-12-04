@@ -10,6 +10,7 @@
 #include "core/halo.hpp"
 #include "core/vm_dump.hpp"
 #include "dyn/kernels_common.hpp"
+#include "dyn/dyn_gather.hpp"
 #include "dyn/large_step.hpp"
 #include "dyn/lateral_bc.hpp"
 
@@ -129,24 +130,99 @@ struct KPRho {
 // ------------------------------------------------------------------ calc_coef_w
 struct KCoefW {
   V3 a, alpha, gamma; C3 c2a; C2 mut; VCoef c; kern::MoistCoef mc; real cof; real lid; int nz;
+  bool gather = false;  // the chunked sweep (dyn/dyn_gather.hpp)
   CPPWRF_HD real mh(int k, real m) const { return c.c1h(k) * m + c.c2h(k); }
   CPPWRF_HD real mf(int k, real m) const { return c.c1f(k) * m + c.c2f(k); }
+  // level k's a (k >= 2; 0 at k = 1, the value stored there), b and c of the tridiagonal system: inputs only
+  CPPWRF_HD void abc(int i, int j, int k, real m, real& ak, real& bk, real& ck) const {
+    ak = k >= 2 ? -mc.cq1(i, j, k) * cof * c.rdn(k) * c.rdnw(k - 1) * c2a(i, j, k - 1) / (mh(k - 1, m) * mf(k - 1, m))
+                : real(0);
+    const real cq1 = mc.cq1(i, j, k);
+    bk = real(1) + cq1 * cof * c.rdn(k) *
+                       (c.rdnw(k) * c2a(i, j, k) / (mh(k, m) * mf(k, m)) +
+                        c.rdnw(k - 1) * c2a(i, j, k - 1) / (mh(k - 1, m) * mf(k, m)));
+    ck = -cq1 * cof * c.rdn(k) * c.rdnw(k) * c2a(i, j, k) / (mh(k, m) * mf(k + 1, m));
+  }
   CPPWRF_HD void operator()(int i, int j) const {
     const real m = mut(i, j);
     a(i, j, 0) = 0; alpha(i, j, 0) = 0; gamma(i, j, 0) = 0;
     a(i, j, 1) = 0;
     a(i, j, nz) = real(-2) * cof * (c.rdnw(nz - 1) * c.rdnw(nz - 1)) * c2a(i, j, nz - 1) * lid /
                   (mh(nz - 1, m) * mf(nz - 1, m));
-    for (int k = 2; k < nz; ++k)  // WRF quirk kept: c1f at the level below
-      a(i, j, k) = -mc.cq1(i, j, k) * cof * c.rdn(k) * c.rdnw(k - 1) * c2a(i, j, k - 1) / (mh(k - 1, m) * mf(k - 1, m));
-    for (int k = 1; k < nz; ++k) {
-      const real cq1 = mc.cq1(i, j, k);
-      const real b = real(1) + cq1 * cof * c.rdn(k) *
-                                   (c.rdnw(k) * c2a(i, j, k) / (mh(k, m) * mf(k, m)) +
-                                    c.rdnw(k - 1) * c2a(i, j, k - 1) / (mh(k - 1, m) * mf(k, m)));
-      const real cc = -cq1 * cof * c.rdn(k) * c.rdnw(k) * c2a(i, j, k) / (mh(k, m) * mf(k + 1, m));
-      alpha(i, j, k) = real(1) / (b - a(i, j, k) * gamma(i, j, k - 1));
-      gamma(i, j, k) = cc * alpha(i, j, k);
+#if defined(CPPWRF_LOCAL_ROUNDING)
+    if (gather) {
+      // the two level loops as one: a(k) (inputs only) next to b and c, the recurrence on the registers (alpha(k)
+      // and gamma(k - 1) as stored: the same bits)
+      constexpr int CH = kGatherLevels;
+      real gp = 0;  // gamma(i, j, 0)
+      int k = 1;
+      for (; k + CH <= nz; k += CH) {
+        real av[CH], bv[CH], cv[CH], al[CH], ga[CH];
+        // the chunk's inputs first (levels k - 1 .. k + CH), then abc's expressions on them
+        real c2v[CH + 1], rdnw[CH + 1], h1[CH + 1], h2[CH + 1], f1[CH + 2], f2[CH + 2], cqw[CH], rdn[CH];
+CPPWRF_GATHER_UNROLL
+        for (int q = 0; q <= CH; ++q) {
+          c2v[q] = c2a(i, j, k - 1 + q);
+          rdnw[q] = c.rdnw(k - 1 + q);
+          h1[q] = c.c1h(k - 1 + q);
+          h2[q] = c.c2h(k - 1 + q);
+        }
+CPPWRF_GATHER_UNROLL
+        for (int q = 0; q <= CH + 1; ++q) {
+          f1[q] = c.c1f(k - 1 + q);
+          f2[q] = c.c2f(k - 1 + q);
+        }
+CPPWRF_GATHER_UNROLL
+        for (int q = 0; q < CH; ++q) {
+          cqw[q] = mc.cqw(i, j, k + q);
+          rdn[q] = c.rdn(k + q);
+        }
+CPPWRF_GATHER_UNROLL
+        for (int q = 0; q < CH; ++q) {  // abc of level k + q: mh(l, m) = c1h(l) * m + c2h(l), mf likewise
+          const real mhk = h1[q + 1] * m + h2[q + 1], mhm = h1[q] * m + h2[q];
+          const real mfk = f1[q + 1] * m + f2[q + 1], mfm = f1[q] * m + f2[q], mfp = f1[q + 2] * m + f2[q + 2];
+          const real cq1 = real(1) / (real(1) + cqw[q]);  // MoistCoef::cq1
+          av[q] = k + q >= 2 ? -cq1 * cof * rdn[q] * rdnw[q] * c2v[q] / (mhm * mfm) : real(0);
+          bv[q] = real(1) + cq1 * cof * rdn[q] *
+                                (rdnw[q + 1] * c2v[q + 1] / (mhk * mfk) + rdnw[q] * c2v[q] / (mhm * mfk));
+          cv[q] = -cq1 * cof * rdn[q] * rdnw[q + 1] * c2v[q + 1] / (mhk * mfp);
+        }
+CPPWRF_GATHER_UNROLL
+        for (int q = 0; q < CH; ++q) {
+          al[q] = real(1) / (bv[q] - av[q] * gp);
+          ga[q] = cv[q] * al[q];
+          gp = ga[q];
+        }
+CPPWRF_GATHER_UNROLL
+        for (int q = 0; q < CH; ++q) {
+          if (k + q >= 2) a(i, j, k + q) = av[q];
+          alpha(i, j, k + q) = al[q];
+          gamma(i, j, k + q) = ga[q];
+        }
+      }
+      for (; k < nz; ++k) {
+        real ak, bk, ck;
+        abc(i, j, k, m, ak, bk, ck);
+        if (k >= 2) a(i, j, k) = ak;
+        const real alk = real(1) / (bk - ak * gp);
+        alpha(i, j, k) = alk;
+        gp = ck * alk;
+        gamma(i, j, k) = gp;
+      }
+    } else
+#endif
+    {
+      for (int k = 2; k < nz; ++k)  // WRF quirk kept: c1f at the level below
+        a(i, j, k) = -mc.cq1(i, j, k) * cof * c.rdn(k) * c.rdnw(k - 1) * c2a(i, j, k - 1) / (mh(k - 1, m) * mf(k - 1, m));
+      for (int k = 1; k < nz; ++k) {
+        const real cq1 = mc.cq1(i, j, k);
+        const real b = real(1) + cq1 * cof * c.rdn(k) *
+                                     (c.rdnw(k) * c2a(i, j, k) / (mh(k, m) * mf(k, m)) +
+                                      c.rdnw(k - 1) * c2a(i, j, k - 1) / (mh(k - 1, m) * mf(k, m)));
+        const real cc = -cq1 * cof * c.rdn(k) * c.rdnw(k) * c2a(i, j, k) / (mh(k, m) * mf(k + 1, m));
+        alpha(i, j, k) = real(1) / (b - a(i, j, k) * gamma(i, j, k - 1));
+        gamma(i, j, k) = cc * alpha(i, j, k);
+      }
     }
     const real b = real(1) + real(2) * cof * (c.rdnw(nz - 1) * c.rdnw(nz - 1)) * c2a(i, j, nz - 1) /
                                  (mh(nz - 1, m) * mf(nz, m));
@@ -216,7 +292,14 @@ struct KMuTDiv {  // dvdxi at every mass point
 struct KMuTCol {  // column: mu, mudf, muts, muave; omega'' (ww) and its time sum ww_m
   C3 dv, ww1; V3 ww, ww_m; V2 mu, mudf, muts, muave; C2 mut, mu_tend; B2 msfty; VCoef c;
   real dts, epssm; int nz, iter, nsteps; Edge ed;
+  bool gather = false;  // the chunked sweeps (dyn/dyn_gather.hpp)
   CPPWRF_HD void operator()(int i, int j) const {
+#if defined(CPPWRF_LOCAL_ROUNDING)
+    if (gather) {
+      chunked(i, j);
+      return;
+    }
+#endif
     const bool first = iter == 1, last = iter == nsteps;
     const real rn = real(nsteps);  // WRF sumflux divides by number_of_small_timesteps
     if (ed.mass(i, j)) {  // spec zone: no advance_mu_t; sumflux still accumulates ww
@@ -254,6 +337,105 @@ struct KMuTCol {  // column: mu, mudf, muts, muave; omega'' (ww) and its time su
       acc_ww(k + 1, wpp_hi);
     }
   }
+#if defined(CPPWRF_LOCAL_ROUNDING)
+  // operator()'s loops in chunks of CH levels (loads, the statements of each level in order, stores); the levels
+  // after the last whole chunk with operator()'s loop bodies
+  CPPWRF_HD void chunked(int i, int j) const {
+    constexpr int CH = kGatherLevels;
+    const bool first = iter == 1, last = iter == nsteps;
+    const real rn = real(nsteps);
+    if (ed.mass(i, j)) {
+      int k = 0;
+      for (; k + CH <= nz + 1; k += CH) {
+        real wm[CH], wv[CH], w1[CH];
+CPPWRF_GATHER_UNROLL
+        for (int q = 0; q < CH; ++q) {
+          wm[q] = first ? real(0) : ww_m(i, j, k + q);
+          wv[q] = ww(i, j, k + q);
+          w1[q] = last ? ww1(i, j, k + q) : real(0);
+        }
+CPPWRF_GATHER_UNROLL
+        for (int q = 0; q < CH; ++q) {
+          const real sw = wm[q] + wv[q];
+          wm[q] = last ? sw / rn + w1[q] : sw;
+        }
+CPPWRF_GATHER_UNROLL
+        for (int q = 0; q < CH; ++q) ww_m(i, j, k + q) = wm[q];
+      }
+      for (; k <= nz; ++k) {
+        const real sw = (first ? real(0) : ww_m(i, j, k)) + ww(i, j, k);
+        ww_m(i, j, k) = last ? sw / rn + ww1(i, j, k) : sw;
+      }
+      return;
+    }
+    real dmdt = 0;
+    {
+      int k = 0;
+      for (; k + CH <= nz; k += CH) {
+        real dn[CH], dv_[CH];
+CPPWRF_GATHER_UNROLL
+        for (int q = 0; q < CH; ++q) {
+          dn[q] = c.dnw(k + q);
+          dv_[q] = dv(i, j, k + q);
+        }
+CPPWRF_GATHER_UNROLL
+        for (int q = 0; q < CH; ++q) dmdt += dn[q] * dv_[q];
+      }
+      for (; k < nz; ++k) dmdt += c.dnw(k) * dv(i, j, k);
+    }
+    const real mtend = mu_tend(i, j);
+    const real mu_old = mu(i, j);
+    const real mu_new = mu_old + dts * (dmdt + mtend);
+    mu(i, j) = mu_new;
+    mudf(i, j) = dmdt + mtend;
+    muts(i, j) = mut(i, j) + mu_new;
+    muave(i, j) = H * ((real(1) + epssm) * mu_new + (real(1) - epssm) * mu_old);
+    auto acc_ww = [&](int k, real wpp) {
+      const real sw = (first ? real(0) : ww_m(i, j, k)) + wpp;
+      ww_m(i, j, k) = last ? sw / rn + ww1(i, j, k) : sw;
+    };
+    real ww_full = 0;
+    ww(i, j, 0) = 0;
+    acc_ww(0, real(0));
+    const real ms = msfty(i, j);
+    int k = 0;
+    // levels k + q + 1 <= nz - 1 (the top level, ww(nz) = 0, in the loop after)
+    for (; k + CH <= nz - 1; k += CH) {
+      real dn[CH], c1[CH], dv_[CH], w1[CH], wm[CH], wp[CH];
+CPPWRF_GATHER_UNROLL
+      for (int q = 0; q < CH; ++q) {
+        dn[q] = c.dnw(k + q);
+        c1[q] = c.c1h(k + q);
+        dv_[q] = dv(i, j, k + q);
+        w1[q] = ww1(i, j, k + q + 1);
+        wm[q] = first ? real(0) : ww_m(i, j, k + q + 1);
+      }
+CPPWRF_GATHER_UNROLL
+      for (int q = 0; q < CH; ++q) {
+        ww_full = ww_full - dn[q] * (c1[q] * dmdt + dv_[q] + c1[q] * mtend) / ms;
+        wp[q] = ww_full - w1[q];
+        const real sw = wm[q] + wp[q];
+        wm[q] = last ? sw / rn + w1[q] : sw;
+      }
+CPPWRF_GATHER_UNROLL
+      for (int q = 0; q < CH; ++q) {
+        ww(i, j, k + q + 1) = wp[q];
+        ww_m(i, j, k + q + 1) = wm[q];
+      }
+    }
+    for (; k < nz; ++k) {
+      real wpp_hi = 0;
+      if (k + 1 < nz) {
+        ww_full = ww_full - c.dnw(k) * (c.c1h(k) * dmdt + dv(i, j, k) + c.c1h(k) * mtend) / msfty(i, j);
+        wpp_hi = ww_full - ww1(i, j, k + 1);
+        ww(i, j, k + 1) = wpp_hi;
+      } else {
+        ww(i, j, nz) = 0;
+      }
+      acc_ww(k + 1, wpp_hi);
+    }
+  }
+#endif
 };
 
 struct KMuTPoint {  // sumflux of ru_m, rv_m and the theta'' update, at every mass point
@@ -394,6 +576,7 @@ struct KWSolve {
   real dts, epssm, dampmag, hdepth;
   real pi;  // 4 atan(1), computed once on the host (the same correctly rounded value as on the device)
   int nz; Edge ed;
+  bool gather = false;  // the chunked sweeps (dyn/dyn_gather.hpp)
   CPPWRF_HD real mf(int k, real m) const { return c.c1f(k) * m + c.c2f(k); }
   CPPWRF_HD void operator()(int i, int j) const {
     if (ed.mass(i, j)) return;  // spec zone: spec_bdyupdate_ph
@@ -401,11 +584,53 @@ struct KWSolve {
     // Thomas sweeps with the neighbour level carried in a register (the same operations in the same order; the views
     // may alias, so the compiler reloads w(k - 1) / w(k + 1) from memory otherwise)
     real wk = w(i, j, 0);
-    for (int k = 1; k <= nz; ++k) {
+    int k = 1;
+#if defined(CPPWRF_LOCAL_ROUNDING)
+    constexpr int CH = kGatherLevels;
+    if (gather) {  // chunks of CH levels: the loads, the level statements in order, the stores
+      for (; k + CH <= nz + 1; k += CH) {
+        real wv[CH], av[CH], alv[CH];
+CPPWRF_GATHER_UNROLL
+        for (int q = 0; q < CH; ++q) {
+          wv[q] = w(i, j, k + q);
+          av[q] = a(i, j, k + q);
+          alv[q] = alpha(i, j, k + q);
+        }
+CPPWRF_GATHER_UNROLL
+        for (int q = 0; q < CH; ++q) {
+          wk = (wv[q] - av[q] * wk) * alv[q];
+          wv[q] = wk;
+        }
+CPPWRF_GATHER_UNROLL
+        for (int q = 0; q < CH; ++q) w(i, j, k + q) = wv[q];
+      }
+    }
+#endif
+    for (; k <= nz; ++k) {
       wk = (w(i, j, k) - a(i, j, k) * wk) * alpha(i, j, k);
       w(i, j, k) = wk;
     }
-    for (int k = nz - 1; k >= 1; --k) {
+    k = nz - 1;
+#if defined(CPPWRF_LOCAL_ROUNDING)
+    if (gather) {  // levels k, k - 1, ..., k - CH + 1 >= 1
+      for (; k >= CH; k -= CH) {
+        real wv[CH], gv[CH];
+CPPWRF_GATHER_UNROLL
+        for (int q = 0; q < CH; ++q) {
+          wv[q] = w(i, j, k - q);
+          gv[q] = gamma(i, j, k - q);
+        }
+CPPWRF_GATHER_UNROLL
+        for (int q = 0; q < CH; ++q) {
+          wk = wv[q] - gv[q] * wk;
+          wv[q] = wk;
+        }
+CPPWRF_GATHER_UNROLL
+        for (int q = 0; q < CH; ++q) w(i, j, k - q) = wv[q];
+      }
+    }
+#endif
+    for (; k >= 1; --k) {
       wk = w(i, j, k) - gamma(i, j, k) * wk;
       w(i, j, k) = wk;
     }
@@ -596,7 +821,7 @@ void SmallStep::run_stage(State& s, const Tendencies& tend, const BaseState& b, 
     cof = cof_h * cof_h;
   }
   column_for(g.columns(), KCoefW{a.view(), alpha.view(), gamma.view(), c2a.cview(), s.mut.cview(), c, mc, cof,
-                                 p_.top_lid ? real(0) : real(1), nz});
+                                 p_.top_lid ? real(0) : real(1), nz, dyn_gather()});
   vmdump::dump("vm_s0_rk", stage_, {&s.p, &s.al, &t_save, &u_save, &v_save, &s.ph_2, &s.php, &s.alt, &s.cqu},
                {&s.muu, &s.mu_2}, {&b.pb});
 
@@ -608,6 +833,7 @@ void SmallStep::run_stage(State& s, const Tendencies& tend, const BaseState& b, 
                 g.u_i0(), g.u_i1(), g.v_j0(), g.v_j1(), do_y, p_.top_lid, b.msfux.view(),
                 b.msfuy.view(), b.msfvx.view(), b.msfvy.view(), b.msfvx_inv.view(), ed};
   const auto advance_uv = [&] { parallel_for(uv_range, kuv); };
+  const bool gather = dyn_gather();
   for (int it = 1; it <= n_small; ++it) {
     if (pending.open()) {
       // advance_uv reads its fields at (i - 1, j) and (i, j - 1) besides the point: the points at least one point
@@ -628,7 +854,7 @@ void SmallStep::run_stage(State& s, const Tendencies& tend, const BaseState& b, 
                                          b.msfty.view(), b.msfuy.view(), b.msfvx_inv.view(), dvdxi.view()});
     column_for(g.columns(), KMuTCol{dvdxi.cview(), ww1.cview(), s.ww.view(), s.ww_m.view(), s.mu_2.view(), mudf.view(),
                                     s.muts.view(), muave.view(), s.mut.cview(), tend.mu_tend.cview(), b.msfty.view(), c,
-                                    dts, p_.epssm, nz, it, n_small, ed});
+                                    dts, p_.epssm, nz, it, n_small, ed, gather});
     parallel_for(g.mass_cells(), KMuTPoint{s.u_2.cview(), s.v_2.cview(), u_save.cview(), v_save.cview(),
                                            t_save.cview(), tend.t_tend.cview(), s.ww.cview(), s.t_2.view(),
                                            t_2save.view(), s.ru_m.view(), s.rv_m.view(), s.muu.cview(), s.muv.cview(),
@@ -669,7 +895,7 @@ void SmallStep::run_stage(State& s, const Tendencies& tend, const BaseState& b, 
                                       gamma.cview(), ph_save.cview(), w_save.cview(), s.mut.cview(), s.muts.cview(),
                                       b.phb.view(), b.msfty.view(), c, dts, p_.epssm,
                                       p_.damp_opt == 3 ? dts * p_.dampcoef : real(0), p_.zdamp,
-                                      real(4) * libm::atan(real(1)), nz, ed});
+                                      real(4) * libm::atan(real(1)), nz, ed, gather});
 #if defined(CPPWRF_W_POST_PASS)
       parallel_for(Range3D{0, nx, 0, ny, 1, nz + 1},
                    KWPost{s.w_2.view(), s.ph_2.view(), w_rhs.cview(), ph_save.cview(), w_save.cview(), s.mut.cview(),
