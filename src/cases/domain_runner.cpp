@@ -992,6 +992,10 @@ void DomainRunner::prepare_output() {
   if (output_prepared_) return;
   output_prepared_ = true;
   if (start_date_.empty()) start_date_ = simulation_start();
+  // grid_sfdda on any domain (a nest's [d0N] fdda_grid_sfdda too): one patch only, as model.cpp refuses for domain 1
+  if (aux9_on() && (tile::tiled() || tile::count() > 1))
+    throw std::runtime_error("fdda.grid_sfdda = 1 with run.tiles or run.ranks is not supported (surface analysis "
+                             "nudging is proven in one patch only)");
   if (m_.rk && m_.rk->physics()) {
     extra_2d_ = {&m_.rk->physics()->rainnc, &m_.rk->physics()->rainncv};
     if (m_.rk->physics()->ice_precip()) {

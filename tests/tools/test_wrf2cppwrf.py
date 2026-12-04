@@ -2485,6 +2485,8 @@ class TestWrfNamelistSemantics(unittest.TestCase):
         self.assertEqual((sec["d02"]["fdda_guv_sfc"], sec["d02"]["fdda_sgfdda_end_h"]), (0.0008, 3))
         self.assertNotIn("fdda_rinblw", sec["d02"])
         self.assertNotIn("wrfsfdda", sec.get("real", {}))
+        # one patch only: the model refuses run.tiles / run.ranks with grid_sfdda; the translator says so
+        self.assertTrue(any("grid_sfdda" in w and "run.tiles / run.ranks are refused" in w for w in t.warnings))
         t, sec = self.translate(self.NEST + self.FDDA_PHYS +
                                 self.SFDDA.replace(" X", "").replace("sgfdda_inname = 'wrfsfdda_d<domain>',", ""))
         self.assertEqual(t.errors, [])

@@ -1322,6 +1322,9 @@ class WrfTranslator:
                         sections.setdefault(tag, {})[f"fdda_{k}"] = v
         # auxinput9_inname = sgfdda_inname (default "sgfdda_d<domain>"); OBSGRID writes wrfsfdda_d0N
         if any(v == 1 for v in sf):
+            # the namelist says nothing of CPPWRF's run.tiles / run.ranks: the model refuses them with grid_sfdda
+            self.warn("WRF grid_sfdda = 1: CPPWRF runs surface analysis nudging in one patch only (proven there); "
+                      "run.tiles / run.ranks are refused.")
             sname = str(self.get_opt("fdda", "sgfdda_inname", "sgfdda_d<domain>")).strip("'\"")
             if any(t != "<domain>" for t in re.findall(r"<[^>]*>", sname)):
                 self.error(f"WRF sgfdda_inname = '{sname}': only <domain> is supported in the file name.")

@@ -652,6 +652,12 @@ Model Model::build(const io::Config& cfg) {
         throw std::runtime_error("phys.nwp_diagnostics = 1 is ported for specified (real-data) boundaries only "
                                  "(cal_helicity's other boundary branches)");
     }
+    // grid_sfdda = 1 (sfddagd): its weights and PBL heights are exchanged between patches (fdda_driver.cpp), a path no
+    // decomposed run has checked against WRF (suite cases SF1 ... SFN run one patch)
+    if (m.suite && m.suite->options().fdda.grid_sfdda != 0 &&
+        (tile::options(cfg.get_string("run.tiles", "1")).on() || !cfg.get_string("run.ranks", "").empty()))
+      throw std::runtime_error("fdda.grid_sfdda = 1 with run.tiles or run.ranks is not supported (surface analysis "
+                               "nudging is proven in one patch only)");
     // lightning_option (module_lightning_driver.F): lightning_init's checks, and what is proven against WRF -r8 /
     // -r8d8 (suite cases LTN1, LTN2, LTN3, LTN11): one patch, fixed time step, FP64
     if (const int lo = int(cfg.get_int("phys.lightning_option", 0)); lo != 0) {

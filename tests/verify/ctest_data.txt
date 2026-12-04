@@ -11,3 +11,5 @@ port_v111_data.tar
 # directories: namelist.input, met_em files, precision, real.exe's wrfinput / wrfbdy; 1.7 GB, the met_em files as
 # files, not links)
 real_exe_data.tar
+# sfdda_decomp_guard (CMakeLists.txt, tests/verify/sfdda_decomp_guard_test.py): run_SF1_r8 (feat/SFDDA)
+sfdda_data.tar
