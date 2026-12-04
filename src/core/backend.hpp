@@ -1175,6 +1175,57 @@ template <class K> void column_for(const Range2D& r0, const K& k) {
   gpu_check_launch("column_for");
   if (kt) ktime::end(typeid(K).name());
 }
+namespace detail {
+void report_pad(const void* kernel, int threads, int pad_kb, const char* kernel_type);  // stderr, once per kernel
+}  // namespace detail
+// parallel_for with fewer blocks resident per SM: each block also holds pad_kb KB of static shared memory that no
+// thread uses, so the SM fits fewer blocks (a kernel whose threads' stack arrays overflow L2 when the SM is full;
+// CPPWRF_SW_GPOINT_PAD / CPPWRF_LW_GPOINT_PAD). The same threads, mapping and arithmetic as parallel_for; the
+// dynamic shared memory still carries the fatal slot. pad_kb 0 (or a size not compiled, HIP): parallel_for.
+namespace detail {
+template <class K, int PADKB> __global__ void k3d_pad(K k, Range3D r CPPWRF_KSLOT_PARAM) {
+  CPPWRF_KSLOT_SET();
+  __shared__ unsigned char pad[PADKB * 1024];
+  int i = r.i0 + blockIdx.x * blockDim.x + threadIdx.x;
+  int j = r.j0 + blockIdx.y * blockDim.y + threadIdx.y;
+  int kk = r.k0 + blockIdx.z;
+  if (i < r.i1 && j < r.j1) {
+    CPPWRF_KFUNCTOR(K, kl, k);
+    kl(i, j, kk);
+  }
+  if (r.k0 == INT_MIN) pad[threadIdx.x] = 1;  // never true (k0 is a level index): keeps the array
+}
+template <class K, int PADKB> void parallel_for_pad_launch(const Range3D& r0, const K& k) {
+  Range3D r = r0;
+  tile::clip(r);
+  if (r.i1 <= r.i0 || r.j1 <= r.j0 || r.k1 <= r.k0) return;
+  const unsigned int by = (r.j1 - r.j0 == 1) ? 1u : 2u;
+  dim3 b(64, by, 1);
+  dim3 g((r.i1 - r.i0 + 63) / 64, (r.j1 - r.j0 + by - 1) / by, r.k1 - r.k0);
+  static thread_local const bool reserved = (detail::reserve_local_memory(reinterpret_cast<const void*>(&detail::k3d_pad<K, PADKB>), typeid(K).name()),
+                                              detail::report_pad(reinterpret_cast<const void*>(&detail::k3d_pad<K, PADKB>), int(b.x * b.y), PADKB, typeid(K).name()), true);
+  (void)reserved;
+  const bool kt = ktime::on();
+  if (kt) ktime::begin();
+  detail::k3d_pad<K, PADKB><<<g, b, detail::fatal_launch_smem(), gpu_launch_stream()>>>(k, r CPPWRF_KSLOT_ARG);
+  gpu_check_launch("parallel_for");
+  if (kt) ktime::end(typeid(K).name());
+}
+}  // namespace detail
+template <class K> void parallel_for_pad(const Range3D& r, const K& k, int pad_kb) {
+#if defined(CPPWRF_HIP_KSLOT)
+  (void)pad_kb;
+  parallel_for(r, k);
+#else
+  switch (pad_kb) {
+    case 10: detail::parallel_for_pad_launch<K, 10>(r, k); break;
+    case 16: detail::parallel_for_pad_launch<K, 16>(r, k); break;
+    case 24: detail::parallel_for_pad_launch<K, 24>(r, k); break;
+    case 32: detail::parallel_for_pad_launch<K, 32>(r, k); break;
+    default: parallel_for(r, k);
+  }
+#endif
+}
 #endif  // CPPWRF_GPUCC
 #else   // ---- CPU / OpenMP ----
 template <class K> void parallel_for(const Range3D& r0, const K& k) {
@@ -1207,6 +1258,7 @@ template <class K> void column_for(const Range2D& r0, const K& k) {
   }
   tile::after_launch(typeid(K).name());
 }
+template <class K> void parallel_for_pad(const Range3D& r, const K& k, int) { parallel_for(r, k); }
 #endif
 
 #if !defined(CPPWRF_USE_GPU) || defined(CPPWRF_GPUCC)
@@ -1584,6 +1636,8 @@ static inline void fatal_check() {
 // GPU FP64 / FP32 identity sums: values first (one launch over the range), then the ordered sum (default);
 // CPPWRF_REDUCER_ONEPASS=1 computes each value inside the one-thread-per-plane sum (the earlier form; same result)
 bool reducer_two_phase();
+// the value of a launch-pad switch (CPPWRF_SW_GPOINT_PAD, ...; parallel_for_pad): 0 (unset) or 10, 16, 24, 32
+int launch_pad_kb(const char* env);
 class Reducer {
  public:
   explicit Reducer(int max_k);

@@ -401,6 +401,26 @@ void release_thread_device() noexcept {
 }
 namespace detail {
 
+void report_pad(const void* kernel, int threads, int pad_kb, const char* kernel_type) {
+#if defined(CPPWRF_USE_CUDA)
+  int nb = 0;
+  if (cudaOccupancyMaxActiveBlocksPerMultiprocessor(&nb, kernel, threads, int(fatal_launch_smem())) != cudaSuccess) {
+    (void)gpuGetLastError();
+    nb = -1;
+  }
+  int st = 0;
+  char* dm = abi::__cxa_demangle(kernel_type, nullptr, nullptr, &st);
+  std::fprintf(stderr, "CPPWRF launch pad: %s, %d KB shared per block of %d threads: %d blocks per SM\n",
+               (st == 0 && dm) ? dm : kernel_type, pad_kb, threads, nb);
+  std::free(dm);
+#else
+  (void)kernel;
+  (void)threads;
+  (void)pad_kb;
+  (void)kernel_type;
+#endif
+}
+
 void reserve_local_memory(const void* kernel, const char* kernel_type) {
 #if defined(CPPWRF_USE_CUDA)
   gpuFuncAttributes a{};
@@ -681,6 +701,15 @@ bool step_graphs_on() { return false; }
 Reducer::Reducer(int max_k) : max_k_(max_k), hpart_(max_k) {}
 Reducer::~Reducer() {}
 #endif
+
+int launch_pad_kb(const char* env) {
+  const char* e = std::getenv(env);
+  if (!e || !*e) return 0;
+  const int v = std::atoi(e);
+  if (v != 0 && v != 10 && v != 16 && v != 24 && v != 32)
+    throw std::runtime_error(std::string(env) + "=" + e + ": 0, 10, 16, 24 or 32 (KB of shared memory per block)");
+  return v;
+}
 
 bool reducer_two_phase() {
   static const bool on = [] {
