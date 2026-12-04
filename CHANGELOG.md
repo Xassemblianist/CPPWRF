@@ -118,6 +118,24 @@ resumes across versions from WRF's wrfrst files.
 - The translator refuses what only the model refused: dfi_opt with do_radar_ref or nwp_diagnostics; spp (or spp_pbl)
   with MYNN and spp (or spp_lsm) with RUC; fine_input_stream = 2 on a nest with urban, the lake model, a land
   surface model other than 0 / 1 / 2, MYNN or mp_physics 28 / 38.
+- spp_pbl (or spp) with gwd_opt = 3 is refused before any input is read: the model's check read phys.gwd_opt, but the
+  key is dyn.gwd_opt, so the combination was not refused; the translator refuses it too (ctest combo_guard).
+- aer_opt = 1 with the adaptive time step is refused by the model as by the translator (proven with the fixed time
+  step only; ctest combo_guard).
+- DFI with km_opt = 5 (SMS-3DTKE), swint_opt = 1, aer_opt = 1 or icloud 2 / 3 is refused by the model and the
+  translator (no WRF DFI reference); the translator refuses DFI with the ocean models and km_opt = 5 with the
+  adaptive time step, as the model does (ctest combo_guard, translator tests).
+- The 3-D PWP ocean with Noah-MP is refused by the model and the translator (the PWP cases run Noah); BEP with BouLac
+  is refused by the FP32 build (no real\*4 reference; ctests combo_guard, fp32_guard).
+- The UCM reads the NUDAPT building height from the wrfinput variable BUILD_HEIGHT (the wrfinput name of HGT_URB2D),
+  so NUDAPT morphology input is refused as documented; it read HGT_URB2D, which no wrfinput holds, and ran such inputs
+  with the table morphology (ctest urban_input_guard). Inputs without BUILD_HEIGHT are unchanged.
+- Nested runs: a domain's copy of run.tiles counts as read (no 'unaccessed config key' warning per domain).
+- Tests: tile_nest_stress fails a run without its 2 x 2 tile threads and starts only as many runs as the memory holds;
+  tools/ci/ci_submit.sh --diff-jobs (default 4) and --ci-ref.
+- Documentation: README no longer says the FP32 builds refuse every option without a WRF real\*4 reference (they
+  refuse some; the others run unchecked, docs/FP32_IDENTITY.md lists what is checked); STATUS: P3 on nests in FP32 is
+  mp_physics 50 only, pxlsm_smois_init 0 is checked in the column driver only, Shin-Hong tiles are FP64 only.
 
 ### Changed
 - CUDA: Kain-Fritsch (cu_physics = 1) runs on a second stream of the thread beside the surface layer, land surface

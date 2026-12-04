@@ -47,6 +47,34 @@ with unchanged outputs.
 - `bound_tke` returns +0 for a -0 TKE, as WRF real\*4 and `-r8` do.
 - The ctests `input_interval`, `fp32_guard`, `nest_guard`, `kessler_sr_resume`, `ensemble_cumulus` and
   `restart_resume` now have their input archives staged and run instead of being skipped.
+- Fixed since 1.7.2 / 1.7.3:
+  - `lightning_option` in an MPI run started without `run.ranks` (`mpirun` alone or `CPPWRF_RANKS`) is refused as
+    with `run.tiles` / `run.ranks`; the check read the configuration keys only and let the lightning options run on
+    patches with the whole domain's indices.
+  - DFI with microphysics and no column physics: the forward stage and the forecast reset the accumulated and
+    step precipitation (`RAINNC`, `SNOWNC`, `GRAUPELNC` and their step values) at their start, as WRF does; the
+    forecast started with the forward stage's accumulations. `MP6N` and `DFI3MP` (WSM6 alone, without and with
+    TDFI, 1 h) match WRF `-r8` in CPU and CUDA FP64.
+  - `spp_pbl` (or `spp`) with `gwd_opt = 3` is refused, as documented: the model's check read the wrong
+    configuration key.
+  - NUDAPT urban morphology input is refused, as documented: the UCM looked for `HGT_URB2D`, but the `wrfinput`
+    variable is `BUILD_HEIGHT`, so such input ran with the table morphology. Inputs without `BUILD_HEIGHT` are
+    unchanged.
+  - DFI in an `[ensemble]` is refused: the members ran without the filter.
+  - `lightning_option = 11` with `cudt > 0`: CPPWRF's own restart file carries `KTOP_DEEP`, so a run resumed from it
+    continues the uninterrupted run. `LTN11C` (1 h, and resumed at 30 minutes from the native restart file) matches
+    WRF `-r8` in CPU FP64, the 1 h run also in CUDA FP64.
+- New refusals of combinations without a WRF reference, by the model and the translator: DFI with `cu_physics`,
+  `bl_pbl_physics` or `sf_sfclay_physics` other than 0 / 1, `sst_skin`, `cu_rad_feedback`, the level diagnostics,
+  `km_opt = 5`, `swint_opt = 1`, `aer_opt = 1`, `icloud` 2 / 3 or the ocean models; `aer_opt = 1` with the adaptive
+  time step; the 3-D PWP ocean with Noah-MP; `&stoch` switches other than 0 / 1; a nest without PBL under the QNSE
+  surface layer. The FP32 build refuses BEP with BouLac. The translator now also refuses what only the model refused
+  (DFI with `do_radar_ref` / `nwp_diagnostics`, SPP with MYNN or RUC, `fine_input_stream = 2` with the schemes it
+  does not support, `km_opt = 5` with the adaptive time step).
+- Documentation: the README no longer says the FP32 builds refuse every option without a WRF real\*4 reference
+  (they refuse some; [FP32_IDENTITY.md](FP32_IDENTITY.md) lists what is checked); the status table's P3-on-nests
+  (FP32: `mp_physics = 50` only), `pxlsm_smois_init` (0: column driver only) and Shin-Hong (tiles: FP64 only) rows
+  now say what the cases prove.
 
 ## Changed
 
@@ -61,23 +89,30 @@ with unchanged outputs.
 
 | Where | Result |
 |---|---|
-| CPU CI at the release commit | The full CPU CI passed (its run is linked in the GitHub release notes). |
-| GPU | [GPU: pending] |
+| CPU CI at the release commit | [CPU CI: pending] |
+| Colab G4 (NVIDIA RTX PRO 6000 Blackwell, sm_120, driver 580.82.07, nvcc 13.1.115) at `027eeb3b` | CUDA FP64 passed 628/628 checks (cases and restart checks) and CUDA FP32 identity passed 176/176 at tolerance 0. Fast CUDA FP32 passed 47/47: 46 against WRF at suite relative L2 tolerances and one bit-identical restart self-check. |
+| Colab G4 (same GPU and toolchain) at `2cc2787e` | The CUDA FP64 cases added after `027eeb3b` (`MP6N`, `DFI3MP`, `LTN11C`, 1 h) passed 3/3 at tolerance 0: 631/631 CUDA FP64 checks of the release in all. |
 
-The exact suite comparisons used WRF v4.8.0 real\*8 and real\*4 references (gfortran 14.2, glibc 2.41, one process);
-the Shin-Hong references are WRF 4.8.0 with the fix of WRF PR #2376.
+The commits after `2cc2787e` change host code (configuration checks and the name of one input variable), tests and
+documentation, not GPU kernels. The exact suite comparisons used WRF v4.8.0 real\*8 and real\*4 references
+(gfortran 14.2, glibc 2.41, one process); the Shin-Hong references are WRF 4.8.0 with the fix of WRF PR #2376.
+
+On the G4 at `027eeb3b`, `test_device_minmax`, `test_device_ieee`, `test_ntiedtke_minmax`, `test_ysu_lean` and
+`test_wsm6_lean` passed in all three CUDA builds, and inspection of the three model binaries found no `FMNMX` or
+`DSETP.MIN/MAX` instruction with a zero operand. ctest: 67 passed and 4 data-dependent tests skipped of 71 in the
+CUDA FP64 build, 68 passed and 4 skipped of 72 in each FP32 build.
 
 ## Known issues and limitations
 
 - The NOAA/GSL drag: one domain, YSU only; nests are refused.
 - Shin-Hong: one domain, over the revised MM5 surface layer; `shinhong_scu_mixing` with `shinhong_nonlocal_flux` is
   refused; stock WRF 4.8.0's `TKE_PBL` / `EL_PBL` differ (see above).
-- BEP and BEP+BEM: one domain, fixed time step, `use_wudapt_lcz = 0`, no NUDAPT morphology; BEP with MYJ, BEP+BEM
+- BEP and BEP+BEM: one domain, fixed time step, `use_wudapt_lcz = 0`, no NUDAPT morphology (`BUILD_HEIGHT`); BEP with MYJ, BEP+BEM
   with a PBL other than YSU, green roofs and roof photovoltaic panels are refused; BEP with BouLac is FP64 only.
 - `icloud` 2 / 3, `swint_opt = 1` and `aer_opt = 1`: RRTMG, one domain; `swint_opt` and `aer_opt` with the fixed
   time step; `icloud` 2 / 3 not with `cu_rad_feedback`, `bmj_rad_feedback`, `icloud_bl = 1` or `mp_physics = 5`.
   `swint_opt = 2` (FARMS) and `aer_opt` 2 / 3 are not ported.
-- The 3-D PWP ocean: one domain, one patch (no tiles or MPI ranks), fixed time step; its OM\_\* input fields come
+- The 3-D PWP ocean: one domain, one patch (no tiles or MPI ranks), fixed time step, Noah only; its OM\_\* input fields come
   from WRF's `real.exe` (not from `cppwrf_real`); not with the lake model, `sst_update` or `sst_skin`.
 - SMS-3DTKE: one real-data domain, one patch, fixed time step, `isfflx = 1`, the surface layers 1 and 5; not with
   `zadvect_implicit`.
