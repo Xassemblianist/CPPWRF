@@ -1580,6 +1580,9 @@ static inline void fatal_check() {
 }
 
 // Deterministic reductions (diagnostics only; not in the hot path).
+// GPU FP64 / FP32 identity sums: values first (one launch over the range), then the ordered sum (default);
+// CPPWRF_REDUCER_ONEPASS=1 computes each value inside the one-thread-per-plane sum (the earlier form; same result)
+bool reducer_two_phase();
 class Reducer {
  public:
   explicit Reducer(int max_k);
@@ -1593,10 +1596,21 @@ class Reducer {
   int max_k_;
   double* dpart_ = nullptr;  // device partials (GPU) or unused
   std::vector<double> hpart_;
+  double* dvals_ = nullptr;  // GPU FP64 / FP32 identity sums: the values of the range, one per point
+  std::size_t dvals_n_ = 0;
   // a worker of a decomposed run: the maximum over its points, then over the workers (every worker gets the maximum
   // of the whole range; a maximum does not depend on the order). A sum: the values of the worker's points go to one
   // worker, which adds them in the order of a run with one patch (tile::hooks.sum).
  public:  // a kernel type (GPU: the template argument of a launch must be accessible)
+  // the values written by Values, read back in kred_seq's order
+  struct Stored {
+    const double* v;
+    Range3D r;
+    CPPWRF_HD double operator()(int i, int j, int k) const {
+      return v[(std::size_t(k - r.k0) * std::size_t(r.j1 - r.j0) + std::size_t(j - r.j0)) * std::size_t(r.i1 - r.i0) +
+               std::size_t(i - r.i0)];
+    }
+  };
   template <class F> struct Values {
     F f;
     double* out;
@@ -1651,9 +1665,28 @@ class Reducer {
 #if defined(CPPWRF_USE_GPU)
 #if defined(CPPWRF_GPUCC)
 #if defined(CPPWRF_FP32_IDENTITY) || defined(CPPWRF_DOUBLE)
-    // the FP64 and FP32 identity builds: the CPU build's order (diag.csv as the CPU build's)
-    if constexpr (!MAX) detail::kred_seq<F><<<nk, 1, 0, gpu_launch_stream()>>>(f, r, dpart_ CPPWRF_KSLOT_ARG0);
-    else detail::kred<F, MAX><<<nk, 256, 0, gpu_launch_stream()>>>(f, r, dpart_ CPPWRF_KSLOT_ARG0);
+    // the FP64 and FP32 identity builds: the CPU build's order (diag.csv as the CPU build's). The values are computed
+    // in parallel first (every build here rounds each operation on its own: --fmad=false, so f gives the same value in
+    // any kernel), then one thread per k plane adds them in that order.
+    if constexpr (!MAX) {
+      if (!reducer_two_phase()) {  // CPPWRF_REDUCER_ONEPASS=1: each value computed inside the sequential sum
+        detail::kred_seq<F><<<nk, 1, 0, gpu_launch_stream()>>>(f, r, dpart_ CPPWRF_KSLOT_ARG0);
+      } else {
+        const std::size_t n = std::size_t(r.i1 > r.i0 ? r.i1 - r.i0 : 0) *
+                              std::size_t(r.j1 > r.j0 ? r.j1 - r.j0 : 0) * std::size_t(nk);
+        if (n > dvals_n_) {
+          dev_free(dvals_);
+          dvals_ = nullptr;
+          dvals_n_ = 0;
+          dvals_ = static_cast<double*>(dev_alloc(n * sizeof(double)));
+          dvals_n_ = n;
+        }
+        if (n > 0) parallel_for(r, Values<F>{f, dvals_, r});  // tile::ctx is off here: the whole range
+        detail::kred_seq<Stored><<<nk, 1, 0, gpu_launch_stream()>>>(Stored{dvals_, r}, r, dpart_ CPPWRF_KSLOT_ARG0);
+      }
+    } else {
+      detail::kred<F, MAX><<<nk, 256, 0, gpu_launch_stream()>>>(f, r, dpart_ CPPWRF_KSLOT_ARG0);
+    }
 #else
     detail::kred<F, MAX><<<nk, 256, 0, gpu_launch_stream()>>>(f, r, dpart_ CPPWRF_KSLOT_ARG0);
 #endif

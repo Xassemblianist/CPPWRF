@@ -452,6 +452,24 @@ def profile_ncu(tag, cmd, run_time, env, ncu, top, res, note):
     note(f"ncu {tag}: {sum(e['n'] for e in agg.values())} launches of {len(agg)} kernels (profile/{tag}_ncu.txt)")
 
 
+def nest_domains(ini, sets=()):
+    """The nest numbers (2, 3, ...) of a case file: its [d0N] sections, domains.max_dom and the dNN. keys of sets."""
+    try:
+        text = open(ini).read()
+    except OSError:
+        text = ""
+    n = {int(m) for m in re.findall(r"^\s*\[d0*(\d+)\]", text, re.M)}
+    m = re.search(r"^\s*max_dom\s*=\s*(\d+)", text, re.M)
+    top = int(m.group(1)) if m else 1
+    for s in sets:
+        k, _, v = s.partition("=")
+        if k.strip() == "domains.max_dom":
+            top = int(v)
+        elif re.match(r"d0*\d+\.", k.strip()):
+            n.add(int(re.match(r"d0*(\d+)\.", k.strip()).group(1)))
+    return sorted({d for d in n | set(range(2, top + 1)) if d >= 2})
+
+
 def main():
     os.makedirs(JOB, exist_ok=True)
     summary = open(os.path.join(JOB, "summary.txt"), "w")
@@ -576,8 +594,10 @@ def job(note):
 
             def cmd(o, run_time, binary=None, quiet=True):
                 c = [binary or bins[key], cfg, "--set", f"output.dir={o}"]
-                for s in sets + [f"run.run_time={int(run_time)}"] + (
-                        ["output.out_interval=1000000", "output.diag_interval=1000000"] if quiet else []):
+                # a nest's [d0N] diag_interval overrides output.diag_interval: every domain's
+                quiet_sets = ["output.out_interval=1000000", "output.diag_interval=1000000"] + [
+                    f"d{d:02d}.diag_interval=1000000" for d in nest_domains(os.path.join(SRC, cfg), sets)]
+                for s in sets + [f"run.run_time={int(run_time)}"] + (quiet_sets if quiet else []):
                     c += ["--set", s]
                 return c
 

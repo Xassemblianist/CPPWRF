@@ -428,6 +428,24 @@ def wrf_job(o, c, regime, prec, layout, rid, pinned=True):
     return dict(id=rid, cwd=R, cmd=cmd, env=env, log=R + "/wrf.log", timeout=6 * 3600, ranks=n, threads=t), None
 
 
+def nest_domains(ini, sets=()):
+    """The nest numbers (2, 3, ...) of a case file: its [d0N] sections, domains.max_dom and the dNN. keys of sets."""
+    try:
+        text = open(ini).read()
+    except OSError:
+        text = ""
+    n = {int(m) for m in re.findall(r"^\s*\[d0*(\d+)\]", text, re.M)}
+    m = re.search(r"^\s*max_dom\s*=\s*(\d+)", text, re.M)
+    top = int(m.group(1)) if m else 1
+    for s in sets:
+        k, _, v = s.partition("=")
+        if k.strip() == "domains.max_dom":
+            top = int(v)
+        elif re.match(r"d0*\d+\.", k.strip()):
+            n.add(int(re.match(r"d0*(\d+)\.", k.strip()).group(1)))
+    return sorted({d for d in n | set(range(2, top + 1)) if d >= 2})
+
+
 def cpp_job(o, c, regime, build, rid, threads, kind, warm=False, env_extra=None, pinned=True):
     R = rdir(o, c, regime)
     out = os.path.join(R, f"out_{rid}")
@@ -439,6 +457,8 @@ def cpp_job(o, c, regime, build, rid, threads, kind, warm=False, env_extra=None,
     env.update(env_extra or {})
     cmd = (f"exec {{bin:{build}}} {R}/case.ini --set output.dir={out} --set output.wrf_timing=true "
            f"--set output.diag_interval=1000000")
+    for d in nest_domains(R + "/case.ini"):  # a nest's [d0N] diag_interval overrides output.diag_interval
+        cmd += f" --set d{d:02d}.diag_interval=1000000"
     job = dict(id=rid, cwd=R, cmd=cmd, env=env, log=os.path.join(R, f"{rid}.log"), timeout=6 * 3600, out=out,
                threads=threads)
     if kind == "gpu":  # the steady window of the energy: domain 1's first to last "Timing for main" line

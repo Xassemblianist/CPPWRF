@@ -614,7 +614,10 @@ std::size_t device_work_budget() {
   return std::min(total_b / 8, free_b / 4) / std::size_t(work_share);
 }
 Reducer::Reducer(int max_k) : max_k_(max_k), hpart_(max_k) { dpart_ = static_cast<double*>(dev_alloc(sizeof(double) * max_k)); }
-Reducer::~Reducer() { dev_free(dpart_); }
+Reducer::~Reducer() {
+  dev_free(dpart_);
+  dev_free(dvals_);
+}
 #else
 namespace {
 // Threaded memset/memcpy in contiguous static chunks: the same thread-to-memory mapping as the
@@ -678,6 +681,14 @@ bool step_graphs_on() { return false; }
 Reducer::Reducer(int max_k) : max_k_(max_k), hpart_(max_k) {}
 Reducer::~Reducer() {}
 #endif
+
+bool reducer_two_phase() {
+  static const bool on = [] {
+    const char* e = std::getenv("CPPWRF_REDUCER_ONEPASS");
+    return !(e && std::string(e) == "1");
+  }();
+  return on;
+}
 
 // One warp per block: a domain of ~10^4 columns gives ~330 blocks, every SM of a large GPU gets some (128-thread
 // blocks left more than half of the RTX PRO 6000's 188 SMs idle); one thread per column either way

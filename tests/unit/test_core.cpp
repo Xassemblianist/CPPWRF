@@ -130,6 +130,11 @@ struct SumF {
   CPPWRF_HD double operator()(int i, int j, int k) const { return double(f(i, j, k)) * 1.000001; }
 };
 
+struct PlainF {
+  View3<const real> f;
+  CPPWRF_HD double operator()(int i, int j, int k) const { return double(f(i, j, k)); }
+};
+
 static void test_reducer() {
   Grid g = mkgrid(64, 9, 7, BC::Periodic, BC::Periodic);
   Field3 f(g, Stagger::M, "f");
@@ -140,6 +145,22 @@ static void test_reducer() {
   double m = r.max(g.mass_cells(), SumF{f.cview()});
   CHECK(a == b);
   CHECK(m <= 1.000001 && m > 0.99);
+  // the sum's order: per k plane the values in (j, i) order from 0.0, then the planes in k order (WRF's sequential
+  // sum; the CPU build's loop and the GPU FP64 / FP32 identity builds' kred_seq, one or two phases). The values are
+  // the field's (no arithmetic in the functor), so the host's sum of the downloaded field is the reference.
+  Host hf = get(f);
+  for (const Range3D rr : {g.mass_cells(), Range3D{3, 61, 1, 8, 2, 6}}) {
+    double want = 0.0;
+    for (int k = rr.k0; k < rr.k1; ++k) {
+      double acc = 0.0;
+      for (int j = rr.j0; j < rr.j1; ++j)
+        for (int i = rr.i0; i < rr.i1; ++i) acc = acc + double(hf(i, j, k));
+      want = want + acc;
+    }
+    const double got = r.sum(rr, PlainF{f.cview()});
+    CHECK(got == want);
+    if (got != want) std::printf("  Reducer::sum %.17g, ordered host sum %.17g\n", got, want);
+  }
 }
 
 int main() {
