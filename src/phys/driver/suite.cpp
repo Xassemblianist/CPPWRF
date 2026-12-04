@@ -18,6 +18,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <stdexcept>
+#include <type_traits>
 
 #include "phys/bl_acm/acm.hpp"
 #include "phys/bl_boulac/boulac.hpp"
@@ -465,6 +466,10 @@ PhysicsSuite::PhysicsSuite(const Grid& g, const SuiteOptions& o)
   if (o.sf_urban_physics == 2 && o.bl_pbl_physics != 1 && o.bl_pbl_physics != 8)
     throw std::runtime_error("PhysicsSuite: sf_urban_physics = 2 (BEP) is supported with the YSU (bl_pbl_physics = 1) "
                              "and BouLac (8) PBL only (MYJ's myjurb is not ported)");
+  // BEP with BouLac: proven against WRF -r8 only (BPL4 in cpu_dp / cuda_dp)
+  if (std::is_same_v<real, float> && o.sf_urban_physics == 2 && o.bl_pbl_physics == 8)
+    throw std::runtime_error("PhysicsSuite: sf_urban_physics = 2 (BEP) with BouLac (bl_pbl_physics = 8) is supported "
+                             "in FP64 only (no real*4 reference)");
   if (o.sf_urban_physics == 3 && o.bl_pbl_physics != 1)
     throw std::runtime_error("PhysicsSuite: sf_urban_physics = 3 (BEP+BEM) is supported with the YSU PBL "
                              "(bl_pbl_physics = 1) only (MYJ's myjurb is not ported, BouLac with BEP+BEM is not "
@@ -490,7 +495,7 @@ PhysicsSuite::PhysicsSuite(const Grid& g, const SuiteOptions& o)
   }
   // the ocean models at the water points after the land surface model: the 1-D ocean mixed layer (module_sf_oml.F,
   // sf_ocean_physics = 1) and the 3-D PWP ocean (module_sf_3dpwp.F, 2; omlinit runs for it too). Proven with the
-  // revised MM5 surface layer and Noah / Noah-MP (the PWP ocean with Noah); not with the lake model, the SST update or
+  // revised MM5 surface layer and Noah / Noah-MP (the PWP ocean with Noah only); not with the lake model, the SST update or
   // the skin SST (they set TSK at water points too)
   if (o.sf_ocean_physics != 0 && o.sf_ocean_physics != 1 && o.sf_ocean_physics != 2)
     throw std::runtime_error("PhysicsSuite: sf_ocean_physics = " + std::to_string(o.sf_ocean_physics) +
@@ -505,6 +510,9 @@ PhysicsSuite::PhysicsSuite(const Grid& g, const SuiteOptions& o)
                                "against a WRF run)");
   }
   if (o.sf_ocean_physics == 2) {
+    if (o.sf_surface_physics != 2)  // PWP1, PWP2, PWPV: Noah (the OML is proven with Noah-MP too)
+      throw std::runtime_error("PhysicsSuite: sf_ocean_physics = 2 (the 3-D PWP ocean) is supported with Noah "
+                               "(sf_surface_physics = 2) only (not proven with Noah-MP)");
     if (o.ocean_levels < 2) throw std::runtime_error("PhysicsSuite: sf_ocean_physics = 2 needs ocean_levels >= 2");
     if (!(o.omdt > 0.)) throw std::runtime_error("PhysicsSuite: sf_ocean_physics = 2 needs omdt > 0");
   }

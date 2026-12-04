@@ -2026,6 +2026,7 @@ class TestWrfNamelistSemantics(unittest.TestCase):
         t, sec = self.translate(boulac.replace("&physics ", "&physics sf_urban_physics = 2, "))
         self.assertEqual(t.errors, [])
         self.assertEqual(sec["phys"]["sf_urban_physics"], 2)
+        self.assertTrue(any("BouLac): CPPWRF matches WRF in FP64 only" in w for w in t.warnings), t.warnings)
         myj = noah.replace("bl_pbl_physics = 1,", "bl_pbl_physics = 2,")
         errs = self.errors(complete(myj.replace("&physics ", "&physics sf_urban_physics = 2, ")))
         self.assertTrue(any("BEP) with bl_pbl_physics = 2" in e for e in errs), errs)
@@ -2167,6 +2168,14 @@ class TestWrfNamelistSemantics(unittest.TestCase):
         t, sec = self.translate(noah.replace("&physics ", "&physics sf_ocean_physics = 2, "))
         self.assertEqual(t.errors, [])
         self.assertEqual((sec["phys"]["omdt"], sec["phys"]["ocean_levels"]), (1.0, 30))
+        # proven with Noah only (PWP1, PWP2, PWPV): Noah-MP is an error (the OML accepts it)
+        t, _ = self.translate(noah.replace("sf_surface_physics = 2", "sf_surface_physics = 4")
+                              .replace("&physics ", "&physics sf_ocean_physics = 2, "))
+        self.assertTrue(any("(the 3-D PWP ocean) with sf_surface_physics = 4 (Noah-MP)" in e for e in t.errors),
+                        t.errors)
+        t, _ = self.translate(noah.replace("sf_surface_physics = 2", "sf_surface_physics = 4")
+                              .replace("&physics ", "&physics sf_ocean_physics = 1, "))
+        self.assertFalse(any("Noah-MP" in e and "sf_ocean_physics" in e for e in t.errors), t.errors)
 
     def test_terrain_options(self):
         # topo_wind 1 / 2, slope_rad 1, topo_shading 1 (with shadlen) on one real-data domain; other values, nests and
@@ -2289,6 +2298,10 @@ class TestWrfNamelistSemantics(unittest.TestCase):
                       errs("bl_pbl_physics = 0, sf_sfclay_physics = 91"))
         self.assertIn("cu_physics = 11", errs("bl_pbl_physics = 0, sf_sfclay_physics = 1, cu_physics = 11"))
         self.assertIn("isfflx = 1 only", errs("bl_pbl_physics = 0, sf_sfclay_physics = 1, isfflx = 0"))
+        t, _ = self.translate(real.replace("time_step = 60", "time_step = 60, use_adaptive_time_step = .true.")
+                              + "&physics sf_surface_physics = 2, bl_pbl_physics = 0, sf_sfclay_physics = 1 /\n"
+                              "&dynamics diff_opt = 2, km_opt = 5 /\n")
+        self.assertIn("km_opt = 5 (SMS-3DTKE) with use_adaptive_time_step", " ".join(t.errors))
         t, _ = self.translate(self.NEST + "&physics bl_pbl_physics = 0, 0, sf_sfclay_physics = 1, 1, sf_surface_physics = 2, 2 /\n"
                               "&dynamics diff_opt = 2, 2, km_opt = 5, 5 /\n")
         self.assertIn("in a nested run is not supported", " ".join(t.errors))
@@ -2640,6 +2653,12 @@ class TestWrfNamelistSemantics(unittest.TestCase):
         for k in ("multi_perturb = 1", "perturb_bdy = 1"):
             t, _ = self.translate(single + phys + f"&stoch {k} /\n")
             self.assertTrue(t.errors, k)
+        # spp_pbl perturbs the NOAA/GSL drag in WRF (not ported): refused with gwd_opt = 3, accepted with gwd_opt 0
+        for k in ("spp = 1", "spp_pbl = 1"):
+            t, _ = self.translate(single + phys.replace("&physics", "&dynamics gwd_opt = 3 /\n&physics", 1)
+                                  + f"&stoch {k} /\n")
+            self.assertTrue(any("with gwd_opt = 3 (NOAA/GSL drag) is not supported" in e for e in t.errors),
+                            (k, t.errors))
 
     def test_grid_fdda_errors(self):
         base = ("&fdda grid_fdda = 1, 1, gfdda_inname = 'wrffdda_d<domain>', gfdda_interval_m = 360, 360,"
@@ -3522,7 +3541,20 @@ class TestWrfNamelistSemantics(unittest.TestCase):
                                                  "dfi_bckstop_second = 30"), "dfi_bckstop_*"),
                           (base + dfi(3).replace("dfi_bckstop_hour = 23", "dfi_bckstop_day = 12, dfi_bckstop_hour = 1"),
                            "dfi_bckstop_*"),
-                          (base.replace("km_opt = 1", "km_opt = 2") + dfi(3), "km_opt = 2")):
+                          (base.replace("km_opt = 1", "km_opt = 2") + dfi(3), "km_opt = 2"),
+                          (base.replace("km_opt = 1", "km_opt = 5") + dfi(3), "km_opt = 5 (SMS-3DTKE)"),
+                          (base.replace("ra_sw_physics = 4,", "ra_sw_physics = 4, swint_opt = 1,") + dfi(3),
+                           "with swint_opt = 1"),
+                          (base.replace("ra_sw_physics = 4,", "ra_sw_physics = 4, aer_opt = 1,") + dfi(3),
+                           "with aer_opt = 1"),
+                          (base.replace("ra_sw_physics = 4,", "ra_sw_physics = 4, icloud = 2,") + dfi(2),
+                           "with icloud = 2"),
+                          (base.replace("ra_sw_physics = 4,", "ra_sw_physics = 4, icloud = 3,") + dfi(3),
+                           "with icloud = 3"),
+                          (base.replace("&physics ", "&physics sf_ocean_physics = 1, ") + dfi(3),
+                           "dfi_opt = 3 with the ocean models"),
+                          (base.replace("&physics ", "&physics sf_ocean_physics = 2, ") + dfi(3),
+                           "dfi_opt = 3 with the ocean models")):
             t, _ = self.translate(text)
             self.assertTrue(any(err in e for e in t.errors), (err, t.errors))
         t, _ = self.translate(self.NEST + "&physics mp_physics = 2*6, sf_sfclay_physics = 2*1, sf_surface_physics = "

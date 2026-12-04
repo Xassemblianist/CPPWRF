@@ -112,6 +112,8 @@ void init_real_physics(const io::Config& cfg, Model& m);
 // &stoch (src/cases/stoch_setup.cpp): any scheme set in [stoch]; init_stoch checks the configuration, builds domain 1's
 // pattern generator on m.suite and runs INITIALIZE_STOCH; load_stoch_wrfrst: its state from WRF's restart file
 bool wants_stoch(const io::Config& cfg);
+// check_stoch_config: the refusals that need only the configuration (Model::build runs them before any input)
+void check_stoch_config(const io::Config& cfg);
 void init_stoch(const io::Config& cfg, Model& m);
 void load_stoch_wrfrst(const std::string& path, phys::stoch::StochPhysics& sp);
 // med_nest_initial's start_domain(parent) after the feedback at the parent's first step: phy_init again on the

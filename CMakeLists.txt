@@ -550,6 +550,20 @@ if(TARGET cppwrf)
            $<TARGET_FILE:cppwrf> ${CMAKE_BINARY_DIR}/fp32_guard WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
   set_tests_properties(fp32_guard PROPERTIES LABELS unit SKIP_RETURN_CODE 77
                        ENVIRONMENT "OMP_NUM_THREADS=2;OMP_WAIT_POLICY=passive")
+  # option combinations refused by the model as by tools/wrf2cppwrf.py (aer_opt / swint_opt with the adaptive time
+  # step, spp_pbl with gwd_opt 3, ...); the plain adaptive run starts (tests/verify/combo_guard_test.py; P4 / B01,
+  # skipped without ${CPPWRF_WRF_RUNS}/run_P4_r8/steps)
+  add_test(NAME combo_guard COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/verify/combo_guard_test.py
+           $<TARGET_FILE:cppwrf> ${CMAKE_BINARY_DIR}/combo_guard WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+  set_tests_properties(combo_guard PROPERTIES LABELS unit SKIP_RETURN_CODE 77
+                       ENVIRONMENT "OMP_NUM_THREADS=2;OMP_WAIT_POLICY=passive")
+  # NUDAPT urban morphology refused: P4 with the UCM and a wrfinput whose BUILD_HEIGHT (HGT_URB2D) is > 0 at the
+  # urban points stops; BUILD_HEIGHT = 0 runs (tests/verify/urban_input_guard_test.py; P4, skipped without
+  # ${CPPWRF_WRF_RUNS}/run_P4_r8/steps)
+  add_test(NAME urban_input_guard COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/verify/urban_input_guard_test.py
+           $<TARGET_FILE:cppwrf> ${CMAKE_BINARY_DIR}/urban_input_guard WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+  set_tests_properties(urban_input_guard PROPERTIES LABELS unit SKIP_RETURN_CODE 77
+                       ENVIRONMENT "OMP_NUM_THREADS=2;OMP_WAIT_POLICY=passive")
   # runs resumed from CPPWRF's own restart file and from a wrfrst file with changed intervals
   # (tests/verify/restart_resume_test.py; P1, skipped without ${CPPWRF_WRF_RUNS}/run_P1_r8/steps)
   add_test(NAME restart_resume COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/verify/restart_resume_test.py

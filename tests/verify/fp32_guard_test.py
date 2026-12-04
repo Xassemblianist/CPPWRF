@@ -4,7 +4,8 @@
 
 On P4 (configs/real_p4_r8.ini, one step): the time series (output.tslist; suite cases TS1 / TS2), nwp_diagnostics = 1
 (NWP1; against WRF real*4 REFL_10CM / REFD_MAX differ in the last bits), the Pleim-Xiu LSM (sf_surface_physics = 7; PX1, PX1M: the FP32 build stops before it reads P4's Noah input), the Goddard
-4-ice microphysics (mp_physics = 7; GOD1, GODR: likewise), lightning_option (LTN1, LTN2, LTN3, LTN11); digital filter
+4-ice microphysics (mp_physics = 7; GOD1, GODR: likewise), lightning_option (LTN1, LTN2, LTN3, LTN11), BEP with the
+BouLac PBL (sf_urban_physics = 2, bl_pbl_physics = 8; BPL4: the FP32 suite stops when it builds the suite); digital filter
 initialisation (dfi.opt; DFI2, DFI3: the FP32 filtered state is not identical to WRF real*4's). (The Ferrier-Aligo
 microphysics, mp_physics = 5, has real*4 references since FERN: FER1 / FEN3 in FP32.) The FP32 build must stop with
 "... supported in FP64 only (no real*4 reference)" (DFI: "... supported in FP64 only (not identical to WRF real*4)");
@@ -64,6 +65,7 @@ def main():
                   "phys.num_soil_layers=2"], "sf_surface_physics=7")
     expect("god", ["phys.mp_physics=7", "moist.species=qv,qc,qr,qi,qs,qg,qh"], "mp_physics=7")
     expect("lightning", ["phys.lightning_option=3"], "phys.lightning_option")
+    expect("bep_boulac", ["phys.sf_urban_physics=2", "phys.bl_pbl_physics=8"], "BouLac (bl_pbl_physics = 8)")
     if fp32:  # the FP64 build would run the filtering (40 min of integration)
         expect("dfi", ["dfi.opt=3", "dfi.bckstop=2026-10-11_23:40:00", "dfi.fwdstop=2026-10-12_00:10:00",
                        "dfi.nfilter=7", "dfi.cutoff_seconds=3600"], "dfi.opt")

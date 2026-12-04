@@ -496,7 +496,7 @@ class PhysicsSuite : public dyn::ColumnPhysics {
   urban::UrbanTables urban_tables_;  // urban_param_init (URBPARM.TBL / URBPARM_LCZ.TBL)
   // phy_init's urban_var_init (module_sf_urban.F:3525-4044, not a restart): UTYPE, FRC_URB2D (frc_in: wrfinput's
   // FRC_URB2D, empty: 0), the state from TSK and TSLB; call after TSK, TSLB and IVGTYP hold the input's values.
-  // hgt_urb (wrfinput's HGT_URB2D, may be empty): NUDAPT morphology at an urban point is refused (not ported).
+  // hgt_urb (HGT_URB2D, the wrfinput's BUILD_HEIGHT; may be empty): NUDAPT morphology at an urban point is refused (not ported).
   void init_urban(const std::vector<double>& frc_in, const std::vector<double>& hgt_urb);
   // urban_var_init on the fields in place (UrbanFields::u10_urb: HGT_URB2D); restart: its restart = .true. path on
   // the state a wrfrst file gave (restarted)

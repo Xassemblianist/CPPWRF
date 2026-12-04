@@ -16,6 +16,8 @@ namespace cppwrf::cases {
 
 // dfi.opt (0: none; a run resumed from a restart file runs none, as check_a_mundo sets dfi_opt = 0 on a restart)
 int dfi_opt(const io::Config& cfg);
+// the DFI refusals that need only the configuration (main runs them before the model reads any input or table)
+void check_dfi_config(const io::Config& cfg);
 // The configuration of the forecast model: cfg; DFL (opt 1) with dyn.km_opt / dyn.diff_opt = dfi.km_opt_dfi /
 // dfi.diff_opt_dfi (dfi_fwd_init sets them from km_opt_dfi / diff_opt_dfi, which only dfi_bck_init saves the namelist's
 // values in), and the dfi.* keys marked read

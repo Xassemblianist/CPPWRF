@@ -1324,6 +1324,9 @@ class WrfTranslator:
                        "in CPPWRF.")
         if self.get_opt("domains", "use_adaptive_time_step", False):
             self.error("WRF &stoch with use_adaptive_time_step is not supported by CPPWRF.")
+        # the NOAA/GSL drag reads pattern_spp_pbl (module_bl_gwdo_gsl.F rstoch): not ported (as the model refuses)
+        if (on["spp"][0] or on["spp_pbl"][0]) and self.get_opt("dynamics", "gwd_opt", 0) == 3:
+            self.error("WRF spp_pbl (or spp) with gwd_opt = 3 (NOAA/GSL drag) is not supported by CPPWRF.")
         st: Dict[str, Any] = {k: vals[0] for k, vals in on.items() if vals[0] != 0}
         for k, df in STOCH_OPTIONS:
             v = self.get_dom_opt("stoch", k, 0, df, fallback_d0=False)
@@ -1791,6 +1794,14 @@ class WrfTranslator:
                 self.error(f"WRF dfi_opt = {opt} with {k} = {v} ({what}) is not supported by CPPWRF.")
         if self.get_opt("dynamics", "km_opt", 1) == 2:
             self.error(f"WRF dfi_opt = {opt} with km_opt = 2 (the prognostic TKE) is not supported by CPPWRF.")
+        if self.get_opt("dynamics", "km_opt", 1) == 5:
+            self.error(f"WRF dfi_opt = {opt} with km_opt = 5 (SMS-3DTKE) is not supported by CPPWRF.")
+        # RRTMG's options proven with a plain start only (ICL2, ICL3, SWI1, AER1): no WRF DFI reference
+        for k, df, bad in (("swint_opt", 0, lambda v: v != 0), ("aer_opt", 0, lambda v: v != 0),
+                           ("icloud", 1, lambda v: v in (2, 3))):
+            v = self.get_opt("physics", k, df)
+            if bad(v):
+                self.error(f"WRF dfi_opt = {opt} with {k} = {v} is not supported by CPPWRF.")
         # the physics whose phy_init CPPWRF runs again at each stage's start (src/cases/real_physics.cpp
         # check_phy_init_moved: the same set)
         allowed = {"mp_physics": (0, 6), "cu_physics": (0, 1), "bl_pbl_physics": (0, 1), "sf_sfclay_physics": (0, 1),
@@ -1806,7 +1817,8 @@ class WrfTranslator:
                            ("physics", "topo_wind", "topo_wind"), ("physics", "slope_rad", "slope_rad"),
                            ("physics", "topo_shading", "topo_shading"), ("dynamics", "gwd_opt", "gwd_opt"),
                            ("fdda", "grid_fdda", "analysis nudging"), ("fdda", "obs_nudge_opt", "observation nudging"),
-                           ("physics", "sst_skin", "sst_skin"), ("physics", "cu_rad_feedback", "cu_rad_feedback")):
+                           ("physics", "sst_skin", "sst_skin"), ("physics", "cu_rad_feedback", "cu_rad_feedback"),
+                           ("physics", "sf_ocean_physics", "the ocean models (sf_ocean_physics)")):
             if any(v not in (0, False, None) for v in self.get_opt_list(g, k)[:1]):
                 self.error(f"WRF dfi_opt = {opt} with {what} is not supported by CPPWRF.")
         nf = self.get_opt("dfi_control", "dfi_nfilter", 7)
@@ -2518,6 +2530,8 @@ class WrfTranslator:
             zi5 = self.get_opt("dynamics", "zadvect_implicit", 0)
             if isinstance(zi5, int) and zi5 > 0:
                 self.error("WRF km_opt = 5 (SMS-3DTKE) with zadvect_implicit > 0 (IEVA) is not supported (not proven).")
+            if self.get_opt("domains", "use_adaptive_time_step", False) is True:  # as the model (domain_runner.cpp)
+                self.error("WRF km_opt = 5 (SMS-3DTKE) with use_adaptive_time_step is not supported (not proven).")
         if self._max_dom > 1 and any(self.get_dom_opt("dynamics", "km_opt", d, km_opt) == 5
                                      for d in range(self._max_dom)):
             self.error("WRF km_opt = 5 (SMS-3DTKE) in a nested run is not supported.")
@@ -3777,6 +3791,9 @@ class WrfTranslator:
                            "BEP is ported with the YSU (bl_pbl_physics = 1) and BouLac (8) PBL only (MYJ's myjurb is "
                            "not ported).")
                 ok = False
+            if sf_urban == 2 and pbl == 8:  # BPL4: WRF -r8 only
+                self.warn("WRF sf_urban_physics = 2 (BEP) with bl_pbl_physics = 8 (BouLac): CPPWRF matches WRF in FP64 "
+                          "only (the FP32 build refuses it: no real*4 reference), on one domain.")
             if sf_urban == 3 and pbl != 1:
                 self.error(f"WRF sf_urban_physics = 3 (BEP+BEM) with bl_pbl_physics = {pbl} is not supported by "
                            "CPPWRF; BEP+BEM is ported with the YSU PBL (bl_pbl_physics = 1) only (MYJ's myjurb is not "
@@ -3896,7 +3913,7 @@ class WrfTranslator:
         # ocean models: sf_ocean_physics = 1, the 1-D ocean mixed layer (phys/module_sf_oml.F: omlinit, OML1D at the
         # water points after the land surface model), and 2, the 3-D PWP ocean (phys/module_sf_3dpwp.F: omlinit, then
         # DPWP every omdt minutes on the OM_* fields that real.exe writes from ocean_z / ocean_t / ocean_s), with the
-        # revised MM5 surface layer and Noah / Noah-MP, a fixed time step, without the lake model, sst_update and
+        # revised MM5 surface layer and Noah / Noah-MP (PWP: Noah), a fixed time step, without the lake model, sst_update and
         # sst_skin; the OML on two-way nests (FP64) with oml_hml0 > 0, the PWP ocean on a single domain without
         # run.tiles. omlcall (the option's old name) stops WRF (check_a_mundo)
         if self.get_opt("physics", "omlcall", 0) not in (0, False):
@@ -3941,6 +3958,10 @@ class WrfTranslator:
                     ok = False
                 else:
                     self.warn("sf_ocean_physics = 1 with nests: verified in FP64 only; the FP32 builds stop.")
+            if ocean == 2 and sfc == 1 and sfs == 4:  # PWP1, PWP2, PWPV: Noah
+                self.error("WRF sf_ocean_physics = 2 (the 3-D PWP ocean) with sf_surface_physics = 4 (Noah-MP) is not "
+                           "supported by CPPWRF (proven with Noah only).")
+                ok = False
             if ocean == 2:
                 omdt = float(self.get_opt("physics", "omdt", 1.0))
                 levels = int(self.get_opt("domains", "ocean_levels", 30))

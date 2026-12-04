@@ -783,8 +783,8 @@ const char* fatal_message(int code) {
              "surface driver gives it the undefined U10_URB2D, PSIM_URB2D, ... of a point lsm skips; BEP blends it "
              "with lsm's undefined rural values)";
     case kFatalUrbanInput:
-      return "sf_urban_physics = 1 or 2: urban morphology input (HGT_URB2D > 0, NUDAPT: the UCM reads an undefined U10 "
-             "and SW then; BEP's NUDAPT branch is not ported) is not supported";
+      return "sf_urban_physics = 1 or 2: urban morphology input (HGT_URB2D = wrfinput BUILD_HEIGHT > 0, NUDAPT: the "
+             "UCM reads an undefined U10 and SW then; BEP's NUDAPT branch is not ported) is not supported";
     case kFatalBepGaussj: return "singular matrix in gaussj";
     case kFatalBepTemperature:
       return "in upward_rad: a roof, wall or road layer temperature below 100 K (module_sf_bep.F stops)";

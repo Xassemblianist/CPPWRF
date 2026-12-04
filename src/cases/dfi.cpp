@@ -404,6 +404,15 @@ int dfi_opt(const io::Config& cfg) {
   return opt;
 }
 
+void check_dfi_config(const io::Config& cfg) {
+  // RRTMG's options proven with a plain start only (ICL2, ICL3, SWI1, AER1): no WRF DFI reference; swint_opt's
+  // between-step state and aer_opt's climatology time are not checked across the stages' re-dated radiation
+  if (cfg.get_int("phys.swint_opt", 0) != 0)
+    throw std::runtime_error("dfi.opt with swint_opt = 1 is not supported");
+  if (cfg.get_int("phys.aer_opt", 0) != 0) throw std::runtime_error("dfi.opt with aer_opt /= 0 is not supported");
+  if (cfg.get_int("phys.icloud", 1) >= 2) throw std::runtime_error("dfi.opt with icloud = 2 or 3 is not supported");
+}
+
 io::Config dfi_forecast_config(const io::Config& cfg) {
   const Options o = read_options(cfg);
   std::vector<std::string> ov;
@@ -449,6 +458,9 @@ void run_dfi(const io::Config& cfg, const io::Config& cfg_f, Model& mf) {
     throw std::runtime_error("dfi.opt with WENO advection (scalar_adv_opt 3 / 4, momentum_adv_opt 3) is not supported");
   if (cfg.get_int("dyn.km_opt", 1) == 2 || (o.opt == 1 && o.km_opt_dfi == 2))
     throw std::runtime_error("dfi.opt with km_opt = 2 (the prognostic TKE) is not supported");
+  // SMS-3DTKE: the stages carry no TKE scalar nor DiffusionDriver::restart_fields2 (GAMU, GAMV); no WRF DFI reference
+  if (cfg.get_int("dyn.km_opt", 1) == 5 || (o.opt == 1 && o.km_opt_dfi == 5))
+    throw std::runtime_error("dfi.opt with km_opt = 5 (SMS-3DTKE) is not supported");
   if (!cfg.get_string("tracers.names", "").empty())
     throw std::runtime_error("dfi.opt with passive tracers (tracers.names) is not supported");
   if (cfg.get_int("phys.do_radar_ref", 0) != 0 || cfg.get_int("phys.nwp_diagnostics", 0) != 0)

@@ -104,12 +104,27 @@ bool wants_stoch(const io::Config& cfg) {
   return false;
 }
 
-void init_stoch(const io::Config& cfg, Model& m) {
+void check_stoch_config(const io::Config& cfg) {
   if (!wants_stoch(cfg)) return;
   auto no = [](const std::string& why) { throw std::runtime_error("stochastic physics (&stoch): " + why); };
   if (cfg.get_int("stoch.multi_perturb", 0) != 0) no("multi_perturb (STOCHPERT.TBL perturbations) is not ported");
   if (cfg.get_int("stoch.perturb_bdy", 0) != 0) no("perturb_bdy (spec_bdy_dry_perturb) is not ported");
   if (cfg.get_int("stoch.perturb_chem_bdy", 0) != 0) no("perturb_chem_bdy (WRF-Chem) is not ported");
+  const phys::stoch::StochOptions o = stoch_options(cfg);
+  // the SPP consumers of WRF 4.8.0 are not ported: MYNN (PBL and surface layer) and GSL drag read pattern_spp_pbl,
+  // RUC reads pattern_spp_lsm; with the other schemes the patterns are output only (cumulus_driver replaces
+  // pattern_spp_conv by a local zero array: no scheme reads it). The keys the suite reads (gwd_opt: [dyn])
+  if (o.spp_pbl && (cfg.get_int("phys.bl_pbl_physics", 0) == 5 || cfg.get_int("phys.sf_sfclay_physics", 0) == 5 ||
+                    cfg.get_int("dyn.gwd_opt", 0) == 3))
+    no("spp_pbl with MYNN (bl_pbl_physics / sf_sfclay_physics = 5) or gwd_opt = 3 is not ported");
+  if (o.spp_lsm && cfg.get_int("phys.sf_surface_physics", 0) == 3)
+    no("spp_lsm with the RUC land-surface model is not ported");
+}
+
+void init_stoch(const io::Config& cfg, Model& m) {
+  if (!wants_stoch(cfg)) return;
+  auto no = [](const std::string& why) { throw std::runtime_error("stochastic physics (&stoch): " + why); };
+  check_stoch_config(cfg);
   // WRF's -r8 build passes its promoted 8-byte REAL / 16-byte COMPLEX arrays to FFTPACK5's cfft1i / cfft1b, which
   // declare real(kind=4) / complex(kind=4) (module_stoch.F:81, 1368-1390; external/fftpack/fftpack5/cfft1b.F:84-90):
   // its transforms are garbage and there is no FP64 reference
@@ -127,13 +142,6 @@ void init_stoch(const io::Config& cfg, Model& m) {
       (o.kminforct != 1 || o.kmaxforct != 1000000 || o.lminforct != 1 || o.lmaxforct != 1000000))
     no("--- ERROR: If you really want to modify \"kminforct\" etc.,  edit module_check a_mundo. (they are for SKEBS "
        "only and must keep their defaults with sppt, rand_perturb or spp)");
-  const auto& so = m.suite->options();
-  // the SPP consumers of WRF 4.8.0 are not ported: MYNN (PBL and surface layer) and GSL drag read pattern_spp_pbl,
-  // RUC reads pattern_spp_lsm; with the other schemes the patterns are output only (cumulus_driver replaces
-  // pattern_spp_conv by a local zero array: no scheme reads it)
-  if (o.spp_pbl && (so.bl_pbl_physics == 5 || so.sf_sfclay_physics == 5 || cfg.get_int("phys.gwd_opt", 0) == 3))
-    no("spp_pbl with MYNN (bl_pbl_physics / sf_sfclay_physics = 5) or gwd_opt = 3 is not ported");
-  if (o.spp_lsm && so.sf_surface_physics == 3) no("spp_lsm with the RUC land-surface model is not ported");
   for (int v : {o.skebs_vertstruc, o.sppt_vertstruc, o.rand_pert_vertstruc, o.vertstruc_spp_conv,
                 o.vertstruc_spp_pbl, o.vertstruc_spp_lsm})
     if (v != 0 && v != 1) no("the vertical structure options are 0 or 1");

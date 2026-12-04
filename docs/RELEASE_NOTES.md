@@ -29,8 +29,8 @@ with unchanged outputs.
   radiation steps) and **`aer_opt = 1`** (the Tegen aerosol climatology in the RRTMG shortwave). `ICL2`, `ICL3`,
   `SWI1` and `AER1` (P4 at 06 UTC, 3 minutes and 1 h) matched WRF `-r8` in CPU and CUDA FP64 and WRF real\*4 in CPU
   FP32 and CUDA FP32 identity; `ICL3`, `SWI1` and `AER1` restarted at 30 minutes matched in CPU FP64.
-- **3-D PWP ocean** (`sf_ocean_physics = 2`, `omdt`, `ocean_levels`) with the revised MM5 surface layer and Noah or
-  Noah-MP, from the OM\_\* fields of WRF's `real.exe`. `PWP1`, `PWP2` and `PWPV` (3 minutes, 1 h), `PWP1` restarted
+- **3-D PWP ocean** (`sf_ocean_physics = 2`, `omdt`, `ocean_levels`) with the revised MM5 surface layer and Noah,
+  from the OM\_\* fields of WRF's `real.exe`. `PWP1`, `PWP2` and `PWPV` (3 minutes, 1 h), `PWP1` restarted
   at 30 minutes and the restart check `restart_pwp1` matched WRF `-r8` in CPU FP64, with CUDA FP64 counterparts of
   the 1 h, restarted and restart-check runs; `PWP1` (3 minutes, 1 h, restarted) matched WRF real\*4 in CPU FP32 and
   CUDA FP32 identity.
