@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <limits>
 #include <numbers>
 #include <stdexcept>
@@ -428,7 +429,9 @@ Model Model::build(const io::Config& cfg) {
     throw std::runtime_error("dyn.momentum_adv_opt must be 1 (standard) or 3 (WENO)");
   lp.weno_mom = mom_adv == 3;
   // IEVA is proven with moist / scalar_adv_opt 1 and 2, standard momentum advection, km_opt 4, no passive tracers, at
-  // a fixed time step (IEV, IEVK): the rest is refused (advect_s_implicit runs for every scalar family in WRF)
+  // a fixed time step (IEV, IEVK): the rest is refused (advect_s_implicit runs for every scalar family in WRF); another
+  // km_opt than 2 / 3 / 4 runs only with cppwrf.allow_unverified, its files marked (after the gate below)
+  std::string ieva_unverified;
   if (lp.zadvect_implicit > 0) {
     const std::string ie = "dyn.zadvect_implicit = 1 (IEVA) with ";
     if (cfg.get_bool("time.adaptive", false))
@@ -442,6 +445,14 @@ Model Model::build(const io::Config& cfg) {
     if (km == 2 || km == 3)
       throw std::runtime_error(ie + "km_opt = " + std::to_string(km) + " is not supported (not proven: IEV / IEVK run "
                                "km_opt = 4)");
+    if (km != 4) {
+      if (!cfg.get_bool("cppwrf.allow_unverified", false))
+        throw std::runtime_error(ie + "km_opt = " + std::to_string(km) + " is unverified (IEV / IEVK run km_opt = 4); "
+                                 "set cppwrf.allow_unverified = true to run it");
+      std::fprintf(stderr, "cppwrf: warning: %skm_opt = %d is unverified (IEV / IEVK run km_opt = 4), run because "
+                   "cppwrf.allow_unverified is set\n", ie.c_str(), km);
+      ieva_unverified = "zadvect_implicit:km_opt=" + std::to_string(km) + ":unverified";
+    }
     if (!split_list(cfg.get_string("tracers.names", "")).empty())
       throw std::runtime_error(ie + "passive tracers (tracers.names) is not supported (not proven)");
   }
@@ -742,6 +753,12 @@ Model Model::build(const io::Config& cfg) {
   if (wants_stoch(cfg)) init_stoch(cfg, m);
   // the run's verified-combination gate (cases/verified_run.hpp), after this configuration's own refusals above
   enforce_armed_combination();
+  // IEVA with an unproven km_opt (above): the run's CPPWRF_UNVERIFIED_OPTIONS entry carries it (once per run)
+  if (!ieva_unverified.empty()) {
+    const std::string a = io::combination_attribute();
+    if (a.find(ieva_unverified) == std::string::npos)
+      io::set_combination_attribute(io::join_attributes(a, ieva_unverified));
+  }
   return m;
 }
 

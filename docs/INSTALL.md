@@ -142,6 +142,7 @@ The layout is:
 |---|---|
 | `bin/cppwrf-<flavour>` | The model of each installed flavour. `bin/cppwrf` links to the last one installed. |
 | `bin/cppwrf_real` | the real.exe replacement (called by `cppwrf-realexe`) |
+| `bin/cppwrf_ndown` | the ndown.exe replacement (offline one-way nesting; USER_GUIDE.md, "Offline One-Way Nesting") |
 | `bin/cppwrf-run`, `bin/cppwrf-wrf`, `bin/cppwrf-realexe`, `bin/cppwrf-check`, `bin/cppwrf-compare`, `bin/cppwrf-bench`, `bin/cppwrf-fit`, `bin/cppwrf-post`, `bin/cppwrf-verify-obs` | The user tools |
 | `share/cppwrf/data` | The RRTMG tables and the WRF I/O schema that the binaries read |
 | `share/cppwrf/tools`, `share/cppwrf/python`, `share/cppwrf/verify` | The namelist translator, the `cppwrf` Python package, the comparison code |

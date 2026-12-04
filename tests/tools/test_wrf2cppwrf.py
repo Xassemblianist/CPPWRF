@@ -1409,7 +1409,7 @@ class TestValidationAndWarnings(unittest.TestCase):
         text = """
         &time_control /
         &domains time_step = {dt}, dx = 4000, dy = 4000 {extra} /
-        &dynamics zadvect_implicit = {zi}, w_damping = 1, w_crit_cfl = 2.0 /
+        &dynamics zadvect_implicit = {zi}, w_damping = 1, w_crit_cfl = 2.0, km_opt = 4 /
         """
         t = WrfTranslator(parse_namelist(real_case(text.format(dt=20, extra="", zi=1))))
         d = t.translate()["dyn"]
@@ -1462,6 +1462,15 @@ class TestValidationAndWarnings(unittest.TestCase):
                                                                           "km_opt = 4"))))
         t.translate()
         self.assertFalse(any("(IEVA) with" in e for e in t.errors), t.errors)
+        # km_opt other than 2 / 3 / 4 (WRF's default 1): unverified, refused unless &cppwrf allow_unverified
+        t = WrfTranslator(parse_namelist(real_case(one.format(dom="", dyn=", km_opt = 1"))))
+        t.translate()
+        self.assertTrue(any("(IEVA) with km_opt = 1 is unverified" in e for e in t.errors), t.errors)
+        t = WrfTranslator(parse_namelist(real_case(one.format(dom="", dyn=", km_opt = 1"))
+                                         + "&cppwrf allow_unverified = .true. /\n"))
+        t.translate()
+        self.assertFalse(any("(IEVA) with" in e for e in t.errors), t.errors)
+        self.assertTrue(any("(IEVA) with km_opt = 1: unverified" in w for w in t.warnings), t.warnings)
 
     def test_extended_dynamics_options_mapping(self):
         text = """
@@ -3390,6 +3399,21 @@ class TestWrfNamelistSemantics(unittest.TestCase):
             " aer_opt = 3 /\n"))
         self.assertEqual(t.errors, [])
         self.assertEqual(sec["phys"]["aer_opt"], 3)
+        self.assertTrue(any("aer_opt = 3: CPPWRF matches WRF in FP64 only" in w for w in t.warnings), t.warnings)
+
+    def test_aer_keys_inactive_without_aer_opt_2(self):
+        # calc_aerosol_rrtmg_sw reads aer_type / aer_*_opt / aer_*_val with aer_opt = 2 only (aer_opt = 3 passes its
+        # own taer_* options): with aer_opt 0, 1 or 3 they have no effect in WRF, a notice here, not an error
+        base = ("&time_control /\n&domains time_step = 60 /\n&physics mp_physics = {mp}, sf_sfclay_physics = 1,"
+                " sf_surface_physics = 2, bl_pbl_physics = 1, cu_physics = 1, ra_lw_physics = 4, ra_sw_physics = 4"
+                "{x} /\n")
+        for mp, x in ((6, ", aer_type = 2"), (6, ", aer_opt = 0, aer_type = 2, aer_aod550_val = 0.2"),
+                      (6, ", aer_opt = 1, aer_ssa_opt = 3, aer_asy_val = 0.7"),
+                      (28, ", aer_opt = 3, aer_aod550_val = 0.2, aer_angexp_opt = 3")):
+            t, sec = self.translate(real_case(base.format(mp=mp, x=x)))
+            self.assertEqual(t.errors, [], x)
+            self.assertFalse(any(k.startswith("aer_") and k != "aer_opt" for k in sec.get("phys", {})), (x, sec))
+            self.assertTrue(any("inactive (read with aer_opt = 2 only" in n for n in t.notices), (x, t.notices))
 
     def test_aer_opt_2(self):
         # aer_opt = 2 (calc_aerosol_rrtmg_sw): aer_aod550_opt 1; aer_angexp/ssa/asy_opt 1 or 3; aer_type 1-3; the *_val

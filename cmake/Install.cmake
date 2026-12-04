@@ -35,6 +35,10 @@ if(TARGET cppwrf_real)
   # as built (install(TARGETS) would rewrite its RPATH; the binaries link system libraries only)
   install(PROGRAMS $<TARGET_FILE:cppwrf_real> DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT runtime)
 endif()
+if(TARGET cppwrf_ndown)
+  # ndown.exe's replacement (offline one-way nesting), as cppwrf_real
+  install(PROGRAMS $<TARGET_FILE:cppwrf_ndown> DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT runtime)
+endif()
 foreach(t cppwrf-run cppwrf-wrf cppwrf-realexe cppwrf-check cppwrf-compare cppwrf-bench cppwrf-fit cppwrf-post
           cppwrf-verify-obs)
   if(EXISTS ${CMAKE_SOURCE_DIR}/tools/${t})

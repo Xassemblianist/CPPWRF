@@ -866,6 +866,11 @@ def _format_num(val: Any) -> str:
 # Translation Engine
 # -----------------------------------------------------------------------------
 
+# the &physics options calc_aerosol_rrtmg_sw takes from the namelist with aer_opt = 2 only
+AER_OPT2_KEYS = ("aer_type", "aer_aod550_opt", "aer_aod550_val", "aer_angexp_opt", "aer_angexp_val", "aer_ssa_opt",
+                 "aer_ssa_val", "aer_asy_opt", "aer_asy_val")
+
+
 class WrfTranslator:
     """Translates parsed WRF namelist into CPPWRF INI configuration."""
 
@@ -2593,6 +2598,12 @@ class WrfTranslator:
                     km = self.get_opt("dynamics", "km_opt", 1)
                     if km in (2, 3):
                         self.error(f"WRF zadvect_implicit > 0 (IEVA) with km_opt = {km} is not supported (not proven).")
+                    elif km != 4 and self.get_opt("cppwrf", "allow_unverified", False) is True:
+                        self.warn(f"WRF zadvect_implicit > 0 (IEVA) with km_opt = {km}: unverified (IEV / IEVK run "
+                                  "km_opt = 4); runs because &cppwrf allow_unverified = .true.")
+                    elif km != 4:
+                        self.error(f"WRF zadvect_implicit > 0 (IEVA) with km_opt = {km} is unverified (IEV / IEVK run "
+                                   "km_opt = 4); set &cppwrf allow_unverified = .true. to run it.")
                     if self.get_opt("dynamics", "tracer_opt", 0) not in (0, False):
                         self.error("WRF zadvect_implicit > 0 (IEVA) with passive tracers (tracer_opt) is not supported "
                                    "(not proven).")
@@ -3910,6 +3921,9 @@ class WrfTranslator:
                 self.error(f"WRF aer_opt = {aer_opt} with use_adaptive_time_step is not supported by CPPWRF.")
             elif aer_opt != 0:
                 sections.setdefault("phys", {})["aer_opt"] = aer_opt
+                if aer_opt == 3:  # src/phys/driver/radiation.cpp: proven against WRF -r8 only
+                    self.warn("WRF aer_opt = 3: CPPWRF matches WRF in FP64 only (the FP32 build refuses it: no real*4 "
+                              "reference).")
             if aer_opt == 2:
                 aod_opt = self.get_opt("physics", "aer_aod550_opt", 1)
                 if aod_opt != 1:
@@ -3935,6 +3949,16 @@ class WrfTranslator:
                             self.error(f"WRF {key} = {v} is out of its range (calc_aerosol_rrtmg_sw stops).")
                         else:
                             sections.setdefault("phys", {})[key] = v
+
+        aer_opt = self.get_opt("physics", "aer_opt", 0) if self.has_opt("physics", "aer_opt") else 0
+        if aer_opt != 2:
+            # calc_aerosol_rrtmg_sw reads the namelist's aer_type / aer_*_opt / aer_*_val with aer_opt = 2 only
+            # (aer_opt = 3 passes its own taer_* options; module_radiation_driver.F); output_wrf writes them as global
+            # attributes, which the drop-in takes from namelist.input
+            for key in AER_OPT2_KEYS:
+                if self.has_opt("physics", key):
+                    self.notice(f"Option &physics.{key} = {self.get_opt_list('physics', key)}: inactive (read with "
+                                f"aer_opt = 2 only; aer_opt = {aer_opt}).")
 
         # urban canopy: the single-layer UCM (sf_urban_physics = 1, module_sf_urban.F) with the Noah LSM on one domain
         # with URBPARM.TBL (use_wudapt_lcz = 0) or URBPARM_LCZ.TBL (1), on two-way nests with URBPARM.TBL only; the

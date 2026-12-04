@@ -15,7 +15,7 @@ Stage: build
         gcc-14 g++-14 cmake make libnetcdf-dev zlib1g-dev libhdf5-dev python3 python3-netcdf4 python3-numpy ca-certificates
     cmake -S /src -B /build -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=gcc-14 -DCMAKE_CXX_COMPILER=g++-14 \
         -DCPPWRF_ENABLE_CUDA=OFF -DCPPWRF_DOUBLE=ON -DCPPWRF_NATIVE=OFF
-    cmake --build /build -j "$(nproc)" --target cppwrf cppwrf_real
+    cmake --build /build -j "$(nproc)" --target cppwrf cppwrf_real cppwrf_ndown
     cmake --install /build --prefix /opt/cppwrf
 
 Bootstrap: docker

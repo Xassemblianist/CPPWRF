@@ -23,7 +23,7 @@ for mode; do
     -DCPPWRF_ENABLE_CUDA="$backend" -DCPPWRF_DOUBLE="$precision" -DCPPWRF_NATIVE=OFF \
     -DCPPWRF_PORTABLE_LIBMVEC=ON -DCPPWRF_CUDA_GLIBC_MATH=ON -DCPPWRF_CUDA_FP32_IDENTITY=ON \
     "${cuda_flags[@]}"
-  cmake --build /build --parallel "$BUILD_JOBS" --target cppwrf cppwrf_real
+  cmake --build /build --parallel "$BUILD_JOBS" --target cppwrf cppwrf_real cppwrf_ndown
   cmake --install /build --prefix /opt/cppwrf --component runtime
   rm -rf /build
 done

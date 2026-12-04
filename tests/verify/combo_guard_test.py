@@ -21,7 +21,8 @@ ported), each on P4's inputs (${CPPWRF_WRF_RUNS}/run_P4_r8/steps, one minute):
  - the 1-D ocean mixed layer (sf_ocean_physics = 1) with fractional_seaice = 1: refused;
  - IEVA (dyn.zadvect_implicit = 1, proven by IEV / IEVK with moist / scalar_adv_opt 1 and 2, km_opt 4 at a fixed
    step) with the adaptive time step, WENO scalar or momentum advection, moist_adv_opt 0, km_opt 3 or passive
-   tracers: refused; on P4 as it is (moist / scalar_adv_opt 1, km_opt 4) it runs.
+   tracers: refused; km_opt 1: refused without cppwrf.allow_unverified, run with it; on P4 as it is (moist /
+   scalar_adv_opt 1, km_opt 4) it runs.
 The FP32 build refuses digital filter initialisation altogether (src/main.cpp: "supported in FP64 only"), before
 these checks: there the TDFI rows expect that refusal (as dfi_guard_test.py does).
 
@@ -83,9 +84,10 @@ def main():
                 v[:] = urb * value
             return int(urb.sum())
 
-    def expect(name, ini, sets, message, var=None, value=0.0, staged=False):
+    def expect(name, ini, sets, message, var=None, value=0.0, staged=False, allow=True):
         """message: the run must stop with it (a list: with any of them); None: the run must end with exit 0.
-        staged: on a copy of P4's inputs whose wrfinput carries SF_URBAN_PHYSICS = 2 and var = value (stage)."""
+        staged: on a copy of P4's inputs whose wrfinput carries SF_URBAN_PHYSICS = 2 and var = value (stage). allow:
+        with cppwrf.allow_unverified = true."""
         nonlocal fails
         d = os.path.join(work, name)
         shutil.rmtree(d, ignore_errors=True)
@@ -93,9 +95,10 @@ def main():
         nurb = stage(d, var, value) if staged else 1
         cmd = [binary, ini, "--set", f"output.dir={os.path.join(d, 'out')}",
                "--set", f"real.dir={os.path.join(d, 'in') if staged else data}",
-               "--set", "run.run_time=60", "--set", "output.diag_interval=1000",
-               # the specific refusals: the verified-combination gate (data/verified_combos.txt) only warns
-               "--set", "cppwrf.allow_unverified=true"]
+               "--set", "run.run_time=60", "--set", "output.diag_interval=1000"]
+        # the specific refusals: the verified-combination gate (data/verified_combos.txt) only warns
+        if allow:
+            cmd += ["--set", "cppwrf.allow_unverified=true"]
         for s in sets:
             cmd += ["--set", s]
         r = subprocess.run(cmd, capture_output=True, text=True)
@@ -162,6 +165,10 @@ def main():
             ("ieva_tracer", ["tracers.names=tr1"], "passive tracers")):
         expect(name, P4, ["dyn.zadvect_implicit=1"] + sets, iev + msg)
     expect("ieva_p4", P4, ["dyn.zadvect_implicit=1"], None)
+    # km_opt other than 4 (no case): refused without cppwrf.allow_unverified, run with it
+    expect("ieva_km1_refused", P4, ["dyn.zadvect_implicit=1", "dyn.km_opt=1"],
+           iev + "km_opt = 1 is unverified", allow=False)
+    expect("ieva_km1_allowed", P4, ["dyn.zadvect_implicit=1", "dyn.km_opt=1"], None)
     return 1 if fails else 0
 
 
