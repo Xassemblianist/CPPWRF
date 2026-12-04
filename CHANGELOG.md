@@ -109,6 +109,9 @@ resumes across versions from WRF's wrfrst files.
   cumulus step, read by the flash rate at every step), so a run resumed from it continues the uninterrupted run; a
   wrfrst resume is unchanged (WRF's KTOP_DEEP is no restart field). Suite cases LTN11C (cudt 5, 1 h) and LTN11C
   resumed at 30 min from the native restart file, against WRF -r8 (data rev173_data.tar).
+- A nest without PBL (bl_pbl_physics = 0) with the QNSE surface layer (sf_sfclay_physics 4) is refused by the model and
+  the translator: WRF's QNSESFC reads TKE_PBL, which the package qnsesfcscheme does not allocate. The MYJSFC refusal on
+  such a nest names its real reason (myjsfcscheme allocates TKE_PBL, which no PBL scheme computes there: not proven).
 
 ### Changed
 - CUDA: Kain-Fritsch (cu_physics = 1) runs on a second stream of the thread beside the surface layer, land surface

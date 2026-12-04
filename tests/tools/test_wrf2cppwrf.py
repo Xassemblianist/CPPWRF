@@ -2423,7 +2423,8 @@ class TestWrfNamelistSemantics(unittest.TestCase):
 
     def test_bl_pbl_physics_on_a_nest(self):
         # check_a_mundo: a nest's bl_pbl_physics is domain 1's or 0 (an LES nest, WRF's namelist.input.pbl-les); 0
-        # under MYNN / EEPS stops wrf.exe; MYJSFC without a PBL reads TKE_PBL, which WRF does not allocate there
+        # under MYNN / EEPS stops wrf.exe; MYJSFC without a PBL reads a TKE_PBL that no PBL scheme computes there
+        # (package myjsfcscheme allocates it), QNSESFC an unallocated one (qnsesfcscheme: U10E / V10E only)
         sfc = "sf_sfclay_physics = 1, 1, sf_surface_physics = 2, 2, "
         dyn = "&dynamics diff_opt = 2, 2, km_opt = 4, 3 /\n"
         t, sec = self.translate(self.NEST + f"&physics {sfc}bl_pbl_physics = 1, 0 /\n" + dyn)
@@ -2441,6 +2442,9 @@ class TestWrfNamelistSemantics(unittest.TestCase):
         t, _ = self.translate(self.NEST + "&physics sf_sfclay_physics = 2, 2, sf_surface_physics = 2, 2,"
                               " bl_pbl_physics = 2, 0 /\n" + dyn)
         self.assertTrue(any("MYJSFC" in e for e in t.errors), t.errors)
+        t, _ = self.translate(self.NEST + "&physics sf_sfclay_physics = 4, 4, sf_surface_physics = 2, 2,"
+                              " bl_pbl_physics = 4, 0 /\n" + dyn)
+        self.assertTrue(any("sf_sfclay_physics = 4 (QNSESFC)" in e for e in t.errors), t.errors)
         # WRF's test/em_real/namelist.input.pbl-les: three domains, bl_pbl_physics = 1, 0, 0, km_opt = 4, 3, 3
         les = ("&time_control input_from_file = .true., .true., .true. /\n"
                "&domains time_step = 5, max_dom = 3, e_we = 225, 112, 94, e_sn = 202, 97, 91, e_vert = 35, 35, 35,"

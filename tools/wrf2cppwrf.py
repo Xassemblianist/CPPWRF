@@ -4423,9 +4423,16 @@ class WrfTranslator:
                                            f"{v_0}: wrf.exe stops (\"LES PBL on fine grid does not work with CG PBL "
                                            "option\", check_a_mundo: the packaged scalars of MYNN / EEPS).")
                             elif self.get_dom_opt("physics", "sf_sfclay_physics", d, 0) == 2:
+                                # Registry.EM_COMMON: package myjsfcscheme allocates TKE_PBL itself, which no PBL
+                                # scheme computes on this domain
                                 self.error(f"Domain {tag}: WRF bl_pbl_physics = 0 with sf_sfclay_physics = 2 (MYJSFC) is "
-                                           "not supported: MYJSFC reads TKE_PBL, which WRF allocates only with a PBL "
-                                           "scheme that carries it (package myjpblscheme, ...).")
+                                           "not supported: MYJSFC reads TKE_PBL, which no PBL scheme computes on this "
+                                           "domain (not proven).")
+                            elif self.get_dom_opt("physics", "sf_sfclay_physics", d, 0) == 4:
+                                # package qnsesfcscheme allocates U10E / V10E only: QNSESFC reads an unallocated TKE_PBL
+                                self.error(f"Domain {tag}: WRF bl_pbl_physics = 0 with sf_sfclay_physics = 4 (QNSESFC) "
+                                           "is not supported: QNSESFC reads TKE_PBL, which WRF does not allocate without "
+                                           "the QNSE PBL (package qnsesfcscheme).")
                             else:
                                 phys_over[pk] = v_d  # [d0N] phys_bl_pbl_physics = 0
                         elif v_d != v_0 and pk in PER_DOMAIN_PHYS:

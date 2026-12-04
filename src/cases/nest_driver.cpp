@@ -1502,11 +1502,15 @@ int run_nested(const io::Config& root_cfg, const std::string& out_dir) {
     if (bl == 0 && (bl1 == 5 || bl1 == 16))  // module_check_a_mundo.F:407-431 (fatal)
       throw std::runtime_error(sp.tag + ": phys.bl_pbl_physics = 0 under d01's bl_pbl_physics = " + std::to_string(bl1) +
                                ": WRF stops (LES PBL on fine grid does not work with a CG PBL with packaged scalars)");
-    // MYJSFC reads TKE_PBL, which WRF allocates on a domain with a PBL scheme that carries it only (package
-    // myjpblscheme, ...): a domain without PBL under MYJSFC reads an unallocated array in WRF
+    // the surface layers that read TKE_PBL on a domain without PBL (Registry.EM_COMMON packages): MYJSFC's package
+    // myjsfcscheme allocates TKE_PBL itself (no PBL scheme computes it on that domain: not proven), QNSESFC's
+    // qnsesfcscheme allocates U10E / V10E only (module_surface_driver.F passes the unallocated TKE_PBL to QNSESFC)
     if (bl == 0 && bl1 != 0 && sp.cfg.get_int("phys.sf_sfclay_physics", 0) == 2)
       throw std::runtime_error(sp.tag + ": phys.bl_pbl_physics = 0 with sf_sfclay_physics = 2 (MYJSFC) is not supported "
-                               "(WRF's MYJSFC reads TKE_PBL, unallocated without the MYJ / BouLac PBL)");
+                               "(MYJSFC reads TKE_PBL, which no PBL scheme computes on this domain: not proven)");
+    if (bl == 0 && bl1 != 0 && sp.cfg.get_int("phys.sf_sfclay_physics", 0) == 4)
+      throw std::runtime_error(sp.tag + ": phys.bl_pbl_physics = 0 with sf_sfclay_physics = 4 (QNSESFC) is not supported "
+                               "(WRF's QNSESFC reads TKE_PBL, which WRF does not allocate without the QNSE PBL)");
     // icloud = 2 / 3 (cal_cldfra2 / cal_cldfra3) are proven on one domain only
     if (sp.cfg.get_int("phys.icloud", 1) >= 2)
       throw std::runtime_error(sp.tag + ": phys.icloud = 2 or 3 on nested domains is not supported");
