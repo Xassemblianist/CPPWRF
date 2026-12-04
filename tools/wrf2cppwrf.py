@@ -1773,6 +1773,8 @@ class WrfTranslator:
                 self.error(f"WRF dfi_opt = {opt} with {k} = {v} ({what}) is not supported by CPPWRF.")
         if self.get_opt("dynamics", "km_opt", 1) == 2:
             self.error(f"WRF dfi_opt = {opt} with km_opt = 2 (the prognostic TKE) is not supported by CPPWRF.")
+        if self.get_opt("dynamics", "km_opt", 1) == 5:
+            self.error(f"WRF dfi_opt = {opt} with km_opt = 5 (SMS-3DTKE) is not supported by CPPWRF.")
         # the physics whose phy_init CPPWRF runs again at each stage's start (src/cases/real_physics.cpp
         # check_phy_init_moved: the same set)
         allowed = {"mp_physics": (0, 6), "cu_physics": (0, 1), "bl_pbl_physics": (0, 1), "sf_sfclay_physics": (0, 1),

@@ -7,6 +7,8 @@ ported), each on P4's inputs (${CPPWRF_WRF_RUNS}/run_P4_r8/steps, one minute):
    (use_adaptive_time_step) is not supported"; B01 itself runs (no blanket refusal of the adaptive time step);
  - P4 with spp_pbl (or spp) and gwd_opt = 3 (WRF's NOAA/GSL drag reads pattern_spp_pbl; not ported): refused before
    any input is read (P4's wrfinput has no GSL statistics), in the FP64 build before its own &stoch refusal.
+ - TDFI (dfi.opt = 3) on P4 with SMS-3DTKE (km_opt = 5, diff_opt 2, no PBL scheme): refused (no WRF reference; the
+   stages carry no TKE nor SMS's GAMU / GAMV);
 
   combo_guard_test.py CPPWRF_BINARY WORK_DIR   (from the repository root; exit 77 without
                                                ${CPPWRF_WRF_RUNS}/run_P4_r8/steps/wrfinput_d01 or without NetCDF)
@@ -57,6 +59,11 @@ def main():
     spp_gsl = "spp_pbl with MYNN (bl_pbl_physics / sf_sfclay_physics = 5) or gwd_opt = 3 is not ported"
     expect("spp_pbl_gwd3", P4, ["dyn.gwd_opt=3", "stoch.spp_pbl=1"], spp_gsl)
     expect("spp_gwd3", P4, ["dyn.gwd_opt=3", "stoch.spp=1"], spp_gsl)
+    # digital filter initialisation (TDFI on P4, the windows of fp32_guard_test.py): refused before the filtering
+    dfi = ["dfi.opt=3", "dfi.bckstop=2026-10-11_23:40:00", "dfi.fwdstop=2026-10-12_00:10:00", "dfi.nfilter=7",
+           "dfi.cutoff_seconds=3600"]
+    expect("dfi_km_opt5", P4, dfi + ["dyn.diff_opt=2", "dyn.km_opt=5", "phys.bl_pbl_physics=0"],
+           "dfi.opt with km_opt = 5 (SMS-3DTKE) is not supported")
     return 1 if fails else 0
 
 

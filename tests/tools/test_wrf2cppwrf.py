@@ -3524,7 +3524,8 @@ class TestWrfNamelistSemantics(unittest.TestCase):
                                                  "dfi_bckstop_second = 30"), "dfi_bckstop_*"),
                           (base + dfi(3).replace("dfi_bckstop_hour = 23", "dfi_bckstop_day = 12, dfi_bckstop_hour = 1"),
                            "dfi_bckstop_*"),
-                          (base.replace("km_opt = 1", "km_opt = 2") + dfi(3), "km_opt = 2")):
+                          (base.replace("km_opt = 1", "km_opt = 2") + dfi(3), "km_opt = 2"),
+                          (base.replace("km_opt = 1", "km_opt = 5") + dfi(3), "km_opt = 5 (SMS-3DTKE)")):
             t, _ = self.translate(text)
             self.assertTrue(any(err in e for e in t.errors), (err, t.errors))
         t, _ = self.translate(self.NEST + "&physics mp_physics = 2*6, sf_sfclay_physics = 2*1, sf_surface_physics = "
