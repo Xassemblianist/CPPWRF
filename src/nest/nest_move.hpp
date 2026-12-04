@@ -114,8 +114,9 @@ inline void shift_y(unsigned char* buf, const Layout& L, int esz, int py) {
 }
 
 // share/interp_fcn.F:814 nest_loc_of_cg (REAL)
-inline real nest_loc_of_cg(int ci, int ipos, int nri, int ioff) {
-  return real((ci - ipos) * nri) + real(1 - ioff) * real(nri + 1) / real(2.) + real(ioff);
+template <class T = real>
+inline T nest_loc_of_cg(int ci, int ipos, int nri, int ioff) {
+  return T((ci - ipos) * nri) + T(1 - ioff) * T(nri + 1) / T(2.) + T(ioff);
 }
 // share/interp_fcn.F:836 compute_CGLL
 inline int compute_cgll(int ni, int ipos, int nri, int istag) {
@@ -139,7 +140,8 @@ struct Geo {
 // share/interp_fcn.F:874 interp_fcn_sint (interp_method_type 2), nk levels. The SINT of a coarse cell depends only
 // on the 5 x 5 coarse values around it, so a fine point takes the cell's SINT value when the cell's icmask is set and
 // the coarse value otherwise, as psca after share/sint.F.
-inline void interp_fcn_sint(const HView<real>& c, const HView<real>& n, int nk, const Masks& M, int mw, bool xstag,
+template <class T>
+inline void interp_fcn_sint(const HView<T>& c, const HView<T>& n, int nk, const Masks& M, int mw, bool xstag,
                             bool ystag, const Geo& G) {
   const int nri = G.nri, nrj = G.nrj, ipos = G.ipos, jpos = G.jpos;
   int ioff = 0, joff = 0, nioff = 0, njoff = 0;
@@ -168,13 +170,13 @@ inline void interp_fcn_sint(const HView<real>& c, const HView<real>& n, int nk, 
         const int ci = ipos + (ni - 1) / nri, ip = (ni - 1) % nri;
         if (!(ni - ioff >= nits && nj - joff >= njts)) continue;
         if (!(M.f(mw, ni, nj) == 1 || M.f(mw, ni - ioff, nj - joff) == 1)) continue;
-        real v;
+        T v;
         if (icmask(ci, cj)) {
-          nreal ax, ay, patch[5][5];
+          T ax, ay, patch[5][5];
           compute_sint_subgrid_offsets(nri, xstag, ystag, ip, jp, ax, ay);
           for (int dj = -2; dj <= 2; ++dj)
-            for (int di = -2; di <= 2; ++di) patch[dj + 2][di + 2] = nreal(c(ci + di, k, cj + dj));
-          v = real(sint_point_2d(patch, ax, ay));
+            for (int di = -2; di <= 2; ++di) patch[dj + 2][di + 2] = T(c(ci + di, k, cj + dj));
+          v = T(sint_point_2d(patch, ax, ay));
         } else {
           v = c(ci, k, cj);
         }
@@ -199,35 +201,36 @@ void interp_nearest(const HView<T>& c, const HView<T>& n, int nk, const Masks& M
 
 // share/interp_fcn.F:4075 interp_mask_field (unstaggered fields): clu / nlu the land use (lu_index), iswater the
 // nest's flag (nflag)
-inline void interp_mask_field(const HView<real>& c, const HView<real>& n, int nk, const Masks& M, int mw,
-                              const HView<real>& clu, const HView<real>& nlu, int iswater, const Geo& G) {
+template <class T>
+inline void interp_mask_field(const HView<T>& c, const HView<T>& n, int nk, const Masks& M, int mw,
+                              const HView<T>& clu, const HView<T>& nlu, int iswater, const Geo& G) {
   const int nri = G.nri, nrj = G.nrj;
-  auto nint = [](real x) { return int(std::lround(x)); };
+  auto nint = [](T x) { return int(std::lround(x)); };
   for (int nj = 1; nj <= G.njde; ++nj) {
     const int cj = nrj % 2 == 0 ? (nj + (nrj / 2) - 1) / nrj + G.jpos - 1 : (nj + (nrj - 1) / 2) / nrj + G.jpos - 1;
     for (int nk_ = 1; nk_ <= nk; ++nk_)
       for (int ni = 1; ni <= G.nide; ++ni) {
         if (M.f(mw, ni, nj) != 1) continue;
         const int ci = nri % 2 == 0 ? (ni + (nri / 2) - 1) / nri + G.ipos - 1 : (ni + (nri - 1) / 2) / nri + G.ipos - 1;
-        const real dx = nri % 2 == 0 ? (real((ni + (nri - 1) / 2) % nri) + real(0.5)) / real(nri)
-                                     : real((ni + (nri - 1) / 2) % nri) / real(nri);
-        const real dy = nrj % 2 == 0 ? (real((nj + (nrj - 1) / 2) % nrj) + real(0.5)) / real(nrj)
-                                     : real((nj + (nrj - 1) / 2) % nrj) / real(nrj);
+        const T dx = nri % 2 == 0 ? (T((ni + (nri - 1) / 2) % nri) + T(0.5)) / T(nri)
+                                     : T((ni + (nri - 1) / 2) % nri) / T(nri);
+        const T dy = nrj % 2 == 0 ? (T((nj + (nrj - 1) / 2) % nrj) + T(0.5)) / T(nrj)
+                                     : T((nj + (nrj - 1) / 2) % nrj) / T(nrj);
         // ALL( clu(ci:ci+1,cj:cj+1) == iswater ) / ALL( ... /= iswater ): REAL compared with the INTEGER flag
-        const real fw = real(iswater);
+        const T fw = T(iswater);
         const bool all_w = clu(ci, 1, cj) == fw && clu(ci + 1, 1, cj) == fw && clu(ci, 1, cj + 1) == fw &&
                            clu(ci + 1, 1, cj + 1) == fw;
         const bool all_nw = clu(ci, 1, cj) != fw && clu(ci + 1, 1, cj) != fw && clu(ci, 1, cj + 1) != fw &&
                             clu(ci + 1, 1, cj + 1) != fw;
         const int k = nk_;
         if (all_w || all_nw) {
-          n(ni, k, nj) = (real(1.) - dx) * ((real(1.) - dy) * c(ci, k, cj) + dy * c(ci, k, cj + 1)) +
-                         dx * ((real(1.) - dy) * c(ci + 1, k, cj) + dy * c(ci + 1, k, cj + 1));
+          n(ni, k, nj) = (T(1.) - dx) * ((T(1.) - dy) * c(ci, k, cj) + dy * c(ci, k, cj + 1)) +
+                         dx * ((T(1.) - dy) * c(ci + 1, k, cj) + dy * c(ci + 1, k, cj + 1));
           continue;
         }
         const bool water = nint(nlu(ni, 1, nj)) == iswater;
         int icount = 0;
-        real sum = 0;
+        T sum = 0;
         auto take = [&](int a, int b) {
           if ((nint(clu(a, 1, b)) == iswater) == water) {
             ++icount;
@@ -238,17 +241,17 @@ inline void interp_mask_field(const HView<real>& c, const HView<real>& n, int nk
         take(ci + 1, cj);
         take(ci, cj + 1);
         take(ci + 1, cj + 1);
-        n(ni, k, nj) = sum / real(icount);
+        n(ni, k, nj) = sum / T(icount);
       }
   }
 }
 
 // share/interp_fcn.F:4278 interp_mask_soil (INTEGER isltyp): iswater = nl_get_iswater(1, ...) (domain 1's)
-template <class T>
-void interp_mask_soil(const HView<T>& c, const HView<T>& n, int nk, const Masks& M, int mw, const HView<real>& clu,
-                      const HView<real>& nlu, int iswater, const Geo& G) {
+template <class T, class R = real>
+void interp_mask_soil(const HView<T>& c, const HView<T>& n, int nk, const Masks& M, int mw, const HView<R>& clu,
+                      const HView<R>& nlu, int iswater, const Geo& G) {
   constexpr int isoilwater = 14;
-  auto nint = [](real x) { return int(std::lround(x)); };
+  auto nint = [](R x) { return int(std::lround(x)); };
   for (int nj = 1; nj <= G.njde; ++nj) {
     const int cj = G.jpos + (nj - 1) / G.nrj;
     for (int k = 1; k <= nk; ++k)
@@ -277,11 +280,12 @@ void interp_mask_soil(const HView<T>& c, const HView<T>& n, int nk, const Masks&
 // share/interp_fcn.F:3382 interp_mask_water_field: every nest point (the mask test is commented out in WRF);
 // nflag the nest's flag (islake / iswater); cits..cite, cjts..cjte the intermediate domain's patch and cide, cjde its
 // end (the search of a lake point without lake cells around it)
-inline void interp_mask_water_field(const HView<real>& c, const HView<real>& n, int nk, const HView<real>& clu,
-                                    const HView<real>& nlu, int nflag, const Geo& G, int cits, int cite, int cide,
+template <class T>
+inline void interp_mask_water_field(const HView<T>& c, const HView<T>& n, int nk, const HView<T>& clu,
+                                    const HView<T>& nlu, int nflag, const Geo& G, int cits, int cite, int cide,
                                     int cjts, int cjte, int cjde) {
   const int nri = G.nri, nrj = G.nrj;
-  auto nint = [](real x) { return int(std::lround(x)); };
+  auto nint = [](T x) { return int(std::lround(x)); };
   auto cell = [&](int ni, int nj, int& ci, int& cj) {
     cj = nrj % 2 == 0 ? (nj + (nrj / 2) - 1) / nrj + G.jpos - 1 : (nj + (nrj - 1) / 2) / nrj + G.jpos - 1;
     ci = nri % 2 == 0 ? (ni + (nri / 2) - 1) / nri + G.ipos - 1 : (ni + (nri - 1) / 2) / nri + G.ipos - 1;
@@ -291,74 +295,75 @@ inline void interp_mask_water_field(const HView<real>& c, const HView<real>& n, 
       for (int ni = 1; ni <= G.nide; ++ni) {
         int ci, cj;
         cell(ni, nj, ci, cj);
-        const real dx = nri % 2 == 0 ? (real((ni + (nri - 1) / 2) % nri) + real(0.5)) / real(nri)
-                                     : real((ni + (nri - 1) / 2) % nri) / real(nri);
-        const real dy = nrj % 2 == 0 ? (real((nj + (nrj - 1) / 2) % nrj) + real(0.5)) / real(nrj)
-                                     : real((nj + (nrj - 1) / 2) % nrj) / real(nrj);
+        const T dx = nri % 2 == 0 ? (T((ni + (nri - 1) / 2) % nri) + T(0.5)) / T(nri)
+                                     : T((ni + (nri - 1) / 2) % nri) / T(nri);
+        const T dy = nrj % 2 == 0 ? (T((nj + (nrj - 1) / 2) % nrj) + T(0.5)) / T(nrj)
+                                     : T((nj + (nrj - 1) / 2) % nrj) / T(nrj);
         const bool nw = nint(nlu(ni, 1, nj)) == nflag;
         const bool c00 = nint(clu(ci, 1, cj)) == nflag, c10 = nint(clu(ci + 1, 1, cj)) == nflag,
                    c01 = nint(clu(ci, 1, cj + 1)) == nflag, c11 = nint(clu(ci + 1, 1, cj + 1)) == nflag;
         if (!nw) {
           n(ni, k, nj) = c(ci, k, cj);
         } else if (c00 && c10 && c01 && c11) {
-          n(ni, k, nj) = (real(1.) - dx) * ((real(1.) - dy) * c(ci, k, cj) + dy * c(ci, k, cj + 1)) +
-                         dx * ((real(1.) - dy) * c(ci + 1, k, cj) + dy * c(ci + 1, k, cj + 1));
+          n(ni, k, nj) = (T(1.) - dx) * ((T(1.) - dy) * c(ci, k, cj) + dy * c(ci, k, cj + 1)) +
+                         dx * ((T(1.) - dy) * c(ci + 1, k, cj) + dy * c(ci + 1, k, cj + 1));
         } else if (!c00 && !c10 && !c01 && !c11) {
-          n(ni, k, nj) = real(-4);
+          n(ni, k, nj) = T(-4);
         } else {
           int icount = 0;
-          real sum = 0;
+          T sum = 0;
           if (c00) { ++icount; sum = sum + c(ci, k, cj); }
           if (c10) { ++icount; sum = sum + c(ci + 1, k, cj); }
           if (c01) { ++icount; sum = sum + c(ci, k, cj + 1); }
           if (c11) { ++icount; sum = sum + c(ci + 1, k, cj + 1); }
-          n(ni, k, nj) = sum / real(icount);
+          n(ni, k, nj) = sum / T(icount);
         }
       }
   // the average of the nest's water points that are not -1 (one patch: wrf_dm_sum_reals is the sum itself)
-  std::vector<real> avg_n(std::size_t(nk) + 1, real(0));
+  std::vector<T> avg_n(std::size_t(nk) + 1, T(0));
   {
-    std::vector<real> sum_n(std::size_t(nk) + 1, real(0));
+    std::vector<T> sum_n(std::size_t(nk) + 1, T(0));
     std::vector<int> icount_n(std::size_t(nk) + 1, 0);
     for (int nj = 1; nj <= G.njde; ++nj)
       for (int k = 1; k <= nk; ++k)
         for (int ni = 1; ni <= G.nide; ++ni)
-          if (n(ni, k, nj) != real(-1) && nint(nlu(ni, 1, nj)) == nflag) {
+          if (n(ni, k, nj) != T(-1) && nint(nlu(ni, 1, nj)) == nflag) {
             ++icount_n[std::size_t(k)];
             sum_n[std::size_t(k)] = sum_n[std::size_t(k)] + n(ni, k, nj);
           }
     for (int k = 1; k <= nk; ++k)
-      if (icount_n[std::size_t(k)] > 0) avg_n[std::size_t(k)] = sum_n[std::size_t(k)] / real(icount_n[std::size_t(k)]);
+      if (icount_n[std::size_t(k)] > 0) avg_n[std::size_t(k)] = sum_n[std::size_t(k)] / T(icount_n[std::size_t(k)]);
   }
   constexpr int max_search = 5;
   for (int nj = 1; nj <= G.njde; ++nj)
     for (int k = 1; k <= nk; ++k)
       for (int ni = 1; ni <= G.nide; ++ni) {
-        if (n(ni, k, nj) != real(-4)) continue;
+        if (n(ni, k, nj) != T(-4)) continue;
         int ci, cj;
         cell(ni, nj, ci, cj);
         const int ist = std::max(ci - max_search, cits), ien = std::min({ci + max_search, cite, cide - 1});
         const int jst = std::max(cj - max_search, cjts), jen = std::min({cj + max_search, cjte, cjde - 1});
         int icount = 0;
-        real sum = 0;
+        T sum = 0;
         for (int jj = jst; jj <= jen; ++jj)
           for (int ii = ist; ii <= ien; ++ii)
             if (nint(clu(ii, 1, jj)) == nflag) {
               ++icount;
               sum = sum + c(ii, k, jj);
             }
-        n(ni, k, nj) = icount > 0 ? sum / real(icount) : avg_n[std::size_t(k)];
+        n(ni, k, nj) = icount > 0 ? sum / T(icount) : avg_n[std::size_t(k)];
       }
 }
 
 // share/interp_fcn.F:283 interp_fcn_blint_ll (longitudes): nlat the nest's latitudes (already interpolated),
 // ninput_from_file the nest's input_from_file
-inline void interp_fcn_blint_ll(const HView<real>& cinp, const HView<real>& n, const Masks& M, int mw, bool xstag,
-                                bool ystag, const HView<real>& nlat, bool ninput_from_file, const Geo& G) {
+template <class T>
+inline void interp_fcn_blint_ll(const HView<T>& cinp, const HView<T>& n, const Masks& M, int mw, bool xstag,
+                                bool ystag, const HView<T>& nlat, bool ninput_from_file, const Geo& G) {
   const int istag = xstag ? 0 : 1, ioff = xstag ? 1 : 0, jstag = ystag ? 0 : 1, joff = ystag ? 1 : 0;
   const int nri = G.nri, nrj = G.nrj, ipos = G.ipos, jpos = G.jpos;
   const int ie = G.nide - istag, je = G.njde - jstag;
-  real max_lat = -90, min_lat = 90;
+  T max_lat = -90, min_lat = 90;
   for (int nj = 1; nj <= je; ++nj)
     for (int ni = 1; ni <= ie; ++ni) {
       max_lat = std::max(nlat(ni, 1, nj), max_lat);
@@ -366,7 +371,7 @@ inline void interp_fcn_blint_ll(const HView<real>& cinp, const HView<real>& n, c
     }
   if ((max_lat > 85 || std::abs(min_lat) > 85) && !ninput_from_file)
     throw std::runtime_error("Nest over the pole, single input domain, longitudes will be wrong");
-  real max_lon = -180, min_lon = 180;
+  T max_lon = -180, min_lon = 180;
   for (int nj = 1; nj <= je; ++nj) {
     const int cj = compute_cgll(nj, jpos, nrj, jstag);
     for (int ni = 1; ni <= ie; ++ni) {
@@ -377,27 +382,27 @@ inline void interp_fcn_blint_ll(const HView<real>& cinp, const HView<real>& n, c
   }
   const bool dateline = max_lon - min_lon > 300;
   auto cf = [&](int ci, int cj) {
-    const real x = cinp(ci, 1, cj);
-    return x < 0 && dateline ? real(360) + x : x;
+    const T x = cinp(ci, 1, cj);
+    return x < 0 && dateline ? T(360) + x : x;
   };
   for (int nj = 1; nj <= je; ++nj) {
     const int cj = compute_cgll(nj, jpos, nrj, jstag);
-    const real ny = real(nj);
-    const real cyp0 = nest_loc_of_cg(cj, jpos, nrj, joff), cyp1 = nest_loc_of_cg(cj + 1, jpos, nrj, joff);
-    const real wy = (cyp1 - ny) / (cyp1 - cyp0);
+    const T ny = T(nj);
+    const T cyp0 = nest_loc_of_cg<T>(cj, jpos, nrj, joff), cyp1 = nest_loc_of_cg<T>(cj + 1, jpos, nrj, joff);
+    const T wy = (cyp1 - ny) / (cyp1 - cyp0);
     for (int ni = 1; ni <= ie; ++ni) {
       if (M.f(mw, ni, nj) != 1) continue;
       const int ci = compute_cgll(ni, ipos, nri, istag);
-      const real nx = real(ni);
-      const real cxp0 = nest_loc_of_cg(ci, ipos, nri, ioff), cxp1 = nest_loc_of_cg(ci + 1, ipos, nri, ioff);
-      const real wx = (cxp1 - nx) / (cxp1 - cxp0);
-      const real ll = cf(ci, cj), lr = cf(ci + 1, cj), ul = cf(ci, cj + 1), ur = cf(ci + 1, cj + 1);
-      n(ni, 1, nj) = wy * (ll * wx + lr * (real(1.) - wx)) + (real(1.) - wy) * (ul * wx + ur * (real(1.) - wx));
+      const T nx = T(ni);
+      const T cxp0 = nest_loc_of_cg<T>(ci, ipos, nri, ioff), cxp1 = nest_loc_of_cg<T>(ci + 1, ipos, nri, ioff);
+      const T wx = (cxp1 - nx) / (cxp1 - cxp0);
+      const T ll = cf(ci, cj), lr = cf(ci + 1, cj), ul = cf(ci, cj + 1), ur = cf(ci + 1, cj + 1);
+      n(ni, 1, nj) = wy * (ll * wx + lr * (T(1.) - wx)) + (T(1.) - wy) * (ul * wx + ur * (T(1.) - wx));
     }
   }
   for (int nj = 1; nj <= je; ++nj)
     for (int ni = 1; ni <= ie; ++ni)
-      if (n(ni, 1, nj) > 180) n(ni, 1, nj) = real(-360) + n(ni, 1, nj);
+      if (n(ni, 1, nj) > 180) n(ni, 1, nj) = T(-360) + n(ni, 1, nj);
 }
 
 }  // namespace cppwrf::nest::move

@@ -181,7 +181,12 @@ class WrfBdyWriter {
   };
   WrfBdyWriter(const std::string& path, const RealDomain<T>& dm, const MetEm& m, const WrfSchema& sc,
                const WrfConfig& c, const std::string& start_date, int w)
-      : nc_(path, !c.logical("use_netcdf_classic")), d_(dm.d), w_(w) {
+      : WrfBdyWriter(path, dm.d, domain_atts(c, m, dm, start_date), sc, c, w) {}
+  // the grid's dimensions d and its global attributes `atts` (ndown: the nest's); `first` writes global attributes
+  // ahead of output_wrf's (ndown's GMT / JULYR / JULDAY)
+  WrfBdyWriter(const std::string& path, const Dims& d, const wrf_io::DomainAtts& atts, const WrfSchema& sc,
+               const WrfConfig& c, int w, const std::function<void(NcOut&)>& first = {})
+      : nc_(path, !c.logical("use_netcdf_classic")), d_(d), w_(w) {
     const int nx = d_.ide - 1, ny = d_.jde - 1, nz = d_.kde - 1;
     nc_.dim("Time", 0);
     nc_.dim("DateStrLen", 19);
@@ -246,7 +251,8 @@ class WrfBdyWriter {
                 {{"MemoryOrder", mo}, {"description", desc}, {"units", units}, {"stagger", s.stagger}}, fieldtype);
       }
     }
-    write_global_atts(nc_, c, m, dm, start_date, false);
+    if (first) first(nc_);
+    wrf_io::write_global_atts(nc_, c, atts, wrf_io::Stream::boundary);
     nc_.enddef();
   }
 

@@ -11,3 +11,6 @@ port_v111_data.tar
 # directories: namelist.input, met_em files, precision, real.exe's wrfinput / wrfbdy; 1.7 GB, the met_em files as
 # files, not links)
 real_exe_data.tar
+# ndown_vs_wrf (CMakeLists.txt, tests/init_real/run_ndown_test.sh): WRF ndown.exe's runs base_NDN_r8 / base_NDN_r4
+# (wrfref tag ndown3, tests/verify/refs/ndown_refs.txt)
+ndown_data.tar

@@ -355,6 +355,15 @@ if(TARGET netCDF::netcdf OR NETCDF_FOUND OR NETCDF_INCDIR)
            runs:run_V111PMS_r8 runs:run_V111PMT_r8 runs:run_V111NSH_r8
            WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
   set_tests_properties(real_vs_wrf_runs PROPERTIES SKIP_RETURN_CODE 77)
+  # cppwrf_ndown against WRF ndown.exe, wrfinput_d02 and wrfbdy_d02 byte for byte (real*8 and real*4: base_NDN_r8 /
+  # base_NDN_r4 of ndown_data.tar, tests/verify/ctest_data.txt; skipped, exit 77, without them)
+  add_test(NAME ndown_vs_wrf COMMAND bash ${CMAKE_SOURCE_DIR}/tests/init_real/run_ndown_test.sh ${CMAKE_BINARY_DIR}
+           WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+  set_tests_properties(ndown_vs_wrf PROPERTIES SKIP_RETURN_CODE 77)
+  # cppwrf_ndown's refusals (vertical refinement, a nest near the coarse grid's edge, other levels, ...) on base_NDN_r8
+  add_test(NAME ndown_guard COMMAND bash ${CMAKE_SOURCE_DIR}/tests/init_real/ndown_guard_test.sh ${CMAKE_BINARY_DIR}
+           WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+  set_tests_properties(ndown_guard PROPERTIES SKIP_RETURN_CODE 77)
   # wrfout/wrfrst files identical to WRF v4.8.0's (CPU FP64 builds; skipped, exit 77, without ${CPPWRF_WRF_RUNS})
   if(CPPWRF_DOUBLE AND NOT CPPWRF_ENABLE_CUDA AND NOT CPPWRF_ENABLE_HIP)
     add_test(NAME wrf_files_vs_wrf COMMAND bash ${CMAKE_SOURCE_DIR}/tests/verify/run_wrf_files_test.sh ${CMAKE_BINARY_DIR}
@@ -452,6 +461,14 @@ if(TARGET cppwrf_real AND CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
   add_test(NAME fp32_host_libm_real
            COMMAND bash -c "! nm -D --undefined-only \"$1\" | grep -E \" (_ZGV[A-Za-z0-9]*_)?(${_gfr})(@|$)\"" _ $<TARGET_FILE:cppwrf_real>)
   set_tests_properties(fp32_host_libm_real PROPERTIES LABELS unit)
+endif()
+# cppwrf_ndown likewise (--precision float in any build: glibc 2.41's logf / expf / powf of rebalance)
+if(TARGET cppwrf_ndown AND CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
+  target_sources(cppwrf_ndown PRIVATE ${CMAKE_SOURCE_DIR}/src/core/glibc_mathf_host.cpp)
+  target_include_directories(cppwrf_ndown PRIVATE ${CMAKE_SOURCE_DIR}/src)
+  add_test(NAME fp32_host_libm_ndown
+           COMMAND bash -c "! nm -D --undefined-only \"$1\" | grep -E \" (_ZGV[A-Za-z0-9]*_)?(${_gfr})(@|$)\"" _ $<TARGET_FILE:cppwrf_ndown>)
+  set_tests_properties(fp32_host_libm_ndown PROPERTIES LABELS unit)
 endif()
 
 # Unit tests (tests/unit/*.cpp; tests/unit/io belongs to cppwrf_io)

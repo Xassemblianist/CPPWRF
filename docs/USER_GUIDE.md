@@ -469,7 +469,7 @@ an error, never silently:
 
 | WRF option | Why |
 |---|---|
-| vortex following without `--vortex-following` (the translator cannot tell the build), `time_to_move` with prescribed moves, vortex following with more than one nest, moves of a nest of a nest, of a nest with nests or siblings, or in a decomposed run (prescribed moves are ported, section 6), vertical nest refinement, nests with their own start or end time (a missing `start_*` / `end_*` entry of a nest is WRF's Registry default, not domain 1's value; with `run_*` a nest whose `end_*` is before domain 1's stop time stops early in WRF), ndown.exe | not ported |
+| vortex following without `--vortex-following` (the translator cannot tell the build), `time_to_move` with prescribed moves, vortex following with more than one nest, moves of a nest of a nest, of a nest with nests or siblings, or in a decomposed run (prescribed moves are ported, section 6), vertical nest refinement, nests with their own start or end time (a missing `start_*` / `end_*` entry of a nest is WRF's Registry default, not domain 1's value; with `run_*` a nest whose `end_*` is before domain 1's stop time stops early in WRF) | not ported |
 | nests in ideal cases; Noah-MP with nests in the FP32 build with `opt_crop` or `opt_irr` other than 0 | not ported; Noah-MP nests run in FP64 against WRF 4.8.0 -r8 with the Registry fix of the Noah-MP integer fields' nest interpolation (stock -r8 aborts at the nest's start) and in FP32 against stock WRF real\*4 (which passes the INTEGER cropcat, pgsxy and IRNUM\* through the same REAL arguments without an overrun); with crops or irrigation real\*4 interpolates those integers' bits as REAL (no reference) |
 | `io_form_*` other than 2, `nocolons`, auxiliary history / input streams other than auxhist3 (output_diagnostics), auxhist22 / auxhist23 (z_lev_diags / p_lev_diags) and wrflowinp | CPPWRF reads and writes NetCDF; WRF writes no other stream by default |
 | `restart = .true.` in a direct `wrf2cppwrf.py` translation | Use `cppwrf-wrf` or `cppwrf-run` to resume from WRF's NetCDF restart files. See [Restart Files](#restart-files--resuming-simulations) for the INI interface. |
@@ -845,7 +845,27 @@ WRF. CPPWRF writes NetCDF (`io_form_history = 2` and `io_form_restart = 2`); oth
 (`io_form_auxhist3 = 2`, `auxhist3_outname`, `frames_per_auxhist3`; identical to WRF's in CPU FP64 builds);
 Height diagnostics use auxhist22 and pressure diagnostics use auxhist23 in FP64. An enabled auxiliary stream outside these and auxhist3 is rejected. Other stream options (auxinput streams other than sst_update's wrflowinp, auxinput4, and grid_fdda's wrffdda, auxinput10) are
 errors when they change what wrf.exe reads or writes. ndown.exe (one-way
-nesting from a parent run's wrfout) is not part of CPPWRF.
+nesting from a parent run's wrfout) is `src/init_real/cppwrf_ndown` (section Offline One-Way Nesting).
+
+### Offline One-Way Nesting (ndown)
+
+`cppwrf_ndown` is WRF's ndown.exe (main/ndown_em.F), the step between the coarse and the fine run of WRF's
+`test/em_real/run_1way.csh` (namelist.input.ndown_1, _2, _3). In the run directory it reads `namelist.input` (the
+ndown namelist: `max_dom = 2`, `io_form_auxinput2 = 2`, `interval_seconds` = the coarse run's history interval,
+domain 1's start and end dates), the coarse run's history `wrfout*d01*` (one frame every `interval_seconds`) and
+the nest's static input `wrfndi_d02` (real.exe's `wrfinput_d02` of the nest, renamed); it writes `wrfinput_d02` and
+`wrfbdy_d02`, which the fine run reads as `wrfinput_d01` / `wrfbdy_d01` (namelist.input.ndown_3: the nest's grid as
+domain 1).
+
+    cppwrf_ndown --dir RUN_DIR --out-dir OUT_DIR --precision double|float
+
+`--precision` is WRF's REAL (double for the -r8 build). Both files are identical byte for byte to WRF 4.8.0's, real\*8
+and real\*4 (ctest `ndown_vs_wrf` on WRF's run_1way workflow on N3's domains; the fine run on them is suite case
+NDF). Refused: `vert_refine_fact` other than 1 (vertical refinement), `vert_refine_method`, chemistry and tracers, a
+nest whose levels differ from the coarse run's, a nest within two coarse cells of the coarse grid's edge, land use
+from LANDUSEF / SOILCTOP only (land_percentages), lake fields (interp_mask_water_field) and
+`use_baseparam_fr_nml`. WRF 4.8.0's -r8 ndown.exe itself stops at its first time (a debug message overflows its
+256-character buffer); the real\*8 references use that build with the buffer enlarged.
 
 ### Output Streams
 
