@@ -199,8 +199,10 @@ inline RadarTables<Real> radar_init(Real xam_r, Real xbm_r, Real xmu_r, Real xam
 
 // WSM6's radar_init (physics_mmm/mp_radar.F90) in real*4: each of the three 4-trip wgamma loops is one 4-lane
 // libmvec call (_ZGVbN4v_expf: 3 relocations and no scalar expf in WRF's real*4 radar_init), so xcrg, xcsg, xcgg
-// (and xorg2, xosg2, xogg2) come from the 4-lane expf instead of radar_init's scalar one. FP32 builds only (Real =
-// float; the FP64 builds keep radar_init's pairs).
+// (and xorg2, xosg2, xogg2) come from the 4-lane expf instead of radar_init's scalar one. The constants gfortran
+// folds there differ in real*4 too: PI5 = 3.14159**5 and lamda4 = lamda_radar**4 in REAL, m_w_0 / m_i_0 (Ray's and
+// Maetzler's formulas with REAL literals) and K_w from them; the values below are those of WRF's real*4
+// mp_radar.o (radar_init's .rodata). FP32 builds only (Real = float; the FP64 builds keep radar_init's values).
 template <typename Real>
 inline RadarTables<Real> radar_init_mmm_r4(RadarTables<Real> t) {
   static_assert(std::is_same_v<Real, float>, "radar_init_mmm_r4: real*4 only");
@@ -210,6 +212,11 @@ inline RadarTables<Real> radar_init_mmm_r4(RadarTables<Real> t) {
   t.xosg2 = Real(1.) / t.xcsg[1];
   for (int n = 0; n < 4; ++n) t.xcgg[n] = vm::exp(gammln(t.xcge[n]), n, 4);
   t.xogg2 = Real(1.) / t.xcgg[1];
+  t.pi5 = 0x1.3204bap+8;
+  t.lamda4 = 0x1.a36e305532621p-14;
+  t.m_w_0 = {0x1.213d1ap+3, -0x1.634d6cp+0};
+  t.m_i_0 = {0x1.c91dae74d3b24p+0, -0x1.1acb622ae704dp-13};
+  t.k_w = 0x1.de4b5a79d9de5p-1;
   return t;
 }
 
@@ -274,7 +281,9 @@ CPPWRF_HD inline double rayleigh_soak_wetgraupel(double x_g, double a_geo, doubl
     if (fm <= fmgrenz) volg = (1.0 - mra * fm) * vg;
     else volg = (x_g - x_w) / 900.0 + x_w / 1000.;
   }
-  const double D_large = libm::pow(6.0 / PIx * volg, 1. / 3.);
+  // (1./3.) are REAL literals: real*4 rounds the exponent to float (0.3333333432674408 in WRF's real*4 objects)
+  constexpr double third = std::is_same_v<real, float> ? double(1.f / 3.f) : 1. / 3.;
+  const double D_large = libm::pow(6.0 / PIx * volg, third);
   const double volice = (x_g - x_w) / (volg * 900.0);
   const double volwater = x_w / (1000. * volg);
   const double volair = 1.0 - volice - volwater;

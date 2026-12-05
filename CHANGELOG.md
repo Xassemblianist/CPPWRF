@@ -84,7 +84,9 @@ resumes across versions from WRF's wrfrst files.
 - FP32 radar reflectivity with WSM6 (do_radar_ref = 1, and nwp_diagnostics = 1 which sets it): REFL_10CM / REFD_MAX
   differed from WRF real\*4 in the last bits. WRF real\*4's physics_mmm/mp_radar.F90 computes radar_init's three
   4-trip wgamma loops with one 4-lane libmvec expf each (CPPWRF used the scalar expf: Gamma(4) and Gamma(7), i.e. xcrg(1),
-  xcrg(3) and xcrg(4) of rain, snow and graupel, 2 ulp and 1 ulp off), and refl10cm_wsm6's final log10 loop runs 4 levels per pass (CPPWRF used pairs).
+  xcrg(3) and xcrg(4) of rain, snow and graupel, 2 ulp and 1 ulp off), refl10cm_wsm6's final log10 loop runs 4 levels per pass (CPPWRF used pairs), and at melting levels the constants
+  gfortran folds in real\*4 (PI5, lamda4, m_w_0, m_i_0, K_w from REAL literals) and the REAL exponent (1./3.) of the
+  melting particle's diameter (rayleigh_soak_wetgraupel) are WRF real\*4's.
   Thompson's module_mp_radar.F keeps the scalar expf. FP64 is unchanged (its objects are byte-identical).
   nwp_diagnostics = 1 with WSM6 now runs in FP32: suite case NWP1 FP32 (`real_nwp1_fp32_cpu_1h`, 1 h, with its CUDA
   FP32 identity twin) against WRF real\*4 at tolerance 0. nwp_diagnostics with Thompson stays FP64 only, and
