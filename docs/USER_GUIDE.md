@@ -657,8 +657,8 @@ non-default value is an error unless it only concerns WPS / real.exe or I/O quil
 | Diagnostics | buckets bucket_mm, bucket_J | `phys.bucket_mm=0.05` | D G | - | - | - |
 | Diagnostics | prec_acc_dt | `phys.prec_acc_dt=2` | D G | - | - | - |
 | Diagnostics | output_diagnostics 1 | `phys.output_diagnostics=1` | D G | D | - | - |
-| Diagnostics | do_radar_ref 1 | `phys.do_radar_ref=1` | D G | D G | D G | D G |
-| Diagnostics | nwp_diagnostics 1 | `phys.nwp_diagnostics=1` | D G | D G | D G | D G |
+| Diagnostics | do_radar_ref 1 | `phys.do_radar_ref=1` | D G S I | D G | D G | D G |
+| Diagnostics | nwp_diagnostics 1 | `phys.nwp_diagnostics=1` | D G S I | D G | D G | D G |
 | Diagnostics | p_lev_diags 1 | `diags.p_lev_diags=1` | D G S I | D G | D G | - |
 | Diagnostics | z_lev_diags 1 | `diags.z_lev_diags=1` | D G S I | D G | D G | - |
 | Lightning | lightning_option 1, 2, 3, 11 | `phys.lightning_option=1,2,3,11` | D G | - | - | - |
@@ -778,7 +778,8 @@ an error, never silently:
 | the Dudhia shortwave with Grell-Freitas and `cu_rad_feedback` | wrf.exe writes NaN cloud fractions there |
 | `ra_lw_physics` / `ra_sw_physics` other than 0, 1, 4; a longwave scheme without a shortwave scheme or the reverse; `aer_opt` 1-3 without the RRTMG shortwave, on nests or with the adaptive time step; `aer_opt = 3` without `mp_physics = 28`; `aer_aod550_opt`, `aer_angexp_opt`, `aer_ssa_opt`, `aer_asy_opt` = 2 (auxinput15) | not ported; wrf.exe stops |
 | `nwp_diagnostics = 1` without specified boundaries | not ported (cal_helicity's other boundary branches) |
-| `nwp_diagnostics = 1` or a `tslist` file in the FP32 build | not proven (no WRF real\*4 reference: identical to WRF -r8 in FP64 only; the FP32 build stops) |
+| `nwp_diagnostics = 1` with another microphysics scheme than WSM6 (6), or a `tslist` file, in the FP32 build | not proven (no WRF real\*4 reference: identical to WRF -r8 in FP64 only; the FP32 build stops). `nwp_diagnostics = 1` with WSM6 is proven in FP32 (suite case NWP1 against WRF real\*4) |
+| `do_radar_ref = 1` with another microphysics scheme than WSM6 (6) in the FP32 build | unverified (no WRF real\*4 reference; Thompson's `calc_refl10cm` mixes REAL and DOUBLE PRECISION in vectorised loops): the FP32 build stops unless `cppwrf.allow_unverified = true`, which runs it and marks the files in `CPPWRF_UNVERIFIED_OPTIONS` |
 | `p_lev_diags` / `z_lev_diags` with moving nests, run.tiles / run.ranks, in a resumed nested run or at a restart time that is not a multiple of `auxhistN_interval` | not ported |
 | `zadvect_implicit = 1` on nests or with run.tiles / run.ranks | not ported (IEVA runs one domain as one patch) |
 | `bl_pbl_physics = 0` on a nest under MYNN or EEPS, with the MYJ surface layer (`sf_sfclay_physics = 2`) or on a moving nest; a nest value other than domain 1's or 0 | refused (wrf.exe stops under MYNN / EEPS and for other values; MYJSFC reads TKE_PBL, which WRF does not allocate without the MYJ / BouLac PBL) |

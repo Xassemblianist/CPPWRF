@@ -2617,8 +2617,8 @@ struct Wsm6EffRadKernel {
 // WRF physics_mmm/mp_wsm6.F90 refl10cm_wsm6, called by module_mp_wsm6.F:234-249 at history steps (diagflag) with
 // do_radar_ref = 1 after the scheme: t1d = th*pii, p, qv, qr, qs, qg of the updated column, REFL_10CM =
 // MAX(-35., dBZ). Rayleigh scattering at 10 cm; melting snow / graupel below the melting level as water-coated
-// ice spheres (rayleigh_soak_wetgraupel). The final dBZ loop is vectorised in WRF (libmvec log10 on the pairs
-// kte, kte-1, ...; the odd last level kts with the scalar log10).
+// ice spheres (rayleigh_soak_wetgraupel). The final dBZ loop is vectorised in WRF (real*8: libmvec log10 on the
+// pairs kte, kte-1, ..., the odd last level kts with the scalar log10; real*4: 4 levels per pass, see below).
 template <typename Real, int NL = kMaxLevels>
 struct Wsm6ReflKernel {
     const radar::RadarTables<Real>* rt;
@@ -2728,7 +2728,15 @@ struct Wsm6ReflKernel {
         }
         for (int k = nz - 1; k >= 0; --k) {
             const double ze = double(ze_rain[k] + ze_snow[k] + ze_graupel[k]) * 1.e18;
-            const Real dbz = Real(double(Real(10.)) * vm::log10(ze, nz - 1 - k, nz));
+            double lg;
+            if constexpr (std::is_same_v<Real, float>) {
+                // real*4: the loop runs 4 REALs per pass (two _ZGVbN2v_log10 calls of 2 doubles each), the last
+                // nz mod 4 levels (and a column of fewer than 4 levels) with the scalar log10
+                lg = vm::lane4(nz - 1 - k, nz) ? vm::log10(ze, 0, 2) : vm::log10(ze, 0, 1);
+            } else {
+                lg = vm::log10(ze, nz - 1 - k, nz);
+            }
+            const Real dbz = Real(double(Real(10.)) * lg);
             refl(i, j, k) = c_max(dbz, Real(-35.));
         }
     }

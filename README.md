@@ -38,7 +38,7 @@ MPI layout.
 Each scheme is also tested alone: its C++ port and WRF's own compiled Fortran object run on the same column inputs
 and must give the same bits (`ctest -L diff`). FP32 identity covers fewer configurations than FP64: only the cases listed
 in [docs/FP32_IDENTITY.md](docs/FP32_IDENTITY.md) are checked against WRF real\*4. The FP32 builds refuse a few
-options (among them Goddard microphysics, the Pleim-Xiu LSM, DFI, lightning, `nwp_diagnostics`, `tslist` and some
+options (among them Goddard microphysics, the Pleim-Xiu LSM, DFI, lightning, `nwp_diagnostics` with Thompson, `tslist` and some
 nest combinations), and every build stops on a combination of schemes and features that none of its suite cases runs
 (`data/verified_combos.txt`; `cppwrf-check` names the builds, `&cppwrf allow_unverified = .true.` runs it with a mark
 in the output files). Terms are explained in the [glossary](docs/GLOSSARY.md).

@@ -253,7 +253,7 @@ dfi_data.tar
 pblles_data.tar
 # nwp_diagnostics and the level diagnostics beyond one patch of one domain (NWPT: P6 Thompson r8d8 run_NWPT_r8d8;
 # PLZ: P4 with p_lev / z_lev r8 run_PLZ_r8, both wrfrst at 30 min; DGN3: N3 with nwp and p_lev r8d8 run_DGN3_r8d8; PLZ
-# FP32: WRF real*4 run_PLZ_r4 from base_DGNSP (run_NWP1_r4 too, unused); wrfref tag diagn; feat/DIAGN)
+# FP32: WRF real*4 run_PLZ_r4 and run_NWP1_r4 from base_DGNSP; wrfref tag diagn; feat/DIAGN)
 diagn_data.tar
 # DGN3 (N3 with nwp_diagnostics and p_lev_diags on both domains: WRF r8d8 run_DGN3P_r8d8; wrfref tag diagn2; feat/DIAGN)
 diagn2_data.tar

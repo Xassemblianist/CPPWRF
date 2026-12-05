@@ -12,6 +12,7 @@
 // glibc's csqrt / clog / cabs on the host (std::complex calls them); the CUDA FP32 device uses its own formulas.
 #include <cmath>
 #include <memory>
+#include <type_traits>
 
 #include "core/backend.hpp"
 #if !defined(CPPWRF_DEVICE_CODE)
@@ -118,7 +119,10 @@ inline Real gammln(Real xx) {
   }
   return Real(tmp + libm::log(stp * ser / x));
 }
-// WGAMMA = EXP(GAMMLN(y)); radar_init's 4-value loops are vectorised: libmvec exp on the pairs 1-2, 3-4
+// WGAMMA = EXP(GAMMLN(y)); radar_init's 4-value loops are vectorised in real*8: libmvec exp on the pairs 1-2, 3-4
+// (both modules). In real*4 (Real = float: the scalar expf of vm::exp(float, 0, 2)) this is module_mp_radar.F's
+// (Thompson's) separate WGAMMA function with the scalar expf; physics_mmm/mp_radar.F90 (WSM6) differs there:
+// radar_init_mmm_r4 below.
 template <typename Real>
 inline Real wgamma(Real y) { return vm::exp(gammln(y), 0, 2); }
 
@@ -190,6 +194,22 @@ inline RadarTables<Real> radar_init(Real xam_r, Real xbm_r, Real xmu_r, Real xam
   t.xoamg = Real(1.) / xam_g;
   t.xobmg = Real(1.) / xbm_g;
   t.xocmg = libm::pow(t.xoamg, t.xobmg);
+  return t;
+}
+
+// WSM6's radar_init (physics_mmm/mp_radar.F90) in real*4: each of the three 4-trip wgamma loops is one 4-lane
+// libmvec call (_ZGVbN4v_expf: 3 relocations and no scalar expf in WRF's real*4 radar_init), so xcrg, xcsg, xcgg
+// (and xorg2, xosg2, xogg2) come from the 4-lane expf instead of radar_init's scalar one. FP32 builds only (Real =
+// float; the FP64 builds keep radar_init's pairs).
+template <typename Real>
+inline RadarTables<Real> radar_init_mmm_r4(RadarTables<Real> t) {
+  static_assert(std::is_same_v<Real, float>, "radar_init_mmm_r4: real*4 only");
+  for (int n = 0; n < 4; ++n) t.xcrg[n] = vm::exp(gammln(t.xcre[n]), n, 4);
+  t.xorg2 = Real(1.) / t.xcrg[1];
+  for (int n = 0; n < 4; ++n) t.xcsg[n] = vm::exp(gammln(t.xcse[n]), n, 4);
+  t.xosg2 = Real(1.) / t.xcsg[1];
+  for (int n = 0; n < 4; ++n) t.xcgg[n] = vm::exp(gammln(t.xcge[n]), n, 4);
+  t.xogg2 = Real(1.) / t.xcgg[1];
   return t;
 }
 

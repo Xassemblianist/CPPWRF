@@ -104,7 +104,8 @@ LanduseInit landuse_init(const std::string& table_dir, const std::string& mminlu
     mavail[p] = c.slmo;
     r.thc[p] = double(c.therin / real(100.));
     xland[p] = is != iswater ? 1.0 : 2.0;
-    if (xice[p] >= xice_threshold) {
+    // REAL XICE and xice_threshold (module_physics_init.F:1935-1939, 2106): in FP32 0.02 is 0.02f, as in WRF real*4
+    if (std::is_same_v<real, float> ? real(xice[p]) >= real(xice_threshold) : xice[p] >= xice_threshold) {
       const auto& ci = lt.categories[isn - 1][isice];
       xland[p] = 1.0;
       albbck[p] = double(ci.albd / real(100.));

@@ -112,6 +112,7 @@ references. See [STATUS.md](STATUS.md) for FP64 and [FP32_ACCURACY.md](FP32_ACCU
 | `real_n3t20_fp32_cpu_30m` | N3T20 | WRF real\*4 run_N3T20_r4 (30 min) | every domain | identical |
 | `real_n3t20r_fp32_cpu_30m` | N3T20R: N3T20 restarted at 15 min from its own wrfrst files | WRF real\*4 run_N3T20_r4 (30 min, wrfrst at 15 min) | every domain, and the wrfrst files at 15 min | identical |
 | `real_plz_fp32_cpu_1h` | PLZ: P4 with p_lev_diags = 1 and z_lev_diags = 1 every 10 min | WRF real\*4 run_PLZ_r4 (1 h) | history and the auxhist23 / auxhist22 files | identical |
+| `real_nwp1_fp32_cpu_1h` | NWP1: P4 (WSM6) with nwp_diagnostics = 1 (do_radar_ref 1: REFL_10CM, REFD_MAX and the NWP maxima) | WRF real\*4 run_NWP1_r4 (1 h, history every 20 min) | history | identical |
 | `real_iev_fp32_cpu{,_1h}` | IEV: implicit-explicit vertical advection (zadvect_implicit 1, w_crit_cfl 2) with the physics of WRF's namelist.input.IEVA.4km, dt 180 s | WRF real\*4 run_IEV_r4/steps (3 steps) and run_IEVH_r4 (1 h, history every 15 min) | history | identical |
 | `real_ievk_fp32_cpu{,_1h}` | IEVK: IEVA with the P4 physics | WRF real\*4 run_IEVK_r4/steps (3 steps) and run_IEVKH_r4 (1 h) | history | identical |
 | `real_plk2n3_fp32_cpu{,_1h}` | PLK2N3: N3 with YSU on d01 and no PBL scheme on d02 (LES nest: diff_opt 2, km_opt 4, 2) | WRF real\*4 run_PLK2N3_r4 (3 parent steps, 1 h) | both domains | identical |
@@ -168,9 +169,9 @@ references. See [STATUS.md](STATUS.md) for FP64 and [FP32_ACCURACY.md](FP32_ACCU
 | `real_ndc_fp32_cpu_1h` | NDC: the coarse run of the ndown workflow | WRF real\*4 base_NDC_r4 (1 h) | history | identical |
 | `real_{p1,p4,n3,d0,tn3}_fp32_cpu_1h_{t2x2,t3x1}, real_{tn3r,d0r}_fp32_cpu_1h_t2x2` | P1, P4, N3, D0, TN3 as 2 x 2 and 3 x 1 tiles; TN3R and D0R as 2 x 2 tiles | the same WRF real\*4 runs (1 h) | history | identical |
 
-The suite defines 235 `cpu_sp` cases, each with its `cuda_sp_id` twin; `cuda_sp_id` adds 5 cases that run P4, ICL3
+The suite defines 236 `cpu_sp` cases, each with its `cuda_sp_id` twin; `cuda_sp_id` adds 5 cases that run P4, ICL3
 and AER1 with another form of the RRTMG kernels selected by a run-time switch (tests/verify/cases/87_gpu_switches.py),
-240 in all. The 1.8.0 release proof: [GPU PROOF PENDING]. The [1.7.4 release proof](RELEASE_NOTES.md#174-verification):
+241 in all. The 1.8.0 release proof: [GPU PROOF PENDING]. The [1.7.4 release proof](RELEASE_NOTES.md#174-verification):
 the Colab G4 run at `027eeb3b` (RTX PRO 6000 Blackwell, sm_120, nvcc 13.1.115) passed all 176 CUDA FP32 identity
 checks of that version. The 1.7.3 proof (the Colab G4 run at `a0b976b5`, RTX PRO 6000 Blackwell, sm_120, nvcc 13.1.115)
 passed all 151 CUDA FP32 identity checks of that version. The 1.7.2 proof passed all 136 CUDA FP32 identity checks of that version.

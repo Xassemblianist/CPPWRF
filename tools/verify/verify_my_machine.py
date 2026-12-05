@@ -25,9 +25,16 @@ time, types and attributes; NaN equals only NaN, -0 differs from +0), (5) the su
   --list      print the cases and the size of their data and exit
 
 Exit status: 0 VERIFIED: every selected case ran and is bit-identical to WRF's output; 1 MISMATCH: a case ran and
-differs; 2 NOT VERIFIED: the tool refused (a missing prerequisite, a failed build, data that is missing or differs
-from the recorded sha256, a case that was skipped or gave no result, a comparison that covered less than
-verify_cases.json expects). A refusal is never reported as a pass.
+differs; 2 NOT VERIFIED: the tool refused (a missing prerequisite, a failed build, a binary whose `cppwrf --version`
+is not the build it runs as or not the source tree's commit, data that is missing or differs from the recorded
+sha256, a case that was skipped or gave no result, a comparison that covered less than verify_cases.json expects or
+left out what the case does not list). A refusal is never reported as a pass.
+
+Each binary, built or given, is asked what it is (`cppwrf --version`: backend, precision, build, commit) before a
+case runs. The report's build facts (compilers, flags, options) come from each build's CMakeCache.txt; every
+configuration starts from a fresh cache (cmake --fresh), and --cmake-arg cannot set the options that make the
+build's key (precision, backend, the CUDA identity and glibc-math switches). CPPWRF_* environment variables of the
+caller are cleared for the builds and the cases (they select other code paths); the report names them.
 
 Prerequisites checked: Linux, x86-64 (another architecture runs but is outside the stated conditions), a C and a
 C++ compiler (GNU, g++ 11 or later), CMake 3.24 or later, make or ninja, the NetCDF-C, HDF5 and zlib development
@@ -53,6 +60,15 @@ DATA_URL = "https://github.com/{repo}/releases/download/{tag}"
 CONTACT = "omer@cppwrf.org"
 APT = ("apt-get install -y build-essential cmake libnetcdf-dev libhdf5-dev zlib1g-dev python3 python3-numpy "
        "python3-netcdf4 git ca-certificates")
+# the CMake options that make a build's key: --cmake-arg must not set them (build() sets them per build)
+KEY_OPTIONS = ("CPPWRF_DOUBLE", "CPPWRF_ENABLE_CUDA", "CPPWRF_ENABLE_HIP", "CPPWRF_CUDA_FP32_IDENTITY",
+               "CPPWRF_CUDA_GLIBC_MATH")
+# what `cppwrf --version` of each build reports: backend, precision (and build, the key itself)
+IDENT = {"cpu_dp": ("cpu", "float64"), "cpu_sp": ("cpu", "float32"), "cuda_dp": ("cuda", "float64"),
+         "cuda_sp_id": ("cuda", "float32")}
+VERSION = re.compile(r"^cppwrf (\S+) commit (\S+) backend (\S+) precision (\S+)(?: build (\S+))?\s*$")
+# environment variables of the tool itself (not read by the model)
+TOOL_ENV = ("CPPWRF_VERIFY_DATA_URL", "CPPWRF_VERIFY_TRIES")
 # wrf_suite.py's binary options by build
 BUILDS = {
     "cpu_dp": ("--cpu-dp", "build-cpu-fp64", ["-DCPPWRF_ENABLE_CUDA=OFF", "-DCPPWRF_DOUBLE=ON"], "CPU FP64"),
@@ -86,8 +102,10 @@ def load_cases(path=None):
     cases = json.load(open(path or os.path.join(HERE, "verify_cases.json")))["cases"]
     for c in cases:
         e = c.get("expect") or {}
+        u = c.get("uncounted", [])
         if c.get("build") not in ("cpu_dp", "cpu_sp") or c.get("tier") not in ("quick", "standard") or \
-                not all(isinstance(e.get(k), int) and e[k] > 0 for k in ("frames", "variables", "files")):
+                not all(isinstance(e.get(k), int) and e[k] > 0 for k in ("frames", "variables", "files")) or \
+                not isinstance(u, list) or not all(isinstance(x, str) and re.fullmatch(r"[A-Z][A-Z0-9_]*", x) for x in u):
             raise Refuse(f"verify_cases.json: case {c.get('name')} is not well formed")
     return cases
 
@@ -268,6 +286,20 @@ def fetch_data(manifest, names, dest, say=print, base=None):
 
 LINE = re.compile(r"^(PASS|FAIL|SKIP)\s+(\S+)\s*(.*)$")
 COUNTS = re.compile(r"(\d+)/(\d+) WRF frames, (\d+)/(\d+) WRF variables.*? in (\d+) file pairs")
+# the suite's qualifiers of what a comparison left out (tests/verify/exact.py summary, wrf_suite.py): "differences
+# not counted: A, B (why)" and "VAR differences not counted (why)"
+NOT_COUNTED = re.compile(r"(?:\b([A-Z][A-Z0-9_]*) )?differences not counted(?:: ([^(;\[\]]+))?")
+
+
+def uncounted(text):
+    """The variables a PASS line says it did not count (a set), or None when a qualifier names none."""
+    names = set()
+    for m in NOT_COUNTED.finditer(text):
+        got = [x.strip() for x in (m.group(2) or "").split(",") if x.strip()] or ([m.group(1)] if m.group(1) else [])
+        if not got:
+            return None
+        names.update(got)
+    return names
 
 
 def judge(checks, log, status):
@@ -301,8 +333,20 @@ def judge(checks, log, status):
             rows.append((name, "REFUSED", text))
             problems.append(f"{name}: its PASS line is not a comparison with WRF at tolerance 0")
             continue
+        if "not compared" in text:  # e.g. "global attributes not compared": the reference lacked its namelist.input
+            rows.append((name, "REFUSED", text))
+            problems.append(f"{name}: its PASS line says a part of the output was not compared")
+            continue
+        unc = uncounted(text)
+        extra = sorted(unc - set(c.get("uncounted", []))) if unc is not None else None
+        if extra is None or extra:
+            rows.append((name, "REFUSED", text))
+            problems.append(f"{name}: differences not counted in "
+                            f"{', '.join(extra) if extra else 'variables the line does not name'}, which "
+                            f"verify_cases.json does not list for this case")
+            continue
         frames, variables, files = int(m.group(1)), int(m.group(3)), int(m.group(5))
-        e = {"frames": 1, "variables": 1, "files": 1} if on_gpu else c["expect"]
+        e = c["expect"]  # a GPU twin compares the same WRF files as its CPU case
         short = [f"{k} {v} < {e[k]}" for k, v in (("frames", frames), ("variables", variables), ("files", files))
                  if v < e[k]]
         if short:
@@ -409,8 +453,9 @@ def prerequisites(info, need_build, gpu, work):
     return miss
 
 
-def conditions(info, builds):
-    """(lines of the stated conditions, reasons why this machine is outside them: {build or '': [reason]})."""
+def conditions(info, builds, facts=None):
+    """(lines of the stated conditions, reasons why this machine is outside them: {build or '': [reason]}). facts:
+    {build: build_facts()} of the builds made or given (their compiler and options instead of $CXX's)."""
     text = [
         "Stated conditions of bit identity (docs/STATUS.md, docs/FP32_IDENTITY.md):",
         "  - the verified configurations of docs/STATUS.md only; this run covers the cases listed below, not",
@@ -432,9 +477,20 @@ def conditions(info, builds):
     outside = {}
     if info["arch"] not in ("x86_64", "AMD64"):
         outside.setdefault("", []).append(f"architecture {info['arch']} (stated: x86-64)")
-    major = version_tuple(info["cxx_ver"])[:1]
-    if major and not ((11,) <= major <= (14,)):
-        outside.setdefault("", []).append(f"g++ {info['cxx_ver']} (known to work: 11 to 14)")
+    for b in builds:
+        f = (facts or {}).get(b)
+        if f is None:
+            continue
+        if not f.get("cxx"):
+            outside.setdefault(b, []).append("its compiler and options are not established (a given binary without "
+                                             "its build's CMakeCache.txt)")
+            continue
+        major = version_tuple(f.get("cxx_ver", ""))[:1]
+        if not f.get("gnu") or not major or not ((11,) <= major <= (14,)):
+            outside.setdefault(b, []).append(f"compiler {f.get('cxx_id') or f['cxx']} (stated: GNU g++, known to work: "
+                                             f"11 to 14)")
+        if f.get("options", {}).get("CPPWRF_PORTABLE_LIBMVEC", "ON").upper() in ("OFF", "0", "FALSE", "NO"):
+            outside.setdefault(b, []).append("CPPWRF_PORTABLE_LIBMVEC=OFF (the CPU's own vector log / log10)")
     if info["cpu_vendor"] and info["cpu_vendor"] not in ("GenuineIntel", "AuthenticAMD"):
         outside.setdefault("", []).append(f"CPU vendor {info['cpu_vendor']}")
     if version_tuple(info["glibc"])[:2] != (2, 41):
@@ -444,17 +500,148 @@ def conditions(info, builds):
     return text, outside
 
 
+def head_commit():
+    """The source tree's commit ('' without a git checkout)."""
+    git = ["git", "-c", f"safe.directory={REPO}", "-C", REPO]  # a checkout mounted into a container: another owner
+    return out(git + ["rev-parse", "HEAD"]) if os.path.exists(os.path.join(REPO, ".git")) else ""
+
+
 def source_id():
     v = ""
     m = re.search(r"project\(CPPWRF VERSION ([0-9.]+)", open(os.path.join(REPO, "CMakeLists.txt")).read())
     if m:
         v = m.group(1)
-    git = ["git", "-c", f"safe.directory={REPO}", "-C", REPO]  # a checkout mounted into a container: another owner
-    commit = out(git + ["rev-parse", "HEAD"]) if os.path.exists(os.path.join(REPO, ".git")) else ""
+    git = ["git", "-c", f"safe.directory={REPO}", "-C", REPO]
+    commit = head_commit()
     if not commit:
         return f"CPPWRF {v} (no git checkout: a source archive)"
-    dirty = [ln for ln in out(git + ["status", "--porcelain", "--untracked-files=no"]).splitlines() if ln]
-    return f"CPPWRF {v}, commit {commit}" + (f", with {len(dirty)} locally modified files" if dirty else "")
+    st = [ln for ln in out(git + ["status", "--porcelain", "--untracked-files=all"]).splitlines() if ln]
+    mod, new = sum(1 for ln in st if not ln.startswith("??")), sum(1 for ln in st if ln.startswith("??"))
+    return f"CPPWRF {v}, commit {commit}" + (f", with {mod} locally modified files" if mod else "") + \
+        (f", {new} untracked files" if new else "")
+
+
+def clean_env(environ):
+    """(the environment for the builds and the cases: without the caller's CPPWRF_* variables, sorted names of
+    those removed (the tool's own CPPWRF_VERIFY_* not named)). A CPPWRF_* variable selects another code path of the
+    model (CPPWRF_TILES, CPPWRF_LW_BANDSWEEP, ...): the verdict is about the default one."""
+    env = {k: v for k, v in environ.items() if not k.startswith("CPPWRF_")}
+    return env, sorted(k for k in environ if k.startswith("CPPWRF_") and k not in TOOL_ENV)
+
+
+def check_cmake_args(args):
+    """--cmake-arg values that would change a build's key (precision, backend, the CUDA identity / glibc-math
+    switches) or replace its cache: Refuse."""
+    for x in args:
+        if re.search(r"(" + "|".join(KEY_OPTIONS) + r")(?![A-Za-z0-9_])", x):
+            raise Refuse(f"--cmake-arg {x}: the build's key sets this option (each build has its own; --cpu-dp ... "
+                         f"take other binaries)")
+        if x in ("-C", "-U", "--fresh") or x.startswith(("-C", "-U")):
+            raise Refuse(f"--cmake-arg {x}: an initial cache or removed cache entries could change the build's key")
+
+
+def read_cache(path):
+    """{name: value} of a CMakeCache.txt (the INTERNAL entries left out); {} without one."""
+    vals = {}
+    try:
+        for ln in open(path, errors="replace"):
+            m = re.match(r"^([A-Za-z_][A-Za-z0-9_.+-]*):([A-Z]+)=(.*)$", ln.rstrip("\n"))
+            if m and m.group(2) not in ("INTERNAL", "STATIC"):
+                vals[m.group(1)] = m.group(3)
+    except OSError:
+        return {}
+    return vals
+
+
+def compile_flags(bdir):
+    """The C++ flags the build compiles the model with (the cppwrf_core library's, as the generator wrote them:
+    flags.make of a Makefile build, build.ninja's FLAGS of a Ninja build); '' when not found."""
+    fm = os.path.join(bdir, "CMakeFiles", "cppwrf_core.dir", "flags.make")
+    try:
+        for ln in open(fm, errors="replace"):
+            if ln.startswith("CXX_FLAGS = "):
+                return ln.split("=", 1)[1].strip()
+    except OSError:
+        pass
+    try:
+        inside = False
+        for ln in open(os.path.join(bdir, "build.ninja"), errors="replace"):
+            if ln.startswith("build ") and "cppwrf_core.dir" in ln and ln.split(":")[0].endswith(".cpp.o"):
+                inside = True
+            elif inside and ln.strip().startswith("FLAGS = "):
+                return ln.split("=", 1)[1].strip()
+            elif inside and not ln.startswith(" "):
+                inside = False
+    except OSError:
+        pass
+    return ""
+
+
+def build_facts(cache_path):
+    """What a build's CMakeCache.txt says: compilers (and their versions), build type, flags, the CPPWRF_* options.
+    {} when there is no cache."""
+    c = read_cache(cache_path)
+    if not c:
+        return {}
+    cxx = c.get("CMAKE_CXX_COMPILER", "")
+    ident = (out([cxx, "--version"]).splitlines() or [""])[0] if cxx else ""
+    bt = c.get("CMAKE_BUILD_TYPE", "")
+    return {"cache": cache_path, "cxx": cxx, "cxx_id": ident, "cxx_ver": out([cxx, "-dumpfullversion", "-dumpversion"]) if cxx else "",
+            "gnu": bool(re.search(r"g\+\+|gcc|GCC|c\+\+ \(", ident)) and "clang" not in ident.lower(),
+            "cc": c.get("CMAKE_C_COMPILER", ""),
+            "cuda": c.get("CMAKE_CUDA_COMPILER", "") if c.get("CPPWRF_ENABLE_CUDA", "").upper() in ("ON", "1", "TRUE") else "",
+            "cuda_arch": c.get("CMAKE_CUDA_ARCHITECTURES", ""), "build_type": bt,
+            "flags": compile_flags(os.path.dirname(cache_path)) or "(not found in the build directory)",
+            "options": {k: v for k, v in sorted(c.items()) if k.startswith("CPPWRF_")}}
+
+
+def check_key_options(key, facts):
+    """The cache's key options must be the build's: Refuse otherwise (a stale or altered cache)."""
+    want = {"CPPWRF_DOUBLE": "ON" if key in ("cpu_dp", "cuda_dp") else "OFF",
+            "CPPWRF_ENABLE_CUDA": "ON" if key.startswith("cuda") else "OFF"}
+    if key == "cuda_sp_id":
+        want["CPPWRF_CUDA_FP32_IDENTITY"] = "ON"
+    if key == "cuda_dp":
+        want["CPPWRF_CUDA_GLIBC_MATH"] = "ON"
+    on = lambda v: str(v).upper() in ("ON", "1", "TRUE", "YES", "Y")  # noqa: E731
+    bad = [f"{k}={facts['options'].get(k, 'unset')}" for k, w in want.items()
+           if on(facts["options"].get(k, "OFF")) != (w == "ON")]
+    if bad:
+        raise Refuse(f"the {BUILDS[key][3]} build's CMakeCache.txt has {', '.join(bad)}: not the {BUILDS[key][3]} build")
+
+
+def identify(key, exe, head, built):
+    """What the binary says it is (`cppwrf --version`), checked against the build key it runs as and the source
+    tree's commit: (version line, note or ''). Refuse when it is another backend, precision or build, when it does
+    not answer, or when it comes from another commit (a binary of this run without a recorded commit is noted)."""
+    opt, _, _, title = BUILDS[key]
+    try:
+        r = subprocess.run([exe, "--version"], capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.SubprocessError) as e:
+        raise Refuse(f"{opt} {exe}: `--version` could not run ({e})")
+    first = (r.stdout or "").strip().splitlines()[:1]
+    m = VERSION.match(first[0]) if first else None
+    if r.returncode != 0 or not m:
+        raise Refuse(f"{opt} {exe}: `--version` does not identify a CPPWRF binary ({(first or ['no output'])[0][:80]})")
+    _, commit, backend, prec, bkey = m.groups()
+    if (backend, prec) != IDENT[key]:
+        raise Refuse(f"{opt} {exe} is a {backend} {prec} build, not the {title} build (backend {IDENT[key][0]}, "
+                     f"precision {IDENT[key][1]})")
+    if bkey is None and key == "cuda_sp_id":
+        raise Refuse(f"{opt} {exe}: its `--version` does not tell the FP32 identity build from the fast one (a binary "
+                     f"older than this tool)")
+    if bkey is not None and bkey != key:
+        raise Refuse(f"{opt} {exe} is the {bkey} build, not the {title} build ({key})")
+    note = ""
+    if not head:
+        note = f"commit {commit}; the source tree has no git commit (a source archive): not checked against it"
+    elif commit != head:
+        if built and commit == "unknown":
+            note = "commit not recorded by CMake; built from this source tree by this run"
+        else:
+            raise Refuse(f"{opt} {exe} was built from commit {commit}, the source tree (its cases, references and "
+                         f"comparison) is at {head}: the verdict would be about another commit")
+    return first[0], note
 
 
 # ---------------------------------------------------------------- build and run
@@ -487,21 +674,31 @@ def run_logged(cmd, log, say, what, env=None, cwd=None):
     return p.returncode, time.time() - t0
 
 
-def build(key, work, jobs, extra, say, logs):
+def build(key, work, jobs, extra, say, logs, env=None):
+    """Configure (from a fresh cache: options of an earlier run do not stay) and build one key; its cache must hold
+    the key's options. env: the build's environment (clean_env; git may read a checkout of another owner)."""
     opt, bdir, flags, title = BUILDS[key]
     b = os.path.join(work, bdir)
     log = os.path.join(logs, f"{bdir}.log")
-    cmd = ["cmake", "-S", REPO, "-B", b, "-DCMAKE_BUILD_TYPE=Release"] + flags + list(extra)
-    say(f"build {title}: {' '.join(cmd[5:])} (log: {log})")
-    st, t1 = run_logged(cmd, log, say, f"configure {title}")
+    check_cmake_args(extra)
+    cmd = ["cmake", "--fresh", "-S", REPO, "-B", b, "-DCMAKE_BUILD_TYPE=Release"] + flags + list(extra)
+    env = dict(env if env is not None else os.environ)
+    n = int(env.get("GIT_CONFIG_COUNT") or 0)  # CMake records the commit with git (a container's mounted checkout)
+    env.update({"GIT_CONFIG_COUNT": str(n + 1), f"GIT_CONFIG_KEY_{n}": "safe.directory", f"GIT_CONFIG_VALUE_{n}": REPO})
+    say(f"build {title}: {' '.join(cmd[6:])} (log: {log})")
+    st, t1 = run_logged(cmd, log, say, f"configure {title}", env=env)
     if st != 0:
         raise Refuse(f"the CMake configuration of the {title} build failed (see {log})")
-    st, t2 = run_logged(["cmake", "--build", b, "--target", "cppwrf", f"-j{jobs}"], log, say, f"build {title}")
+    facts = build_facts(os.path.join(b, "CMakeCache.txt"))
+    if not facts:
+        raise Refuse(f"the {title} build has no CMakeCache.txt")
+    check_key_options(key, facts)
+    st, t2 = run_logged(["cmake", "--build", b, "--target", "cppwrf", f"-j{jobs}"], log, say, f"build {title}", env=env)
     exe = os.path.join(b, "cppwrf")
     if st != 0 or not os.path.exists(exe):
         raise Refuse(f"the {title} build failed (see {log})")
     say(f"build {title}: done in {t1 + t2:.0f} s")
-    return exe, t1 + t2, " ".join(cmd[5:])
+    return exe, t1 + t2, " ".join(cmd[6:]), facts
 
 
 def main(argv=None):
@@ -541,6 +738,44 @@ def main(argv=None):
     t_start = time.time()
     code, rows, problems, stage = 2, [], [], {}
     info, checks, outside = None, [], {}
+    ident, facts = {}, {}  # per build: (`--version` line, note), build_facts()
+    shown = []
+
+    def report_builds():
+        """The builds' facts (each build's CMakeCache.txt, the binary's own --version) and whether they are within
+        the stated conditions; once, after the builds (or at a refusal, with what is known)."""
+        nonlocal outside
+        if shown or info is None:
+            return
+        shown.append(1)
+        bl = list(dict.fromkeys(b for _, b, _, _ in checks))
+        _, outside = conditions(info, bl, {b: facts.get(b, {}) for b in bl if b in ident})
+        if ident:
+            both("Builds (the binary's `cppwrf --version`; compilers and options from the build's CMakeCache.txt):")
+        for b in bl:
+            if b not in ident:
+                continue
+            ver, note = ident[b]
+            f = facts.get(b) or {}
+            both(f"  {BUILDS[b][3]}: {ver}" + (" [given binary]" if stage.get(f"build {BUILDS[b][3]}", (1, ""))[1].startswith("given") else ""))
+            if note:
+                both(f"    note: {note}")
+            if f:
+                both(f"    compiler: {f['cxx_id'] or f['cxx']} ({f['cxx']}); C: {f['cc']}" +
+                     (f"; CUDA: {f['cuda']} (architectures {f['cuda_arch']})" if f["cuda"] else ""))
+                both(f"    build type {f['build_type']}, C++ flags of the model: {f['flags']}")
+                both("    options: " + " ".join(f"{k}={v}" for k, v in f["options"].items()))
+            else:
+                both("    compiler and options: not established (no CMakeCache.txt next to the given binary)")
+        if outside:
+            both("  OUTSIDE the stated conditions:")
+            for b, why in outside.items():
+                both(f"    {BUILDS[b][3] + ': ' if b else ''}{'; '.join(why)}")
+            both("    A difference found here is then no contradiction of the stated claim; a match still counts.")
+        elif ident:
+            both("  within the stated conditions: yes")
+        both()
+
     try:
         cases = load_cases()
         manifest = load_manifest()
@@ -559,6 +794,7 @@ def main(argv=None):
         given = {"cpu_dp": a.cpu_dp, "cpu_sp": a.cpu_sp, "cuda_dp": a.cuda_dp, "cuda_sp_id": a.cuda_sp_id}
         info = machine()
         cond, outside = conditions(info, builds)
+        env0, cleared = clean_env(os.environ)
         both("CPPWRF: verify on your own machine (docs/VERIFY.md)")
         both(f"date (UTC): {time.strftime('%Y-%m-%d %H:%M', time.gmtime())}")
         both(f"source: {source_id()}")
@@ -566,6 +802,8 @@ def main(argv=None):
              f"sha256 {sha256_of(os.path.join(HERE, 'verify_data.tsv'))[:16]}")
         both("comparison: tolerance 0 (tests/verify/exact.py: every variable of WRF's file, every WRF frame up to the")
         both("  case's time, types and attributes; NaN equals only NaN, -0 differs from +0)")
+        both("environment: " + (f"CPPWRF_* variables of the caller cleared for the builds and the cases (they select "
+                                f"other code paths): {', '.join(cleared)}" if cleared else "no CPPWRF_* variable set"))
         both()
         for ln in cond:
             both(ln)
@@ -573,19 +811,13 @@ def main(argv=None):
         both("This machine:")
         both(f"  system: {info['os'] or info['system']} ({info['system']}, {info['arch']}), glibc {info['glibc']}")
         both(f"  CPU: {info['cpu']} ({info['cpu_vendor']}; {info['cpu_flags']}), {info['cpus']} CPUs, {info['memory_gb']} GB memory")
-        both(f"  compilers: {info['cxx']} | {info['cc']}")
+        both(f"  compilers on the PATH: {info['cxx']} | {info['cc']}")
         both(f"  {info['cmake']}; NetCDF: {info['netcdf'] or 'no nc-config'}; Python {info['python']}, numpy {info['numpy']}, netCDF4 {info['netCDF4']}")
         if a.gpu or a.gpu_only:
             both(f"  GPU: {out(['nvidia-smi', '--query-gpu=name,driver_version', '--format=csv,noheader']) or 'none seen'}; "
                  f"{(out(['nvcc', '--version']).splitlines() or ['no nvcc'])[-1]}")
-        if outside:
-            both("  OUTSIDE the stated conditions:")
-            for b, why in outside.items():
-                both(f"    {BUILDS[b][3] + ': ' if b else ''}{'; '.join(why)}")
-            both("    A difference found here is then no contradiction of the stated claim; a match still counts.")
-        else:
-            both("  within the stated conditions: yes")
         both()
+        check_cmake_args(a.cmake_arg)
         need_build = [b for b in builds if not given[b]]
         miss = prerequisites(info, bool(need_build), a.gpu or a.gpu_only, work)
         os.makedirs(logs, exist_ok=True)
@@ -600,6 +832,18 @@ def main(argv=None):
                 both(f"  - {m}")
             both(f"On Debian 13 or Ubuntu 24.04: sudo {APT}")
             raise Refuse("prerequisites are missing")
+        # the given binaries first: one that is not what it is given as stops before the data and the builds
+        head = head_commit()
+        bins = {}
+        for b in builds:
+            if given[b]:
+                if not os.path.isfile(given[b]) or not os.access(given[b], os.X_OK):
+                    raise Refuse(f"{BUILDS[b][0]} {given[b]}: no such executable")
+                bins[b] = os.path.abspath(given[b])
+                ident[b] = identify(b, bins[b], head, False)
+                facts[b] = build_facts(os.path.join(os.path.dirname(bins[b]), "CMakeCache.txt"))
+                if facts[b]:
+                    check_key_options(b, facts[b])
         # the data first: a machine without network access stops before the long builds
         t0 = time.time()
         nfiles, nbytes, down = fetch_data(manifest, [n for n, _, _, _ in checks], os.path.join(work, "data"), say)
@@ -608,21 +852,19 @@ def main(argv=None):
             both(f"data only: {stage['data'][1]}; no case was run")
             raise Refuse("--data-only: nothing was compared")
         jobs = a.jobs or max(1, min(info["cpus"], int(info["memory_gb"] // 2) or 1))
-        bins = {}
         for b in builds:
             if given[b]:
-                if not os.path.isfile(given[b]) or not os.access(given[b], os.X_OK):
-                    raise Refuse(f"{BUILDS[b][0]} {given[b]}: no such executable")
-                bins[b] = os.path.abspath(given[b])
                 stage[f"build {BUILDS[b][3]}"] = (0, "given binary (not built by this run)")
             else:
-                exe, secs, flags = build(b, work, jobs, a.cmake_arg, say, logs)
+                exe, secs, flags, facts[b] = build(b, work, jobs, a.cmake_arg, say, logs, env0)
                 bins[b] = exe
+                ident[b] = identify(b, exe, head, True)
                 stage[f"build {BUILDS[b][3]}"] = (secs, f"{flags}, -j{jobs}")
+        report_builds()
         # the cases: the suite of the project's CI, on exactly the selected names
         runs = os.path.join(work, "runs")
         shutil.rmtree(runs, ignore_errors=True)
-        env = dict(os.environ, CPPWRF_WRF_RUNS=os.path.join(work, "data", "wrf_runs"),
+        env = dict(env0, CPPWRF_WRF_RUNS=os.path.join(work, "data", "wrf_runs"),
                    CPPWRF_WRF_REF=os.path.join(work, "data", "wrf_ref"), CPPWRF_SCRATCH=os.path.join(work, "scratch"),
                    OMP_NUM_THREADS=str(a.threads or info["cpus"]), PYTHONDONTWRITEBYTECODE="1")
         os.makedirs(env["CPPWRF_SCRATCH"], exist_ok=True)
@@ -646,6 +888,7 @@ def main(argv=None):
         code = 2
         problems.append("interrupted")
     # the summary
+    report_builds()
     both("Cases:")
     by = {r[0]: r for r in rows}
     for name, b, c, on_gpu in checks:
@@ -662,7 +905,15 @@ def main(argv=None):
     npass = sum(1 for r in rows if r[1] == "PASS")
     if code == 0:
         both(f"RESULT: VERIFIED: {npass}/{len(checks)} cases bit-identical to WRF v4.8.0's output at tolerance 0")
-        both("  (the cases above, built and run on this machine; not a statement about other configurations)")
+        gb = [BUILDS[b][3] for b in ident if stage.get(f"build {BUILDS[b][3]}", (1, ""))[1].startswith("given")]
+        if gb:
+            both(f"  (the cases above, run on this machine; given binaries, checked by their `--version` but not built "
+                 f"by this run: {', '.join(gb)}; not a statement about other configurations)")
+        else:
+            both("  (the cases above, built and run on this machine; not a statement about other configurations)")
+        for b, (_, note) in ident.items():
+            if note:
+                both(f"  note ({BUILDS[b][3]}): {note}")
     elif code == 1:
         bad = [r[0] for r in rows if r[1] == "FAIL"]
         both(f"RESULT: MISMATCH: {len(bad)} of {len(checks)} cases differ from WRF's output: {', '.join(bad)}")

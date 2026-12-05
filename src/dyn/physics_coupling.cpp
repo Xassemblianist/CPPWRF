@@ -225,10 +225,16 @@ PhysicsCoupling::PhysicsCoupling(const Grid& g, const PhysicsParams& p)
           Range2D{CPPWRF_STD_MAX(sx, ob.i0), CPPWRF_STD_MIN(g.nx - sx, ob.i1), CPPWRF_STD_MAX(sy, ob.j0), CPPWRF_STD_MIN(g.ny - sy, ob.j1)}, g.nz));
     }
 #endif
-    if (p_.do_radar_ref == 1)  // mp_wsm6_init: m(D) = pi*den/6 D**3 of rain, snow and graupel (hail), mu = 0
-      radar_ = std::make_shared<const phys::radar::RadarDeviceTables<real>>(phys::radar::radar_init<real>(
-          wp_.pi * wp_.denr / real(6.), real(3.), real(0.), wp_.pi * wp_.dens / real(6.), real(3.), real(0.),
-          wp_.pi * wp_.deng / real(6.), real(3.), real(0.)));
+    if (p_.do_radar_ref == 1) {  // mp_wsm6_init: m(D) = pi*den/6 D**3 of rain, snow and graupel (hail), mu = 0
+      if constexpr (std::is_same_v<real, float>)  // real*4: mp_radar.F90's 4-lane wgamma loops
+        radar_ = std::make_shared<const phys::radar::RadarDeviceTables<real>>(phys::radar::radar_init_mmm_r4(
+            phys::radar::radar_init<real>(wp_.pi * wp_.denr / real(6.), real(3.), real(0.), wp_.pi * wp_.dens / real(6.),
+                                          real(3.), real(0.), wp_.pi * wp_.deng / real(6.), real(3.), real(0.))));
+      else
+        radar_ = std::make_shared<const phys::radar::RadarDeviceTables<real>>(phys::radar::radar_init<real>(
+            wp_.pi * wp_.denr / real(6.), real(3.), real(0.), wp_.pi * wp_.dens / real(6.), real(3.), real(0.),
+            wp_.pi * wp_.deng / real(6.), real(3.), real(0.)));
+    }
   }
   if (p_.mp_physics == 2) {  // Purdue Lin (module_mp_lin.F; no init routine: clphy1d's set-up, once)
     check_limit("Lin", "nz", g.nz, phys::lin::kMaxLevels);

@@ -2995,8 +2995,18 @@ class TestWrfNamelistSemantics(unittest.TestCase):
         self.assertEqual(t.errors, [])
         self.assertEqual((sec["phys"]["nwp_diagnostics"], sec["phys"]["nwp_history_interval"], sec["phys"]["do_radar_ref"]),
                          (1, 10, 1))
-        self.assertTrue(any("nwp_diagnostics = 1" in w and "FP64 only" in w for w in t.warnings), t.warnings)
+        # WSM6: proven in FP32 (NWP1 FP32); Thompson: FP64 only
+        self.assertFalse(any("nwp_diagnostics = 1" in w and "FP64 only" in w for w in t.warnings), t.warnings)
         self.assertNotIn("phys_nwp_history_interval", sec["d02"])
+        t, _ = run("nwp_diagnostics = 1", physics=phys.replace("mp_physics = 2*6", "mp_physics = 2*8"))
+        self.assertTrue(any("nwp_diagnostics = 1 with mp_physics = 8" in w and "FP64 only" in w for w in t.warnings),
+                        t.warnings)
+        # do_radar_ref = 1 with Thompson: the FP32 build needs allow_unverified (a warning); WSM6: none
+        t, _ = run("restart = .false.", physics=phys.replace("mp_physics = 2*6", "mp_physics = 2*8, do_radar_ref = 1"))
+        self.assertTrue(any("do_radar_ref = 1 with mp_physics = 8" in w and "allow_unverified" in w for w in t.warnings),
+                        t.warnings)
+        t, _ = run("restart = .false.", physics=phys.replace("mp_physics = 2*6", "mp_physics = 2*6, do_radar_ref = 1"))
+        self.assertFalse(any("do_radar_ref = 1 with" in w for w in t.warnings), t.warnings)
         text = self.NEST.replace("&time_control ", "&time_control history_interval = 10, 20, nwp_diagnostics = 1, ") + phys
         t = WrfTranslator(parse_namelist(complete(text)), output_format="wrfout")
         sec = t.translate()

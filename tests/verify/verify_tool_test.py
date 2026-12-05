@@ -2,8 +2,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The refusal paths of tools/verify/verify_my_machine.py (docs/VERIFY.md): it must end with a non-zero status,
 never VERIFIED, when the data is missing or altered, a case was skipped or gave no result, nothing or less than
-expected was compared, or the comparison was not against WRF at tolerance 0. No build, no model run, no network:
-the verdict function on suite logs, the data fetch on a release made of local files, and the command line.
+expected was compared (a GPU twin too), a PASS line left out what its case does not list (global attributes not
+compared, differences not counted), the comparison was not against WRF at tolerance 0, a binary is not the build it
+runs as or not the source tree's commit (`cppwrf --version`), --cmake-arg would change a build's key, or a build's
+CMakeCache.txt is not the build's. No build, no model run, no network: the verdict function on suite logs, the
+identity checks on stand-in binaries, the data fetch on a release made of local files, and the command line.
 
   verify_tool_test.py [WORKDIR]
 """
@@ -66,7 +69,7 @@ check("every GPU twin is a case of wrf_suite.py of the matching CUDA build",
 checks = v.select(cases)
 
 
-def line(c, kind="PASS", frames=None, variables=None, files=None, tag="[vs WRF tol 0]"):
+def line(c, kind="PASS", frames=None, variables=None, files=None, tag="[vs WRF tol 0]", extra=""):
     e = c["expect"]
     fr, va, fi = (e["frames"] if frames is None else frames, e["variables"] if variables is None else variables,
                   e["files"] if files is None else files)
@@ -75,7 +78,7 @@ def line(c, kind="PASS", frames=None, variables=None, files=None, tag="[vs WRF t
     if kind == "FAIL":
         return f"FAIL  {c['name']:22s} t=60s exact: T: 12 of 1000 values differ, max |d| 1e-12  [vs WRF tol 0]  (5 s)"
     return (f"PASS  {c['name']:22s} t=60s exact: {fr}/{fr} WRF frames, {va}/{va} WRF variables (0 without Time) "
-            f"in {fi} file pairs  {tag}  (5 s)")
+            f"in {fi} file pairs{extra}  {tag}  (5 s)")
 
 
 def log(change=None):
@@ -112,14 +115,159 @@ code, rows, _ = v.judge(checks, log({2: line(cases[2], "FAIL")}), 1)
 check("a case that differs from WRF: mismatch (1)", code == 1 and rows[2][1] == "FAIL")
 check("a mismatch and a skip: mismatch (1), never verified",
       v.judge(checks, log({2: line(cases[2], "FAIL"), 0: line(cases[0], "SKIP")}), 1)[0] == 1)
+# what a PASS line may leave out: only the variables verify_cases.json lists for the case (the drop-in restart's
+# RQCBLTEN / RQIBLTEN), never "not compared"
+di = next(i for i, c in enumerate(cases) if c.get("uncounted"))
+ok_unc = f"; differences not counted: {', '.join(cases[di]['uncounted'])} (WRF leaves them uninitialised)"
+check("the listed uncounted variables of a case: verified (0)", v.judge(checks, log({di: line(cases[di], extra=ok_unc)}), 0)[0] == 0)
+check("an uncounted variable the case does not list: refused (2)",
+      v.judge(checks, log({di: line(cases[di], extra=ok_unc.replace(" (WRF", ", T (WRF"))}), 0)[0] == 2)
+check("uncounted variables in a case that lists none: refused (2)",
+      v.judge(checks, log({0: line(cases[0], extra=ok_unc)}), 0)[0] == 2)
+check("'VAR differences not counted' (a restart chain's CROPCAT): refused (2)",
+      v.judge(checks, log({di: line(cases[di], extra="; CROPCAT differences not counted (NOAHMP_INIT on a restart)")}), 0)[0] == 2)
+check("differences not counted without names: refused (2)",
+      v.judge(checks, log({0: line(cases[0], extra="; differences not counted (why)")}), 0)[0] == 2)
+check("global attributes not compared: refused (2)",
+      v.judge(checks, log({0: line(cases[0], extra="; global attributes not compared in 1 of 1 streams")}), 0)[0] == 2)
+check("no namelist.input beside the reference (global attributes not compared): refused (2)",
+      v.judge(checks, log({0: line(cases[0], extra=" (no namelist.input next to the d01 reference: global attributes "
+                                                    "not compared)")}), 0)[0] == 2)
+# GPU twins: held to their CPU case's expect and uncounted (the same WRF files)
+gchecks = v.select(cases, gpu=True)
+twins = [i for i, (_, _, _, g) in enumerate(gchecks) if g]
+
+
+def glog(change=None):
+    rows = [line(dict(c, name=n)) for n, _, c, _ in gchecks]
+    for i, ln in (change or {}).items():
+        rows[i] = ln
+    return "\n".join(rows + ["SUITE PASS 0 FAIL 0 SKIP 0"])
+
+
+tw = max(twins, key=lambda i: gchecks[i][2]["expect"]["variables"])
+twc = dict(gchecks[tw][2], name=gchecks[tw][0])
+check("CPU cases and GPU twins with the expected counts: verified (0)", v.judge(gchecks, glog(), 0)[0] == 0 and len(twins) > 0)
+check("a GPU twin that compared fewer variables than its CPU case expects: refused (2)",
+      v.judge(gchecks, glog({tw: line(twc, variables=1)}), 0)[0] == 2)
+check("a GPU twin with fewer frames than its CPU case expects: refused (2)",
+      v.judge(gchecks, glog({tw: line(twc, frames=twc["expect"]["frames"] - 1)}), 0)[0] == 2)
+check("a GPU twin with uncounted variables its case does not list: refused (2)",
+      v.judge(gchecks, glog({tw: line(twc, extra="; differences not counted: QV (why)")}), 0)[0] == 2)
 refused("an empty selection", lambda: v.select(cases, names=["no_such_case"]))
 refused("--gpu-only for a case without a GPU twin", lambda: v.select([c for c in cases if not c.get("gpu")], gpu_only=True))
 check("--quick selects only the quick cases",
       [n for n, _, _, _ in v.select(cases, quick=True)] == [c["name"] for c in cases if c["tier"] == "quick"])
 
-# ---- the data: a release made of local files (two parts of one tar)
 work = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else tempfile.mkdtemp(prefix="verify_tool_test.")
 shutil.rmtree(work, ignore_errors=True)
+os.makedirs(os.path.join(work, "bin"))
+
+
+def fake(name, text, rc=0):
+    """A stand-in binary that prints `text` for any argument and exits with rc."""
+    p = os.path.join(work, "bin", name)
+    with open(p, "w") as f:
+        f.write(f"#!/bin/sh\ncase \"$1\" in\n{text}\nesac\nexit {rc}\n")
+    os.chmod(p, 0o755)
+    return p
+
+
+def ver(backend, prec, build=None, commit="abc123"):
+    return fake(f"cppwrf_{backend}_{prec}_{build}_{commit}",
+                f"*) echo 'cppwrf 1.8.0 commit {commit} backend {backend} precision {prec}" +
+                (f" build {build}" if build else "") + "';;")
+
+
+# ---- the binaries: what `cppwrf --version` says against the build key (H = the source tree's commit)
+H = "abc123"
+cpu64, cpu32 = ver("cpu", "float64", "cpu_dp"), ver("cpu", "float32", "cpu_sp")
+check("a CPU FP64 binary of the tree's commit as cpu_dp: accepted", v.identify("cpu_dp", cpu64, H, False)[1] == "")
+check("a CPU FP64 binary of a version without the build field as cpu_dp: accepted",
+      v.identify("cpu_dp", ver("cpu", "float64"), H, False)[1] == "")
+refused("a CPU FP64 binary given as --cuda-dp", lambda: v.identify("cuda_dp", cpu64, H, False))
+refused("a CPU FP32 binary given as --cuda-sp-id", lambda: v.identify("cuda_sp_id", cpu32, H, False))
+refused("a CPU FP32 binary given as --cpu-dp", lambda: v.identify("cpu_dp", cpu32, H, False))
+refused("a CPU FP64 binary given as --cpu-sp", lambda: v.identify("cpu_sp", cpu64, H, False))
+old64 = ver("cpu", "float64")  # a binary of a version whose --version has no build field
+refused("a CPU FP64 binary without the build field given as --cuda-dp", lambda: v.identify("cuda_dp", old64, H, False))
+refused("a CPU FP64 binary without the build field given as --cpu-sp", lambda: v.identify("cpu_sp", old64, H, False))
+refused("the fast CUDA FP32 build given as --cuda-sp-id",
+        lambda: v.identify("cuda_sp_id", ver("cuda", "float32", "cuda_fast"), H, False))
+refused("a CUDA FP32 binary that does not say which FP32 build it is, as --cuda-sp-id",
+        lambda: v.identify("cuda_sp_id", ver("cuda", "float32"), H, False))
+check("the CUDA FP32 identity build as --cuda-sp-id: accepted",
+      v.identify("cuda_sp_id", ver("cuda", "float32", "cuda_sp_id"), H, False)[1] == "")
+refused("a binary whose build field is another key", lambda: v.identify("cpu_dp", ver("cpu", "float64", "cpu_sp"), H, False))
+refused("a given binary of another commit", lambda: v.identify("cpu_dp", ver("cpu", "float64", "cpu_dp", "def456"), H, False))
+refused("a given binary without a recorded commit",
+        lambda: v.identify("cpu_dp", ver("cpu", "float64", "cpu_dp", "unknown"), H, False))
+check("a binary of this run without a recorded commit: accepted with a note",
+      "built from this source tree" in v.identify("cpu_dp", ver("cpu", "float64", "cpu_dp", "unknown"), H, True)[1])
+refused("a binary of this run of another commit", lambda: v.identify("cpu_dp", ver("cpu", "float64", "cpu_dp", "def456"), H, True))
+check("a source tree without git: the binary's commit is noted, not checked",
+      "not checked" in v.identify("cpu_dp", cpu64, "", False)[1])
+refused("a program that is not CPPWRF (python --version)", lambda: v.identify("cpu_dp", sys.executable, H, False))
+refused("a binary whose --version fails", lambda: v.identify("cpu_dp", fake("bad", "*) echo 'cppwrf 1.8.0 commit abc123 "
+                                                                              "backend cpu precision float64';;", 3), H, False))
+refused("a binary with no --version output", lambda: v.identify("cpu_dp", fake("mute", "*) ;;"), H, False))
+
+# ---- --cmake-arg cannot change a build's key; the build's CMakeCache.txt must be the build's
+for args in (["-DCPPWRF_DOUBLE=ON"], ["-D", "CPPWRF_ENABLE_CUDA=ON"], ["-DCPPWRF_CUDA_FP32_IDENTITY:BOOL=OFF"],
+             ["-DCPPWRF_ENABLE_HIP=ON"], ["-DCPPWRF_CUDA_GLIBC_MATH=OFF"], ["-C", "init.cmake"], ["-Cinit.cmake"],
+             ["-UCPPWRF_*"]):
+    refused(f"--cmake-arg {' '.join(args)}", lambda args=args: v.check_cmake_args(args))
+try:
+    v.check_cmake_args(["-DCMAKE_CXX_COMPILER=g++-13", "-DCPPWRF_PORTABLE_LIBMVEC=OFF", "-G", "Ninja"])
+    check("--cmake-arg of other options: accepted", True)
+except v.Refuse as e:
+    check(f"--cmake-arg of other options: accepted ({e})", False)
+gxx = fake("g++-14", "--version) echo 'g++ (Debian 14.2.0-19) 14.2.0';;\n-dumpfullversion) echo '14.2.0';;")
+clang = fake("clang++", "--version) echo 'Debian clang version 19.1.7';;\n-dumpfullversion) echo '19.1.7';;")
+
+
+def cache(name, cxx, **opts):
+    p = os.path.join(work, f"{name}.CMakeCache.txt")
+    with open(p, "w") as f:
+        f.write(f"# This is the CMakeCache file.\nCMAKE_BUILD_TYPE:STRING=Release\nCMAKE_CXX_COMPILER:FILEPATH={cxx}\n"
+                "CMAKE_C_COMPILER:FILEPATH=/usr/bin/cc\nCMAKE_CXX_FLAGS:STRING=\nCMAKE_CXX_FLAGS_RELEASE:STRING=-O3\n"
+                "CPPWRF_INTERNAL_THING:INTERNAL=1\n")
+        for k, x in opts.items():
+            f.write(f"CPPWRF_{k}:BOOL={x}\n")
+    return v.build_facts(p)
+
+
+f64 = cache("f64", gxx, DOUBLE="ON", ENABLE_CUDA="OFF", PORTABLE_LIBMVEC="ON")
+check("CMakeCache.txt: compiler, its version, flags and options read",
+      f64["gnu"] and f64["cxx_ver"] == "14.2.0" and f64["options"]["CPPWRF_DOUBLE"] == "ON"
+      and "CPPWRF_INTERNAL_THING" not in f64["options"])
+os.makedirs(os.path.join(work, "bmk", "CMakeFiles", "cppwrf_core.dir"))
+open(os.path.join(work, "bmk", "CMakeFiles", "cppwrf_core.dir", "flags.make"), "w").write(
+    "# CMAKE generated file\nCXX_DEFINES = -DX\nCXX_FLAGS = -O3 -std=gnu++20 -ffp-contract=off\n")
+check("the model's C++ flags from the build directory (flags.make), not the cache's CMAKE_CXX_FLAGS_RELEASE",
+      v.compile_flags(os.path.join(work, "bmk")) == "-O3 -std=gnu++20 -ffp-contract=off")
+try:
+    v.check_key_options("cpu_dp", f64)
+    check("a CPU FP64 cache for the CPU FP64 build: accepted", True)
+except v.Refuse as e:
+    check(f"a CPU FP64 cache for the CPU FP64 build: accepted ({e})", False)
+refused("a CPU FP64 cache for the CPU FP32 build", lambda: v.check_key_options("cpu_sp", f64))
+refused("a CPU cache for the CUDA FP64 build", lambda: v.check_key_options("cuda_dp", f64))
+refused("a CUDA FP32 cache of the fast build for the identity build",
+        lambda: v.check_key_options("cuda_sp_id", cache("cf", gxx, DOUBLE="OFF", ENABLE_CUDA="ON", CUDA_FP32_IDENTITY="OFF")))
+info = {"arch": "x86_64", "cpu_vendor": "GenuineIntel", "glibc": "2.41", "cxx_ver": "14.2.0"}
+check("conditions: g++ 14 from the build's cache: within", "cpu_dp" not in v.conditions(info, ["cpu_dp"], {"cpu_dp": f64})[1])
+check("conditions: the build's compiler (clang from its cache), not $CXX's: outside",
+      "cpu_dp" in v.conditions(info, ["cpu_dp"], {"cpu_dp": cache("cl", clang, DOUBLE="ON")})[1])
+check("conditions: a given binary without its cache: outside (not established)",
+      "cpu_dp" in v.conditions(info, ["cpu_dp"], {"cpu_dp": {}})[1])
+check("conditions: CPPWRF_PORTABLE_LIBMVEC=OFF in the cache: outside",
+      "cpu_dp" in v.conditions(info, ["cpu_dp"], {"cpu_dp": cache("pl", gxx, DOUBLE="ON", PORTABLE_LIBMVEC="OFF")})[1])
+env, gone = v.clean_env({"CPPWRF_TILES": "2x2", "CPPWRF_LW_BANDSWEEP": "0", "CPPWRF_VERIFY_TRIES": "1", "PATH": "/bin"})
+check("the caller's CPPWRF_* variables are cleared and named (not the tool's own)",
+      env == {"PATH": "/bin"} and gone == ["CPPWRF_LW_BANDSWEEP", "CPPWRF_TILES"])
+
+# ---- the data: a release made of local files (two parts of one tar)
 rel = os.path.join(work, "release")
 os.makedirs(rel)
 blob = bytes((i * 7 + i // 251) % 256 for i in range(5000))
@@ -182,6 +330,17 @@ st, text = cli("--quick", "--work", os.path.join(work, "w2"), "--cpu-dp", sys.ex
                env={"CPPWRF_VERIFY_DATA_URL": "file://" + empty, "CPPWRF_VERIFY_TRIES": "1"})
 check("command line, data missing (or prerequisites): status 2, NOT VERIFIED",
       st == 2 and "RESULT: NOT VERIFIED" in text and "RESULT: VERIFIED" not in text)
+p1 = next(c["name"] for c in cases if c["build"] == "cpu_sp")
+st, text = cli("--cases", p1, "--work", os.path.join(work, "w3"), "--cpu-sp", cpu64,
+               env={"CPPWRF_VERIFY_DATA_URL": "file://" + empty, "CPPWRF_VERIFY_TRIES": "1"})
+check("command line, a CPU FP64 binary given as --cpu-sp: status 2, refused before the data",
+      st == 2 and "not the CPU FP32 build" in text and "RESULT: VERIFIED" not in text and "to download from" not in text)
+st, text = cli("--quick", "--work", os.path.join(work, "w4"), "--cmake-arg=-DCPPWRF_DOUBLE=ON",
+               env={"CPPWRF_TILES": "2x2", "CPPWRF_VERIFY_DATA_URL": "file://" + empty})
+check("command line, --cmake-arg -DCPPWRF_DOUBLE=ON: status 2, refused",
+      st == 2 and "the build's key sets this option" in text and "RESULT: VERIFIED" not in text)
+check("... and the report names the cleared CPPWRF_TILES",
+      "cleared for the builds and the cases" in text and "CPPWRF_TILES" in text)
 st, text = cli("--list")
 check("--list prints the cases and sizes", st == 0 and all(n in text for n in names) and "MB to download" in text)
 json.dump({"cases": [dict(cases[0], expect={"frames": 0, "variables": 1, "files": 1})]}, open(os.path.join(work, "c.json"), "w"))

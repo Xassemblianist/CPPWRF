@@ -131,17 +131,31 @@ a wider claim.
    [`data-v1`](https://github.com/Xassemblianist/cppwrf-data/releases/tag/data-v1) with HTTP range requests, so
    no tar is downloaded whole. Every file is checked against the sha256 recorded in `tools/verify/verify_data.tsv`.
    A second run downloads nothing and checks the files again.
-3. **Build.** `cmake -DCMAKE_BUILD_TYPE=Release -DCPPWRF_ENABLE_CUDA=OFF -DCPPWRF_DOUBLE=ON` (CPU FP64) and
-   `-DCPPWRF_DOUBLE=OFF` (CPU FP32) with the source tree's default options, in the work directory. `--cmake-arg`
-   adds options (for example `--cmake-arg -DCMAKE_CXX_COMPILER=g++-14`); `--jobs N` sets the compile jobs.
-4. **Cases.** `tests/verify/wrf_suite.py --only <the cases> --exact` runs them one after another and compares.
-5. **Verdict.** A case counts only if its result line is a comparison with WRF at tolerance 0 that covered at least
-   the frames, variables and files recorded for it in `tools/verify/verify_cases.json`.
+3. **Build.** `cmake --fresh -DCMAKE_BUILD_TYPE=Release -DCPPWRF_ENABLE_CUDA=OFF -DCPPWRF_DOUBLE=ON` (CPU FP64) and
+   `-DCPPWRF_DOUBLE=OFF` (CPU FP32) with the source tree's default options, in the work directory. Each
+   configuration starts from a fresh CMake cache, so an option of an earlier run does not stay. `--cmake-arg` adds
+   options (for example `--cmake-arg -DCMAKE_CXX_COMPILER=g++-14`); it cannot set the options that make a build what
+   it is (`CPPWRF_DOUBLE`, `CPPWRF_ENABLE_CUDA`, `CPPWRF_ENABLE_HIP`, `CPPWRF_CUDA_FP32_IDENTITY`,
+   `CPPWRF_CUDA_GLIBC_MATH`) or load an initial cache (`-C`), and the build's `CMakeCache.txt` must hold the build's
+   values. `--jobs N` sets the compile jobs.
+4. **Binaries.** Every binary, built by the tool or given with `--cpu-dp`, `--cpu-sp`, `--cuda-dp` or `--cuda-sp-id`,
+   is asked what it is (`cppwrf --version`: backend, precision, build and commit). A binary that is another build than
+   the one it is given as (a CPU binary as `--cuda-dp`, the fast CUDA FP32 build as `--cuda-sp-id`, FP64 as FP32) or
+   that was built from another commit than the source tree's is refused: the cases, references and comparison come
+   from the source tree. Given binaries are checked before the data is downloaded.
+5. **Cases.** `tests/verify/wrf_suite.py --only <the cases> --exact` runs them one after another and compares.
+   `CPPWRF_*` environment variables (for example `CPPWRF_TILES`, `CPPWRF_LW_BANDSWEEP`) select other code paths of
+   the model: the tool clears them for the builds and the cases and names them in the report.
+6. **Verdict.** A case counts only if its result line is a comparison with WRF at tolerance 0 that covered at least
+   the frames, variables and files recorded for it in `tools/verify/verify_cases.json` (a GPU twin: those of its CPU
+   case, as it compares the same WRF files), that left out no variable other than those listed for the case
+   (`uncounted`) and that says nothing was "not compared" (for example the global attributes).
 
 The tool refuses instead of passing. `NOT VERIFIED` (exit status 2) means that it could not give a verdict: a
-missing prerequisite, a failed build, data that is missing or differs from its sha256, a case that was skipped or
-gave no result, or a comparison that covered less than expected. `MISMATCH` (exit status 1) means that a case ran and
-differs from WRF. Only exit status 0 is `VERIFIED`.
+missing prerequisite, a failed build, a binary that is not the build it runs as or not the source tree's commit, data
+that is missing or differs from its sha256, a case that was skipped or gave no result, or a comparison that covered
+or counted less than expected. `MISMATCH` (exit status 1) means that a case ran and differs from WRF. Only exit status
+0 is `VERIFIED`.
 
 ## Reading the report
 
@@ -156,9 +170,13 @@ RESULT: VERIFIED: 7/7 cases bit-identical to WRF v4.8.0's output at tolerance 0
 
 The third line of each case is the comparison's own line: the WRF output times and variables that were compared
 (compared / present in WRF's file), the number of file pairs, what it was compared with (`[vs WRF tol 0]`) and the
-time of the run and the comparison. Above the cases the report gives the source commit, the data release, the stated
-conditions, your machine and tool chain, and whether the machine is inside the conditions; below them, the time of
-each step.
+time of the run and the comparison. Above the cases the report gives the source commit (with the number of modified
+and untracked files), the data release, the `CPPWRF_*` variables it cleared, the stated conditions and your machine;
+then each build: the binary's own `cppwrf --version` line, the compilers, flags and `CPPWRF_*` options read from the
+build's `CMakeCache.txt`, and whether the builds are inside the conditions (judged on the build's compiler, not on
+the one first on the `PATH`). A given binary without a `CMakeCache.txt` beside it is marked outside the conditions:
+its compiler and options are not established. Below the cases come the time of each step and, with given binaries,
+a result line that says they were checked but not built by this run.
 
 ## GPU
 

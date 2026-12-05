@@ -39,7 +39,8 @@ identity build runs the RRTMG longwave in a faster form with unchanged outputs; 
   and `D0R`, `SU1` (`sst_update`, 7 h), `SKV`, `SKU` and `SKN` (`sst_skin` and `tmn_update`), `TN3` / `TN3R`
   (Thompson on N3), P4 with Grell-Freitas, Betts-Miller-Janjic, multi-scale Kain-Fritsch, Grell-3D, WSM3, WSM5,
   BouLac, the RRTM longwave, observation nudging and grid nudging, and FP32 tiles (P1, P4, N3, D0, TN3 as 2 x 2 and
-  3 x 1 tiles; TN3R and D0R as 2 x 2): 235 `cpu_sp` cases in all ([FP32_IDENTITY.md](FP32_IDENTITY.md)).
+  3 x 1 tiles; TN3R and D0R as 2 x 2), `NWP1` (WSM6's radar reflectivity and the NWP diagnostics): 236 `cpu_sp`
+  cases in all ([FP32_IDENTITY.md](FP32_IDENTITY.md)).
 
 ## Fixed
 
@@ -47,7 +48,13 @@ identity build runs the RRTMG longwave in a faster form with unchanged outputs; 
   an 8-byte `RRTM_DATA_DBL` is refused); `km_opt = 3` with `mix_isotropic = 0` (the deformation's square root per
   iteration pair as WRF's compiled code; last bit at two points per row); the constants of WSM3 / WSM5 (1 ulp), the
   `zu` profile of Grell-Freitas, the fractional sea-ice albedo / emissivity blend, and four constants of `sst_skin` /
-  `tmn_update` (1 ulp).
+  `tmn_update` (1 ulp); WSM6's radar reflectivity (`radar_init`'s 4-lane gamma functions and the 4-level `log10`
+  loop of WRF real\*4), so `nwp_diagnostics = 1` with WSM6 now runs in FP32 (`NWP1`); the sea-ice threshold of the
+  land-use initialisation in `REAL`. `do_radar_ref = 1` with another scheme than WSM6 needs `allow_unverified` in FP32.
+- `verify_my_machine`: each binary is identified by `cppwrf --version` (now with the build key) and must be the build
+  it runs as and the source tree's commit; GPU twins need their CPU case's counts; a comparison that left something
+  uncompared or uncounted beyond the case's list is refused; `--cmake-arg` cannot change a build's key; the report
+  reads each build's compiler, flags and options from its build directory and clears `CPPWRF_*` variables.
 - NSSL 2-moment microphysics with `nwp_diagnostics = 1`: `HAIL_MAX2D` and `HAIL_MAXK1` stayed 0 (suite case `N18VH`).
 - A nest's `QNWFA2D` with `mp_physics = 28` when its `wrfinput` holds `QNWFA` / `QNWFA2D`.
 - Drop-in restarts translate the namelist as a resumed run; a native restart written without

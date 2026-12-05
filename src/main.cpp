@@ -162,8 +162,10 @@ static int check_combination(int argc, char** argv) {
 static int run(int argc, char** argv, bool mpi) {
   if (argc >= 2 && std::string(argv[1]) == "--check-combination") return check_combination(argc, argv);
   if (argc == 2 && std::string(argv[1]) == "--version") {  // the drop-in tools choose the binary of a mode by it
-    std::printf("cppwrf %s commit %s backend %s precision %s\n", CPPWRF_VERSION, CPPWRF_COMMIT, backend_name(),
-                precision_name);
+    // build: the verified-combination key (cpu_dp, cpu_sp, cuda_dp, cuda_sp_id, cuda_fast, ...): the verify tool
+    // checks a binary against the build it is given as (tools/verify/verify_my_machine.py)
+    std::printf("cppwrf %s commit %s backend %s precision %s build %s\n", CPPWRF_VERSION, CPPWRF_COMMIT,
+                backend_name(), precision_name, cases::combo_build().c_str());
     return 0;
   }
   if (argc < 2) {

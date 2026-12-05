@@ -252,8 +252,8 @@ row	diag	Diagnostics	verified	accumulation buckets bucket_mm and bucket_J (I_RAI
 claim	diag	buckets bucket_mm, bucket_J	phys.bucket_mm=0.05	-	DG
 claim	diag	prec_acc_dt	phys.prec_acc_dt=2	-	DG
 claim	diag	output_diagnostics 1	phys.output_diagnostics=1	-	DG R:D
-claim	diag	do_radar_ref 1	phys.do_radar_ref=1	-	DG R:DG N:DG T:DG
-claim	diag	nwp_diagnostics 1	phys.nwp_diagnostics=1	-	DG R:DG N:DG T:DG
+claim	diag	do_radar_ref 1	phys.do_radar_ref=1	-	DGSI R:DG N:DG T:DG
+claim	diag	nwp_diagnostics 1	phys.nwp_diagnostics=1	-	DGSI R:DG N:DG T:DG
 claim	diag	p_lev_diags 1	diags.p_lev_diags=1	-	DGSI R:DG N:DG
 claim	diag	z_lev_diags 1	diags.z_lev_diags=1	-	DGSI R:DG N:DG
 

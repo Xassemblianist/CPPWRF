@@ -1688,8 +1688,10 @@ class WrfTranslator:
             return
         sections["phys"]["nwp_diagnostics"] = 1
         sections["phys"]["nwp_history_interval"] = hi
-        self.warn("WRF nwp_diagnostics = 1: CPPWRF matches WRF in FP64 only (the FP32 build refuses it: no real*4 "
-                  "reference).")
+        mp = self.get_dom_opt("physics", "mp_physics", 0, 0)
+        if mp != 6:
+            self.warn(f"WRF nwp_diagnostics = 1 with mp_physics = {mp}: CPPWRF matches WRF in FP64 only (the FP32 build "
+                      "refuses it: no real*4 reference; WSM6 is proven in FP32).")
         sections["phys"]["do_radar_ref"] = 1
 
     def translate_lightning(self, sections, has_physics_suite: bool):
@@ -3669,6 +3671,10 @@ class WrfTranslator:
                 self.error(f"WRF do_radar_ref = {do_radar_ref} is not supported; CPPWRF supports 0 and 1.")
             elif do_radar_ref == 1:
                 sections.setdefault("phys", {})["do_radar_ref"] = 1
+                mp = self.get_dom_opt("physics", "mp_physics", 0, 0)
+                if mp not in (0, 6):
+                    self.warn(f"WRF do_radar_ref = 1 with mp_physics = {mp}: in the FP32 build unverified (no real*4 "
+                              "reference; WSM6 is proven): it stops unless [cppwrf] allow_unverified = true.")
 
         # cu_rad_feedback (max_domains): phy_init's icloud_cu puts KF's (2) or the Grell schemes' (1) clouds into
         # the radiation; with Tiedtke / New Tiedtke icloud_cu = 0 (no effect). Nests: [d0N] phys_cu_rad_feedback

@@ -81,6 +81,29 @@ resumes across versions from WRF's wrfrst files.
   verify_tool). The workflow verify_clean.yml runs it in clean Debian 13 and Ubuntu 24.04 containers.
 
 ### Fixed
+- FP32 radar reflectivity with WSM6 (do_radar_ref = 1, and nwp_diagnostics = 1 which sets it): REFL_10CM / REFD_MAX
+  differed from WRF real\*4 in the last bits. WRF real\*4's physics_mmm/mp_radar.F90 computes radar_init's three
+  4-trip wgamma loops with one 4-lane libmvec expf each (CPPWRF used the scalar expf: Gamma(4) and Gamma(7), i.e. xcrg(1),
+  xcrg(3) and xcrg(4) of rain, snow and graupel, 2 ulp and 1 ulp off), and refl10cm_wsm6's final log10 loop runs 4 levels per pass (CPPWRF used pairs).
+  Thompson's module_mp_radar.F keeps the scalar expf. FP64 is unchanged (its objects are byte-identical).
+  nwp_diagnostics = 1 with WSM6 now runs in FP32: suite case NWP1 FP32 (`real_nwp1_fp32_cpu_1h`, 1 h, with its CUDA
+  FP32 identity twin) against WRF real\*4 at tolerance 0. nwp_diagnostics with Thompson stays FP64 only, and
+  do_radar_ref = 1 with another scheme than WSM6 stops the FP32 build unless `cppwrf.allow_unverified` (no real\*4
+  reference; the files are then marked); the translator warns.
+- FP32 sea-ice albedo / emissivity at the start: landuse_init compared XICE with the double 0.02 instead of WRF
+  real\*4's REAL 0.02 (0.019999999553); a point with XICE exactly 0.02f took the open-water branch. FP64 unchanged.
+- Verify on your own machine (tools/verify/verify_my_machine.py): every binary, built or given with --cpu-dp ...
+  --cuda-sp-id, is identified by `cppwrf --version` (which now also prints the build key: cpu_dp, cpu_sp, cuda_dp,
+  cuda_sp_id, cuda_fast) and refused when it is another backend, precision or build than the one it runs as (a CPU
+  binary given as --cuda-dp passed the GPU twins before) or comes from another commit than the source tree's; GPU
+  twins are held to their CPU case's counts (they were held to 1 frame, 1 variable, 1 file); a PASS line that says
+  something was "not compared" or leaves out variables verify_cases.json does not list for the case (`uncounted`) is
+  refused; --cmake-arg cannot set the build-key options (CPPWRF_DOUBLE, CPPWRF_ENABLE_CUDA, ...) or an initial cache,
+  each configuration starts from a fresh cache (`cmake --fresh`) and the cache must hold the build's values; the
+  report's compilers, C++ flags and CPPWRF_* options come from each build's directory (the conditions are judged on
+  the build's compiler, a given binary without its CMakeCache.txt is marked outside them), the source line counts
+  untracked files, and the caller's CPPWRF_* environment variables are cleared for the builds and the cases and
+  named in the report. ctest verify_tool covers each refusal.
 - Native restart: the options record of restart_<step>.nc skips the `cppwrf.` section (`cppwrf.allow_unverified`
   changes no value), so a run resumed with allow_unverified reads a restart file written without it.
 - A nest's QNWFA2D with mp_physics 28 when its wrfinput holds QNWFA / QNWFA2D: the file's zeros replaced the emission

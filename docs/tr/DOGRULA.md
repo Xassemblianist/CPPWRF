@@ -53,9 +53,12 @@ Araç önce bunları denetler ve eksikleri sayıp durur; hiçbir şey kurmaz ve 
 
 ## Araç reddeder, "geçti" demez
 
-`NOT VERIFIED` (çıkış kodu 2): araç hüküm veremedi: eksik bir gereksinim, başarısız derleme, eksik ya da sha256'sı
-tutmayan veri, atlanan ya da sonuç vermeyen vaka, beklenenden az karşılaştırma. `MISMATCH` (çıkış kodu 1): bir vaka
-çalıştı ve WRF'ten farklı. Yalnızca çıkış kodu 0 `VERIFIED` demektir.
+`NOT VERIFIED` (çıkış kodu 2): araç hüküm veremedi: eksik bir gereksinim, başarısız derleme, verildiği derleme
+olmayan ya da kaynak ağacının commit'inden derlenmemiş bir ikili (`cppwrf --version`), eksik ya da sha256'sı tutmayan
+veri, atlanan ya da sonuç vermeyen vaka, beklenenden az karşılaştırma ya da vakanın listelemediği bir değişkeni
+saymayan bir karşılaştırma. `MISMATCH` (çıkış kodu 1): bir vaka çalıştı ve WRF'ten farklı. Yalnızca çıkış kodu 0
+`VERIFIED` demektir. `CPPWRF_*` ortam değişkenleri derleme ve vakalar için temizlenir ve raporda adlarıyla yazılır;
+`--cmake-arg` derlemenin kimliğini (`CPPWRF_DOUBLE`, `CPPWRF_ENABLE_CUDA` ...) değiştiremez.
 
 ## Sonucu bize gönderin
 

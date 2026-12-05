@@ -211,6 +211,12 @@ static void init_ideal(const io::Config& cfg, Model& m, const std::string& cname
 namespace {
 // the parent of the nest being built (AdaptNestScope)
 thread_local const AdaptTimeStep* t_adapt_parent = nullptr;
+// do_radar_ref = 1 in the FP32 build with another microphysics scheme than WSM6: its mp_physics (0: none)
+[[maybe_unused]] int fp32_radar_unverified_mp(const io::Config& cfg) {
+  if (cfg.get_int("phys.do_radar_ref", 0) != 1) return 0;
+  const int mp = int(cfg.get_int("phys.mp_physics", 0));
+  return mp == 6 ? 0 : mp;
+}
 }  // namespace
 
 AdaptNestScope::AdaptNestScope(const AdaptTimeStep* parent) { t_adapt_parent = parent; }
@@ -672,14 +678,31 @@ Model Model::build(const io::Config& cfg) {
         throw std::runtime_error("phys.output_diagnostics: phys.auxhist3_interval must be a multiple of time.dt and "
                                  "time.dt whole seconds");
     }
+    // do_radar_ref = 1 in FP32: proven against WRF real*4 with WSM6 only (NWP1 FP32); another scheme's reflectivity
+    // (Thompson's calc_refl10cm: REAL and DOUBLE PRECISION in vectorised loops) runs only with
+    // cppwrf.allow_unverified, its files marked (fp32_radar_unverified_mp)
+    if constexpr (std::is_same_v<real, float>) {
+      if (const int mpn = fp32_radar_unverified_mp(cfg); mpn != 0) {
+        const std::string what = "phys.do_radar_ref = 1 with mp_physics = " + std::to_string(mpn) + " in FP32";
+        if (!cfg.get_bool("cppwrf.allow_unverified", false))
+          throw std::runtime_error(what + " is unverified (no real*4 reference; WSM6 is proven); set "
+                                   "cppwrf.allow_unverified = true to run it");
+        std::fprintf(stderr, "cppwrf: warning: %s is unverified (no real*4 reference), run because "
+                     "cppwrf.allow_unverified is set\n", what.c_str());
+      }
+    }
     // nwp_diagnostics = 1 (module_diag_nwp.F diagnostic_output_nwp, cal_helicity; check_a_mundo sets
     // do_radar_ref = 1, so the microphysics must have REFL_10CM)
     if (const int nwp = int(cfg.get_int("phys.nwp_diagnostics", 0)); nwp != 0) {
       if (nwp != 1) throw std::runtime_error("phys.nwp_diagnostics: 0 or 1, not " + std::to_string(nwp));
-      // proven against WRF -r8 only: against WRF real*4 (NWP1 from P4's real*4 inputs) the maxima match but
-      // REFL_10CM / REFD_MAX of WSM6's refl10cm_wsm6 differ in the last bits
-      if (std::is_same_v<real, float>)
-        throw std::runtime_error("phys.nwp_diagnostics = 1 is supported in FP64 only (no real*4 reference)");
+      // FP32 against WRF real*4 with WSM6 (suite case NWP1 FP32: radar_init's wgamma and refl10cm_wsm6's log10 in
+      // real*4's 4-lane loops); Thompson's calc_refl10cm (REAL / DOUBLE PRECISION in one vectorised loop) and its
+      // graupel number for the hail diameter have no real*4 reference
+      if constexpr (std::is_same_v<real, float>) {
+        if (const int mpn = int(cfg.get_int("phys.mp_physics", 0)); mpn != 6)
+          throw std::runtime_error("phys.nwp_diagnostics = 1 with mp_physics = " + std::to_string(mpn) +
+                                   " is supported in FP64 only (no real*4 reference)");
+      }
       if (!m.suite)
         throw std::runtime_error("phys.nwp_diagnostics = 1 without surface-layer, land-surface, PBL or cumulus "
                                  "physics is not supported");
@@ -756,6 +779,10 @@ Model Model::build(const io::Config& cfg) {
   // IEVA with an unproven km_opt (above): the run's CPPWRF_UNVERIFIED_OPTIONS entry carries it (once per run)
   // (an ensemble member's thread entry when one is set: the member's files read that one)
   if (!ieva_unverified.empty()) io::append_combination_attribute(ieva_unverified);
+  if constexpr (std::is_same_v<real, float>) {  // do_radar_ref in FP32 with another scheme than WSM6 (above)
+    if (const int mpn = fp32_radar_unverified_mp(cfg); m.nsteps > 0 && mpn != 0)
+      io::append_combination_attribute("do_radar_ref=1:mp_physics=" + std::to_string(mpn) + ":fp32:unverified");
+  }
   return m;
 }
 
