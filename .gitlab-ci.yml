@@ -5,7 +5,7 @@
 # pipeline trigger token, ref tools/CPPMPASCI); pushes, mirror updates, tags and merge requests create no pipeline.
 # - build (gl/build_job.sh): the commit under test (from GitHub, or a git bundle of cppmpas-data's jobs release), the
 #   image of its ci/Dockerfile (docker in the dind service), the Release CPU build and the Intel libmvec preload, the
-#   plan (its ci/plan.py) and the child pipeline (gl/gen.py);
+#   plan (its ci/plan.py) and the child pipeline (gl/gen.py), handed on by the job child;
 # - suite: the child pipeline: one test job per plan entry (gl/test_job.sh: ci/data.sh downloads and checks every
 #   input, ci/run_tests.sh in the image as uid 1001), at most max_parallel (<= 10) at once, then the verdict
 #   (gl/verdict.sh: the commit's ci/summary.py, gl/guard.py, every job's status).
@@ -28,7 +28,7 @@ workflow:
     - if: '$CI_PIPELINE_SOURCE == "trigger" || $CI_PIPELINE_SOURCE == "api" || $CI_PIPELINE_SOURCE == "web"'
     - when: never
 
-stages: [build, suite]
+stages: [build, child, suite]
 
 build:
   stage: build
@@ -59,15 +59,31 @@ build:
     expire_in: 3 days
     paths: [art/, child.yml, logs/build/]
 
+# the child configuration alone: GitLab reads a trigger's include artifact only from an archive of at most 5 MiB (the
+# build job's holds the image)
+child:
+  stage: child
+  image: alpine:3.21
+  tags: [saas-linux-small-amd64]
+  timeout: 15m
+  needs: [build]
+  variables:
+    GIT_STRATEGY: none
+  script:
+    - test -s child.yml && mkdir -p cfg && cp child.yml cfg/child.yml
+  artifacts:
+    expire_in: 3 days
+    paths: [cfg/child.yml]
+
 suite:
   stage: suite
-  needs: [build]
+  needs: [child]
   inherit:
     variables: false
   variables:
     PARENT_PIPELINE_ID: $CI_PIPELINE_ID
   trigger:
     include:
-      - artifact: child.yml
-        job: build
+      - artifact: cfg/child.yml
+        job: child
     strategy: depend
