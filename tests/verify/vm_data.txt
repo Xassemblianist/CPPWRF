@@ -323,3 +323,6 @@ covfp32_data.tar
 covfp32fd1_data.tar
 # D0R's real*4 reference (D0_r4's directory with wrfrst every 30 min; wrfref tag covtile32a)
 covtile32_data.tar
+# FP32 against WRF real*4 for sst_skin / tmn_update (SKV, SKU, SKN and the restarted SKN: run_<CASE>_r4, wrfref flavor
+# r4, tests/verify/refs/skin32_refs.txt; v1.8.0)
+skin32_data.tar

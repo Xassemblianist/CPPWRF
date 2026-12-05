@@ -583,8 +583,8 @@ non-default value is an error unless it only concerns WPS / real.exe or I/O quil
 | PBL, surface layer, land surface | Noah-MP soiltstep | `phys.soiltstep=180` | D\* G\* | D\* | - | - |
 | PBL, surface layer, land surface | fractional_seaice 1 | `phys.fractional_seaice=1` | D G | D | D G | D G |
 | PBL, surface layer, land surface | sst_update 1 | `phys.sst_update=1` | D G | - | - | - |
-| PBL, surface layer, land surface | sst_skin 1 | `phys.sst_skin=1` | D G F | D | D G | D G |
-| PBL, surface layer, land surface | tmn_update 1 | `phys.tmn_update=1` | D G F | D | D G | D G |
+| PBL, surface layer, land surface | sst_skin 1 | `phys.sst_skin=1` | D G S I F | D S I | D G S I | D G |
+| PBL, surface layer, land surface | tmn_update 1 | `phys.tmn_update=1` | D G S I F | D S I | D G S I | D G |
 | PBL, surface layer, land surface | gwd_opt 1 | `dyn.gwd_opt=1` | D G S I | D | D G | D G |
 | PBL, surface layer, land surface | gwd_opt 3, gwd_diags 0 / 1 | `dyn.gwd_opt=3`, `dyn.gwd_diags=0,1` | D G | - | - | - |
 | Land surface | RUC LSM (3) | `phys.sf_surface_physics=3` | D G S I F | D G S I | D G S I | - |

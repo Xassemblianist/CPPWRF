@@ -61,6 +61,39 @@ CASES = [
 CASES += [(c[0].replace("_fp64_cpu", "_fp64_cuda"), "cuda_dp") + tuple(c[2:]) for c in list(CASES)
           if c[1] == "cpu_dp" and c[0].split("_")[1] in ("sku", "skn") and not c[0].endswith("_rst")]
 
+# CPU FP32 against WRF real*4 at tolerance 0 (each also a cuda_sp_id case, cases/__init__.py): wrfref flavor r4,
+# tests/verify/refs/skin32_refs.txt with skin32_prep.sh, data skin32_data.tar. SKV_r4: run_SKV_r8's namelist on its
+# inputs rounded to float (no V1 met_em files for real.exe real*4), 3 steps and 1 h; SKU_r4: SU1's real.exe real*4
+# inputs (base_CSU1R4 of covfp32_prep.sh) with sst_skin 1 and tmn_update 1, 3 steps and 7 h; SKN_r4: N3's real*4
+# inputs (run_N3_cpu_sp) with sst_skin 1, tmn_update 1, lagday 5, 3 parent steps, 1 h and 1 h restarted at 30 min
+# (CPPWRF's wrfrst against WRF's)
+_10 = ["output.out_interval=10", "output.diag_interval=10"]
+_FP32 = []
+for _c, _cfg, _long, _t, _sfx in (("SKV", "configs/real_skv_r8.ini", ["run.run_time=3600"] + _10, 3600, "1h"),
+                                  ("SKU", "configs/real_sku_r8.ini",
+                                   ["run.run_time=25200", "output.out_interval=30", "output.diag_interval=30"],
+                                   25200, "7h")):
+    _r = f"{WR}/run_{_c}_r4"
+    _FP32 += [
+        (f"real_{_c.lower()}_fp32_cpu", "cpu_sp", _cfg, [f"real.dir={_r}/steps"], f"{_r}/steps/wrfout_d01_{_D}", 180,
+         _T),
+        (f"real_{_c.lower()}_fp32_cpu_{_sfx}", "cpu_sp", _cfg, [f"real.dir={_r}"] + _long, f"{_r}/wrfout_d01_{_D}", _t,
+         _T),
+    ]
+_RN = f"{WR}/run_SKN_r4"
+_N1H = ["real.dir=" + _RN, "phys.table_dir=" + _RN, "run.run_time=3600"] + _10 + ["d02.out_interval=10",
+                                                                                  "d02.diag_interval=10"]
+_FP32 += [
+    ("real_skn_fp32_cpu", "cpu_sp", "configs/real_skn_r8.ini", ["real.dir=" + _RN + "/steps",
+                                                                 "phys.table_dir=" + _RN + "/steps"],
+     {d: f"{_RN}/steps/wrfout_{d}_{_D}" for d in ("d01", "d02")}, 180, _TN),
+    ("real_skn_fp32_cpu_1h", "cpu_sp", "configs/real_skn_r8.ini", _N1H,
+     {d: f"{_RN}/wrfout_{d}_{_D}" for d in ("d01", "d02")}, 3600, _TN),
+    ("real_skn_fp32_cpu_1h_rst", "cpu_sp", "configs/real_skn_r8.ini", _N1H + ["suite.restart_at=1800"],
+     {d: f"{_RN}/wrfout_{d}_{_D}" for d in ("d01", "d02")}, 3600, _TN),
+]
+CASES += _FP32
+
 # the rows of docs/STATUS.md's table of the CPU FP64 cases (wrf_suite.py --status-table): case, configuration,
 # duration
 STATUS = [
@@ -72,4 +105,5 @@ STATUS = [
 
 # the data tars (tests/verify/vm_data.txt) each case reads, in that file's order (tests/verify/case_data.py
 # derives them from the tars' file lists; tools/colab/colab_suite.sh --cases fetches only these)
-DATA = {c[0]: 'port_a11r_data.tar' if c[0].startswith('real_skvr') else 'port_a11_data.tar' for c in CASES}
+DATA = {c[0]: 'skin32_data.tar' if c[1] == 'cpu_sp' else 'port_a11r_data.tar' if c[0].startswith('real_skvr') else
+        'port_a11_data.tar' for c in CASES}

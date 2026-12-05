@@ -1,0 +1,15 @@
+# WRF v4.8.0 real*4 reference runs of the FP32 skin SST / deep soil temperature cases (tests/verify/cases/47_sstskin.py:
+# SKV, SKU, SKN in FP32), for the cppwrf-data wrfref workflow (lines NAME BASE_RUN FLAVOR section.key=value ...;
+# tools/gcp/wrf_ref_run.py) with the prep script tests/verify/refs/skin32_prep.sh (BASES=... before it). Each
+# reference: run_NAME (history every 10 min, 30 min for SKU) and run_NAME/steps (3 steps, history every step).
+# Data: skin32_data.tar.
+# Dispatch 1 (flavor r4, data port_a11_data.tar,fp32id4_data.tar, prep BASES="SKV N3"):
+# SKV: run_SKV_r8 (V1 with sst_skin 1 and tmn_update 1, without sst_update) on its own inputs rounded to float, 1 h
+SKV_r4 /w/wrf_runs/base_SKVR4 r4 time_control.run_seconds=3600 time_control.history_interval_s=600
+# SKN: N3 (run_N3_cpu_sp's real*4 inputs) with sst_skin 1, tmn_update 1 and lagday 5, 1 h, wrfrst every 30 min (the
+# restarted case compares against this run)
+SKN_r4 /w/wrf_runs/base_CN3R4 r4 physics.sst_skin=1 physics.tmn_update=1 physics.lagday=5 time_control.run_seconds=3600 time_control.history_interval_s=600,600 time_control.restart_interval=30
+# Dispatch 2 (flavor r4, data suite_data.tar,real_exe_data.tar, prep BASES="SU1"):
+# SKU: SU1 (real.exe real*4's inputs and wrflowinp_d01 from the V2 met_em files) with sst_skin 1 and tmn_update 1,
+# 7 h (the 6 h wrflowinp update included)
+SKU_r4 /w/wrf_runs/base_CSU1R4 r4 physics.sst_skin=1 physics.tmn_update=1 time_control.run_seconds=25200 time_control.history_interval_s=1800

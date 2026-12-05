@@ -122,6 +122,12 @@ resumes across versions from WRF's wrfrst files.
 - Documentation claims: suite.layout_restart cases (two layouts' restart files compared, nothing resumed) no longer
   back a "restarted" claim (hybrid_opt 0, periodic boundaries, Kessler and the ideal cases lose it); claims backed by
   slow suite cases only are marked.
+- FP32 sst_skin = 1 and tmn_update = 1: three constants of the skin SST (znuw\*\*3, zkw\*\*2, (an + 1.) / an) and the
+  deep soil temperature's 1. - tconst were the double values rounded to float, 1 ulp off WRF real\*4's REAL
+  arithmetic; they are now WRF real\*4's values (SSTSK, then TSK and the whole state at water points; TMN at the end
+  of a day). FP64 is unchanged. Suite cases SKV (3 steps, 1 h), SKU (3 steps, 7 h) and SKN (3 parent steps, 1 h,
+  restarted at 30 min) in CPU FP32 against WRF real\*4 at tolerance 0, with CUDA FP32 identity twins (data
+  skin32_data.tar).
 
 ### Changed
 - Combinations without a WRF reference are refused instead of run: BEP and BEP+BEM in decomposed runs (run.tiles /

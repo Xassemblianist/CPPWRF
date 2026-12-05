@@ -132,8 +132,8 @@ claim	pbl-sfc-lsm	Noah-MP opt_wetland 1	phys.opt_wetland=1	-	DG R:D
 claim	pbl-sfc-lsm	Noah-MP soiltstep	phys.soiltstep=180	-	DG R:D
 claim	pbl-sfc-lsm	fractional_seaice 1	phys.fractional_seaice=1	-	DG R:D N:DG T:DG
 claim	pbl-sfc-lsm	sst_update 1	phys.sst_update=1	-	DG
-claim	pbl-sfc-lsm	sst_skin 1	phys.sst_skin=1	-	DGF R:D N:DG T:DG RN:D
-claim	pbl-sfc-lsm	tmn_update 1	phys.tmn_update=1	-	DGF R:D N:DG T:DG RN:D
+claim	pbl-sfc-lsm	sst_skin 1	phys.sst_skin=1	-	DGFSI R:D N:DGSI T:DG RN:DSI
+claim	pbl-sfc-lsm	tmn_update 1	phys.tmn_update=1	-	DGFSI R:D N:DGSI T:DG RN:DSI
 claim	pbl-sfc-lsm	gwd_opt 1	dyn.gwd_opt=1	-	DGSI R:D N:DG T:DG
 claim	pbl-sfc-lsm	gwd_opt 3, gwd_diags 0 / 1	dyn.gwd_opt=3 & dyn.gwd_diags=0,1	-	DG
 
