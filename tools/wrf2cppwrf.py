@@ -1425,7 +1425,8 @@ class WrfTranslator:
         on = {k: [self.get_dom_opt("stoch", k, d, 0, fallback_d0=False) for d in range(n)] for k in STOCH_SCHEMES}
         # hrrr_cycling (Registry default .true.): module_stoch.F:160 / 202 / 226 draw new SKEBS / SPPT / RAND_PERTURB
         # seeds from the namelist on a restart with hrrr_cycling = .false.; CPPWRF keeps the wrfrst seeds
-        # (src/cases/stoch_setup.cpp load_stoch_wrfrst), so that combination is refused
+        # (src/cases/stoch_setup.cpp load_stoch_wrfrst), so that combination is refused here and, for a run translated
+        # with restart = .false. and resumed later (run.restart_file), by the model: [stoch] hrrr_cycling = false
         hrrr = self.get_opt("stoch", "hrrr_cycling", True) if self.has_opt("stoch", "hrrr_cycling") else True
         seeded = any(on[k][0] != 0 for k in ("skebs", "sppt", "rand_perturb"))
         if hrrr is False:
@@ -1433,6 +1434,10 @@ class WrfTranslator:
                 self.error("WRF hrrr_cycling = .false. with restart = .true. and skebs / sppt / rand_perturb is not "
                            "supported by CPPWRF (WRF takes new seeds from the namelist there; CPPWRF keeps the restart "
                            "file's).")
+            elif seeded:
+                self.notice("Option &stoch.hrrr_cycling = .false.: written as [stoch] hrrr_cycling = false; a resumed "
+                            "run (run.restart_file) is then refused by the model (WRF takes new seeds from the namelist "
+                            "there; CPPWRF keeps the restart file's).")
             else:
                 self.notice("Option &stoch.hrrr_cycling = .false.: no effect (it acts on restarted runs with skebs / "
                             "sppt / rand_perturb only).")
@@ -1449,6 +1454,8 @@ class WrfTranslator:
         if (on["spp"][0] or on["spp_pbl"][0]) and self.get_opt("dynamics", "gwd_opt", 0) == 3:
             self.error("WRF spp_pbl (or spp) with gwd_opt = 3 (NOAA/GSL drag) is not supported by CPPWRF.")
         st: Dict[str, Any] = {k: vals[0] for k, vals in on.items() if vals[0] != 0}
+        if hrrr is False and seeded:  # the model refuses a resume of this run (stoch_setup.cpp check_stoch_config)
+            st["hrrr_cycling"] = False
         for k, df in STOCH_OPTIONS:
             v = self.get_dom_opt("stoch", k, 0, df, fallback_d0=False)
             if v != df:

@@ -8,6 +8,8 @@
 #  - run.ranks asking for several MPI ranks in a process that is the only one (also an ensemble member's), or not
 #    PxQ (an int overflow, trailing text);
 #  - a resume from CPPWRF's own restart file with other options: refused (the same options resume, bit-identical);
+#  - a resume (WRF's wrfrst or CPPWRF's own file) with &stoch hrrr_cycling = false and skebs / sppt / rand_perturb:
+#    WRF draws new seeds from the namelist there (module_stoch.F:160 / 202 / 226), CPPWRF keeps the file's;
 #  - run.check_nonfinite_every_step: an unstable run stops at the first non-finite step (the step a diagnostic every
 #    step finds), naming the first non-finite field and point.
 #   run_test.sh CPPWRF_BINARY WORK_DIR      (from the repository root)
@@ -57,6 +59,15 @@ expect_fail ranks_member "ensemble member 1: run.ranks = 2x1: the members run in
   --set ensemble.members=1 --set "ensemble.member1=run.ranks=2x1"
 expect_fail ranks_member_alone "run.ranks = 2x1 needs 2 MPI ranks, but this process is the only one" "${SQ[@]}" \
   --set ensemble.members=1 --set "ensemble.member1=run.ranks=2x1" --set ensemble.member=1
+# hrrr_cycling = false (tools/wrf2cppwrf.py writes it to [stoch]) with a seeded scheme: a resumed run is refused before
+# any input is read (the restart file need not exist)
+HRRR="hrrr_cycling = false with skebs / sppt / rand_perturb in a resumed run (run.restart_file) is not supported"
+for k in skebs sppt rand_perturb; do
+  expect_fail "hrrr_${k}" "$HRRR" "${SQ[@]}" --set stoch.$k=1 --set stoch.hrrr_cycling=false \
+    --set run.restart_file="$W/wrfrst_d01_2000-01-01_00:00:00"
+done
+expect_fail hrrr_native "$HRRR" "${SQ[@]}" --set stoch.sppt=1 --set stoch.hrrr_cycling=false \
+  --set run.restart_file="$W/restart_000001.nc"
 
 # CPPWRF's own restart file: written at steps 1 and 2 (restart.interval = dt). A resumed squall line (Kessler) is no
 # suite case: the resumed runs pass cppwrf.allow_unverified (data/verified_combos.txt)

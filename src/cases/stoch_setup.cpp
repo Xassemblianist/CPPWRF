@@ -111,6 +111,13 @@ void check_stoch_config(const io::Config& cfg) {
   if (cfg.get_int("stoch.perturb_bdy", 0) != 0) no("perturb_bdy (spec_bdy_dry_perturb) is not ported");
   if (cfg.get_int("stoch.perturb_chem_bdy", 0) != 0) no("perturb_chem_bdy (WRF-Chem) is not ported");
   const phys::stoch::StochOptions o = stoch_options(cfg);
+  // hrrr_cycling = .false. (Registry default .true.; tools/wrf2cppwrf.py writes it to [stoch]): on a restart WRF draws
+  // new SKEBS / SPPT / RAND_PERTURB seeds from the namelist (module_stoch.F:160 / 202 / 226); a resumed run here keeps
+  // the restart file's (load_stoch_wrfrst), and CPPWRF's own restart file carries no pattern state
+  if (!cfg.get_bool("stoch.hrrr_cycling", true) && (o.skebs || o.sppt || o.rand_perturb) &&
+      !cfg.get_string("run.restart_file", "").empty())
+    no("hrrr_cycling = false with skebs / sppt / rand_perturb in a resumed run (run.restart_file) is not supported: "
+       "WRF draws new seeds from the namelist there (module_stoch.F:160 / 202 / 226), CPPWRF keeps the restart file's");
   // the SPP consumers of WRF 4.8.0 are not ported: MYNN (PBL and surface layer) and GSL drag read pattern_spp_pbl,
   // RUC reads pattern_spp_lsm; with the other schemes the patterns are output only (cumulus_driver replaces
   // pattern_spp_conv by a local zero array: no scheme reads it). The keys the suite reads (gwd_opt: [dyn])

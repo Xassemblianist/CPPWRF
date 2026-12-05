@@ -2780,6 +2780,16 @@ class TestWrfNamelistSemantics(unittest.TestCase):
                      single + phys + "&stoch sppt = 1, hrrr_cycling = .false. /\n"):
             t, _ = self.translate(text)
             self.assertFalse(any(msg in e or "hrrr_cycling" in e for e in t.errors), (text, t.errors))
+        # a fresh start with hrrr_cycling = .false. and a seeded scheme: written to [stoch] so that the model refuses a
+        # later resume of the run (run.restart_file); the default (.true.) and SPP alone write nothing
+        for k in ("skebs = 1", "sppt = 1", "rand_perturb = 1"):
+            t, sec = self.translate(single + phys + f"&stoch {k}, hrrr_cycling = .false. /\n")
+            self.assertEqual(t.errors, [])
+            self.assertIs(sec["stoch"].get("hrrr_cycling"), False, (k, sec["stoch"]))
+        for text in (single + phys + "&stoch sppt = 1, hrrr_cycling = .true. /\n", single + phys + "&stoch sppt = 1 /\n",
+                     single + phys + "&stoch spp = 1, hrrr_cycling = .false. /\n"):
+            t, sec = self.translate(text)
+            self.assertNotIn("hrrr_cycling", sec["stoch"], text)
 
     def test_grid_fdda_errors(self):
         base = ("&fdda grid_fdda = 1, 1, gfdda_inname = 'wrffdda_d<domain>', gfdda_interval_m = 360, 360,"
