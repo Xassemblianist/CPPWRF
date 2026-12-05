@@ -63,6 +63,15 @@ resumes across versions from WRF's wrfrst files.
 - Tools: tools/release/close_release.sh (the GitHub release, DOI and site steps after a tag), CI submitters for
   GitLab (tools/ci/gitlab_submit.sh, .gitlab-ci.yml) and CircleCI (tools/ci/circleci_submit.sh), remote builds on a
   cloud VM (tools/gcp/buildbox.sh).
+- Verify CPPWRF on your own machine (docs/VERIFY.md, Turkish docs/tr/DOGRULA.md): `bash
+  tools/verify/verify_my_machine.sh` builds the source tree, fetches the curated cases' files (tools/verify/
+  verify_cases.json: two ideal cases, P1 FP32, P4 FP64 and FP32, N3, the drop-in restart from WRF's wrfrst; `--quick`
+  the first three; `--gpu` also their CUDA twins) from the public data release data-v1 by HTTP range requests, each file
+  checked against its sha256 in tools/verify/verify_data.tsv (made by tools/verify/verify_manifest.py), and compares
+  CPPWRF's output with WRF's at tolerance 0 through wrf_suite.py. It ends with VERIFIED, MISMATCH or NOT VERIFIED;
+  missing or altered data, a skipped case or less compared than the case list expects is never VERIFIED (ctest
+  verify_tool). The workflow verify_clean.yml runs it in clean Debian 13 and Ubuntu 24.04 containers.
+
 
 ### Fixed
 - A nest's QNWFA2D with mp_physics 28 when its wrfinput holds QNWFA / QNWFA2D: the file's zeros replaced the emission
