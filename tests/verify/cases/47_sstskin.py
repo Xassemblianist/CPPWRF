@@ -81,8 +81,10 @@ for _c, _cfg, _long, _t, _sfx in (("SKV", "configs/real_skv_r8.ini", ["run.run_t
          _T),
     ]
 _RN = f"{WR}/run_SKN_r4"
-_N1H = ["real.dir=" + _RN, "phys.table_dir=" + _RN, "run.run_time=3600"] + _10 + ["d02.out_interval=10",
-                                                                                  "d02.diag_interval=10"]
+# d02 every 30 min: the harness reads the namelist's d02 history as the translator does (its parent's 10 min times the
+# time step ratio 3), as the FP64 SKN cases
+_N1H = ["real.dir=" + _RN, "phys.table_dir=" + _RN, "run.run_time=3600"] + _10 + ["d02.out_interval=30",
+                                                                                  "d02.diag_interval=30"]
 _FP32 += [
     ("real_skn_fp32_cpu", "cpu_sp", "configs/real_skn_r8.ini", ["real.dir=" + _RN + "/steps",
                                                                  "phys.table_dir=" + _RN + "/steps"],
