@@ -321,7 +321,7 @@ def prepare(plan, src_archive, out, owner, selected):
         shard_name = f"shard-{n:02d}.json"
         tars = {name for b in shard["batches"] for name in b["tars"]}
         write_json(ds / shard_name, {**{key: plan[key] for key in ("id", "commit", "reserve", "limit", "bundle",
-                                                                             "session_disk", "probe_session_disk")},
+                                                                             "session_disk")},
                                      "data_url": DATA_URL, "asset_limit": ASSET_LIMIT,
                                      "shard": shard, "tars": {name: plan["tars"][name] for name in sorted(tars)}})
         if n not in selected:
@@ -566,8 +566,6 @@ def main():
     parser.add_argument("--modes", default=",".join(BUILDS), help="builds whose suite cases run (default dp,id)")
     parser.add_argument("--no-ctest", dest="ctest", action="store_false",
                         help="no CTest batch (smoke tests of the tool; not a release proof)")
-    parser.add_argument("--probe-session-disk", action="store_true",
-                        help="smoke tests: after the cases, measure the session's disk limit (leaves it read-only)")
     parser.add_argument("--reserve-gib", type=float, default=12, help="free scratch reserve beyond reference data (default 12)")
     parser.add_argument("--session-hours", type=float, default=10.5, help="max estimated hours per shard (default 10.5)")
     parser.add_argument("--build-hours", type=float, default=1.10, help="estimated setup and three builds per shard (default 1.10)")
@@ -611,7 +609,6 @@ def main():
         shards = plan_shards(src, args, release)
         plan = {"commit": commit, "reserve": int(args.reserve_gib * GIB), "limit": round(args.limit_hours * 3600),
                 "session_disk": int(args.session_disk_gib * GIB), "modes": list(args.modes), "ctest": args.ctest,
-                "probe_session_disk": args.probe_session_disk,
                 "bundle": {"src.tgz.dat": file_digest(archive), BODY: file_digest(HERE / BODY)},
                 "shards": shards, "tars": release.specs}
         identity = json.dumps(plan, sort_keys=True).encode() + Path(__file__).read_bytes()

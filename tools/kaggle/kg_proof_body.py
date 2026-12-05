@@ -354,27 +354,7 @@ def main(job_path, out):
                         for task in tasks:
                             bad |= task.result()
             # No later batch refers to this directory. Free all its extracted tars before fetching the next batch.
-        if job.get("probe_session_disk"):
-            probe_session_disk(work, out)
     return int(bad)
-
-
-def probe_session_disk(work, out):
-    """Smoke runs only, after every case: reserve 1 GiB blocks until the overlay refuses one. The overlay is then
-    read-only for the rest of the session; the logs on /kaggle/working are not affected."""
-    used = disk_used(work)
-    kept = 0
-    error = None
-    try:
-        while kept < 256:
-            with (work / f"fill-{kept}").open("wb") as output:
-                os.posix_fallocate(output.fileno(), 0, GIB)
-            kept += 1
-    except OSError as failure:
-        error = failure
-    with (out / "disk.txt").open("a") as log:
-        print(f"session disk probe: {used / GIB:.2f} GiB in the work tree, then {kept} GiB more reserved before "
-              f"{error!r}", file=log)
 
 
 if __name__ == "__main__":
