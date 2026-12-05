@@ -633,7 +633,7 @@ non-default value is an error unless it only concerns WPS / real.exe or I/O quil
 | Nudging | grid nudging (grid_fdda 1) | `fdda.grid_fdda=1` | D G F | - | D G | D G |
 | Nudging | spectral nudging (SN4A-C, SN5A-C) | - | S I | - | - | - |
 | Nudging | surface analysis nudging (grid_sfdda 1) | `fdda.grid_sfdda=1` | D G | D | D G | - |
-| Nudging | surface analysis nudging in FP32 (SF1 against WRF real\*4, drop-in) | - | S | - | - | - |
+| Nudging | surface analysis nudging in FP32 (SF1 against WRF real\*4, drop-in) | - | S I | - | - | - |
 | Nudging | observation nudging (obs_nudge_opt 1) | `fdda.obs_nudge_opt=1` | D G F | D | D G | - |
 | Nesting | two domains (max_dom 2) | `domains.max_dom=2` | D G S I F | D G S I | D G S I F | D G |
 | Nesting | one-way nests (feedback 0) | `domains.feedback=0` | D G S I F | - | D G S I F | - |

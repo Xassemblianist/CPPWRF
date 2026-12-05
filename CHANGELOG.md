@@ -12,11 +12,14 @@ resumes across versions from WRF's wrfrst files.
   aer_asy_opt = 1 (the namelist's values) or 3 (aer_type's Shettle-Fenn tables interpolated in the relative
   humidity), aod_profiler's exponential profile, rrtmg_sw's iaer = 10; AOD5502D, ANGEXP2D, AERSSA2D, AERASY2D and
   AOD5503D in wrfrst; RRTMG shortwave, one domain, fixed time step. Suite cases AER2 (the namelist defaults) and AER2S
-  (AOD 0.3, aer_type 3, the three options 3), 3 minutes, 1 h, restarted at 30 min, FP64 and FP32.
+  (AOD 0.3, aer_type 3, the three options 3), 3 minutes and 1 h in CPU and CUDA FP64 against WRF -r8 and in CPU
+  FP32 (with CUDA FP32 identity twins) against WRF real\*4, and restarted at 30 min in CPU FP64.
 - aer_opt = 3 with mp_physics = 28: gt_aod's layer AODs of QNWFA / QNIFA (TAOD5503D, TAOD5502D), then
-  calc_aerosol_rrtmg_sw with the spectral properties from the relative humidity. aer_aod550_opt = 2 and the other
-  *_opt = 2 (auxinput15), aer_opt on nests and with the adaptive time step, and swint_opt = 2 (FARMS) stay
-  unsupported.
+  calc_aerosol_rrtmg_sw with the spectral properties from the relative humidity. Suite cases M28 (P4 with
+  mp_physics 28, aer_opt 0) and AER3 (aer_opt 3), 3 minutes, 1 h and restarted at 30 min in CPU FP64 against WRF
+  -r8 -fdefault-double-8 (r8d8), CUDA FP64 twins of the first two; aer_opt = 3 is refused in FP32.
+  aer_aod550_opt = 2 and the other *_opt = 2 (auxinput15), aer_opt on nests and with the adaptive time step, and
+  swint_opt = 2 (FARMS) stay unsupported.
 - The aerosol-aware Thompson (mp_physics 28) on two-way nests from real.exe's mp_physics 28 inputs (wif_input_opt 1,
   aer_init_opt 0: wrfinput_d0N with zero QNWFA / QNIFA / QNBCA / QNWFA2D / QNIFA2D): the nest's input replaces the
   parent's interpolated aerosols and the nest's thompson_init (med_initialdata_input's start_domain) makes its own
@@ -24,18 +27,18 @@ resumes across versions from WRF's wrfrst files.
   WRF's run resumed there) in CPU FP64 against WRF 4.8.0 -r8d8 on real.exe -r8's inputs and CPU FP32 against WRF
   real\*4 on real.exe real\*4's (wrfref tag mp28n, data mp28n_data.tar), CUDA FP64 and FP32 identity twins. The
   translator no longer refuses wif_input_opt = 1 with nests.
-- Surface analysis nudging (grid_sfdda = 1 with grid_fdda = 1; phys/module_fdda_psufddagd.F sfddagd): the lowest
-  model levels inside the PBL nudged toward the 10-m wind (scaled to the lowest level in free convection), 2-m
-  potential temperature and 2-m mixing ratio (capped at saturation) of OBSGRID's wrfsfdda_d0N, read through auxinput9
-  every sgfdda_interval_m up to sgfdda_end_h, interpolated in time and weighted by the distance to the observations
-  (rinblw, the one-pass smoother); with it the upper-air nudging stays above the PBL, as in WRF. Options guv_sfc,
-  gt_sfc, gq_sfc, rinblw, sgfdda_* per domain, if_ramping / dtramp_min (WRF's rampdown toward the old analyses), restarts
-  (the analyses and AUXINPUT9_ALARM in wrfrst) and nests, on one patch (run.tiles / run.ranks are refused by the
-  model and named by the translator; ctest sfdda_decomp_guard). Suite cases SF1 (3 steps, 1 h, restarted
-  at 30 min; the files test sf1), SF2 (rampdown), SF3 (without upper-air nudging, if_zfac_*, fgdt 2), SF9 (MYJ surface
-  layer) and SFN (N3, both domains) in CPU and CUDA FP64 against WRF -r8, SF1 in CPU FP32 against WRF real\*4 (data
-  sfdda_data.tar); the surface analyses of the tests come from tools/fdda/make_wrfsfdda.py (a WRF-readable
-  wrfsfdda_d0N built from real.exe's wrffdda_d0N and wrfinput_d0N). Refused: FASDAS (grid_sfdda = 2).
+- Surface analysis nudging (grid_sfdda = 1 with grid_fdda = 1; phys/module_fdda_psufddagd.F sfddagd): the lowest model
+  levels inside the PBL nudged toward the 10-m wind (scaled to the lowest level in free convection), 2-m potential
+  temperature and 2-m mixing ratio (capped at saturation) of OBSGRID's wrfsfdda_d0N, read through auxinput9 every
+  sgfdda_interval_m up to sgfdda_end_h, interpolated in time and weighted by the distance to the observations (rinblw,
+  the one-pass smoother); with it the upper-air nudging stays above the PBL, as in WRF. Options guv_sfc, gt_sfc, gq_sfc,
+  rinblw, sgfdda_* per domain, if_ramping / dtramp_min (WRF's rampdown toward the old analyses), restarts (the analyses
+  and AUXINPUT9_ALARM in wrfrst) and nests, on one patch (run.tiles / run.ranks are refused by the model and named by
+  the translator; ctest sfdda_decomp_guard). Suite cases SF1 (3 steps, 1 h, restarted at 30 min; the files test sf1),
+  SF2 (rampdown), SF3 (without upper-air nudging, if_zfac_*, fgdt 2), SF9 (MYJ surface layer) and SFN (N3, both domains)
+  in CPU and CUDA FP64 against WRF -r8, SF1 in CPU FP32 against WRF real\*4 with its CUDA FP32 identity twin (data
+  sfdda_data.tar); the surface analyses of the tests come from tools/fdda/make_wrfsfdda.py (a WRF-readable wrfsfdda_d0N
+  built from real.exe's wrffdda_d0N and wrfinput_d0N). Refused: FASDAS (grid_sfdda = 2).
 - `cppwrf_ndown` (src/init_real/main_ndown.cpp): WRF 4.8.0's ndown.exe, offline one-way nesting. From the coarse run's
   wrfout_d01 files and the nest's wrfndi_d02 it writes wrfinput_d02 and wrfbdy_d02 identical to WRF's in every
   variable, frame and attribute, real\*8 and real\*4 (`--precision double|float`): input_history of the coarse grid,
@@ -45,15 +48,20 @@ resumes across versions from WRF's wrfrst files.
   couple / stuff_bdy / stuff_bdytend of U, V, T, PH, MU and every moist and scalar array (ndown couples T and the
   scalars with c1f / c2f). WRF's run_1way.csh workflow on N3's domains with the P4 physics (wrfref tag ndown3,
   data ndown_data.tar): ctest ndown_vs_wrf (both files byte for byte, r8 and r4), ctest ndown_guard (the refusals),
-  suite cases NDC (the coarse run) and NDF (the fine run on ndown's files) in CPU FP64 and FP32 (CUDA twins
-  defined). Refused: vert_refine_fact other than 1, vert_refine_method, chemistry / tracers, a nest whose levels
-  differ from the coarse run's, a nest whose interpolation stencil leaves the coarse grid, land use from the
-  category fractions only (land_percentages), use_baseparam_fr_nml, max_dom other than 2. WRF 4.8.0's -r8
+  suite cases NDC (the coarse run: 3 steps and 1 h in FP64, 1 h in FP32) and NDF (the fine run on ndown's files:
+  3 steps and 1 h) in CPU FP64 and FP32 (CUDA twins defined). Only the references' configuration runs:
+  parent_grid_ratio = 3, hypsometric_opt = 2, use_theta_m = 1, hybrid_opt = 2, sf_surface_physics = 2 (Noah) and
+  MMINLU = "MODIFIED_IGBP_MODIS_NOAH" (21 categories) in both the coarse history and wrfndi_d02; other values are
+  refused (ctest ndown_guard). Also refused: vert_refine_fact other than 1, vert_refine_method, chemistry / tracers,
+  a nest whose levels differ from the coarse run's, a nest whose interpolation stencil leaves the coarse grid, land
+  use from the category fractions only (land_percentages), the fields WRF interpolates with interp_mask_land_field
+  (urban canopy, Noah mosaic, Noah-MP), use_baseparam_fr_nml, max_dom other than 2. WRF 4.8.0's -r8
   ndown.exe stops at its first time (the debug message 'CFV' overflows a 256-character buffer): the real\*8
   references use that build with the buffer at 512 characters, every other routine's object code unchanged.
 - FP32 identity cases against WRF real\*4: D0 (WRF's CONUS suite on P2), SU1 (sst_update, 7 h), TN3 / TN3R (Thompson
-  on N3, restarted at 30 min), P4 with Grell-Freitas, Betts-Miller-Janjic, multi-scale Kain-Fritsch, Grell-3D, WSM3,
-  WSM5, BouLac, the RRTM longwave, observation nudging and grid nudging (data covfp32_data.tar, covfp32fd1_data.tar);
+  on N3, restarted at 30 min), P4 with Grell-Freitas (GFP4), Betts-Miller-Janjic (BMJP4), multi-scale Kain-Fritsch
+  (M4), Grell-3D (G3P4), WSM3 (P4W3), WSM5 (P4W5), BouLac (BL4), the RRTM longwave (RRTMP4), observation nudging (OB1)
+  and grid nudging (FD1) (data covfp32_data.tar, covfp32fd1_data.tar);
   FP32 tiles (P1, P4, N3, D0, TN3 as 2 x 2 and 3 x 1 tiles; TN3R and D0R restarted, as 2 x 2 tiles) and D0R (D0
   restarted at 30 min, data covtile32_data.tar), each with its CUDA FP32 identity twin; CUDA FP64 twins of 23 CPU
   restart cases and of the D0 restart chain.
@@ -72,8 +80,9 @@ resumes across versions from WRF's wrfrst files.
   missing or altered data, a skipped case or less compared than the case list expects is never VERIFIED (ctest
   verify_tool). The workflow verify_clean.yml runs it in clean Debian 13 and Ubuntu 24.04 containers.
 
-
 ### Fixed
+- Native restart: the options record of restart_<step>.nc skips the `cppwrf.` section (`cppwrf.allow_unverified`
+  changes no value), so a run resumed with allow_unverified reads a restart file written without it.
 - A nest's QNWFA2D with mp_physics 28 when its wrfinput holds QNWFA / QNWFA2D: the file's zeros replaced the emission
   of the nest's own aerosol profile (WRF keeps the emission thompson_init writes after reading the input); a nest
   input with QNWFA but without QNWFA2D took the parent's interpolated emission instead of its own.
@@ -165,8 +174,8 @@ resumes across versions from WRF's wrfrst files.
   cal_deform_and_div's edge copies as (edge position, level) launches and KCoefW / KMuTCol / KWSolve / KWW in chunks
   of 8 levels in the builds that round every operation (CPPWRF_DYN_GATHER=0: the level loops). Opt-in switches for
   measurements: CPPWRF_COLUMN_BLOCK below 32 columns, CPPWRF_KF_COLUMN_BLOCK, CPPWRF_SW_GPOINT_PAD /
-  CPPWRF_LW_GPOINT_PAD, CPPWRF_LW_BANDSWEEP (the RRTMG longwave per band with the levels outer). The outputs are
-  unchanged (unit tests compare both forms byte for byte).
+  CPPWRF_LW_GPOINT_PAD, CPPWRF_LW_BANDSWEEP = 1 (the RRTMG longwave per band with the levels outer; form 2 under
+  Performance). The outputs are unchanged (unit tests compare both forms byte for byte).
 
 ### Performance
 - CUDA FP32 identity build: RRTMG longwave's rtrnmc per (column, band) with the levels outer and the band's

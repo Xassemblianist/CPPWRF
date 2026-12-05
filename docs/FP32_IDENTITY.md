@@ -143,10 +143,36 @@ references. See [STATUS.md](STATUS.md) for FP64 and [FP32_ACCURACY.md](FP32_ACCU
 | SN4A–C (short and 1 h) | Spectral nudging, serial water-vapor treatment | WRF real\*4 serial | history | identical |
 | SN5A–C (short and 1 h) | Spectral nudging, dmpar water-vapor treatment | WRF real\*4 dmpar with one rank | history | identical |
 | `dropin_au2dt_fp32_cpu` | Adaptive time step via the drop-in launcher | WRF real\*4, 3 min | history | CPU suite case |
+| `real_d0_fp32_cpu{,_1h}` | D0: WRF's CONUS physics suite on P2 | WRF real\*4 run_D0_r4, 3 minutes and 1 h | history | identical |
+| `real_d0r_fp32_cpu_1h` | D0R: D0 restarted at 30 min | WRF real\*4 run_D0R_r4 (resumed from its wrfrst files at 30 min) | history | identical |
+| `real_su1_fp32_cpu, real_su1_fp32_cpu_7h` | SU1: sst_update | WRF real\*4 run_SU1_r4, 3 minutes and 7 h | history | identical |
+| `real_skv_fp32_cpu{,_1h}` | SKV: sst_skin 1 and tmn_update 1 on V1 | WRF real\*4 run_SKV_r4, 3 steps and 1 h | history | identical |
+| `real_sku_fp32_cpu, real_sku_fp32_cpu_7h` | SKU: sst_skin 1 and tmn_update 1 on SU1 | WRF real\*4 run_SKU_r4, 3 steps and 7 h | history | identical |
+| `real_skn_fp32_cpu{,_1h,_1h_rst}` | SKN: sst_skin 1 and tmn_update 1 on N3; restarted at 30 min from its own wrfrst files | WRF real\*4 run_SKN_r4, 3 parent steps and 1 h | history | identical |
+| `real_tn3_fp32_cpu{,_1h}` | TN3: N3 with Thompson | WRF real\*4 run_TN3_r4, 3 parent steps and 1 h | history | identical |
+| `real_tn3r_fp32_cpu_1h` | TN3R: TN3 restarted at 30 min from its own wrfrst files | WRF real\*4 run_TN3_r4 (1 h) | history | identical |
+| `real_gfp4_fp32_cpu{,_1h}` | GFP4: P4 with Grell-Freitas | WRF real\*4 run_GFP4_r4, 3 minutes and 1 h | history | identical |
+| `real_bmjp4_fp32_cpu{,_1h}` | BMJP4: P4 with Betts-Miller-Janjic | WRF real\*4 run_BMJP4_r4, 3 minutes and 1 h | history | identical |
+| `real_m4_fp32_cpu{,_1h}` | M4: P4 with the multi-scale Kain-Fritsch | WRF real\*4 run_MSKFP4_r4, 3 minutes and 1 h | history | identical |
+| `real_g3p4_fp32_cpu{,_1h}` | G3P4: P4 with Grell-3D | WRF real\*4 run_G3P4_r4, 3 minutes and 1 h | history | identical |
+| `real_p4w3_fp32_cpu{,_1h}` | P4W3: P4 with WSM3 | WRF real\*4 run_W3_r4, 3 minutes and 1 h | history | identical |
+| `real_p4w5_fp32_cpu{,_1h}` | P4W5: P4 with WSM5 | WRF real\*4 run_W5_r4, 3 minutes and 1 h | history | identical |
+| `real_bl4_fp32_cpu{,_1h}` | BL4: P4 with BouLac | WRF real\*4 run_BL4_r4, 3 minutes and 1 h | history | identical |
+| `real_rrtmp4_fp32_cpu{,_1h}` | RRTMP4: P4 with the RRTM longwave | WRF real\*4 run_RRTMP4_r4, 3 minutes and 1 h | history | identical |
+| `real_ob1_fp32_cpu{,_1h}` | OB1: observation nudging | WRF real\*4 run_OB1_r4, 3 minutes and 1 h | history | identical |
+| `real_fd1_fp32_cpu{,_1h}` | FD1: grid (analysis) nudging | WRF real\*4 run_FD1_r4, 3 minutes and 1 h | history | identical |
+| `real_aer2_fp32_cpu{,_1h}` | AER2: P4 at 06 UTC with aer_opt 2 (the namelist's values) | WRF real\*4 run_AER2_r4, 3 minutes and 1 h | history | identical |
+| `real_aer2s_fp32_cpu{,_1h}` | AER2S: aer_opt 2 with aer_type 3 and the spectral options 3 | WRF real\*4 run_AER2S_r4, 3 minutes and 1 h | history | identical |
+| `real_sf1_r4_fp32_cpu{,_1h}` | SF1: surface analysis nudging (grid_sfdda 1), a drop-in run of WRF's namelist | WRF real\*4 run_SF1_r4, 3 minutes and 1 h | history | identical |
+| `real_ndf_fp32_cpu{,_1h}` | NDF: the fine run on ndown.exe's files | WRF real\*4 run_NDF_r4, 3 steps and 1 h | history | identical |
+| `real_ndc_fp32_cpu_1h` | NDC: the coarse run of the ndown workflow | WRF real\*4 base_NDC_r4 (1 h) | history | identical |
+| `real_{p1,p4,n3,d0,tn3}_fp32_cpu_1h_{t2x2,t3x1}, real_{tn3r,d0r}_fp32_cpu_1h_t2x2` | P1, P4, N3, D0, TN3 as 2 x 2 and 3 x 1 tiles; TN3R and D0R as 2 x 2 tiles | the same WRF real\*4 runs (1 h) | history | identical |
 
-The suite defines 176 cases per identity backend (`cpu_sp` and `cuda_sp_id`). The [1.7.4 release proof](RELEASE_NOTES.md#174-verification):
+The suite defines 235 `cpu_sp` cases, each with its `cuda_sp_id` twin; `cuda_sp_id` adds 5 cases that run P4, ICL3
+and AER1 with another form of the RRTMG kernels selected by a run-time switch (tests/verify/cases/87_gpu_switches.py),
+240 in all. The [1.7.4 release proof](RELEASE_NOTES.md#174-verification):
 the Colab G4 run at `027eeb3b` (RTX PRO 6000 Blackwell, sm_120, nvcc 13.1.115) passed all 176 CUDA FP32 identity
-checks. The 1.7.3 proof (the Colab G4 run at `a0b976b5`, RTX PRO 6000 Blackwell, sm_120, nvcc 13.1.115)
+checks of that version. The 1.7.3 proof (the Colab G4 run at `a0b976b5`, RTX PRO 6000 Blackwell, sm_120, nvcc 13.1.115)
 passed all 151 CUDA FP32 identity checks of that version. The 1.7.2 proof passed all 136 CUDA FP32 identity checks of that version.
 
 The P4 references are WRF real\*4 runs made on a local Linux host, as run_P1/steps (both in fp32id_data.tar), and so

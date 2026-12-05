@@ -206,7 +206,7 @@ row	nudge-grid	Nudging	verified	grid (analysis) nudging, grid_fdda = 1 (PSUFDDAG
 claim	nudge-grid	grid nudging (grid_fdda 1)	fdda.grid_fdda=1	-	DGF N:DG T:DG
 claim	nudge-grid	spectral nudging (SN4A-C, SN5A-C)	-	sn4a,sn4b,sn4c,sn5a,sn5b,sn5c	SI
 claim	nudge-grid	surface analysis nudging (grid_sfdda 1)	fdda.grid_sfdda=1	-	DG R:D N:DG
-claim	nudge-grid	surface analysis nudging in FP32 (SF1 against WRF real\*4, drop-in)	-	real_sf1_r4_fp32_cpu*	S
+claim	nudge-grid	surface analysis nudging in FP32 (SF1 against WRF real\*4, drop-in)	-	real_sf1_r4_fp32_*	SI
 
 row	nudge-obs	Nudging	verified (the suite cases OB1, OB2, OB3, OB4, OB9, OBN, OB1R and the files test ob1 identical to WRF at tolerance 0 on the CPU, and in CUDA FP64 for OB1 ... OBN)	observation nudging, obs_nudge_opt = 1 (module_fddaobs_rtfdda.F: OBS_DOMAINd01 read by in4dob, errob, nudob for wind, temperature and moisture; obs_coef_\*, obs_rinxy, obs_twindo, obs_ionf, obs_idynin / obs_dtramp, fdda_end, obs_no_pbl_nudge_\*, obs_sfc_scheme_horiz / vert, obs_sfcfact / sfcfacr, obs_dpsmx, obs_max_sndng_gap, obs_nudgez\*, obs_scl_neg_qv_innov, max_obs; per domain, nests, resumed from WRF wrfrst files; Lambert conformal grids, one tile / one MPI rank; not obs_nudge_pstr)
 claim	nudge-obs	observation nudging (obs_nudge_opt 1)	fdda.obs_nudge_opt=1	-	DGF R:D N:DG
