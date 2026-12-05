@@ -79,6 +79,9 @@ the same in an installed CPPWRF.
   as CF NetCDF and GRIB2. Turkish: [docs/tr/SON_ISLEM.md](docs/tr/SON_ISLEM.md).
 - **Scoring against observations:** [docs/VERIFY_OBS.md](docs/VERIFY_OBS.md): `cppwrf-verify-obs` scores a run
   against METAR, ISD or your own station observations. Turkish: [docs/tr/GOZLEM_DOGRULAMA.md](docs/tr/GOZLEM_DOGRULAMA.md).
+- **Verify it yourself:** [docs/VERIFY.md](docs/VERIFY.md): `bash tools/verify/verify_my_machine.sh` builds CPPWRF
+  on your machine, downloads WRF's own output for a small set of cases from the public data release and compares
+  at tolerance 0. Turkish: [docs/tr/DOGRULA.md](docs/tr/DOGRULA.md).
 
 Version 1.7.4 ([release notes](docs/RELEASE_NOTES.md), [changelog](CHANGELOG.md#174-2026-12-04)). Concept DOI for
 all versions: [10.5281/zenodo.24442751](https://doi.org/10.5281/zenodo.24442751). Version 1.7.4:

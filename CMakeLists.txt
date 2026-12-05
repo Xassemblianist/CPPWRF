@@ -594,6 +594,12 @@ if(TARGET cppwrf)
   add_test(NAME combo_cases COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/verify/combo_cases_test.py
            $<TARGET_FILE:cppwrf> ${CMAKE_BINARY_DIR}/combo_cases WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
   set_tests_properties(combo_cases PROPERTIES LABELS unit)
+  # the refusal paths of tools/verify/verify_my_machine.py (docs/VERIFY.md): data missing or altered, a skipped
+  # case, nothing or less than expected compared -> a non-zero status, never VERIFIED
+  # (tests/verify/verify_tool_test.py; no build, no model run, no network)
+  add_test(NAME verify_tool COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/verify/verify_tool_test.py
+           ${CMAKE_BINARY_DIR}/verify_tool WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+  set_tests_properties(verify_tool PROPERTIES LABELS unit)
   # NUDAPT urban morphology refused: P4 with the UCM and a wrfinput whose BUILD_HEIGHT (HGT_URB2D) is > 0 at the
   # urban points stops; BUILD_HEIGHT = 0 runs (tests/verify/urban_input_guard_test.py; P4, skipped without
   # ${CPPWRF_WRF_RUNS}/run_P4_r8/steps)
