@@ -25,7 +25,11 @@ DATA_URL = "https://github.com/Xassemblianist/cppwrf-data/releases/download/data
 GIB = 2**30
 PART_BYTES = 512 * 2**20
 ASSET_LIMIT = 2 * GIB
-BUILDS = {"dp": "cuda_dp", "id": "cuda_sp_id", "sp": "cuda"}
+# What a Kaggle session may keep on its root overlay at once (kg_proof_body.SCRATCH_PATHS: a probe kernel failed
+# between 88 and 92 GiB) and the room for the sources and the two CUDA builds (target all on the CTest shard).
+SESSION_DISK_GIB = 86
+BUILD_GIB = 20
+BUILDS = {"dp": "cuda_dp", "id": "cuda_sp_id"}
 KINDS = ("vs WRF tol 0", "vs WRF rel L2", "self only")
 OVERLAY = "v05_files_data.tar"
 BODY = "kg_proof_body.py"
@@ -139,7 +143,7 @@ def historical_times(g4):
     return result
 
 
-def suite_cases(src, g4, release, scale):
+def suite_cases(src, g4, release, scale, builds=tuple(BUILDS)):
     suite = src / "tests/verify/wrf_suite.py"
     sys.path.insert(0, str(suite.parent))
     import wrf_suite as wrf
@@ -149,7 +153,8 @@ def suite_cases(src, g4, release, scale):
     modes["restart_p1_fp32_cuda"] = "cuda"
     times = historical_times(g4)
     cases = []
-    for mode, key in BUILDS.items():
+    for mode in builds:
+        key = BUILDS[mode]
         names = lines(g4 / f"{mode}_cases.txt")
         if not names or len(names) != len(set(names)):
             raise ValueError(f"empty or repeated cases in {mode}_cases.txt")
@@ -166,12 +171,12 @@ def suite_cases(src, g4, release, scale):
             secs = times.get((mode, name), 15 if mode == "dp" else 8)
             cases.append({"name": name, "mode": mode, "tars": list(dict.fromkeys(tars)),
                           "kind": wrf.KINDS[wrf.kind(name)][1:-1],
-                          "seconds": 2 + max(1, secs) * (scale if mode == "dp" else 3)})
+                          "seconds": 2 + max(1, secs) * (scale if mode == "dp" else 4.5)})
     return cases
 
 
 def plan_shards(src, args, release):
-    cases = suite_cases(src, args.cases_dir, release, args.dp_scale)
+    cases = suite_cases(src, args.cases_dir, release, args.dp_scale, args.modes)
     verify = src / "tests" / "verify"
     order = {name: i for i, name in enumerate(lines(verify / "vm_data.txt"))}
 
@@ -210,7 +215,7 @@ def plan_shards(src, args, release):
     batches = [make_batch(names, group) for names, group in groups]
     # Cover the CTests with external WRF inputs wherever the public release provides them.
     ctest_tars = set(lines(verify / "ctest_data.txt")) | {"ideal_data.tar", "suite_data.tar", "port_b03_data.tar"}
-    ctest = make_batch(ctest_tars, ctest=True)
+    ctest = make_batch(ctest_tars, ctest=True) if args.ctest else None
     overhead = round(args.build_hours * 3600)
     # Search by session count, then balance batches by estimated wall time. Keep the largest batch on its own
     # if necessary. Shard 1 always pays for the CTest builds and runs.
@@ -218,8 +223,9 @@ def plan_shards(src, args, release):
     cap = args.session_hours * 3600
     for count in range(min_sessions, len(batches) + 2):
         shards = [{"batches": [], "estimate": overhead} for _ in range(count)]
-        shards[0]["batches"].append(ctest)
-        shards[0]["estimate"] += ctest["estimate"] + 900
+        if ctest:
+            shards[0]["batches"].append(ctest)
+            shards[0]["estimate"] += ctest["estimate"] + 900
         for batch in sorted(batches, key=lambda b: -b["estimate"]):
             shard = min(shards, key=lambda s: s["estimate"])
             shard["batches"].append(batch)
@@ -241,13 +247,13 @@ def kernel_slug(plan, number):
 
 def print_plan(plan, selected):
     print(f"Candidate {plan['commit']}   Plan {plan['id'][:10]}")
-    print("Shard   FP64   FP32-ID   FP32-fast  Batches  Tars   Peak GiB   Fetch GB   Est. h  Selected")
+    print("Shard   FP64   FP32-ID  Batches  Tars   Peak GiB   Fetch GB   Est. h  Selected")
     for shard in plan["shards"]:
         n = shard["number"]
         batches = shard["batches"]
         counts = Counter(c["mode"] for b in batches for lane in b["lanes"] for c in lane)
         tars = {t for b in batches for t in b["tars"]}
-        print(f"{n:5} {counts['dp']:6} {counts['id']:9} {counts['sp']:11} {len(batches):8} {len(tars):5}"
+        print(f"{n:5} {counts['dp']:6} {counts['id']:9} {len(batches):8} {len(tars):5}"
               f" {shard['disk'] / GIB:10.2f} {shard['transfer'] / 1e9:10.2f}"
               f" {shard['estimate'] / 3600:8.2f}  {'yes' if n in selected else ''}")
         for b in batches:
@@ -314,7 +320,8 @@ def prepare(plan, src_archive, out, owner, selected):
         n = shard["number"]
         shard_name = f"shard-{n:02d}.json"
         tars = {name for b in shard["batches"] for name in b["tars"]}
-        write_json(ds / shard_name, {**{key: plan[key] for key in ("id", "commit", "reserve", "limit", "bundle")},
+        write_json(ds / shard_name, {**{key: plan[key] for key in ("id", "commit", "reserve", "limit", "bundle",
+                                                                             "session_disk", "probe_session_disk")},
                                      "data_url": DATA_URL, "asset_limit": ASSET_LIMIT,
                                      "shard": shard, "tars": {name: plan["tars"][name] for name in sorted(tars)}})
         if n not in selected:
@@ -489,7 +496,7 @@ def merge(out, plan, available):
                         if state == "PASS":
                             state = "FAIL"
                         diagnostics.append(f"shard {n:02d} suite_{mode} {line or f'MISSING {name}'}")
-        if n == 1:
+        if n == 1 and plan.get("ctest", True):
             for mode in BUILDS:
                 log = logs / f"ctest-b-{mode}.log"
                 ctest_fn = log.read_text(errors="replace") if trusted and log.is_file() else ""
@@ -524,7 +531,7 @@ def merge(out, plan, available):
             diagnostics.extend(f"shard {n:02d} failed log {p.relative_to(out)}"
                                for p in sorted((logs / "failed").rglob("*")) if p.is_file())
         failed |= state != "PASS"
-    for mode in BUILDS:
+    for mode in plan.get("modes", BUILDS):
         count = outcomes[mode]
         summaries.extend([f"suite_{mode} exit {int(bool(count['FAIL'] or count['SKIP'] or count['MISSING']))} (expected {sum(count.values())})",
                           split_line(splits[mode]), suite_line(count), f"MISSING {count['MISSING']}"])
@@ -551,6 +558,14 @@ def main():
     parser.add_argument("--no-wait", action="store_true", help="push selected shards and return")
     parser.add_argument("--local", action="store_true", help="collect existing local artifacts only")
     parser.add_argument("--disk-gib", type=float, default=38, help="max extracted reference data per batch (default 38)")
+    parser.add_argument("--session-disk-gib", type=float, default=SESSION_DISK_GIB,
+                        help="scratch the Kaggle session really allows: builds, extracted data and reserve together "
+                             f"(default {SESSION_DISK_GIB:g}; statvfs there reports the host disk)")
+    parser.add_argument("--modes", default=",".join(BUILDS), help="builds whose suite cases run (default dp,id)")
+    parser.add_argument("--no-ctest", dest="ctest", action="store_false",
+                        help="no CTest batch (smoke tests of the tool; not a release proof)")
+    parser.add_argument("--probe-session-disk", action="store_true",
+                        help="smoke tests: after the cases, measure the session's disk limit (leaves it read-only)")
     parser.add_argument("--reserve-gib", type=float, default=12, help="free scratch reserve beyond reference data (default 12)")
     parser.add_argument("--session-hours", type=float, default=10.5, help="max estimated hours per shard (default 10.5)")
     parser.add_argument("--build-hours", type=float, default=1.10, help="estimated setup and three builds per shard (default 1.10)")
@@ -574,6 +589,12 @@ def main():
         parser.error("estimate and disk parameters must be positive, with --session-hours at most 11")
     if args.metadata_dir is None:
         parser.error("--metadata-dir is required to plan or submit")
+    args.modes = tuple(dict.fromkeys(args.modes.split(",")))
+    if not args.modes or not set(args.modes) <= set(BUILDS):
+        parser.error(f"--modes takes a comma-separated subset of {','.join(BUILDS)}")
+    if args.disk_gib + args.reserve_gib + BUILD_GIB > args.session_disk_gib:
+        parser.error(f"--disk-gib {args.disk_gib:g} + --reserve-gib {args.reserve_gib:g} + {BUILD_GIB:g} GiB of builds "
+                     f"exceed --session-disk-gib {args.session_disk_gib:g}")
     out.mkdir(parents=True, exist_ok=True)
     commit = capture("git", "-C", str(REPO), "rev-parse", "--verify", "--end-of-options", args.rev + "^{commit}")
     with tempfile.TemporaryDirectory(dir=out) as temp:
@@ -586,6 +607,8 @@ def main():
         release = ReleaseData(args.metadata_dir, args.cases_dir)
         shards = plan_shards(src, args, release)
         plan = {"commit": commit, "reserve": int(args.reserve_gib * GIB), "limit": 11 * 3600,
+                "session_disk": int(args.session_disk_gib * GIB), "modes": list(args.modes), "ctest": args.ctest,
+                "probe_session_disk": args.probe_session_disk,
                 "bundle": {"src.tgz.dat": file_digest(archive), BODY: file_digest(HERE / BODY)},
                 "shards": shards, "tars": release.specs}
         identity = json.dumps(plan, sort_keys=True).encode() + Path(__file__).read_bytes()

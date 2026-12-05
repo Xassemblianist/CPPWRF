@@ -77,18 +77,20 @@ class ProofFixture(unittest.TestCase):
     def dry_run(self):
         case_dir = self.root / "cases"
         case_dir.mkdir()
-        cases = {"dp": "real_p1t2_r8_fp64_cuda_1h", "id": "real_p1_fp32_cuda_id", "sp": "real_r0_fp32_1h"}
+        cases = {"dp": "real_p1t2_r8_fp64_cuda_1h", "id": "real_p1_fp32_cuda_id"}
         for mode, name in cases.items():
             (case_dir / f"{mode}_cases.txt").write_text(name + "\n")
         names = {"p1t2_data.tar", "v05_suite_refs.tar", "fp32id_data.tar", "suite_data.tar", "ideal_data.tar",
-                 "port_b03_data.tar", "port_gem10_data.tar", "port_gem13_data.tar", "port_v111_data.tar", "real_exe_data.tar"}
+                 "port_b03_data.tar"}
+        # The CTest batch fetches every tar that the candidate's ctest_data.txt lists.
+        names |= set(proof.lines(proof.REPO / "tests/verify/ctest_data.txt"))
         sizes = {name: 10240 for name in names}
         sizes.update({"v05_suite_refs.tar": 10 * 2**20, "fp32id_data.tar": 10 * 2**20})
         digest = "a" * 64
         (self.root / "TARS.txt").write_text("".join(f"{name} {sizes[name]} {digest} 1\n" for name in sorted(names)))
         (self.root / "SHA256SUMS").write_text("".join(f"{digest}  {name}.part000\n" for name in sorted(names)))
         (self.root / "INDEX.tsv").write_text("")
-        result = self.launcher("--rev", "main", "--dry-run", "--shards", "1", "--owner", "fixture", "--cases-dir",
+        result = self.launcher("--rev", "HEAD", "--dry-run", "--shards", "1", "--owner", "fixture", "--cases-dir",
                                str(case_dir), "--metadata-dir", str(self.root), "--disk-gib", "0.015")
         self.assertEqual(result.returncode, 0, result.stderr)
         plan = json.loads((self.out / "plan.json").read_text())
@@ -113,7 +115,7 @@ class ProofFixture(unittest.TestCase):
                     mode, name, kind = (case[k] for k in ("mode", "name", "kind"))
                     logfile = work / "suite" / mode / f"{name}.log"
                     logfile.parent.mkdir(parents=True, exist_ok=True)
-                    if mode == "sp" and outcome == "FAIL":
+                    if mode == "id" and outcome == "FAIL":
                         logfile.write_text(f"FAIL  {name}  comparator failure\n\nexit 1\n")
                         failed = work / "failed" / mode / name / "run.failed.log"
                         failed.parent.mkdir(parents=True, exist_ok=True)
@@ -155,14 +157,14 @@ class ProofFixture(unittest.TestCase):
         result = self.launcher("collect", "--local")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("KAGGLE PROOF PASS", result.stdout)
-        self.assertIn("vs WRF by relative L2: 1", result.stdout)
-        fast_shard = next(s["number"] for s in plan["shards"]
-                          if any(c["mode"] == "sp" for b in s["batches"] for lane in b["lanes"] for c in lane))
-        self.artifact(plan, fast_shard, "FAIL")
+        self.assertIn("SPLIT PASS vs WRF at tolerance 0: 1;", result.stdout)
+        id_shard = next(s["number"] for s in plan["shards"]
+                        if any(c["mode"] == "id" for b in s["batches"] for lane in b["lanes"] for c in lane))
+        self.artifact(plan, id_shard, "FAIL")
         result = self.launcher("collect", "--local")
         self.assertEqual(result.returncode, 1)
         self.assertIn("SUITE PASS 0 FAIL 1 SKIP 0", result.stdout)
-        self.assertIn(f"failed log shard-{fast_shard:02d}/logs/failed/sp/real_r0_fp32_1h/run.failed.log", result.stdout)
+        self.assertIn(f"failed log shard-{id_shard:02d}/logs/failed/id/real_p1_fp32_cuda_id/run.failed.log", result.stdout)
 
     def test_incomplete_pass_evidence(self):
         case = {"name": "test", "kind": proof.KINDS[0]}
@@ -170,6 +172,27 @@ class ProofFixture(unittest.TestCase):
         self.assertEqual(result, "FAIL")
         result, _ = proof.read_case("PASS different_case [vs WRF tol 0]  (1 s)\nexit 0\n", case)
         self.assertIsNone(result)
+
+    def test_scratch_probe_fails_fast(self):
+        self.out.mkdir()
+        good, locked = self.root / "good", self.root / "locked"
+        good.mkdir()
+        locked.mkdir()
+        locked.chmod(0o555)
+        self.addCleanup(locked.chmod, 0o755)
+        self.assertIsNone(body.probe_scratch(good, 2**20 + 3))
+        self.assertEqual(list(good.iterdir()), [])
+        self.assertRegex(body.probe_scratch(locked), "EACCES|EROFS")
+        with patch.object(body, "SCRATCH_PATHS", (str(self.root / "missing"), str(locked))):
+            with self.assertRaisesRegex(RuntimeError, "SCRATCH_NOT_WRITABLE"):
+                body.measured_scratch(self.out, 0)
+        with patch.object(body, "SCRATCH_PATHS", (str(locked), str(good))):
+            self.assertEqual(body.measured_scratch(self.out, 2**20), good)
+            with self.assertRaisesRegex(RuntimeError, "the session allows 0.50 GiB"):
+                body.measured_scratch(self.out, 2**30, budget=2**29)
+        self.assertIn(f"probe {locked}: E", (self.out / "disk.txt").read_text())
+        with self.assertRaisesRegex(RuntimeError, "SCRATCH_NOT_WRITABLE .* before batch 1"):
+            body.require_writable(locked, "before batch 1")
 
     def test_worker_dispatches_two_gpus_and_cleans_scratch(self):
         self.out.mkdir()

@@ -4,6 +4,7 @@
 
 from concurrent.futures import ThreadPoolExecutor
 import csv
+import errno
 import hashlib
 import json
 import os
@@ -15,8 +16,7 @@ import tarfile
 import tempfile
 import time
 
-BUILDS = {"dp": ("ON", "OFF", "--cuda-dp"), "id": ("OFF", "ON", "--cuda-sp-id"),
-          "sp": ("OFF", "OFF", "--cuda")}
+BUILDS = {"dp": ("ON", "OFF", "--cuda-dp"), "id": ("OFF", "ON", "--cuda-sp-id")}
 GIB = 2**30
 CHUNK = 4 * 2**20
 
@@ -28,19 +28,84 @@ def log_command(argv, log, *, env=None, cwd=None, append=False):
     return rc
 
 
-def measured_scratch(out, required):
-    paths = list(map(Path, ("/", "/tmp", "/var/tmp", "/root", "/kaggle/working")))
+# Kaggle's root overlay (/, /tmp, /var/tmp, /root) reports the host disk's free space (terabytes), not the session's
+# real budget. A 2026-12-05 probe kernel wrote 160 GiB there with deletes in between, then failed at 88-92 GiB kept at
+# once: ENOSPC once, after which the whole overlay is read-only for the rest of the session (no write, no unlink).
+# Every v1.8.0 shard died that way ("[Errno 30] Read-only file system"), so the session's budget (job
+# "session_disk"), not statvfs, bounds what a batch keeps. /kaggle/working is a separate 20 GB volume for the logs and
+# the result artifact only; /kaggle/tmp does not exist (it stays first in case Kaggle adds it).
+SCRATCH_PATHS = ("/kaggle/tmp", "/tmp", "/var/tmp", "/root")
+PROBE_BYTES = 64 * 2**20
+WRITTEN = [0]  # bytes this worker has written to scratch (fetched data), for the read-only diagnostics
+
+
+def probe_scratch(path, nbytes=PROBE_BYTES):
+    """Create, write, fsync and remove a file under path. None when that works, else the error text."""
+    probe = Path(path) / f".cppwrf-probe-{os.getpid()}"
+    try:
+        probe.mkdir(exist_ok=True)
+        target = probe / "probe.bin"
+        with target.open("wb") as output:
+            for _ in range(nbytes // CHUNK):
+                output.write(b"\xa5" * CHUNK)
+            output.write(b"\xa5" * (nbytes % CHUNK))
+            output.flush()
+            os.fsync(output.fileno())
+        size = target.stat().st_size
+        target.unlink()
+        probe.rmdir()
+        return None if size == nbytes else f"short write ({size} of {nbytes} bytes)"
+    except OSError as error:
+        return f"{errno.errorcode.get(error.errno, error.errno)}: {error.strerror or error}"
+
+
+def disk_used(path):
+    """Bytes of the regular files under path (the session budget counts what this worker keeps on scratch)."""
+    total = 0
+    for root, _, files in os.walk(path):
+        for name in files:
+            try:
+                total += os.lstat(os.path.join(root, name)).st_blocks * 512
+            except OSError:
+                pass
+    return total
+
+
+def require_writable(path, where):
+    """Fail fast (one cheap probe) instead of running cases on a scratch that went read-only."""
+    problem = probe_scratch(path, 2**20)
+    if problem:
+        raise RuntimeError(f"SCRATCH_NOT_WRITABLE {path} {where}: {problem}; "
+                           f"{WRITTEN[0] / GIB:.1f} GiB of data written to it in this session")
+
+
+def measured_scratch(out, required, budget=None):
+    paths = [Path("/"), *map(Path, SCRATCH_PATHS), Path("/kaggle/working")]
+    choices = []
     with (out / "disk.txt").open("w") as log:
         for path in paths:
             if path.exists():
                 usage = shutil.disk_usage(path)
                 print(f"{path}  dev {path.stat().st_dev}  total {usage.total}  free {usage.free}", file=log)
-    choices = [p for p in paths[1:-1] if p.is_dir() and os.access(p, os.W_OK | os.X_OK)]
+        for path in map(Path, SCRATCH_PATHS):
+            if not path.is_dir():
+                print(f"probe {path}: missing", file=log)
+                continue
+            problem = probe_scratch(path)
+            print(f"probe {path}: {problem or f'wrote, synced and removed {PROBE_BYTES} bytes'}", file=log, flush=True)
+            if not problem:
+                choices.append(path)
+        if budget:
+            print(f"session scratch budget {budget}", file=log)
     if not choices:
-        raise RuntimeError("no writable runtime scratch location")
-    scratch = max(choices, key=lambda path: shutil.disk_usage(path).free)
-    if shutil.disk_usage(scratch).free < required:
-        raise RuntimeError(f"{scratch} needs {required / GIB:.2f} GiB free before setup (see disk.txt)")
+        raise RuntimeError(f"SCRATCH_NOT_WRITABLE none of {', '.join(SCRATCH_PATHS)} accepts a "
+                           f"{PROBE_BYTES >> 20} MiB write (see disk.txt)")
+    scratch = choices[0]
+    free = shutil.disk_usage(scratch).free
+    if budget:
+        free = min(free, budget)
+    if free < required:
+        raise RuntimeError(f"{scratch} needs {required / GIB:.2f} GiB, the session allows {free / GIB:.2f} GiB (see disk.txt)")
     return scratch
 
 
@@ -141,6 +206,7 @@ def fetch_tar(job, spec, scratch, dest, log, *, links=False):
                     raise RuntimeError(f"DATA_FAILED {asset} (archive exceeds planned size)")
                 fetch_part(url, asset, digest, path, ceiling)
                 size += path.stat().st_size
+                WRITTEN[0] += path.stat().st_size
                 with path.open("rb") as stream:
                     while chunk := stream.read(CHUNK):
                         total_digest.update(chunk)
@@ -161,8 +227,9 @@ def fetch_tar(job, spec, scratch, dest, log, *, links=False):
         print(f"{'LINKS' if links else 'TAR'} {name} {size} bytes {time.monotonic() - start:.0f} s", file=f)
 
 
-def build_all(src, work, out, cpus, ctest):
-    for mode, (dp, identity, _) in BUILDS.items():
+def build_all(src, work, out, cpus, ctest, modes=tuple(BUILDS)):
+    for mode in modes:
+        dp, identity, _ = BUILDS[mode]
         build = work / f"b-{mode}"
         log = out / f"build-b-{mode}.log"
         cmake = ["cmake", "-S", str(src), "-B", str(build), "-DCMAKE_BUILD_TYPE=Release", "-DCPPWRF_ENABLE_CUDA=ON",
@@ -180,6 +247,7 @@ def run_ctest(src, work, out, env, gpu):
         log = out / f"ctest-b-{mode}.log"
         rc = log_command(["ctest", "--test-dir", str(work / f"b-{mode}"), "--output-on-failure", "--no-tests=error"], log, env=env)
         bad |= rc != 0
+    shutil.rmtree(work / "ctest-scratch", ignore_errors=True)  # its runs would count against the later batches
     proof = work / "glibc_math_proof_cuda"
     log = out / "glibc-math.log"
     cmd = ["nvcc", "-std=c++20", "-O3", "--fmad=false", "-arch=sm_75", "-DCPPWRF_GLIBC_MATH", "-Isrc", "-Itools",
@@ -213,7 +281,7 @@ def run_lane(cases, gpu, src, work, out, env):
         log = out / "suite" / mode / f"{name}.log"
         log.parent.mkdir(parents=True, exist_ok=True)
         build = work / f"b-{mode}"
-        with tempfile.TemporaryDirectory(prefix="case-", dir=work) as temp:
+        with tempfile.TemporaryDirectory(prefix="case-", dir=work, ignore_cleanup_errors=True) as temp:
             cmd = [sys.executable, "-B", str(src / "tests/verify/wrf_suite.py"), BUILDS[mode][2], str(build / "cppwrf"),
                    "--exact", "--only", name, "--out", temp]
             print(f"suite_{mode} {name} {gpu}", flush=True)
@@ -221,37 +289,54 @@ def run_lane(cases, gpu, src, work, out, env):
             if rc:
                 save_failed(Path(temp), out / "failed" / mode / name)
                 bad = True
+                # A case that failed because the scratch went read-only would make every later case fail too.
+                require_writable(work, f"after {mode} {name} failed")
     return bad
 
 
 def main(job_path, out):
     job = json.loads(job_path.read_text())
     shard = job["shard"]
-    scratch = measured_scratch(out, shard["disk"] + job["reserve"])
+    budget = job.get("session_disk")
+    scratch = measured_scratch(out, shard["disk"] + job["reserve"], budget)
     gpus = get_gpus(out)
     setup_packages(out)
     cpus = len(os.sched_getaffinity(0))
-    with tempfile.TemporaryDirectory(prefix="cppwrf-proof-", dir=scratch) as temp:
+    with tempfile.TemporaryDirectory(prefix="cppwrf-proof-", dir=scratch, ignore_cleanup_errors=True) as temp:
         work = Path(temp)
+        # Compilers, CTest and the suite write temporary files: keep them on the probed scratch, not on the default
+        # /tmp.
+        (work / "tmp").mkdir()
+        os.environ["TMPDIR"] = tempfile.tempdir = str(work / "tmp")
         src = work / "src"
         src.mkdir()
         subprocess.run(["tar", "xzf", str(job_path.parent / "src.tgz.dat"), "-C", str(src)], check=True)
         if (src / "src/cases/commit.txt").read_text().strip() != job["commit"]:
             raise RuntimeError("candidate commit does not match the git archive")
         print(f"building {job['commit']} on {scratch}", flush=True)
-        build_all(src, work, out, cpus, shard["number"] == 1)
+        ctest = any(batch["ctest"] for batch in shard["batches"])
+        # CTest needs both builds; suite batches need only the builds of their cases' modes.
+        modes = [m for m in BUILDS if ctest or any(c["mode"] == m for b in shard["batches"] for lane in b["lanes"]
+                                                   for c in lane)]
+        build_all(src, work, out, cpus, ctest, modes)
+        with (out / "disk.txt").open("a") as log:
+            print(f"after builds {' '.join(modes)}  {work}  used {disk_used(work)}", file=log)
         bad = False
         for i, batch in enumerate(shard["batches"], 1):
+            require_writable(work, f"before batch {i}")
             free = shutil.disk_usage(work).free
+            if budget:
+                free = min(free, budget - disk_used(work))
             with (out / "disk.txt").open("a") as log:
                 print(f"batch {i}  {work}  free {free}  data {batch['disk']}  reserve {job['reserve']}", file=log)
             if free < batch["disk"] + job["reserve"]:
                 raise RuntimeError(f"insufficient scratch for batch {i} (see disk.txt)")
-            with tempfile.TemporaryDirectory(prefix="data-", dir=work) as temp_data:
+            with tempfile.TemporaryDirectory(prefix="data-", dir=work, ignore_cleanup_errors=True) as temp_data:
                 dest = Path(temp_data)
                 print(f"batch {i}: staging {', '.join(batch['tars'])}", flush=True)
                 specs = [job["tars"][name] for name in batch["tars"]]
                 for spec in specs:
+                    require_writable(work, f"before {spec['name']}")
                     fetch_tar(job, spec, work, dest, out / "data.txt")
                 for spec in specs:
                     if spec["links"]:
@@ -266,7 +351,27 @@ def main(job_path, out):
                         for task in tasks:
                             bad |= task.result()
             # No later batch refers to this directory. Free all its extracted tars before fetching the next batch.
+        if job.get("probe_session_disk"):
+            probe_session_disk(work, out)
     return int(bad)
+
+
+def probe_session_disk(work, out):
+    """Smoke runs only, after every case: reserve 1 GiB blocks until the overlay refuses one. The overlay is then
+    read-only for the rest of the session; the logs on /kaggle/working are not affected."""
+    used = disk_used(work)
+    kept = 0
+    error = None
+    try:
+        while kept < 256:
+            with (work / f"fill-{kept}").open("wb") as output:
+                os.posix_fallocate(output.fileno(), 0, GIB)
+            kept += 1
+    except OSError as failure:
+        error = failure
+    with (out / "disk.txt").open("a") as log:
+        print(f"session disk probe: {used / GIB:.2f} GiB in the work tree, then {kept} GiB more reserved before "
+              f"{error!r}", file=log)
 
 
 if __name__ == "__main__":
@@ -277,6 +382,9 @@ if __name__ == "__main__":
             sys.exit(main(Path(sys.argv[1]), Path(sys.argv[2])))
         except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
             message = f"PROOF FAILED: {error}"
+            if isinstance(error, OSError) and error.errno == errno.EROFS:
+                message = (f"PROOF FAILED: SCRATCH_READ_ONLY {error} after {WRITTEN[0] / GIB:.1f} GiB of data were "
+                           "written to scratch in this session (see disk.txt)")
             print(message, file=sys.stderr)
             (Path(sys.argv[2]) / "setup.log").write_text(message + "\n")
             sys.exit(1)
