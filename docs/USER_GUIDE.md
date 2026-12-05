@@ -773,7 +773,7 @@ A run with another value stops at start-up, after the specific refusals and the 
 
 ```
 cppwrf: error: this FP32 run sets option values that no suite case of the cuda_sp_id build compares with WRF real*4
-(data/verified_options.txt): phys.cldovrlp = 4 (the cuda_sp_id cases run 2 (the default)); use a value the build's
+(data/verified_options.txt): phys.kfeta_trigger = 3 (the cuda_sp_id cases run 1 (the default)); use a value the build's
 cases run, run the FP64 build (it is not checked against this table), or set cppwrf.allow_unverified = true
 (namelist.input: &cppwrf allow_unverified = .true. /) to run it: the files then carry the values in
 CPPWRF_UNVERIFIED_OPTIONS

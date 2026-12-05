@@ -326,3 +326,6 @@ covtile32_data.tar
 # FP32 against WRF real*4 for sst_skin / tmn_update (SKV, SKU, SKN and the restarted SKN: run_<CASE>_r4, wrfref flavor
 # r4, tests/verify/refs/skin32_refs.txt; v1.8.0)
 skin32_data.tar
+# FP32 against WRF real*4 for option values that had FP64 cases only (OPA, OPB, GFSH, ADS, MYO1, MYO2, X4L, X4OA, X4OB:
+# run_<CASE>_r4, wrfref flavor r4, tests/verify/refs/fp32cov2_refs.txt; v1.8.1)
+fp32cov2_data.tar

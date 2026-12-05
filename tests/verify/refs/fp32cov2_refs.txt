@@ -1,0 +1,31 @@
+# WRF v4.8.0 real*4 reference runs of the FP32 option cases (tests/verify/cases/88_fp32_options.py: option values that
+# had FP64 cases only), for the cppwrf-data wrfref workflow (lines NAME BASE_RUN FLAVOR section.key=value ...;
+# tools/gcp/wrf_ref_run.py) with the prep script tests/verify/refs/fp32cov2_prep.sh (BASES=... before it). Each
+# reference: run_NAME and run_NAME/steps (3 steps, history every step; the adaptive nest: 3 minutes, every minute).
+# Data: fp32cov2_data.tar.
+# Dispatch 1 (flavor r4, data fp32id_data.tar, prep BASES="P4"): P4 (run_P4_cpu_sp's real*4 inputs)
+# OPA: cudt 5, bldt 3, cu_rad_feedback, time_step_sound 6, dampcoef 0.3, diff_6th_opt 2, cldovrlp 4 with idcor 1;
+# radt 10, 6 h (past sunrise), history every hour
+OPA_r4 /w/wrf_runs/base_CP4R4 r4 physics.radt=10 physics.cudt=5 physics.bldt=3 physics.cu_rad_feedback=.true. dynamics.time_step_sound=6 dynamics.dampcoef=0.3 dynamics.diff_6th_opt=2 physics.cldovrlp=4 physics.idcor=1 time_control.run_seconds=21600 time_control.history_interval_s=3600
+# OPB: bucket_mm 0.5, bucket_J 1e6, prec_acc_dt 30, diff_6th_opt 1, cldovrlp 3, slope_rad, topo_shading,
+# ysu_topdown_pblmix 0, hail_opt 1, isftcflx 1, iz0tlnd 1, usemonalb, rdlai2d; radt 10, 6 h, history every hour
+OPB_r4 /w/wrf_runs/base_CP4R4 r4 physics.radt=10 physics.bucket_mm=0.5 physics.bucket_J=1.e6 physics.prec_acc_dt=30 dynamics.diff_6th_opt=1 physics.cldovrlp=3 physics.slope_rad=1 physics.topo_shading=1 physics.ysu_topdown_pblmix=0 physics.hail_opt=1 physics.isftcflx=1 physics.iz0tlnd=1 physics.usemonalb=.true. physics.rdlai2d=.true. time_control.run_seconds=21600 time_control.history_interval_s=3600
+# GFSH: Grell-Freitas (as GFP4) with ishallow 1, 1 h, history every 10 min
+GFSH_r4 /w/wrf_runs/base_CP4R4 r4 physics.cu_physics=3 physics.ishallow=1 time_control.run_seconds=3600 time_control.history_interval_s=600
+# Dispatch 2 (flavor r4, data fp32id3_data.tar,fp32id4_data.tar, prep BASES="N3 MY"):
+# ADS: the two-way nest N3 (run_N3_cpu_sp's real*4 inputs) with smooth_option 1 and the adaptive time step with
+# target_cfl 1.0 / 0.9, target_hcfl 0.8 / 0.7, max_step_increase_pct 25 / 51, starting_time_step 50 / 15,
+# max_time_step 90 / 30, min_time_step 30 / 8 (ADN3B's values but target_hcfl), 1 h, history every 10 min
+ADS_r4 /w/wrf_runs/base_CN3R4 r4 domains.smooth_option=1 domains.use_adaptive_time_step=.true. domains.step_to_output_time=.true. domains.target_cfl=1.0,0.9 domains.target_hcfl=0.8,0.7 domains.max_step_increase_pct=25,51 domains.starting_time_step=50,15 domains.max_time_step=90,30 domains.min_time_step=30,8 domains.adaptation_domain=1 time_control.run_seconds=3600 time_control.history_interval_s=600,600
+# MYO1 / MYO2: MYNN (run_MYNN_cpu_sp's real*4 inputs) with MYNNX1's / MYNNX2's options, cldovrlp 1 / 5, MYO2 with
+# icloud_bl 0; 1 h, history every 10 min
+MYO1_r4 /w/wrf_runs/base_CMYR4 r4 physics.bl_mynn_tkeadvect=.true. physics.bl_mynn_cloudpdf=1 physics.bl_mynn_mixlength=2 physics.bl_mynn_closure=3.0 physics.bl_mynn_edmf_tke=1 physics.bl_mynn_mixqt=1 physics.bl_mynn_output=1 physics.tke_budget=1 physics.sf_mynn_sfcflux_land=2 physics.sf_mynn_sfcflux_water=3 physics.grav_settling=2 physics.cldovrlp=1 time_control.run_seconds=3600 time_control.history_interval_s=600
+MYO2_r4 /w/wrf_runs/base_CMYR4 r4 physics.bl_mynn_edmf=0 physics.bl_mynn_cloudmix=0 physics.bl_mynn_cloudpdf=0 physics.bl_mynn_mixlength=0 physics.bl_mynn_closure=2.5 physics.bl_mynn_ess=0 physics.bl_mynn_mixscalars=1 physics.sf_mynn_sfcflux_land=3 physics.sf_mynn_sfcflux_water=4 physics.grav_settling=1 physics.icloud_bl=0 physics.cldovrlp=5 time_control.run_seconds=3600 time_control.history_interval_s=600
+# Dispatch 3 (flavor r4, data suite_data.tar,fp32id_data.tar, prep BASES="X4"): X4 = run_NMP1's real*4 inputs with
+# P4's physics, Noah-MP and radt 10; 6 h (past sunrise), history every hour
+# X4L: Noah-MP's default options
+X4L_r4 /w/wrf_runs/base_CX4R4 r4 physics.sf_surface_physics=4 physics.radt=10 time_control.run_seconds=21600 time_control.history_interval_s=3600
+# X4OA: dveg 5, opt_crs 2, opt_runsrf / opt_runsub 1, opt_rad 1, opt_alb 1, opt_tbot 1, opt_stc 2, opt_snf 4
+X4OA_r4 /w/wrf_runs/base_CX4R4 r4 physics.sf_surface_physics=4 physics.radt=10 noah_mp.dveg=5 noah_mp.opt_crs=2 noah_mp.opt_runsrf=1 noah_mp.opt_runsub=1 noah_mp.opt_rad=1 noah_mp.opt_alb=1 noah_mp.opt_tbot=1 noah_mp.opt_stc=2 noah_mp.opt_snf=4 time_control.run_seconds=21600 time_control.history_interval_s=3600
+# X4OB: dveg 2, opt_sfc 2, opt_btr 2, opt_frz 2, opt_inf 2, opt_rsf 2, opt_stc 3, opt_runsrf / opt_runsub 4, opt_snf 2
+X4OB_r4 /w/wrf_runs/base_CX4R4 r4 physics.sf_surface_physics=4 physics.radt=10 noah_mp.dveg=2 noah_mp.opt_sfc=2 noah_mp.opt_btr=2 noah_mp.opt_frz=2 noah_mp.opt_inf=2 noah_mp.opt_rsf=2 noah_mp.opt_stc=3 noah_mp.opt_runsrf=4 noah_mp.opt_runsub=4 noah_mp.opt_snf=2 time_control.run_seconds=21600 time_control.history_interval_s=3600

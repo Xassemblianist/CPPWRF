@@ -4,16 +4,16 @@
 P4 (configs/real_p4_r8.ini, ${CPPWRF_WRF_RUNS}/run_P4_r8/steps, one minute, wrfout / wrfrst files written):
  - P4 as it is, and with an option at its default written out (phys.cldovrlp = 2) or at a value an FP32 case runs
    (phys.do_radar_ref = 1: NWP1 FP32): the run ends, its files carry no option mark;
- - P4 with a value no FP32 case runs (phys.cldovrlp = 4; dyn.diff_6th_opt = 2 and phys.bucket_mm = 100 together): the
+ - P4 with a value no FP32 case runs (phys.kfeta_trigger = 3; phys.opt_thcnd = 2 and phys.shadlen = 20000 together): the
    run stops at start-up, before any file, naming each option, its value, what the build's cases run and
    cppwrf.allow_unverified; with cppwrf.allow_unverified = true it runs, warns, and every wrfout / wrfrst file carries
    option=<build>:<key>=<value>:unverified in CPPWRF_UNVERIFIED_OPTIONS;
  - a specific refusal still comes first (phys.lightning_option in FP32: "supported in FP64 only");
- - an [ensemble] of two members, one with phys.cldovrlp = 4: refused naming the member; allowed, only that member's
+ - an [ensemble] of two members, one with phys.kfeta_trigger = 3: refused naming the member; allowed, only that member's
    files carry the mark;
  - $CPPWRF_VERIFIED_OPTIONS_FILE (a test hook that replaces the table): a warning naming it, every file marked
    verified_options_file; a mutant table without P4's phys.radt row refuses P4.
-An FP32 build applies the rule of its own build. An FP64 build has no such rule: P4 with phys.cldovrlp = 4 runs
+An FP32 build applies the rule of its own build. An FP64 build has no such rule: P4 with phys.kfeta_trigger = 3 runs
 there without a mark; the test then repeats the rows above with CPPWRF_OPTION_RULE_AS=cpu_sp (a test hook: the FP64
 build applies cpu_sp's rule), so that the CPU FP64 ctest job covers the gate's whole path.
 
@@ -105,22 +105,22 @@ def main():
               f"{len(m)} files, marks {sorted(set(m.values()))}")
 
     # refused: a value no FP32 case runs; nothing is written
-    d, out = run("cldovrlp4_refused", ["phys.cldovrlp=4"],
-                 [refusal, f"phys.cldovrlp = 4 (the {rule} cases run 2 (the default))"] + how)
-    check("cldovrlp4_refused files", not marks(d), f"files {sorted(marks(d))}")
-    d, out = run("two_options_refused", ["dyn.diff_6th_opt=2", "phys.bucket_mm=100"],
-                 [refusal, "dyn.diff_6th_opt = 2 (", "phys.bucket_mm = 100 ("] + how)
+    d, out = run("kfeta3_refused", ["phys.kfeta_trigger=3"],
+                 [refusal, f"phys.kfeta_trigger = 3 (the {rule} cases run 1 (the default))"] + how)
+    check("kfeta3_refused files", not marks(d), f"files {sorted(marks(d))}")
+    d, out = run("two_options_refused", ["phys.opt_thcnd=2", "phys.shadlen=20000"],
+                 [refusal, "phys.opt_thcnd = 2 (", "phys.shadlen = 20000 ("] + how)
     check("two_options_refused files", not marks(d), f"files {sorted(marks(d))}")
     # ... and run with the switch: a warning, every file marked with each value
-    d, out = run("cldovrlp4_allowed", ["phys.cldovrlp=4"], None, allow=True)
+    d, out = run("kfeta3_allowed", ["phys.kfeta_trigger=3"], None, allow=True)
     m = marks(d)
-    check("cldovrlp4_allowed files", files_ok(m) and all(f"option={rule}:phys.cldovrlp=4:unverified" in v for v in m.values())
-          and "run because cppwrf.allow_unverified = true is set" in out and "phys.cldovrlp = 4" in out,
+    check("kfeta3_allowed files", files_ok(m) and all(f"option={rule}:phys.kfeta_trigger=3:unverified" in v for v in m.values())
+          and "run because cppwrf.allow_unverified = true is set" in out and "phys.kfeta_trigger = 3" in out,
           f"{len(m)} files, marks {sorted(set(m.values()))}")
-    d, out = run("two_options_allowed", ["dyn.diff_6th_opt=2", "phys.bucket_mm=100"], None, allow=True)
+    d, out = run("two_options_allowed", ["phys.opt_thcnd=2", "phys.shadlen=20000"], None, allow=True)
     m = marks(d)
     check("two_options_allowed files", files_ok(m) and
-          all(f"option={rule}:dyn.diff_6th_opt=2:unverified" in v and f"option={rule}:phys.bucket_mm=100:unverified" in v
+          all(f"option={rule}:phys.opt_thcnd=2:unverified" in v and f"option={rule}:phys.shadlen=20000:unverified" in v
               for v in m.values()), f"{len(m)} files, marks {sorted(set(m.values()))}")
 
     # a specific refusal of the FP32 build comes before the gate's
@@ -130,17 +130,17 @@ def main():
     # an ensemble: the member with the value is named; allowed, its files alone carry the mark
     ens = os.path.join(work, "ensemble.ini")
     with open(P4) as f, open(ens, "w") as g:
-        g.write(f.read() + "\n[ensemble]\nmembers = 2\nmode = sequential\nmember2 = phys.cldovrlp=4\n")
-    run("ensemble_refused", [], ["ensemble member 2: " + refusal, "phys.cldovrlp = 4"], ini=ens)
+        g.write(f.read() + "\n[ensemble]\nmembers = 2\nmode = sequential\nmember2 = phys.kfeta_trigger=3\n")
+    run("ensemble_refused", [], ["ensemble member 2: " + refusal, "phys.kfeta_trigger = 3"], ini=ens)
     d, out = run("ensemble_allowed", [], None, ini=ens, allow=True)
     m1, m2 = marks(os.path.join(d, "member1")), marks(os.path.join(d, "member2"))
     check("ensemble_allowed files", m1 and m2 and not any("option=" in v for v in m1.values()) and
-          all(f"option={rule}:phys.cldovrlp=4:unverified" in v for v in m2.values()),
+          all(f"option={rule}:phys.kfeta_trigger=3:unverified" in v for v in m2.values()),
           f"member1 {sorted(set(m1.values()))}, member2 {sorted(set(m2.values()))}")
 
     # an FP64 build without the hook has no rule: the value runs, unmarked
     if not fp32:
-        d, out = run("fp64_no_rule", ["phys.cldovrlp=4"], None, env={})
+        d, out = run("fp64_no_rule", ["phys.kfeta_trigger=3"], None, env={})
         m = marks(d)
         check("fp64_no_rule files", files_ok(m) and not any(m.values()) and refusal not in out,
               f"{len(m)} files, marks {sorted(set(m.values()))}")

@@ -167,6 +167,12 @@ references. See [STATUS.md](STATUS.md) for FP64 and [FP32_ACCURACY.md](FP32_ACCU
 | `real_sf1_r4_fp32_cpu{,_1h}` | SF1: surface analysis nudging (grid_sfdda 1), a drop-in run of WRF's namelist | WRF real\*4 run_SF1_r4, 3 minutes and 1 h | history | identical |
 | `real_ndf_fp32_cpu{,_1h}` | NDF: the fine run on ndown.exe's files | WRF real\*4 run_NDF_r4, 3 steps and 1 h | history | identical |
 | `real_ndc_fp32_cpu_1h` | NDC: the coarse run of the ndown workflow | WRF real\*4 base_NDC_r4 (1 h) | history | identical |
+| `real_opa_fp32_cpu{,_6h}` | OPA: P4 with cudt 5, bldt 3, cu_rad_feedback, time_step_sound 6, dampcoef 0.3, diff_6th_opt 2, cldovrlp 4 with idcor 1 (radt 10) | WRF real\*4 run_OPA_r4, 3 steps and 6 h | history | identical |
+| `real_opb_fp32_cpu{,_6h}` | OPB: P4 with bucket_mm, bucket_J, prec_acc_dt, diff_6th_opt 1, cldovrlp 3, slope_rad, topo_shading, ysu_topdown_pblmix 0, hail_opt 1, isftcflx 1, iz0tlnd 1, usemonalb, rdlai2d (radt 10) | WRF real\*4 run_OPB_r4, 3 steps and 6 h | history | identical |
+| `real_gfsh_fp32_cpu{,_1h}` | GFSH: P4 with Grell-Freitas and ishallow 1 | WRF real\*4 run_GFSH_r4, 3 steps and 1 h | history | identical |
+| `real_ads_fp32_cpu{,_1h}` | ADS: N3 with smooth_option 1 and the adaptive time step's target_cfl, target_hcfl, starting / max / min_time_step per domain | WRF real\*4 run_ADS_r4, 3 minutes and 1 h | history | identical |
+| `real_myo1_fp32_cpu{,_1h}`, `real_myo2_fp32_cpu{,_1h}` | MYO1 / MYO2: MYNN with the options of MYNNX1 / MYNNX2, cldovrlp 1 / 5, MYO2 with icloud_bl 0 | WRF real\*4 run_MYO1_r4, run_MYO2_r4, 3 steps and 1 h | history | identical |
+| `real_x4l_fp32_cpu{,_6h}`, `real_x4oa_fp32_cpu{,_6h}`, `real_x4ob_fp32_cpu{,_6h}` | X4L: Noah-MP with the P4 physics (radt 10); X4OA: dveg 5, opt_crs 2, opt_runsrf / opt_runsub 1, opt_rad 1, opt_alb 1, opt_tbot 1, opt_stc 2, opt_snf 4; X4OB: dveg 2, opt_sfc 2, opt_btr 2, opt_frz 2, opt_inf 2, opt_rsf 2, opt_stc 3, opt_runsrf / opt_runsub 4, opt_snf 2 | WRF real\*4 run_X4L_r4, run_X4OA_r4, run_X4OB_r4, 3 steps and 6 h | history | identical |
 | `real_{p1,p4,n3,d0,tn3}_fp32_cpu_1h_{t2x2,t3x1}, real_{tn3r,d0r}_fp32_cpu_1h_t2x2` | P1, P4, N3, D0, TN3 as 2 x 2 and 3 x 1 tiles; TN3R and D0R as 2 x 2 tiles | the same WRF real\*4 runs (1 h) | history | identical |
 
 The suite defines 236 `cpu_sp` cases, each with its `cuda_sp_id` twin; `cuda_sp_id` adds 5 cases that run P4, ICL3

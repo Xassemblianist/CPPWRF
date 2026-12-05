@@ -258,24 +258,24 @@ class Table(unittest.TestCase):
         cases; the values the cases run and the defaults are accepted."""
         t = self.table
         for b in ("cpu_sp", "cuda_sp_id"):
-            for k, v in (("phys.cldovrlp", "4"), ("dyn.diff_6th_opt", "2"), ("phys.bucket_mm", "100"),
-                         ("phys.usemonalb", "true"), ("phys.opt_runsrf", "1"), ("phys.bl_mynn_closure", "3.0"),
-                         ("run.case", "em_quarter_ss"), ("domains.smooth_option", "1"), ("phys.sst_skin", "2")):
+            for k, v in (("phys.kfeta_trigger", "3"), ("phys.opt_thcnd", "2"), ("phys.shadlen", "20000"),
+                         ("phys.topo_wind", "1"), ("phys.opt_runsrf", "7"), ("phys.bl_mynn_closure", "2.7"),
+                         ("run.case", "em_quarter_ss"), ("dyn.diff_6th_opt", "3"), ("phys.sst_skin", "2")):
                 self.assertEqual(misses(t, b, {k: v}), [(k, v, [1])], (b, k))
             for k, v in (("phys.sst_skin", "1"), ("phys.tmn_update", "1"), ("phys.do_radar_ref", "1"),
                          ("phys.cldovrlp", "2"), ("phys.radt", "30"), ("run.case", "real"), ("phys.dveg", "4"),
                          ("dyn.diff_6th_opt", "0"), ("phys.usemonalb", "false"), ("phys.table_dir", "/anywhere")):
                 self.assertEqual(misses(t, b, {k: v}), [], (b, k))
         # a nest's value counts on its domain
-        self.assertEqual(misses(t, "cpu_sp", {"phys.radt": "30"}, {"phys.radt": "30", "phys.cldovrlp": "4"}),
-                         [("phys.cldovrlp", "4", [2])])
+        self.assertEqual(misses(t, "cpu_sp", {"phys.radt": "30"}, {"phys.radt": "30", "phys.kfeta_trigger": "3"}),
+                         [("phys.kfeta_trigger", "3", [2])])
 
     def test_unproven_list(self):
         un = vo.unproven()
         self.assertEqual(set(un), set(vo.BUILDS))
         ids = {(k, v) for k, v, _ in un["cuda_sp_id"]}
         self.assertEqual(ids, {(k, v) for k, v, _ in un["cpu_sp"]})
-        self.assertIn(("phys.cldovrlp", "4"), ids)
+        self.assertIn(("phys.kfeta_trigger", "3"), ids)
         self.assertIn(("run.case", "em_quarter_ss"), ids)
         self.assertNotIn(("phys.sst_skin", "1"), ids)
         for k, v, _ in un["cpu_sp"]:
@@ -306,13 +306,13 @@ class Translator(unittest.TestCase):
         self.assertFalse(any("Verified option values" in n for n in t.notices), t.notices)
 
     def test_unproven_value_is_named(self):
-        t = self.translate(physics=", cldovrlp = 4", dynamics=", diff_6th_opt = 2")
-        self.assertIn("phys.cldovrlp = 4", t.fp32_options)
-        self.assertIn("dyn.diff_6th_opt = 2", t.fp32_options)
+        t = self.translate(physics=", kfeta_trigger = 3", dynamics=", moist_adv_opt = 4")
+        self.assertIn("phys.kfeta_trigger = 3", t.fp32_options)
+        self.assertIn("dyn.moist_adv_opt = 4", t.fp32_options)
         self.assertIn("an FP32 build's model stops on them unless &cppwrf allow_unverified = .true.", t.fp32_options)
         self.assertIn("the FP64 builds are not checked against this table", t.fp32_options)
         self.assertIn(t.fp32_options, t.notices)
-        t = self.translate(physics=", cldovrlp = 4", more="&cppwrf allow_unverified = .true. /")
+        t = self.translate(physics=", kfeta_trigger = 3", more="&cppwrf allow_unverified = .true. /")
         self.assertIn("runs there because &cppwrf allow_unverified = .true.", t.fp32_options)
 
 

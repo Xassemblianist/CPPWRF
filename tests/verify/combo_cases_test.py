@@ -132,14 +132,14 @@ def option_checks(binary, work, legs, runs):
         return r.returncode, r.stdout + r.stderr
     for build, sets, env_add, status, want in (
             ("cpu_sp", [], None, 0, "options verified: cpu_sp options"),
-            ("cpu_sp", ["phys.cldovrlp=4"], None, 1, "options not verified: cpu_sp options: phys.cldovrlp = 4 (the cpu_sp "
+            ("cpu_sp", ["phys.kfeta_trigger=3"], None, 1, "options not verified: cpu_sp options: phys.kfeta_trigger = 3 (the cpu_sp "
                                                       "cases run 2 (the default))"),
             ("cuda_sp_id", ["phys.cldovrlp=2", "phys.sst_skin=1"], None, 0, "options verified: cuda_sp_id options"),
-            ("cuda_sp_id", ["dyn.diff_6th_opt=2", "phys.bucket_mm=100"], None, 1, "dyn.diff_6th_opt = 2 (the cuda_sp_id cases run 0 (the default)); phys.bucket_mm = 100"),
-            ("cuda_fast", ["phys.usemonalb=true"], None, 1, "options not verified: cuda_fast options: phys.usemonalb = true"),
-            ("cpu_dp", ["phys.cldovrlp=4"], None, 0, "options not checked: cpu_dp options"),
-            ("cuda_dp", ["phys.cldovrlp=4"], None, 0, "options not checked: cuda_dp options"),
-            ("cpu_dp", ["phys.cldovrlp=4"], {"CPPWRF_OPTION_RULE_AS": "cpu_sp"}, 1, "options not verified: cpu_sp options: phys.cldovrlp = 4"),
+            ("cuda_sp_id", ["phys.opt_thcnd=2", "phys.shadlen=20000"], None, 1, "phys.opt_thcnd = 2 (the cuda_sp_id cases run 1 (the default)); phys.shadlen = 20000"),
+            ("cuda_fast", ["phys.kfeta_trigger=3"], None, 1, "options not verified: cuda_fast options: phys.kfeta_trigger = 3"),
+            ("cpu_dp", ["phys.kfeta_trigger=3"], None, 0, "options not checked: cpu_dp options"),
+            ("cuda_dp", ["phys.kfeta_trigger=3"], None, 0, "options not checked: cuda_dp options"),
+            ("cpu_dp", ["phys.kfeta_trigger=3"], {"CPPWRF_OPTION_RULE_AS": "cpu_sp"}, 1, "options not verified: cpu_sp options: phys.kfeta_trigger = 3"),
             ("cpu_dp", [], {"CPPWRF_OPTION_RULE_AS": "cpu_sp"}, 0, "options verified: cpu_sp options"),
             ("cpu_dp", [], {"CPPWRF_OPTION_RULE_AS": "cpu_dp"}, None, "CPPWRF_OPTION_RULE_AS=cpu_dp is not an FP32 build")):
         rc, out = one(build, sets, env_add)
