@@ -1,0 +1,73 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# The CPPMPAS CPU test suite on GitLab.com hosted runners: the jobs of CPPMPAS .github/workflows/cpu_suite.yml
+# (github.com/Xassemblianist/CPPMPAS) in the GitLab project that mirrors CPPWRF. This branch (tools/CPPMPASCI) holds
+# only this definition; it shares nothing with CPPWRF's branches. Started by CPPMPAS tools/ci/gitlab_submit.sh (a
+# pipeline trigger token, ref tools/CPPMPASCI); pushes, mirror updates, tags and merge requests create no pipeline.
+# - build (gl/build_job.sh): the commit under test (from GitHub, or a git bundle of cppmpas-data's jobs release), the
+#   image of its ci/Dockerfile (docker in the dind service), the Release CPU build and the Intel libmvec preload, the
+#   plan (its ci/plan.py) and the child pipeline (gl/gen.py);
+# - suite: the child pipeline: one test job per plan entry (gl/test_job.sh: ci/data.sh downloads and checks every
+#   input, ci/run_tests.sh in the image as uid 1001), at most max_parallel (<= 10) at once, then the verdict
+#   (gl/verdict.sh: the commit's ci/summary.py, gl/guard.py, every job's status).
+spec:
+  inputs:
+    ref: {regex: '^[0-9a-f]{40}$', description: "CPPMPAS commit (full sha) to test"}
+    labels: {default: all, options: [all, short, long], description: "short (tests without the label long), long, or all"}
+    cases: {default: "", description: "a Python regular expression: only the tests whose name it matches; empty: all"}
+    bundle: {default: "", regex: '^([A-Za-z0-9._-]+\.bundle)?$', description: "asset of Xassemblianist/cppmpas-data's jobs release holding ref (a git bundle); empty: ref is on GitHub"}
+    bundle_sha256: {default: "", regex: '^([0-9a-f]{64})?$', description: "SHA-256 of the bundle"}
+    max_parallel: {type: number, default: 10, description: "test jobs at once (at most 10)"}
+    runner: {default: "saas-linux-medium-amd64", description: "hosted runner of the build and test jobs",
+             options: ["saas-linux-medium-amd64", "saas-linux-large-amd64", "saas-linux-xlarge-amd64",
+                       "saas-linux-2xlarge-amd64"]}
+    tag: {default: "", description: "a name for the run (gitlab_submit.sh)"}
+---
+workflow:
+  name: "cppmpas cpu_suite $[[ inputs.tag ]] $[[ inputs.labels ]] $[[ inputs.ref ]]"
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "trigger" || $CI_PIPELINE_SOURCE == "api" || $CI_PIPELINE_SOURCE == "web"'
+    - when: never
+
+stages: [build, suite]
+
+build:
+  stage: build
+  image: docker:27.5.1
+  services: [docker:27.5.1-dind]
+  tags: ["$[[ inputs.runner ]]"]
+  timeout: 75m
+  variables:
+    DOCKER_HOST: tcp://docker:2375
+    DOCKER_TLS_CERTDIR: ""
+    TOOLS: bash coreutils curl git zstd tar gawk python3 su-exec findutils
+    REF: "$[[ inputs.ref ]]"
+    LABELS: "$[[ inputs.labels ]]"
+    CASES: {value: "$[[ inputs.cases ]]", expand: false}
+    BUNDLE: "$[[ inputs.bundle ]]"
+    BUNDLE_SHA256: "$[[ inputs.bundle_sha256 ]]"
+    MAX_PARALLEL: "$[[ inputs.max_parallel ]]"
+    RUNNER: "$[[ inputs.runner ]]"
+    RUN_TAG: "$[[ inputs.tag ]]"
+    # Xassemblianist/cppmpas-data at the commit whose ci/mvec_intel built the references' preload (as cpu_suite.yml)
+    MVEC_REPO: Xassemblianist/cppmpas-data
+    MVEC_COMMIT: 6065fe34c6cc846f2153a314dc28ffcb425192d8
+  script:
+    - apk add -q --no-progress bash
+    - bash gl/build_job.sh
+  artifacts:
+    when: always
+    expire_in: 3 days
+    paths: [art/, child.yml, logs/build/]
+
+suite:
+  stage: suite
+  needs: [build]
+  inherit:
+    variables: false
+  variables:
+    PARENT_PIPELINE_ID: $CI_PIPELINE_ID
+  trigger:
+    include:
+      - artifact: child.yml
+        job: build
+    strategy: depend
