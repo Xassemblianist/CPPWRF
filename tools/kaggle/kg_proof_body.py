@@ -237,6 +237,9 @@ def build_all(src, work, out, cpus, ctest, modes=tuple(BUILDS)):
         cmd = ["cmake", "--build", str(build), "--parallel", str(cpus), "--target", "all" if ctest else "cppwrf"]
         if log_command(cmake, log) or log_command(cmd, log, append=True) or not (build / "cppwrf").is_file():
             raise RuntimeError(f"BUILD FAILED b-{mode} (see {log.name})")
+        # Linked programs and CTest need no object files; they would take scratch from the data batches.
+        for obj in build.rglob("*.o"):
+            obj.unlink()
 
 
 def run_ctest(src, work, out, env, gpu):
