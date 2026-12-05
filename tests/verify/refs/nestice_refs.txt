@@ -1,0 +1,18 @@
+# WRF v4.8.0 reference runs of snow under a Noah-MP nest and of lake ice on nested domains (tests/verify/cases/60_nests.py:
+# NMPSN, LKIN, LKINO and their FP32 cases), for the cppwrf-data wrfref workflow (lines NAME BASE_RUN FLAVOR
+# section.key=value ...; tools/gcp/wrf_ref_run.py) with the prep script tests/verify/refs/nestice_prep.sh (BASES=...
+# before it). Each reference: run_NAME (history every 10 min on both domains, no wrfrst) and run_NAME/steps (3 parent
+# steps, history every step). Data: nestice_data.tar.
+# Dispatch 1 (branch wrfref-mnp, flavors "r8 r8nmp", restart_refs none, data v17nmn_data.tar,v17lakn_data.tar,
+# prep BASES="NMPS LKI"):
+# NMPSN: NMPN3 (Noah-MP on both domains, two-way) with snow over the nest (base_NMPSN), 1 h; r8nmp = WRF -r8 with the
+# Registry fix of the Noah-MP integer fields' nest interpolation (as NMPN3's reference)
+NMPSN_r8 /w/wrf_runs/base_NMPSN r8nmp time_control.run_seconds=3600 time_control.history_interval_s=600,600 time_control.restart_interval=1440
+# LKIN / LKINO: LKN3 (the lake model on both domains) with lake ice (base_LKIN), two-way / one-way, 10 min
+LKIN_r8 /w/wrf_runs/base_LKIN r8 time_control.run_seconds=600 time_control.history_interval_s=600,600 time_control.restart_interval=1440
+LKINO_r8 /w/wrf_runs/base_LKIN r8 domains.feedback=0 time_control.run_seconds=600 time_control.history_interval_s=600,600 time_control.restart_interval=1440
+# Dispatch 2 (branch main, flavor r4, data v17fp32n_data.tar,v17fp32lu_data.tar, prep BASES="NMPS4 LKI4"): the same
+# on the real*4 inputs of NMPN3 / LKN3 in FP32 (run_NMPN3_r4, run_LKN3_r4)
+NMPSN_r4 /w/wrf_runs/base_NMPSNR4 r4 time_control.run_seconds=3600 time_control.history_interval_s=600,600 time_control.restart_interval=1440
+LKIN_r4 /w/wrf_runs/base_LKINR4 r4 time_control.run_seconds=600 time_control.history_interval_s=600,600 time_control.restart_interval=1440
+LKINO_r4 /w/wrf_runs/base_LKINR4 r4 domains.feedback=0 time_control.run_seconds=600 time_control.history_interval_s=600,600 time_control.restart_interval=1440

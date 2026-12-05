@@ -171,6 +171,25 @@ resumes across versions from WRF's wrfrst files.
   of a day). FP64 is unchanged. Suite cases SKV (3 steps, 1 h), SKU (3 steps, 7 h) and SKN (3 parent steps, 1 h,
   restarted at 30 min) in CPU FP32 against WRF real\*4 at tolerance 0, with CUDA FP32 identity twins (data
   skin32_data.tar).
+- Noah-MP on a two-way nest: the parent's ISNOW (number of snow layers) under the nest was never fed back (the
+  feedback's list of integer fields named it ISNOWXY, its Registry name, where the file name ISNOW is compared; PGS
+  likewise). Where a snow layer formed, merged or melted at different steps on the two grids, the parent's Noah-MP ran
+  on layer arrays that did not match its layer count. ISNOW and PGS are now fed back at every parent step as in WRF
+  (copy_fcni / copy_fcnm). Suite case NMPSN (NMPN3 with snow edited over the nest, 3 parent steps and 1 h).
+- Nests: WRF runs phy_init twice on a nest at its start and again on the parent when the nest opens, also with
+  feedback = 0 (med_nest_initial's start_domain calls, share/mediation_integrate.F:811 and :852). CPPWRF repeated it
+  on a two-way parent only. The second pass differs from the first where the first changed its own inputs: the lake
+  model's lakeini takes the ice of a lake point with XICE > 0.5 (XICE = 0, XLAND = 2), so WRF's second
+  landuse_init gives open-water ALBBCK, ALBEDO, EMBCK, EMISS, Z0, ZNT, MAVAIL, THC and XICEM = 0 there, where CPPWRF
+  kept the sea-ice values on the nest and on a one-way parent, and XICEM on a two-way parent. The second phy_init now
+  runs on the nest and on the parent whatever feedback is. A lake point with lake ice whose LU_INDEX is not the water
+  category is refused on nested domains (the model's IVGTYP stands for LU_INDEX there). Suite cases LKIN and LKINO
+  (LKN3 with lake ice at lake points of both domains, two-way and one-way, 3 parent steps and 10 min).
+- NMPSN, LKIN and LKINO also in CPU FP32 against WRF real\*4 at tolerance 0; all with CUDA twins (FP64 and FP32
+  identity); data nestice_data.tar (tests/verify/refs/nestice_refs.txt, nestice_prep.sh).
+- A nest's own `feedback`, `smooth_option`, `spec_bdy_width` or `blend_width` ([d0N] or domains.d0N_*) different from
+  the [domains] value is refused: WRF has one value of each for the run (domain 1's), and the files' attributes hold
+  one value.
 
 ### Changed
 - Combinations without a WRF reference are refused instead of run: BEP and BEP+BEM in decomposed runs (run.tiles /

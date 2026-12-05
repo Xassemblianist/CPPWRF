@@ -1257,9 +1257,10 @@ void WrfHistory::feedback_physics(WrfHistory& child, int ipos, int jpos, int rat
           if (v.name == "IVGTYP") return &su.ivgtyp;
           if (v.name == "ISLTYP") return &su.isltyp;
           if (su.options().sf_surface_physics == 4) {
-            if (v.name == "ISNOWXY") return &su.isnowxy;
+            // the NetCDF names (Registry isnowxy "ISNOW", pgsxy "PGS": copy_fcni / copy_fcnm at every feedback)
+            if (v.name == "ISNOW") return &su.isnowxy;
             if (v.name == "CROPCAT") return &su.cropcat;
-            if (v.name == "PGSXY") return &su.pgsxy;
+            if (v.name == "PGS") return &su.pgsxy;
           }
           return su.bucket_int(to_lower(v.name));
         };

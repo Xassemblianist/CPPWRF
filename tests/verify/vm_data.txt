@@ -326,3 +326,6 @@ covtile32_data.tar
 # FP32 against WRF real*4 for sst_skin / tmn_update (SKV, SKU, SKN and the restarted SKN: run_<CASE>_r4, wrfref flavor
 # r4, tests/verify/refs/skin32_refs.txt; v1.8.0)
 skin32_data.tar
+# snow over a Noah-MP nest and lake ice on nests (NMPSN, LKIN, LKINO in FP64 and FP32: WRF r8nmp / r8 / r4 runs on
+# NMPN3's / LKN3's inputs edited by tests/verify/refs/nestice_prep.sh, tests/verify/refs/nestice_refs.txt; v1.8.0)
+nestice_data.tar

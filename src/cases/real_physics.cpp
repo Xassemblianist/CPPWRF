@@ -128,7 +128,7 @@ LanduseInit landuse_init(const std::string& table_dir, const std::string& mminlu
 
 #ifndef CPPWRF_HAVE_NETCDF
 void init_real_physics(const io::Config&, Model&) { throw std::runtime_error("column physics needs NetCDF"); }
-void phy_init_after_feedback(const io::Config&, Model&) {}
+void phy_init_after_feedback(const io::Config&, Model&, bool) {}
 void phy_init_topo(const io::Config&, Model&) {}
 void check_phy_init_moved(const io::Config&, const Model&, const std::string&) {
   throw std::runtime_error("moving nests need NetCDF support");
@@ -1159,13 +1159,15 @@ void phy_init_topo(const io::Config& cfg, Model& m) {
                in.has("VAR_SSO") ? in.var("VAR_SSO", n2) : zero, in.has("VAR") ? in.rec("VAR", mass) : zero);
 }
 
-void phy_init_after_feedback(const io::Config& cfg, Model& m) {
+void phy_init_after_feedback(const io::Config& cfg, Model& m, bool fed_back) {
   if (!m.suite) return;
   phys::driver::PhysicsSuite& su = *m.suite;
   const phys::driver::SuiteOptions& o = su.options();
+  // a domain nothing was fed back to (a nest, the parent of a one-way nest): its LU_INDEX is its input's
+  const bool lu_input = !fed_back && o.sf_surface_physics == 2 && o.mminlu == "NLCD40";
   // the model keeps no LU_INDEX of its own (IVGTYP stands for it below): Noah's NLCD40 remapping of IVGTYP (23, 25 ->
   // 24, init_real_physics) would give landuse_init other categories than WRF's fed-back LU_INDEX
-  if (o.sf_surface_physics == 2 && o.mminlu == "NLCD40")
+  if (fed_back && o.sf_surface_physics == 2 && o.mminlu == "NLCD40")
     throw std::runtime_error("two-way nest feedback with Noah (sf_surface_physics = 2) and the NLCD40 land use is not "
                              "supported (phy_init after the feedback needs the fed-back LU_INDEX, which CPPWRF does not "
                              "keep apart from the remapped IVGTYP)");
@@ -1185,7 +1187,9 @@ void phy_init_after_feedback(const io::Config& cfg, Model& m) {
     return a;
   };
   std::vector<double> lu(n2, 0.0);
-  {
+  if (lu_input) {
+    lu = in.var("LU_INDEX", n2);
+  } else {
     std::vector<int> h;
     su.ivgtyp.download(h);
     const Layout& L = su.ivgtyp.layout();
@@ -1200,6 +1204,18 @@ void phy_init_after_feedback(const io::Config& cfg, Model& m) {
       for (int i = L.i0(); i < L.i1(); ++i) h[L.index(i, j, 0)] = real(a[i + std::size_t(nx) * j]);
     copy_to_dev(f.data() - L.offset, h.data(), f.bytes());
   };
+  // phy_init sets IVGTYP = NINT(LU_INDEX) again before landuse_init and the schemes' inits; the model's IVGTYP stands
+  // for LU_INDEX here, which the first lakeini breaks where it made a lake point with XICE > 0.5 water (IVGTYP =
+  // ISWATER) whose LU_INDEX is another category: refused (real.exe's LAKEFLAG = 1 inputs seen so far have LU_INDEX =
+  // ISWATER at every lake point)
+  if (su.lake_ && in.has("LAKEMASK") && in.has("SEAICE") && in.has("LU_INDEX")) {
+    const std::vector<double> lm = in.var("LAKEMASK", n2), si = in.var("SEAICE", n2), li0 = in.var("LU_INDEX", n2);
+    for (std::size_t p = 0; p < n2; ++p)
+      if (lm[p] == 1.0 && si[p] > 0.5 && std::lround(li0[p]) != o.iswater)
+        throw std::runtime_error("the lake model (sf_lake_physics = 1) on nested domains with lake ice (SEAICE > 0.5) "
+                                 "at a lake point whose LU_INDEX is not ISWATER is not supported (" +
+                                 cfg.get_string("real.wrfinput", "wrfinput_d01") + ")");
+  }
   // the model's IVGTYP is LU_INDEX (init_real_physics), fed back from the same nest point
   const LanduseInit li = landuse_init(o.table_dir, o.mminlu, int(in.att_num("JULDAY", 0)), in.att_num("CEN_LAT", 0.0),
                                       o.iswater, o.isice, lu, get2(su.xice), get2(su.snowc), o.fractional_seaice,
@@ -1209,7 +1225,8 @@ void phy_init_after_feedback(const io::Config& cfg, Model& m) {
   put2(su.embck, li.embck); put2(su.emiss, li.emiss); put2(su.mavail, li.mavail); put2(su.xland, li.xland);
   if (o.sf_surface_physics == 1) put2(su.thc, li.thc);
   if (o.fractional_seaice == 1) su.tsk_save.copy_from(su.tsk);  // phy_init: TSK_SAVE = TSK
-  if (o.sst_update == 1) su.xicem.copy_from(su.xice);           // landuse_init: XICEM = XICE
+  // landuse_init: XICEM = XICE (the lake model: lakeini's XICE, 0 at the lake points whose ice it took)
+  if (o.sst_update == 1 || o.sf_lake_physics == 1) su.xicem.copy_from(su.xice);
   if (o.sf_surface_physics == 2 && !cfg.get_bool("phys.rdmaxalb", true)) {  // LSMINIT: SNOALB = MAXALB(IVGTYP) / 100
     phys::noah::NoahTables nt;
     if (!phys::noah::read_noah_tables(o.table_dir, o.mminlu, o.mminsl, nt))
@@ -1219,7 +1236,9 @@ void phy_init_after_feedback(const io::Config& cfg, Model& m) {
     for (int j = L.j0(); j < L.j1(); ++j)
       for (int i = L.i0(); i < L.i1(); ++i) {
         const std::size_t p = i + std::size_t(nx) * j;
-        const real ma = phys::noah::lsminit_maxalb(nt, int(std::lround(lu[p])));
+        int vt = int(std::lround(lu[p]));
+        if (lu_input && (vt == 23 || vt == 25)) vt = 24;  // LSMINIT's IVGTYP (NLCD40: 23, 25 -> 24)
+        const real ma = phys::noah::lsminit_maxalb(nt, vt);
         snoalb[p] = std::is_same_v<real, float> ? double(ma * real(0.01)) : ma * 0.01;  // REAL in WRF
       }
     put2(su.snoalb, snoalb);

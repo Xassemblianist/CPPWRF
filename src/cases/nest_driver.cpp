@@ -689,6 +689,17 @@ std::vector<NestDomainSpec> parse_nest_specs(const io::Config& root_cfg) {
       sp.smooth_option = get_int_dom("smooth_option", def_smooth);
       sp.spec_bdy_width = get_int_dom("spec_bdy_width", def_spec_bdy);
       sp.blend_width = get_int_dom("blend_width", def_blend);
+      // WRF has one feedback, smooth_option, spec_bdy_width and blend_width for the run (one Registry entry each;
+      // share/interp_fcn.F reads domain 1's: nl_get_smooth_option(1, ...), nl_get_spec_zone(1, ...)), and the files'
+      // FEEDBACK / SMOOTH_OPTION attributes hold one value: a nest's own value is no WRF run
+      const std::pair<const char*, std::pair<int, int>> run_wide[] = {
+          {"feedback", {sp.feedback, def_feedback}}, {"smooth_option", {sp.smooth_option, def_smooth}},
+          {"spec_bdy_width", {sp.spec_bdy_width, def_spec_bdy}}, {"blend_width", {sp.blend_width, def_blend}}};
+      for (const auto& [name, v] : run_wide)
+        if (v.first != v.second)
+          throw std::runtime_error(sp.tag + ": " + name + " = " + std::to_string(v.first) + " differs from [domains] " +
+                                   name + " = " + std::to_string(v.second) + ": WRF has one value of " + name +
+                                   " for the whole run; set it in [domains]");
       // med_initialdata_input (inc/fine_stream_input.inc): input_input for 0, input_auxinput<N> for N; check_a_mundo
       // requires io_form_auxinput2 /= 0 for N /= 0 (the translator checks it)
       sp.fine_input_stream = get_int_dom("fine_input_stream", 0);
@@ -1817,7 +1828,10 @@ int run_nested(const io::Config& root_cfg, const std::string& out_dir) {
   // stream 2 (fine_input_stream = 2): the parent's history fields interpolated (WrfHistory::fine_input_stream2)
   for (int i = 0; i < max_dom; ++i)
     for (int c_idx : doms[i].children)
-      if (doms[c_idx].spec.feedback != 0 || doms[c_idx].spec.fine_input_stream == 2) {
+      if (doms[c_idx].spec.feedback != 0 || doms[c_idx].spec.fine_input_stream == 2 ||
+          // the lake model: the second phy_init of a nest and its parent (below) changes landuse_init's fields the
+          // history keeps (THC, LU_STATE) at lake points with ice, also without feedback
+          (doms[c_idx].model.suite && doms[c_idx].model.suite->lake_)) {
         doms[i].runner->set_need_history(true);
         doms[c_idx].runner->set_need_history(true);
       }
@@ -1843,26 +1857,34 @@ int run_nested(const io::Config& root_cfg, const std::string& out_dir) {
     }
     if (doms[i].runner->history()) doms[i].runner->history()->keep_ht_coarse();
 #endif
-    if (doms[c_idx].spec.feedback == 0) return;
+    const bool two_way = doms[c_idx].spec.feedback != 0;
 #ifdef CPPWRF_HAVE_NETCDF
-    if (doms[i].runner->history() && doms[c_idx].runner->history()) {
+    if (two_way && doms[i].runner->history() && doms[c_idx].runner->history()) {
       const NestDomainSpec& cs = doms[c_idx].spec;
       doms[i].runner->history()->feedback_physics(*doms[c_idx].runner->history(), cs.i_parent_start,
                                                   cs.j_parent_start, cs.parent_grid_ratio);
       doms[i].runner->history()->feedback_from(*doms[c_idx].runner->history(), cs.i_parent_start,
                                                cs.j_parent_start, cs.parent_grid_ratio);
     }
-    // start_domain(parent) at the parent's first step (itimestep = 0): phy_init again on the fed-back fields
-    // (a resumed run reads them from its restart files)
+    // start_domain(nest), then start_domain(parent) (mediation_integrate.F:811, 852; both whatever feedback is:
+    // med_nest_feedback tests it inside), each with itimestep = 0: phy_init again, on the nest's fields as its first
+    // phy_init left them (med_initialdata_input's start_domain) and on the parent's fields after the feedback. The
+    // second pass differs from the first where the first changed its own inputs (lakeini: XICE = 0, XLAND = 2 at a
+    // lake point with XICE > 0.5, so landuse_init then sees open water and XICEM = 0). The nest first, as in WRF: the
+    // feedback above carried the nest's first-pass values. (A resumed run reads the fields from its restart files.)
     if (!resumed) {
-      {
-        const tile::Use use(doms[i].model.g);
-        phy_init_after_feedback(doms[i].spec.cfg, doms[i].model);
-        if (doms[i].model.rk && doms[i].model.rk->physics()) doms[i].model.rk->physics()->fer_reset_fractions();
+      for (int d : {c_idx, i}) {
+        const bool fed = d == i && two_way;
+        {
+          const tile::Use use(doms[d].model.g);
+          phy_init_after_feedback(doms[d].spec.cfg, doms[d].model, fed);
+          if (fed && doms[d].model.rk && doms[d].model.rk->physics()) doms[d].model.rk->physics()->fer_reset_fractions();
+        }
+        if (doms[d].runner->history()) doms[d].runner->history()->phy_init_after_feedback();
       }
-      if (doms[i].runner->history()) doms[i].runner->history()->phy_init_after_feedback();
     }
 #endif
+    if (!two_way) return;
     // (topo_wind /= 0: phy_init_after_feedback's phy_init_topo set them from the fed-back terrain)
     if (doms[i].model.suite && doms[i].model.suite->options().topo_wind == 0) {
       doms[i].model.suite->ctopo.fill_host([](int, int, int) { return 1.0; });

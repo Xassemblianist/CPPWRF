@@ -71,6 +71,15 @@ _TAV = ("U", "W", "THM", "QV", "QCLOUD", "QNCLOUD", "QNWFA", "QNIFA", "QNWFA2D")
 _NMPN3 = ["real.dir=" + f"{WR}/run_NMPN3_r8", "phys.table_dir=" + f"{WR}/run_NMPN3_r8"] + _NMP
 _NMPN3S = ["real.dir=" + f"{WR}/run_NMPN3_r8/steps", "phys.table_dir=" + f"{WR}/run_NMPN3_r8/steps"] + _NMP
 
+
+def _ni(run, steps, extra):  # the nest snow / lake ice references (tests/verify/refs/nestice_refs.txt)
+    d = f"{WR}/run_{run}_r8" + ("/steps" if steps else "")
+    return ["real.dir=" + d, "phys.table_dir=" + d] + extra
+
+
+_NMPSV = ("U", "W", "THM", "QV", "TSK", "HFX", "LH", "SNOW", "SNOWH", "ISNOW")
+_LKIV = _LKV + ("EMISS", "ALBEDO", "ZNT", "XICEM", "XLAND")
+
 CASES = [
     # Nesting: one-way (N1) and two-way (N2, feedback) vs WRF r8, bit-identical on the CPU (both domains;
     # N2 for 1 h)
@@ -264,6 +273,35 @@ CASES = [
     ("real_lkn3m_r8_fp64_cpu_1h", "cpu_dp", "configs/real_n3.ini", _LKN3M,
      {d: f"{WR}/run_LKN3M_r8/wrfout_{d}_2026-10-12_00:00:00" for d in ("d01", "d02")}, 3600,
      {f"{d}.{x}": 0.0 for d in ("d01", "d02") for x in _LKV}),
+    # NMPSN = NMPN3 with snow over the nest (both wrfinput files edited: SNOWH 1.5 to 13 cm in bands of zero, one and
+    # two Noah-MP snow layers, SNOW = 100 kg m-3 x SNOWH, SNOWC = 1, on the nest's land points and the parent's under
+    # it): the layers thin and melt within the hour at different steps on the two grids, so the parent's ISNOW under
+    # the nest comes from the feedback (copy_fcni at every parent step). 3 parent steps / 1 h. Reference wrfref flavor
+    # r8nmp (as NMPN3; tests/verify/refs/nestice_refs.txt, nestice_prep.sh; nestice_data.tar run_NMPSN_r8)
+    ("real_nmpsn_r8_fp64_cpu", "cpu_dp", "configs/real_n3_steps.ini", _ni("NMPSN", True, _NMP),
+     {d: f"{WR}/run_NMPSN_r8/steps/wrfout_{d}_2026-10-12_00:00:00" for d in ("d01", "d02")}, 180,
+     {f"{d}.{x}": 0.0 for d in ("d01", "d02") for x in _NMPSV}),
+    ("real_nmpsn_r8_fp64_cpu_1h", "cpu_dp", "configs/real_n3.ini", _ni("NMPSN", False, _NMP),
+     {d: f"{WR}/run_NMPSN_r8/wrfout_{d}_2026-10-12_00:00:00" for d in ("d01", "d02")}, 3600,
+     {f"{d}.{x}": 0.0 for d in ("d01", "d02") for x in _NMPSV}),
+    # LKIN / LKINO = LKN3 with lake ice (SEAICE 0.55 to 1 at two of three lake points of the nest and one of four of
+    # the parent), two-way / one-way (feedback = 0): lakeini takes the ice (XICE = 0, XLAND = 2), and WRF's second
+    # phy_init of the nest and of the parent (med_nest_initial's start_domain calls) then sees open water (EMISS,
+    # ALBEDO, ZNT, THC of the water category, XICEM = 0). 3 parent steps / 10 min. Reference WRF-4.8.0-r8 (nestice_data.tar
+    # run_LKIN_r8, run_LKINO_r8)
+    ("real_lkin_r8_fp64_cpu", "cpu_dp", "configs/real_n3_steps.ini", _ni("LKIN", True, _LK),
+     {d: f"{WR}/run_LKIN_r8/steps/wrfout_{d}_2026-10-12_00:00:00" for d in ("d01", "d02")}, 180,
+     {f"{d}.{x}": 0.0 for d in ("d01", "d02") for x in _LKIV}),
+    ("real_lkin_r8_fp64_cpu_10m", "cpu_dp", "configs/real_n3.ini", _ni("LKIN", False, _LK + ["run.run_time=600"]),
+     {d: f"{WR}/run_LKIN_r8/wrfout_{d}_2026-10-12_00:00:00" for d in ("d01", "d02")}, 600,
+     {f"{d}.{x}": 0.0 for d in ("d01", "d02") for x in _LKIV}),
+    ("real_lkino_r8_fp64_cpu", "cpu_dp", "configs/real_n3_steps.ini", _ni("LKINO", True, _LK + ["domains.feedback=0"]),
+     {d: f"{WR}/run_LKINO_r8/steps/wrfout_{d}_2026-10-12_00:00:00" for d in ("d01", "d02")}, 180,
+     {f"{d}.{x}": 0.0 for d in ("d01", "d02") for x in _LKIV}),
+    ("real_lkino_r8_fp64_cpu_10m", "cpu_dp", "configs/real_n3.ini",
+     _ni("LKINO", False, _LK + ["domains.feedback=0", "run.run_time=600"]),
+     {d: f"{WR}/run_LKINO_r8/wrfout_{d}_2026-10-12_00:00:00" for d in ("d01", "d02")}, 600,
+     {f"{d}.{x}": 0.0 for d in ("d01", "d02") for x in _LKIV}),
     # NSN3 / NSN3R = N3 with the NSSL 2-moment microphysics (mp_physics 18, its defaults) on both domains: the NSSL
     # species interpolated, fed back and smoothed as the other scalars; 3 parent steps / 1 h, NSN3R restarted at
     # 30 min. Reference WRF-4.8.0-r8d8 (wrfref, v17nssln_data.tar run_NSN3_r8d8)
@@ -365,6 +403,8 @@ STATUS = [
     ('UCN3 / UCN3R', 'N3 with the single-layer UCM (sf_urban_physics 1) on both domains (urban_var_init on the parent after the feedback); UCN3R restarted at 30 min (WRF restarted there)', '3 parent steps, 1 h'),
     ('LKN3 / LKN3R', 'N3 with the CLM lake model (sf_lake_physics 1) on both domains (lakeini on the parent after the feedback); LKN3R restarted at 30 min', '3 parent steps, 1 h'),
     ('LKN3M', 'LKN3 with lake points of one domain only under the nest (the nest LAKEMASK changed at three points)', '3 parent steps, 1 h'),
+    ('NMPSN', 'NMPN3 with snow over the nest (zero to two Noah-MP snow layers, melting: ISNOW fed back)', '3 parent steps, 1 h'),
+    ('LKIN / LKINO', 'LKN3 with lake ice at lake points of both domains, two-way / one-way (the second phy_init of the nest and of the parent)', '3 parent steps, 10 min'),
     ('NSN3 / NSN3R', 'N3 with the NSSL 2-moment microphysics (mp_physics 18) on both domains; NSN3R restarted at 30 min', '3 parent steps, 1 h'),
     ('D6N3 / D6N3R / D5N3', 'N3 with WDM6 / WDM5 (mp_physics 16 / 14) on both domains; D6N3R restarted at 30 min', '3 parent steps, 1 h'),
     ('D6HN3 / D6CN3', 'D6N3 with hail_opt 1 / ccn_conc 3e8', '3 parent steps'),
@@ -418,6 +458,12 @@ DATA = {
     'real_lkn3r_r8_fp64_cpu_1h': 'v17lakn_data.tar',
     'real_lkn3m_r8_fp64_cpu': 'v17lakn_data.tar',
     'real_lkn3m_r8_fp64_cpu_1h': 'v17lakn_data.tar',
+    'real_nmpsn_r8_fp64_cpu': 'nestice_data.tar',
+    'real_nmpsn_r8_fp64_cpu_1h': 'nestice_data.tar',
+    'real_lkin_r8_fp64_cpu': 'nestice_data.tar',
+    'real_lkin_r8_fp64_cpu_10m': 'nestice_data.tar',
+    'real_lkino_r8_fp64_cpu': 'nestice_data.tar',
+    'real_lkino_r8_fp64_cpu_10m': 'nestice_data.tar',
     'real_nsn3_r8_fp64_cpu': 'v17nssln_data.tar',
     'real_nsn3_r8_fp64_cpu_1h': 'v17nssln_data.tar',
     'real_nsn3r_r8_fp64_cpu_1h': 'v17nssln_data.tar',
@@ -445,7 +491,7 @@ DATA = {
 # reference and variables (cases.gpu_twin_gaps: wrf_suite.py --cuda-dp skipped them)
 _GPU_TWINS = ("nmpn3", "nmpn3r", "tan3", "tan3r", "tan3w", "tan3wr", "p3n3", "p3n3r", "p3ncn3", "rucn3", "rucn3r", "ucn3", "ucn3r", "lkn3", "lkn3r",
               "lkn3m", "nsn3", "nsn3r", "d6n3", "d6n3r", "d5n3", "d6hn3", "d6cn3", "twn3", "twn3r", "tw2n3", "srn3",
-              "srn3r", "tsn3", "tsn3r", "pl1", "pl2", "zl1", "zl2")
+              "srn3r", "tsn3", "tsn3r", "pl1", "pl2", "zl1", "zl2", "nmpsn", "lkin", "lkino")
 _names = {c[0] for c in CASES}
 _twins = [(c[0].replace("_fp64_cpu", "_fp64_cuda"), "cuda_dp") + tuple(c[2:]) for c in CASES
           if c[1] == "cpu_dp" and c[0].split("_")[1] in _GPU_TWINS and c[0].replace("_fp64_cpu", "_fp64_cuda") not in _names]
@@ -471,6 +517,9 @@ _FP32UR = ("ucn3r",)
 # the aerosol-aware Thompson on real.exe real*4's mp_physics 28 inputs (TAN3W / TAN3WR: base_TAN3WR4, run_N3_cpu_sp's
 # namelist and tables with run_C01_cpu_sp's CCN_ACTIVATE.BIN): tag mp28n, data mp28n_data.tar
 _FP32W = ("tan3w", "tan3wr")
+# snow over a Noah-MP nest and lake ice on nests (NMPSN, LKIN, LKINO: base_NMPSNR4 / base_LKINR4, run_NMPN3_r4's /
+# run_LKN3_r4's real*4 inputs edited as the FP64 bases): tests/verify/refs/nestice_refs.txt, data nestice_data.tar
+_FP32NI = ("nmpsn", "lkin", "lkino")
 
 
 def _r4(x):
@@ -485,10 +534,11 @@ def _r4(x):
 
 
 _fp32n = [(c[0].replace("_r8_fp64_cpu", "_fp32_cpu"), "cpu_sp", c[2], _r4(c[3]), _r4(c[4])) + tuple(c[5:])
-          for c in CASES if c[1] == "cpu_dp" and c[0].split("_")[1] in _FP32N + _FP32S + _FP32LU + _FP32UR + _FP32W
+          for c in CASES if c[1] == "cpu_dp" and c[0].split("_")[1] in _FP32N + _FP32S + _FP32LU + _FP32UR + _FP32W + _FP32NI
           and "_r8_fp64_cpu" in c[0]]
 CASES += _fp32n
 DATA.update({c[0]: 'v17fp32s_data.tar' if c[0].split("_")[1] in _FP32S else
              'v17fp32lu_data.tar' if c[0].split("_")[1] in _FP32LU else
              'ucmrst_data.tar' if c[0].split("_")[1] in _FP32UR else
-             'mp28n_data.tar' if c[0].split("_")[1] in _FP32W else 'v17fp32n_data.tar' for c in _fp32n})
+             'mp28n_data.tar' if c[0].split("_")[1] in _FP32W else
+             'nestice_data.tar' if c[0].split("_")[1] in _FP32NI else 'v17fp32n_data.tar' for c in _fp32n})

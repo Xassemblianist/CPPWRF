@@ -60,6 +60,11 @@ identity build runs the RRTMG longwave in a faster form with unchanged outputs; 
 - Drop-in restarts translate the namelist as a resumed run; a native restart written without
   `cppwrf.allow_unverified` resumes with it; moving nests' restart files under `allow_unverified` are marked.
 - The quick start runs one domain (WRF's default nest with the CONUS suite is not verified in FP32).
+- Nests: Noah-MP's number of snow layers (`ISNOW`) is fed back to the parent at every parent step (suite case
+  `NMPSN`, snow over the nest), and the nest and its parent run WRF's second `phy_init` when the nest opens, also with
+  `feedback = 0`: lake points with lake ice now get WRF's open-water surface properties after `lakeini` (suite cases
+  `LKIN`, `LKINO`). A nest's own `feedback`, `smooth_option`, `spec_bdy_width` or `blend_width` different from the
+  `[domains]` value is refused (WRF has one value of each).
 
 ## Changed
 

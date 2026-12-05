@@ -116,9 +116,10 @@ bool wants_stoch(const io::Config& cfg);
 void check_stoch_config(const io::Config& cfg);
 void init_stoch(const io::Config& cfg, Model& m);
 void load_stoch_wrfrst(const std::string& path, phys::stoch::StochPhysics& sp);
-// med_nest_initial's start_domain(parent) after the feedback at the parent's first step: phy_init again on the
-// fed-back fields (landuse_init, TSK_SAVE, XICEM, Noah's SNOALB without rdmaxalb), on this worker's patch
-void phy_init_after_feedback(const io::Config& cfg, Model& m);
+// med_nest_initial's second start_domain of the nest and of its parent (two-way: after the feedback; one-way: on its
+// own fields): phy_init again (landuse_init, TSK_SAVE, XICEM, Noah's SNOALB without rdmaxalb, the LSM / lake / ocean
+// inits), on this worker's patch; fed_back = false for a domain nothing was fed back to (a nest, a one-way parent)
+void phy_init_after_feedback(const io::Config& cfg, Model& m, bool fed_back = true);
 // start_em's terrain part (not a restart) again: CTOPO / CTOPO2 (topo_wind) and the slope / shading arrays from the
 // domain's current HT (a nest's blended terrain, a parent's fed-back one) and XLAND
 void phy_init_topo(const io::Config& cfg, Model& m);
