@@ -113,6 +113,9 @@ const std::vector<ComboRow>& verified_combos() {
   static const std::vector<ComboRow> rows = [] {
     std::vector<ComboRow> r = parse_verified_combos(kBuiltinCombos, "data/verified_combos.txt");
     if (const char* extra = std::getenv("CPPWRF_VERIFIED_COMBOS_EXTRA"); extra && *extra) {
+      // a test hook: its rows count as verified, so the run says so and its files carry extra_combos_attribute()
+      std::fprintf(stderr, "cppwrf: warning: CPPWRF_VERIFIED_COMBOS_EXTRA=%s adds rows to the verified combinations "
+                   "(a test hook); the files carry verified_combos_extra in CPPWRF_UNVERIFIED_OPTIONS\n", extra);
       std::ifstream f(extra);
       if (!f) throw ConfigError(std::string("CPPWRF_VERIFIED_COMBOS_EXTRA: cannot read ") + extra);
       std::ostringstream s;
@@ -271,10 +274,24 @@ void set_thread_combination_attribute(const std::string* a) {
   t_attr = a ? *a : std::string();
 }
 
+void append_combination_attribute(const std::string& entry) {
+  if (t_attr_set) {  // an ensemble member's thread: its own entry (the one its files get)
+    if (t_attr.find(entry) == std::string::npos) t_attr = join_attributes(t_attr, entry);
+    return;
+  }
+  std::lock_guard<std::mutex> lk(g_attr_m);
+  if (g_attr.find(entry) == std::string::npos) g_attr = join_attributes(g_attr, entry);
+}
+
 std::string combination_attribute() {
   if (t_attr_set) return t_attr;
   std::lock_guard<std::mutex> lk(g_attr_m);
   return g_attr;
+}
+
+std::string extra_combos_attribute() {
+  const char* extra = std::getenv("CPPWRF_VERIFIED_COMBOS_EXTRA");
+  return extra && *extra ? "verified_combos_extra" : "";
 }
 
 std::string join_attributes(const std::string& a, const std::string& b) {

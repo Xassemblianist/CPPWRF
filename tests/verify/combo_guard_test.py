@@ -23,6 +23,10 @@ ported), each on P4's inputs (${CPPWRF_WRF_RUNS}/run_P4_r8/steps, one minute):
    step) with the adaptive time step, WENO scalar or momentum advection, moist_adv_opt 0, km_opt 3 or passive
    tracers: refused; km_opt 1: refused without cppwrf.allow_unverified, run with it; on P4 as it is (moist /
    scalar_adv_opt 1, km_opt 4) it runs.
+ - IEVA with km_opt 1 (allowed) in an [ensemble] of two P4 members: each member's files carry the mark;
+ - P4 with aer_opt = 2 run without namelist.input: its wrfout files carry AER_OPT = 2 and the configuration's
+   AER_AOD550_VAL, its wrfrst the aer_opt package's AOD5502D ... AOD5503D (the model's options reach the WRF files);
+ - P4 with $CPPWRF_VERIFIED_COMBOS_EXTRA set: a warning naming it, every file marked verified_combos_extra.
 The FP32 build refuses digital filter initialisation altogether (src/main.cpp: "supported in FP64 only"), before
 these checks: there the TDFI rows expect that refusal (as dfi_guard_test.py does).
 
@@ -84,10 +88,10 @@ def main():
                 v[:] = urb * value
             return int(urb.sum())
 
-    def expect(name, ini, sets, message, var=None, value=0.0, staged=False, allow=True):
+    def expect(name, ini, sets, message, var=None, value=0.0, staged=False, allow=True, env=None):
         """message: the run must stop with it (a list: with any of them); None: the run must end with exit 0.
         staged: on a copy of P4's inputs whose wrfinput carries SF_URBAN_PHYSICS = 2 and var = value (stage). allow:
-        with cppwrf.allow_unverified = true."""
+        with cppwrf.allow_unverified = true. env: added to the environment. Returns (run directory, log)."""
         nonlocal fails
         d = os.path.join(work, name)
         shutil.rmtree(d, ignore_errors=True)
@@ -101,7 +105,7 @@ def main():
             cmd += ["--set", "cppwrf.allow_unverified=true"]
         for s in sets:
             cmd += ["--set", s]
-        r = subprocess.run(cmd, capture_output=True, text=True)
+        r = subprocess.run(cmd, capture_output=True, text=True, env=dict(os.environ, **(env or {})))
         out = r.stdout + r.stderr
         if "require NetCDF" in out or "requires NetCDF" in out:
             print("skip: no NetCDF in this build")
@@ -110,6 +114,22 @@ def main():
         ok = nurb > 0 and ((r.returncode != 0 and any(m in out for m in msgs)) if msgs else r.returncode == 0)
         tail = out.strip().splitlines()[-1:] if out.strip() else []
         print(f"{'ok  ' if ok else 'FAIL'} {name}: exit {r.returncode} {tail}")
+        fails += not ok
+        return d, out
+
+    def wrf_files(d):
+        """{file name: (global attributes, variable names)} of the wrfout / wrfrst files below d"""
+        res = {}
+        for root, _, names in os.walk(d):
+            for n in sorted(names):
+                if n.startswith(("wrfout_d01", "wrfrst_d01")):
+                    with netCDF4.Dataset(os.path.join(root, n)) as nc:
+                        res[n] = ({a: nc.getncattr(a) for a in nc.ncattrs()}, set(nc.variables))
+        return res
+
+    def check(name, ok, what):
+        nonlocal fails
+        print(f"{'ok  ' if ok else 'FAIL'} {name}: {what}")
         fails += not ok
 
     # radiation options proven with the fixed time step only
@@ -169,6 +189,44 @@ def main():
     expect("ieva_km1_refused", P4, ["dyn.zadvect_implicit=1", "dyn.km_opt=1"],
            iev + "km_opt = 1 is unverified", allow=False)
     expect("ieva_km1_allowed", P4, ["dyn.zadvect_implicit=1", "dyn.km_opt=1"], None)
+    # ... and in an [ensemble]: every member's files carry the mark (each member's own CPPWRF_UNVERIFIED_OPTIONS entry,
+    # in both modes)
+    ens = os.path.join(work, "ieva_ensemble.ini")
+    with open(P4) as f, open(ens, "w") as g:
+        g.write(f.read() + "\n[ensemble]\nmembers = 2\nmember2 = dyn.dampcoef=0.1\n")
+    for mode in ("threads", "sequential"):
+        d, _ = expect(f"ieva_km1_ensemble_{mode}", ens, ["dyn.zadvect_implicit=1", "dyn.km_opt=1", "output.format=wrfout",
+                                                         f"ensemble.mode={mode}"], None)
+        marks = {m: [str(a.get("CPPWRF_UNVERIFIED_OPTIONS", "")) for a, _ in wrf_files(os.path.join(d, "out", m)).values()]
+                 for m in ("member1", "member2")}
+        check(f"ieva_km1_ensemble_{mode} files", all(v and all("zadvect_implicit:km_opt=1:unverified" in x for x in v)
+                                                     for v in marks.values()), f"marks {marks}")
+    # an INI run without namelist.input (output.wrf_namelist names no file): the WRF files take the model's options,
+    # aer_opt 2 included (AER2: P4 with aer_opt = 2): AER_OPT / AER_* of output_wrf.F and the aer_opt package's
+    # restart variables (AOD5502D ... AOD5503D in wrfrst)
+    d, _ = expect("aer2_no_namelist", P4, ["phys.aer_opt=2", "phys.aer_aod550_val=0.3", "output.format=wrfout",
+                                           "restart.interval=60", f"output.wrf_namelist={work}/no_namelist.input"],
+                  None)
+    files = wrf_files(d)
+    rst = [f for f in files if f.startswith("wrfrst_")]
+    hist = [f for f in files if f.startswith("wrfout_")]
+    bad = [f"{f}: AER_OPT {files[f][0].get('AER_OPT')}" for f in hist if int(files[f][0].get("AER_OPT", -1)) != 2]
+    bad += [f"{f}: AER_AOD550_VAL {files[f][0].get('AER_AOD550_VAL')}" for f in hist
+            if abs(float(files[f][0].get("AER_AOD550_VAL", 0.0)) - 0.3) > 1e-6]
+    bad += [f"{f}: no {v}" for f in rst for v in ("AOD5502D", "ANGEXP2D", "AERSSA2D", "AERASY2D", "AOD5503D")
+            if v not in files[f][1]]
+    check("aer2_no_namelist files", rst and hist and not bad, f"{len(hist)} wrfout, {len(rst)} wrfrst; {bad or 'AER_OPT 2, AER_AOD550_VAL 0.3, AOD5503D'}")
+    # $CPPWRF_VERIFIED_COMBOS_EXTRA (a test hook whose rows count as verified): one warning line naming it, and the
+    # files are marked verified_combos_extra (never presented as verified)
+    extra = os.path.join(work, "combos_extra.txt")
+    with open(extra, "w") as f:
+        f.write("# no rows\n")
+    d, out = expect("combos_extra", P4, ["output.format=wrfout"], None,
+                    env={"CPPWRF_VERIFIED_COMBOS_EXTRA": extra})
+    files = wrf_files(d)
+    marks = [str(a.get("CPPWRF_UNVERIFIED_OPTIONS", "")) for a, _ in files.values()]
+    check("combos_extra files", files and "CPPWRF_VERIFIED_COMBOS_EXTRA=" + extra in out and
+          all("verified_combos_extra" in m for m in marks), f"{len(files)} files, marks {sorted(set(marks))}")
     return 1 if fails else 0
 
 

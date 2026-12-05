@@ -754,11 +754,8 @@ Model Model::build(const io::Config& cfg) {
   // the run's verified-combination gate (cases/verified_run.hpp), after this configuration's own refusals above
   enforce_armed_combination();
   // IEVA with an unproven km_opt (above): the run's CPPWRF_UNVERIFIED_OPTIONS entry carries it (once per run)
-  if (!ieva_unverified.empty()) {
-    const std::string a = io::combination_attribute();
-    if (a.find(ieva_unverified) == std::string::npos)
-      io::set_combination_attribute(io::join_attributes(a, ieva_unverified));
-  }
+  // (an ensemble member's thread entry when one is set: the member's files read that one)
+  if (!ieva_unverified.empty()) io::append_combination_attribute(ieva_unverified);
   return m;
 }
 

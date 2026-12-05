@@ -137,7 +137,9 @@ WrfHistory::WrfHistory(const io::Config& cfg, const Model& m, std::string out_di
       f2_(std::move(fields2)), f3_(std::move(fields3)) {
   // options below the verified tier (run with cppwrf.allow_unverified): CPPWRF_UNVERIFIED_OPTIONS of every file
   // and an unverified combination of the run (io/verified_combos.hpp, recorded by the gate in main / the ensemble)
-  unverified_ = io::join_attributes(io::tier_attribute(io::config_tier_hits(cfg)), io::combination_attribute());
+  unverified_ = io::join_attributes(io::join_attributes(io::tier_attribute(io::config_tier_hits(cfg)),
+                                                       io::combination_attribute()),
+                                    io::extra_combos_attribute());
   // a decomposed run: the writer's code; the other workers answer its requests for the fields (tile::Service)
   const tile::Service svc;
   if (svc.served()) return;
@@ -254,6 +256,18 @@ WrfHistory::WrfHistory(const io::Config& cfg, const Model& m, std::string out_di
       c.set("guv_sfc", str(o.fdda.guv_sfc)); c.set("gt_sfc", str(o.fdda.gt_sfc)); c.set("gq_sfc", str(o.fdda.gq_sfc));
       c.set("rinblw", str(o.fdda.rinblw));
     }
+    // AER_OPT ... AER_ASY_VAL, SWINT_OPT (output_wrf.F) and the aer_opt packages (AOD5502D ... AOD5503D in wrfrst,
+    // TAOD5503D / TAOD5502D); a *_val only when the configuration sets it (else the Registry default, which the model
+    // uses as well)
+    c.set("aer_opt", std::to_string(o.rad.aer_opt)); c.set("swint_opt", std::to_string(o.rad.swint_opt));
+    c.set("aer_type", std::to_string(o.rad.aer_type));
+    c.set("aer_aod550_opt", std::to_string(o.rad.aer_aod550_opt));
+    c.set("aer_angexp_opt", std::to_string(o.rad.aer_angexp_opt));
+    c.set("aer_ssa_opt", std::to_string(o.rad.aer_ssa_opt)); c.set("aer_asy_opt", std::to_string(o.rad.aer_asy_opt));
+    for (const auto& [k, v] : std::initializer_list<std::pair<const char*, double>>{
+             {"aer_aod550_val", double(o.rad.aer_aod550_val)}, {"aer_angexp_val", double(o.rad.aer_angexp_val)},
+             {"aer_ssa_val", double(o.rad.aer_ssa_val)}, {"aer_asy_val", double(o.rad.aer_asy_val)}})
+      if (cfg.has(std::string("phys.") + k)) c.set(k, str(v));
     c.set("obs_nudge_opt", std::to_string(o.obs.obs_nudge_opt));  // OBS_NUDGE_OPT and the OBS_* attributes
     if (o.obs.obs_nudge_opt == 1) {
       c.set("fdda_end", str(o.obs.fdda_end));

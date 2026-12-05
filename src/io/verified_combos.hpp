@@ -79,6 +79,11 @@ std::string enforce_combination(const ComboVerdict& v, bool allow, const std::st
 void set_combination_attribute(const std::string& a);
 void set_thread_combination_attribute(const std::string* a);  // nullptr: the process's again
 std::string combination_attribute();
+// entry appended (once) to the calling thread's entry where one is set, else to the process's
+void append_combination_attribute(const std::string& entry);
+// "verified_combos_extra" when $CPPWRF_VERIFIED_COMBOS_EXTRA is set (rows a test added count as verified: the files
+// of such a run are never presented as verified), else ""
+std::string extra_combos_attribute();
 // tier_attribute text plus combination_attribute (';' between)
 std::string join_attributes(const std::string& a, const std::string& b);
 

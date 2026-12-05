@@ -730,7 +730,10 @@ build is the model's). `cppwrf-check` counts `restart = .true.` as the resumed r
 given by `--set run.restart_file=...` is known to the model only. `cppwrf --check-combination
 <config.ini> [--set ...] [--build B]` prints the verdict of a configuration without running it. A new suite case adds
 its rows when the table is regenerated (`python3 tools/verified_combos.py`); a drop-in case (`dropin:` configuration)
-names the suite case of the same physics and domains in its group's `DROPIN_LIKE`.
+names the suite case of the same physics and domains in its group's `DROPIN_LIKE`. The environment variable
+`CPPWRF_VERIFIED_COMBOS_EXTRA` (a file of further rows in the table's format) is a test hook: its rows count as
+verified, the model prints one warning line naming it, and every wrfout / wrfrst file of such a run carries
+`verified_combos_extra` in `CPPWRF_UNVERIFIED_OPTIONS`.
 
 ### Rejected Options and Why
 

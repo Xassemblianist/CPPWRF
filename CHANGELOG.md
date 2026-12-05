@@ -96,6 +96,20 @@ resumes across versions from WRF's wrfrst files.
   run instead of with restart stripped, so hrrr_cycling = .false. with skebs / sppt / rand_perturb is refused there
   too (WRF draws new seeds; it ran with the restart file's), and a DFI setting or fine_input_stream = 2 that WRF
   ignores on a restart is no longer refused.
+- hrrr_cycling = .false. with skebs / sppt / rand_perturb in a run translated with restart = .false. and resumed later
+  (`--set run.restart_file=...`, WRF's wrfrst or CPPWRF's own file): the translator now writes
+  `[stoch] hrrr_cycling = false`, and the model refuses such a resume before reading any input (WRF draws new seeds
+  from the namelist there, module_stoch.F; CPPWRF keeps the restart file's). Runs with the default hrrr_cycling =
+  .true. are unchanged.
+- WRF files of a run without namelist.input (an INI run with no namelist.input in real.dir or output.wrf_namelist):
+  aer_opt, aer_type, aer_aod550_opt / val, aer_angexp_opt / val, aer_ssa_opt / val, aer_asy_opt / val and swint_opt
+  now reach the WRF-file writer as the other options do, so wrfout / wrfrst carry AER_OPT ... SWINT_OPT of the run and
+  the aer_opt package variables (AOD5502D ... AOD5503D in wrfrst); they had AER_OPT = 0 and no such variables.
+  Runs with namelist.input (every suite case, the drop-in) are unchanged: the namelist's values win.
+- [ensemble] members with IEVA and an unverified km_opt (cppwrf.allow_unverified): each member's files now carry
+  zadvect_implicit:km_opt=N:unverified (the mark went to the process's entry, which members' files do not read).
+- CPPWRF_VERIFIED_COMBOS_EXTRA (a test hook whose rows count as verified): the model prints a warning naming it and
+  every wrfout / wrfrst file carries verified_combos_extra in CPPWRF_UNVERIFIED_OPTIONS.
 - cppwrf-check prints the verified-combination verdict per build and exits 1 when no build verifies the combination
   and allow_unverified is not set (it printed nothing and ended "CPPWRF runs this namelist").
 - Moving nests writing restart files with cppwrf.allow_unverified: the files now carry
