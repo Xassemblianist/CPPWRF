@@ -561,6 +561,8 @@ def main():
     parser.add_argument("--session-disk-gib", type=float, default=SESSION_DISK_GIB,
                         help="scratch the Kaggle session really allows: builds, extracted data and reserve together "
                              f"(default {SESSION_DISK_GIB:g}; statvfs there reports the host disk)")
+    parser.add_argument("--limit-hours", type=float, default=11,
+                        help="hard wall-time limit of each kernel (default 11; smoke tests use less)")
     parser.add_argument("--modes", default=",".join(BUILDS), help="builds whose suite cases run (default dp,id)")
     parser.add_argument("--no-ctest", dest="ctest", action="store_false",
                         help="no CTest batch (smoke tests of the tool; not a release proof)")
@@ -585,8 +587,9 @@ def main():
     if args.local:
         parser.error("--local requires collect")
     if not all(math.isfinite(v) and v > 0 for v in (args.disk_gib, args.reserve_gib, args.session_hours,
-                                                     args.build_hours, args.mbps, args.dp_scale)) or args.session_hours > 11:
-        parser.error("estimate and disk parameters must be positive, with --session-hours at most 11")
+                                                     args.build_hours, args.mbps, args.dp_scale, args.limit_hours)) or args.session_hours > 11 \
+            or args.limit_hours > 11:
+        parser.error("estimate and disk parameters must be positive, with --session-hours and --limit-hours at most 11")
     if args.metadata_dir is None:
         parser.error("--metadata-dir is required to plan or submit")
     args.modes = tuple(dict.fromkeys(args.modes.split(",")))
@@ -606,7 +609,7 @@ def main():
         run("tar", "xzf", str(archive), "-C", str(src))
         release = ReleaseData(args.metadata_dir, args.cases_dir)
         shards = plan_shards(src, args, release)
-        plan = {"commit": commit, "reserve": int(args.reserve_gib * GIB), "limit": 11 * 3600,
+        plan = {"commit": commit, "reserve": int(args.reserve_gib * GIB), "limit": round(args.limit_hours * 3600),
                 "session_disk": int(args.session_disk_gib * GIB), "modes": list(args.modes), "ctest": args.ctest,
                 "probe_session_disk": args.probe_session_disk,
                 "bundle": {"src.tgz.dat": file_digest(archive), BODY: file_digest(HERE / BODY)},
