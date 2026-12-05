@@ -29,11 +29,11 @@ matched with NaN) in the verified configurations of [docs/STATUS.md](docs/STATUS
 gfortran 14.2 and glibc 2.41 and run as one process. WRF's own last bits change with the compiler, its flags and the
 MPI layout.
 
-| Build | Compared with | v1.7.4 results |
+| Build | Compared with | v1.8.0 results |
 |---|---|---|
-| CPU and CUDA FP64 | WRF real\*8 (`-r8`, or `-r8 -fdefault-double-8` where noted) | bit-identical: the full CPU CI of the release commit passed (its run is linked in the GitHub release notes); CUDA FP64 631/631 checks on a Colab G4 (sm_120) |
-| CPU and CUDA FP32 identity (default FP32) | WRF real\*4 (default build) | bit-identical in the cases of [docs/FP32_IDENTITY.md](docs/FP32_IDENTITY.md): CUDA FP32 identity 176/176 checks on a Colab G4 (sm_120) |
-| CUDA FP32 fast (opt-in, `-DCPPWRF_CUDA_FP32_IDENTITY=OFF`; deprecated in 1.8.0, removed in 1.9.0) | WRF, by relative L2 error | 47/47 checks on a Colab G4 (sm_120): 46 within the suite's relative L2 tolerances, one bit-identical restart self-check |
+| CPU and CUDA FP64 | WRF real\*8 (`-r8`, or `-r8 -fdefault-double-8` where noted) | bit-identical: the full CPU CI of the release commit [CI PENDING]; CUDA FP64 [GPU PROOF PENDING] |
+| CPU and CUDA FP32 identity (default FP32) | WRF real\*4 (default build) | bit-identical in the cases of [docs/FP32_IDENTITY.md](docs/FP32_IDENTITY.md): CUDA FP32 identity [GPU PROOF PENDING] |
+| CUDA FP32 fast (opt-in, `-DCPPWRF_CUDA_FP32_IDENTITY=OFF`; deprecated in 1.8.0, removed in 1.9.0) | WRF, by relative L2 error | not part of the 1.8.0 GPU proof; 1.7.4: 47/47 checks on a Colab G4 (sm_120) |
 
 Each scheme is also tested alone: its C++ port and WRF's own compiled Fortran object run on the same column inputs
 and must give the same bits (`ctest -L diff`). FP32 identity covers fewer configurations than FP64: only the cases listed
@@ -83,9 +83,8 @@ the same in an installed CPPWRF.
   on your machine, downloads WRF's own output for a small set of cases from the public data release and compares
   at tolerance 0. Turkish: [docs/tr/DOGRULA.md](docs/tr/DOGRULA.md).
 
-Version 1.7.4 ([release notes](docs/RELEASE_NOTES.md), [changelog](CHANGELOG.md#174-2026-12-04)). Concept DOI for
-all versions: [10.5281/zenodo.24442751](https://doi.org/10.5281/zenodo.24442751). Version 1.7.4:
-[10.5281/zenodo.24840346](https://doi.org/10.5281/zenodo.24840346).
+Version 1.8.0 ([release notes](docs/RELEASE_NOTES.md), [changelog](CHANGELOG.md#180-2026-12-05)). Concept DOI for
+all versions: [10.5281/zenodo.24442751](https://doi.org/10.5281/zenodo.24442751).
 
 ## What is ported
 
@@ -115,12 +114,21 @@ ported options are limited to certain combinations (for example moving nests, th
 observation nudging). `cppwrf-check namelist.input` checks a given case; the full lists are in
 [docs/STATUS.md](docs/STATUS.md#not-yet-implemented) and [docs/USER_GUIDE.md](docs/USER_GUIDE.md#rejected-options-and-why).
 
-Version 1.7.4 adds the NOAA/GSL orographic drag (`gwd_opt = 3`, `gwd_diags`), the Shin-Hong PBL (`bl_pbl_physics =
+Version 1.8.0 adds the RRTMG aerosol options `aer_opt = 2` and `aer_opt = 3` (the latter with `mp_physics = 28`,
+FP64), the aerosol-aware Thompson on two-way nests from `real.exe`'s inputs (`wif_input_opt = 1`), surface analysis
+nudging (`grid_sfdda = 1`), `cppwrf_ndown` (WRF's `ndown.exe`, offline one-way nesting) and FP32 identity cases on
+93 configurations. Only verified combinations of schemes and features run now (`cppwrf.allow_unverified` runs others
+with marked files), the documentation's claims are checked against the suite cases, and
+`tools/verify/verify_my_machine.sh` repeats the comparison with WRF on your own machine. The CUDA FP32 identity build
+runs the RRTMG longwave in a faster form (same outputs); the fast CUDA FP32 build is deprecated. See the
+[changelog](CHANGELOG.md#180-2026-12-05).
+
+Version 1.7.4 added the NOAA/GSL orographic drag (`gwd_opt = 3`, `gwd_diags`), the Shin-Hong PBL (`bl_pbl_physics =
 11`; references from WRF 4.8.0 with the fix of WRF PR #2376), BEP+BEM (`sf_urban_physics = 3`), BEP with BouLac and
 BEP / BEP+BEM restarts, the RRTMG options `icloud` 2 / 3, `swint_opt = 1` and `aer_opt = 1`, the 3-D PWP ocean
 (`sf_ocean_physics = 2`) and SMS-3DTKE (`km_opt = 5`), each on one domain, in FP64 and (except BEP with BouLac)
-FP32. It also follows WRF's tie operand of `MAX(tke, tke_seed)` with `km_opt = 2`, and in the CUDA FP64 and FP32 identity
-builds runs Kain-Fritsch on a second stream beside the surface and PBL schemes (same outputs). See the [changelog](CHANGELOG.md#174-2026-12-04).
+FP32. It also followed WRF's tie operand of `MAX(tke, tke_seed)` with `km_opt = 2`, and in the CUDA FP64 and FP32 identity
+builds ran Kain-Fritsch on a second stream beside the surface and PBL schemes (same outputs). See the [changelog](CHANGELOG.md#174-2026-12-04).
 
 Version 1.7.3 added the adaptive time step on a two-way nest (`adaptation_domain = 1`), nests initialised through
 input stream 2 (`fine_input_stream = 2`), moving nests with WRF's CONUS and tropical physics suites (FP64), the

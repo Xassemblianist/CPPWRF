@@ -1,3 +1,113 @@
+# CPPWRF 1.8.0 release notes
+
+CPPWRF 1.8.0 adds the RRTMG aerosol options `aer_opt = 2` and `aer_opt = 3`, the aerosol-aware Thompson on two-way
+nests from `real.exe`'s inputs, surface analysis nudging, `cppwrf_ndown` (offline one-way nesting) and FP32 identity
+cases on 93 configurations. Only verified combinations of schemes and features run now, the documentation's claims
+are checked against the suite, and one command repeats the comparison with WRF on your own machine. The CUDA FP32
+identity build runs the RRTMG longwave in a faster form with unchanged outputs; the fast CUDA FP32 build is deprecated.
+
+## Added
+
+- **Verified combinations only.** `data/verified_combos.txt` (generated from the suite cases) lists each suite run's
+  build, composition (nest, moving, restart, decomposed, adaptive, DFI) and every domain's physics selectors. A run
+  whose schemes have not run together, or not in this build with its composition, stops at start-up with the reasons
+  and the nearest verified combination. `cppwrf.allow_unverified = true` runs it with a warning and marks every
+  `wrfout` / `wrfrst` file in `CPPWRF_UNVERIFIED_OPTIONS`; `cppwrf --check-combination` and `cppwrf-check` print the
+  verdict. HIP builds have no verified combination.
+- **Documentation claims checked against the suite.** `data/claims.tsv` generates `STATUS.md`'s Implemented table
+  and `USER_GUIDE.md`'s "Suite checks per option"; ctest `docs_claims_current` fails a claim no suite case backs.
+- **Verify on your own machine** ([VERIFY.md](VERIFY.md), Turkish [tr/DOGRULA.md](tr/DOGRULA.md)):
+  `bash tools/verify/verify_my_machine.sh` builds CPPWRF, downloads WRF's output for seven curated cases from the
+  public data release (each file checked against its sha256) and compares at tolerance 0. It reports `VERIFIED`,
+  `MISMATCH` or `NOT VERIFIED`; missing or altered data or less compared than expected is never `VERIFIED`.
+- **RRTMG aerosols.** `aer_opt = 2` (`aer_aod550_opt = 1`, the `aer_*_opt` 1 or 3, `aer_type`'s Shettle-Fenn tables):
+  `AER2` and `AER2S` matched WRF `-r8` in CPU and CUDA FP64 (3 minutes, 1 h; restarted at 30 minutes in CPU FP64) and
+  WRF real\*4 in CPU FP32 and CUDA FP32 identity (3 minutes, 1 h). `aer_opt = 3` with `mp_physics = 28` (`gt_aod`):
+  `M28` and `AER3` matched WRF `-r8 -fdefault-double-8` in CPU FP64 (3 minutes, 1 h, restarted at 30 minutes) and
+  CUDA FP64 (3 minutes, 1 h); `aer_opt = 3` is refused in FP32.
+- **Aerosol-aware Thompson on two-way nests from `real.exe`'s `mp_physics = 28` inputs** (`wif_input_opt = 1`):
+  `TAN3W` (3 parent steps, 1 h) and `TAN3WR` (restarted at 30 minutes against WRF's resumed run) in CPU FP64 and
+  FP32, with CUDA FP64 and FP32 identity twins.
+- **Surface analysis nudging** (`grid_sfdda = 1` with `grid_fdda = 1`; OBSGRID's `wrfsfdda_d0N` through
+  `auxinput9`): `SF1` (3 steps, 1 h, restarted at 30 minutes), `SF2`, `SF3`, `SF9` and `SFN` (N3, both domains) in
+  CPU and CUDA FP64, `SF1` in CPU FP32 and CUDA FP32 identity. One patch; FASDAS (`grid_sfdda = 2`) is refused.
+- **`cppwrf_ndown`**, WRF 4.8.0's `ndown.exe`: `wrfinput_d02` and `wrfbdy_d02` identical byte for byte to WRF's,
+  real\*8 and real\*4 (ctest `ndown_vs_wrf`); the fine run `NDF` (3 steps, 1 h) and the coarse run `NDC` (3 steps and
+  1 h in FP64, 1 h in FP32) in CPU FP64 and FP32, with CUDA twins. Only the references' configuration runs (ctest
+  `ndown_guard`).
+- **FP32 identity cases** against WRF real\*4, each with its CUDA FP32 identity twin: `D0` (WRF's CONUS suite on P2)
+  and `D0R`, `SU1` (`sst_update`, 7 h), `SKV`, `SKU` and `SKN` (`sst_skin` and `tmn_update`), `TN3` / `TN3R`
+  (Thompson on N3), P4 with Grell-Freitas, Betts-Miller-Janjic, multi-scale Kain-Fritsch, Grell-3D, WSM3, WSM5,
+  BouLac, the RRTM longwave, observation nudging and grid nudging, and FP32 tiles (P1, P4, N3, D0, TN3 as 2 x 2 and
+  3 x 1 tiles; TN3R and D0R as 2 x 2): 235 `cpu_sp` cases in all ([FP32_IDENTITY.md](FP32_IDENTITY.md)).
+
+## Fixed
+
+- FP32 builds, now as WRF real\*4 computes them (FP64 unchanged): the RRTM longwave in `float` (it ran in `double`;
+  an 8-byte `RRTM_DATA_DBL` is refused); `km_opt = 3` with `mix_isotropic = 0` (the deformation's square root per
+  iteration pair as WRF's compiled code; last bit at two points per row); the constants of WSM3 / WSM5 (1 ulp), the
+  `zu` profile of Grell-Freitas, the fractional sea-ice albedo / emissivity blend, and four constants of `sst_skin` /
+  `tmn_update` (1 ulp).
+- NSSL 2-moment microphysics with `nwp_diagnostics = 1`: `HAIL_MAX2D` and `HAIL_MAXK1` stayed 0 (suite case `N18VH`).
+- A nest's `QNWFA2D` with `mp_physics = 28` when its `wrfinput` holds `QNWFA` / `QNWFA2D`.
+- Drop-in restarts translate the namelist as a resumed run; a native restart written without
+  `cppwrf.allow_unverified` resumes with it; moving nests' restart files under `allow_unverified` are marked.
+- The quick start runs one domain (WRF's default nest with the CONUS suite is not verified in FP32).
+
+## Changed
+
+- Combinations without a WRF reference are refused by the model and the translator (among them BEP / BEP+BEM in
+  decomposed runs, IEVA with the adaptive time step or WENO, `fine_input_stream = 2` outside its verified setup,
+  several moving-nest combinations, the adaptive time step on a nest reaching a boundary time); see the changelog.
+- CUDA builds: diagnostic sums in two phases (values in parallel, then added in the CPU build's order) and dycore
+  level loops in chunks of 8 levels in the builds that round every operation; outputs unchanged.
+- CUDA FP32 identity build: the RRTMG longwave per (column, band) with the band's g-points in registers is the
+  default (`CPPWRF_LW_BANDSWEEP` 2; 0 in every other build; the variable still selects a form). On a Colab G4 (RTX
+  PRO 6000 Blackwell, sm_120, CUDA 13.1.115), d01 steady time per step against the previous form: P4 -14.4 %, C4 (6 h,
+  nest) -7.5 %, M15 -3.1 %, C1p -1.7 %, every output file byte-identical. `CPPWRF_SW_GATHER = 1` (RRTMG shortwave
+  gathers) stays opt-in.
+
+## Deprecated
+
+- The fast CUDA FP32 build (`-DCPPWRF_CUDA_FP32_IDENTITY=OFF`) is deprecated and will be removed in 1.9.0; CMake warns
+  when it is selected. It is not part of the 1.8.0 GPU proof (its last results are 1.7.4's).
+
+## 1.8.0 verification
+
+| Where | Result |
+|---|---|
+| CPU CI at the release commit | [CI PENDING] |
+| Colab G4 (NVIDIA RTX PRO 6000 Blackwell, sm_120, nvcc 13.1.115) | [GPU PROOF PENDING] |
+
+The exact suite comparisons used WRF v4.8.0 real\*8 and real\*4 references (gfortran 14.2, glibc 2.41, one process);
+the Shin-Hong references are WRF 4.8.0 with the fix of WRF PR #2376, and the real\*8 `ndown` references WRF 4.8.0's
+`-r8` `ndown.exe` with its 256-character debug-message buffer at 512 characters.
+
+## Known issues and limitations
+
+- Runs outside the verified combinations stop at start-up unless `cppwrf.allow_unverified = true`.
+- `aer_opt` 2 / 3: RRTMG shortwave, one domain, fixed time step; `aer_opt = 3` needs `mp_physics = 28` and is FP64
+  only; `aer_aod550_opt = 2` and the other `*_opt = 2`, and `swint_opt = 2` are not ported.
+- Surface analysis nudging: one patch; FASDAS is refused.
+- `cppwrf_ndown`: `parent_grid_ratio = 3`, `hypsometric_opt = 2`, `use_theta_m = 1`, `hybrid_opt = 2`, Noah and
+  `MODIFIED_IGBP_MODIS_NOAH` land use only; no vertical refinement, chemistry, tracers or `interp_mask_land_field`
+  fields, `max_dom = 2`.
+- The other limits of 1.7.4 still apply (see below).
+
+## Upgrading
+
+- A run whose combination has no suite case for its build now stops: check a namelist with `cppwrf-check`, or set
+  `cppwrf.allow_unverified = true` to run it with marked output files.
+- FP32 outputs change where the fixes above apply (they now match WRF real\*4); FP32 runs with the RRTM longwave need
+  WRF real\*4's `RRTM_DATA`.
+- Resume across versions from WRF-format `wrfrst` files. Native `restart_<step>.nc` files are tied to the commit
+  that wrote them.
+- The configurations verified in 1.7.4 still match WRF at tolerance 0 in the CPU CI.
+
+See [the 1.8.0 changelog](../CHANGELOG.md#180-2026-12-05) for case details. Cite with the
+[concept DOI 10.5281/zenodo.24442751](https://doi.org/10.5281/zenodo.24442751) for all versions.
+Project contact is `omer@cppwrf.org`.
+
 # CPPWRF 1.7.4 release notes
 
 CPPWRF 1.7.4 adds the NOAA/GSL orographic drag, the Shin-Hong PBL, the BEP+BEM urban model, BEP with BouLac and BEP /

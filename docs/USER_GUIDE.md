@@ -47,10 +47,8 @@ match WRF v4.8.0 real\*8 (gfortran 14.2, glibc 2.41, one process, `-r8` or `-r8 
 CPU and default CUDA FP32 identity match WRF v4.8.0 default real\*4 (gfortran 14.2, glibc 2.41, one process) in the [FP32 case list](FP32_IDENTITY.md).
 Fast CUDA FP32 uses FMA contraction and CUDA math. See [FP32_ACCURACY.md](FP32_ACCURACY.md) for its error norms.
 
-For v1.7.4, the full CPU CI of the release commit passed (its run is linked in the GitHub release notes). A Colab G4
-(RTX PRO 6000 Blackwell, sm_120, nvcc 13.1.115) at `027eeb3b`, and at `2cc2787e` for the 3 cases added after it (the
-release's device code), passed 631/631 CUDA FP64 checks and 176/176 CUDA FP32 identity checks at tolerance 0, and
-47/47 fast CUDA FP32 checks.
+For v1.8.0, the full CPU CI of the release commit: [CI PENDING]. CUDA FP64 and CUDA FP32 identity: [GPU PROOF
+PENDING]. The fast CUDA FP32 build is not part of the 1.8.0 GPU proof (its last results are 1.7.4's: 47/47 checks).
 
 For v1.7.3, the full CPU CI of the release commit passed (its run is linked in the GitHub release notes). A Colab G4
 (RTX PRO 6000 Blackwell, sm_120, nvcc 13.1.115) at `a0b976b5`, the release's device code, passed 593/593 CUDA FP64

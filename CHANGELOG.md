@@ -5,7 +5,7 @@ a verified configuration, of a configuration key or of an output file is a new m
 restart files (`restart_<step>.nc`) are not a stable interface: they are bound to the commit that wrote them; a run
 resumes across versions from WRF's wrfrst files.
 
-## 1.8.0 (unreleased)
+## 1.8.0 (2026-12-05)
 
 ### Added
 - aer_opt = 2: calc_aerosol_rrtmg_sw (module_ra_aerosol.F) with aer_aod550_opt = 1 and aer_angexp_opt, aer_ssa_opt,

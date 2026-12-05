@@ -535,7 +535,7 @@ cuda_sp_id  -                            5.1.1.1.2.4.4.0.0.0                    
 cuda_sp_id  -                            6.1.0.1.2.4.4.0.0.0                                         real_sms1_fp32_cuda_id
 cuda_sp_id  -                            6.1.1.1.2.1.4.0.0.0                                         real_rrtmp4_fp32_cuda_id
 cuda_sp_id  -                            6.1.1.1.2.4.1.0.0.0                                         real_dud4_fp32_cuda_id
-cuda_sp_id  -                            6.1.1.1.2.4.4.0.0.0                                         real_p4_fp32_cuda_id
+cuda_sp_id  -                            6.1.1.1.2.4.4.0.0.0                                         real_p4_fp32_cuda_id_1h_lwbs1
 cuda_sp_id  -                            6.1.1.1.2.4.4.0.0.1                                         real_lk1_fp32_cuda_id
 cuda_sp_id  -                            6.1.1.1.2.4.4.0.1.0                                         real_oml1_fp32_cuda_id
 cuda_sp_id  -                            6.1.1.1.2.4.4.0.2.0                                         real_pwp1_fp32_cuda_id
