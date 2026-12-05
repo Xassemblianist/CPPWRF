@@ -122,6 +122,19 @@ DATA = {c[0]: 'port_b03n_data.tar' if c[0].startswith('real_fdn') else 'port_b03
 # staged as this tar
 DATA.update({c[0]: 'port_v17sn_data.tar' for c in CASES if c[0].startswith(('real_sn4', 'real_sn5'))})
 
-# the suite case of each drop-in case's physics and domains (tools/verified_combos.py): run_SN4* / run_SN5* are the P4
-# physics on one domain in FP32 (the derived cuda_sp_id cases take the twin's cuda_sp_id case)
-DROPIN_LIKE = {c[0]: "real_p4_fp32_cpu" for c in CASES if c[0].startswith(("real_sn4", "real_sn5"))}
+# the suite case of each drop-in case's physics and domains (tools/verified_combos.py): run_SN4* / run_SN5* are FD7
+# (the P4 physics on one domain with grid nudging until 12 h; run_SN4's namelist is FD7's, v17sn_prep) in FP32
+DROPIN_LIKE = {c[0]: "real_fd7_r8_fp64_cpu_7h" for c in CASES if c[0].startswith(("real_sn4", "real_sn5"))}
+# ... and the options their namelists have besides FD7's (tools/verified_combos.py dropin_sets; the wrfref lines of
+# the runs: SN4A / SN5A, SN4B / SN5B, SN4C / SN5C), in the configuration's keys
+_SN = {
+    "a": ["fdda.grid_fdda=2", "fdda.gph=0.0003", "fdda.xwavenum=3", "fdda.ywavenum=3"],
+    "b": ["fdda.grid_fdda=2", "fdda.gph=0.0003", "fdda.xwavenum=5", "fdda.ywavenum=4", "fdda.if_no_pbl_nudging_uv=1",
+          "fdda.if_no_pbl_nudging_t=1", "fdda.if_no_pbl_nudging_ph=1", "fdda.if_no_pbl_nudging_q=1",
+          "fdda.dk_zfac_uv=3", "fdda.dk_zfac_t=2", "fdda.dk_zfac_ph=4", "fdda.dk_zfac_q=3", "fdda.ktrop=30"],
+    "c": ["fdda.grid_fdda=2", "fdda.gph=0.0003", "fdda.xwavenum=2", "fdda.ywavenum=6", "fdda.if_zfac_uv=1",
+          "fdda.k_zfac_uv=8", "fdda.dk_zfac_uv=4", "fdda.if_zfac_t=1", "fdda.k_zfac_t=5", "fdda.dk_zfac_t=2",
+          "fdda.if_zfac_ph=1", "fdda.k_zfac_ph=6", "fdda.dk_zfac_ph=3", "fdda.if_zfac_q=1", "fdda.k_zfac_q=4",
+          "fdda.dk_zfac_q=2", "fdda.gfdda_end_h=1", "fdda.if_ramping=1", "fdda.dtramp_min=30"],
+}
+DROPIN_SETS = {c[0]: _SN[c[0][len("real_sn4")]] for c in CASES if c[0].startswith(("real_sn4", "real_sn5"))}

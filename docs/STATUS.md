@@ -102,6 +102,17 @@ no case of that build runs stops the model with the same switch, and a run with 
 `combination=<build>:<features>:<physics>:unverified` in `CPPWRF_UNVERIFIED_OPTIONS`. The rule and its granularity are
 in [USER_GUIDE.md](USER_GUIDE.md#verified-combinations); `cppwrf-check` prints the verdict of a namelist per build.
 
+**Option values of the FP32 builds.** The combinations look at the ten physics selectors. In the FP32 builds (CPU
+FP32, CUDA FP32 identity, fast CUDA FP32) every other option of a run is checked too, against
+`data/verified_options.txt`: the values that a suite case of the build runs against WRF real\*4, generated from the
+cases, with each option's default from the model's sources. A value that is neither the option's default nor a value
+of a case of the build stops the model with the same switch, and a run with the switch carries
+`option=<build>:<key>=<value>:unverified` in `CPPWRF_UNVERIFIED_OPTIONS`. So an option listed in the table above as
+verified in FP64 runs in an FP32 build without the switch only at the values its FP32 cases have
+(`python3 tools/verified_options.py --unproven` lists the others, among them the diffusion and advection variants,
+the Noah-MP and MYNN sub-options, the cloud overlap options, the buckets and the idealised cases). The FP64 builds are
+not checked against that table. The rule is in [USER_GUIDE.md](USER_GUIDE.md#option-values-of-the-fp32-builds).
+
 ## Verification method
 
 1. **Column and kernel tests** (`tests/phys`, `tests/dyn`, `tests/nest`, ctest label `diff`):

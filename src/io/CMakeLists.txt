@@ -4,6 +4,7 @@ add_library(cppwrf_io STATIC
   option_tiers.cpp
   output.cpp
   verified_combos.cpp
+  verified_options.cpp
 )
 # the verification tier table (data/option_tiers.txt) compiled into the binaries (src/io/option_tiers.cpp)
 add_custom_command(OUTPUT ${CMAKE_BINARY_DIR}/generated/option_tiers.inc
@@ -18,6 +19,13 @@ add_custom_command(OUTPUT ${CMAKE_BINARY_DIR}/generated/verified_combos.inc
           -DOUT=${CMAKE_BINARY_DIR}/generated/verified_combos.inc -P ${CMAKE_CURRENT_SOURCE_DIR}/verified_combos.cmake
   DEPENDS ${CMAKE_SOURCE_DIR}/data/verified_combos.txt ${CMAKE_CURRENT_SOURCE_DIR}/verified_combos.cmake VERBATIM)
 target_sources(cppwrf_io PRIVATE ${CMAKE_BINARY_DIR}/generated/verified_combos.inc)
+# the verified option values of the FP32 builds (data/verified_options.txt, tools/verified_options.py) likewise
+# (src/io/verified_options.cpp)
+add_custom_command(OUTPUT ${CMAKE_BINARY_DIR}/generated/verified_options.inc
+  COMMAND ${CMAKE_COMMAND} -DIN=${CMAKE_SOURCE_DIR}/data/verified_options.txt
+          -DOUT=${CMAKE_BINARY_DIR}/generated/verified_options.inc -P ${CMAKE_CURRENT_SOURCE_DIR}/verified_options.cmake
+  DEPENDS ${CMAKE_SOURCE_DIR}/data/verified_options.txt ${CMAKE_CURRENT_SOURCE_DIR}/verified_options.cmake VERBATIM)
+target_sources(cppwrf_io PRIVATE ${CMAKE_BINARY_DIR}/generated/verified_options.inc)
 target_include_directories(cppwrf_io PRIVATE ${CMAKE_BINARY_DIR}/generated)
 
 target_include_directories(cppwrf_io PUBLIC
@@ -54,6 +62,14 @@ target_link_libraries(test_option_tiers PRIVATE cppwrf_io)
 target_compile_features(test_option_tiers PRIVATE cxx_std_20)
 add_test(NAME test_option_tiers COMMAND test_option_tiers)
 set_tests_properties(test_option_tiers PROPERTIES LABELS unit)
+
+# the FP32 builds' verified option values (data/verified_options.txt): the parser, the rule and the gate on small
+# tables, the built-in table's shape, and mutants of the rule's refusals (each must be seen)
+add_executable(test_verified_options "${CPPWRF_IO_TEST_DIR}/test_verified_options.cpp")
+target_link_libraries(test_verified_options PRIVATE cppwrf_io)
+target_compile_features(test_verified_options PRIVATE cxx_std_20)
+add_test(NAME test_verified_options COMMAND test_verified_options)
+set_tests_properties(test_verified_options PROPERTIES LABELS unit)
 
 add_executable(test_io_output "${CPPWRF_IO_TEST_DIR}/test_output.cpp")
 target_link_libraries(test_io_output PRIVATE cppwrf_io)
