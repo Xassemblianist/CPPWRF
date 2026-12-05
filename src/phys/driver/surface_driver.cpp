@@ -1223,7 +1223,9 @@ struct KSstUpdate {
 // SST from the bulk temperature TSK with the warm layer DTW of the previous call and the cool skin, from the previous
 // step's GLW, GSW, HFX, QFX, UST and the last SSTSK (0 at the first call: WRF's initial value); TSK = SSTSK over water.
 // The constants are those gfortran folds in WRF's object (sqrt(rho/rhow), 16 g, znuw**3, zkw**2, zk g, 5 z1 g,
-// 1/(rhow cw), f1, (an+1)/an, an+1); MAX / MIN in the operand order of its maxsd / minsd
+// 1/(rhow cw), f1, (an+1)/an, an+1), each operation rounded in the build's REAL kind: REAL*8 with -r8, REAL*4 in WRF
+// real*4 (znuw**3, zkw**2 and (an+1)/an have other bits there than the double values rounded to float; the other
+// seven round to the same float); MAX / MIN in the operand order of its maxsd / minsd
 struct KSstSkin {
   C2 xland, glw, gsw, hfx, qfx, ust, emiss, sst;
   V2 tsk, dtw1, sstsk;
@@ -1239,14 +1241,15 @@ struct KSstSkin {
       constexpr real rhowcw = real(4294750.);                  // rhow * cw
       constexpr real sqrt_rho_rhow = real(0x1.184c0ffddaa3cp-5);  // sqrt(rho / rhow)
       constexpr real c16g = real(0x1.399999999999ap+7);        // 16. * g
-      constexpr real znuw3 = real(0x1.2725dd1d243abp-60);      // znuw**3
-      constexpr real zkw2 = real(0x1.61150bc41c975p-46);       // zkw**2
+      constexpr bool r4 = sizeof(real) == 4;
+      constexpr real znuw3 = r4 ? real(0x1.2725dcp-60f) : real(0x1.2725dd1d243abp-60);  // znuw**3
+      constexpr real zkw2 = r4 ? real(0x1.61150ap-46f) : real(0x1.61150bc41c975p-46);   // zkw**2
       constexpr real rrhowcw = real(0x1.f40679ebb91fep-23);    // 1. / (rhow * cw)
       constexpr real f1 = real(0x1.4535d67ccd09bp-1);          // 1. - 0.27 exp(-2.8 z1) - 0.45 exp(-0.07 z1)
       constexpr real zkg = real(0x1.f5c28f5c28f5dp+1);         // zk * g
       constexpr real c5z1g = real(147.);                       // 5. * z1 * g
       constexpr real an = real(.3), z1 = real(3.), zk = real(.4), znuw = real(1.e-6), zkw = real(1.4e-7);
-      constexpr real an1an = real(0x1.1555555555556p+2);       // (an + 1.) / an
+      constexpr real an1an = r4 ? real(0x1.155554p+2f) : real(0x1.1555555555556p+2);  // (an + 1.) / an
       constexpr real an1 = real(0x1.4cccccccccccdp+0);         // an + 1.
       auto mx = [](real a, real b) { return CPPWRF_SEL_GT(a, b); };  // maxsd / minsd with a as the destination
       auto mn = [](real a, real b) { return CPPWRF_SEL_LT(a, b); };
@@ -1312,7 +1315,7 @@ struct KTmnDay {
   int lagday;
   bool year_end;
   CPPWRF_HD void operator()(int i, int j) const {
-    constexpr real tconst = real(0.6), tconst1 = real(0x1.999999999999ap-2);  // 1. - tconst (folded)
+    constexpr real tconst = real(0.6), tconst1 = real(1.) - tconst;  // 1. - tconst in the REAL kind (real*4: 1.f - .6f)
     real tprior = real(0.0);
     for (int n = 0; n < lagday; ++n) tprior = tprior + tlag(i, j, n);
     tprior = tprior / real(lagday);
