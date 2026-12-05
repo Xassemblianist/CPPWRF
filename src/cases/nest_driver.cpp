@@ -1179,6 +1179,71 @@ void med_nest_initial(const io::Config& parent_cfg, Model& parent,
     copy(pl.h2osoi_vol3d, cl_.h2osoi_vol3d);
   }
 
+  // 3d. Noah-MP: med_interp_domain gives the nest the parent's ZSNSOXY (Registry i02rhd interp_mask_field with
+  // LU_INDEX and ISWATER, share/interp_fcn.F:4075); the nest's NoahmpSnowInit (start_domain) then sets the slots from
+  // its top snow layer down and leaves the ones above it (NoahmpSnowInitMod.F90:108-111; TSNO, SNICE and SNLIQ it
+  // zeroes). The child's own init left those slots as they were (zero): they take the parent's interpolated values
+  // here. LU_INDEX is IVGTYP on both domains (NINT(LU_INDEX); Noah-MP refuses NLCD40)
+  if (child.suite && child.suite->options().sf_surface_physics == 4) {
+    if (!parent.suite || parent.suite->options().sf_surface_physics != 4)
+      throw std::runtime_error(child_spec.tag + ": Noah-MP on a nest needs it on the parent");
+    if (tile::tiled())
+      throw std::runtime_error(child_spec.tag + ": Noah-MP on a nest is not supported in a decomposed run");
+    phys::driver::PhysicsSuite& cs = *child.suite;
+    phys::driver::PhysicsSuite& ps = *parent.suite;
+    std::vector<real> pz, cz;
+    std::vector<int> plu, clu, cisn;
+    ps.zsnsoxy.download(pz);
+    cs.zsnsoxy.download(cz);
+    ps.ivgtyp.download(plu);
+    cs.ivgtyp.download(clu);
+    cs.isnowxy.download(cisn);
+    const Layout& PZ = ps.zsnsoxy.layout();
+    const Layout& CZ = cs.zsnsoxy.layout();
+    const Layout& PI = ps.ivgtyp.layout();
+    const Layout& CI = cs.ivgtyp.layout();
+    const int iswater = cs.options().iswater;
+    const int nsnow = phys::noahmp::kMaxSnowLayers;
+    for (int j = CZ.j0(); j < CZ.j1(); ++j)
+      for (int i = CZ.i0(); i < CZ.i1(); ++i) {
+        const int top = nsnow + cisn[CI.index(i, j, 0)];  // the first slot NoahmpSnowInit sets
+        if (top <= 0) continue;
+        // interp_mask_field's coarse point (ci, cj) and weights, WRF's 1-based ni = i + 1, nj = j + 1
+        const int ni = i + 1, nj = j + 1;
+        const int ci = (nri % 2 == 0 ? (ni + nri / 2 - 1) / nri : (ni + (nri - 1) / 2) / nri) + ipos - 1;
+        const int cj = (nrj % 2 == 0 ? (nj + nrj / 2 - 1) / nrj : (nj + (nrj - 1) / 2) / nrj) + jpos - 1;
+        const real dx = nri % 2 == 0 ? (real((ni + (nri - 1) / 2) % nri) + real(0.5)) / real(nri)
+                                     : real((ni + (nri - 1) / 2) % nri) / real(nri);
+        const real dy = nrj % 2 == 0 ? (real((nj + (nrj - 1) / 2) % nrj) + real(0.5)) / real(nrj)
+                                     : real((nj + (nrj - 1) / 2) % nrj) / real(nrj);
+        auto lu = [&](int a, int b) { return plu[PI.index(a - 1, b - 1, 0)]; };
+        auto c = [&](int a, int b, int k) { return pz[PZ.index(a - 1, b - 1, k)]; };
+        const bool w00 = lu(ci, cj) == iswater, w10 = lu(ci + 1, cj) == iswater, w01 = lu(ci, cj + 1) == iswater,
+                   w11 = lu(ci + 1, cj + 1) == iswater;
+        const bool all_same = (w00 && w10 && w01 && w11) || (!w00 && !w10 && !w01 && !w11);
+        const bool water = clu[CI.index(i, j, 0)] == iswater;
+        for (int k = 0; k < top; ++k) {
+          real v;
+          if (all_same) {
+            v = (real(1.) - dx) * ((real(1.) - dy) * c(ci, cj, k) + dy * c(ci, cj + 1, k)) +
+                dx * ((real(1.) - dy) * c(ci + 1, cj, k) + dy * c(ci + 1, cj + 1, k));
+          } else {
+            int n = 0;
+            real sum = 0;
+            for (auto [a, b, w] : {std::tuple{ci, cj, w00}, std::tuple{ci + 1, cj, w10}, std::tuple{ci, cj + 1, w01},
+                                   std::tuple{ci + 1, cj + 1, w11}})
+              if (w == water) {
+                ++n;
+                sum = sum + c(a, b, k);
+              }
+            v = sum / real(n);
+          }
+          cz[CZ.index(i, j, k)] = v;
+        }
+      }
+    copy_to_dev(cs.zsnsoxy.data() - CZ.offset, cz.data(), cs.zsnsoxy.bytes());
+  }
+
   // 4. adjust_tempqv on child t_2 and qv
   const int use_theta_m = child.st->P_QV >= 0 ? 1 : 0;
   if (child.st->P_QV >= 0) {

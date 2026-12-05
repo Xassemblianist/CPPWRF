@@ -175,7 +175,11 @@ resumes across versions from WRF's wrfrst files.
   feedback's list of integer fields named it ISNOWXY, its Registry name, where the file name ISNOW is compared; PGS
   likewise). Where a snow layer formed, merged or melted at different steps on the two grids, the parent's Noah-MP ran
   on layer arrays that did not match its layer count. ISNOW and PGS are now fed back at every parent step as in WRF
-  (copy_fcni / copy_fcnm). Suite case NMPSN (NMPN3 with snow edited over the nest, 3 parent steps and 1 h).
+  (copy_fcni / copy_fcnm). Noah-MP's snow initialisation sets ZSNSO from the top snow layer down only, as WRF's
+  NoahmpSnowInit: on a nest the slots above it keep the parent's ZSNSO interpolated by med_interp_domain
+  (interp_mask_field), which CPPWRF now gives them (they were 0; output only, the model does not read them). Noah-MP
+  on nests in a decomposed run (run.tiles / MPI) is refused (no case). Suite case NMPSN (NMPN3 with snow edited over
+  the nest, 3 parent steps and 1 h).
 - Nests: WRF runs phy_init twice on a nest at its start and again on the parent when the nest opens, also with
   feedback = 0 (med_nest_initial's start_domain calls, share/mediation_integrate.F:811 and :852). CPPWRF repeated it
   on a two-way parent only. The second pass differs from the first where the first changed its own inputs: the lake
