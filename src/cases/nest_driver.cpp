@@ -1183,7 +1183,9 @@ void med_nest_initial(const io::Config& parent_cfg, Model& parent,
   // LU_INDEX and ISWATER, share/interp_fcn.F:4075); the nest's NoahmpSnowInit (start_domain) then sets the slots from
   // its top snow layer down and leaves the ones above it (NoahmpSnowInitMod.F90:108-111; TSNO, SNICE and SNLIQ it
   // zeroes). The child's own init left those slots as they were (zero): they take the parent's interpolated values
-  // here. LU_INDEX is IVGTYP on both domains (NINT(LU_INDEX); Noah-MP refuses NLCD40)
+  // here. The parent's LU_INDEX is its IVGTYP (NINT(LU_INDEX); Noah-MP refuses NLCD40); the nest's is not yet its
+  // input's but med_interp_domain's (interp_fcnm_lu, earlier in the list): the parent's at the coarse cell holding
+  // the nest point (checked against WRF -r8 at the 31 mixed land / water points of NMPSN)
   if (child.suite && child.suite->options().sf_surface_physics == 4) {
     if (!parent.suite || parent.suite->options().sf_surface_physics != 4)
       throw std::runtime_error(child_spec.tag + ": Noah-MP on a nest needs it on the parent");
@@ -1192,16 +1194,15 @@ void med_nest_initial(const io::Config& parent_cfg, Model& parent,
     phys::driver::PhysicsSuite& cs = *child.suite;
     phys::driver::PhysicsSuite& ps = *parent.suite;
     std::vector<real> pz, cz;
-    std::vector<int> plu, clu, cisn;
+    std::vector<int> plu, cisn;
     ps.zsnsoxy.download(pz);
     cs.zsnsoxy.download(cz);
     ps.ivgtyp.download(plu);
-    cs.ivgtyp.download(clu);
     cs.isnowxy.download(cisn);
     const Layout& PZ = ps.zsnsoxy.layout();
     const Layout& CZ = cs.zsnsoxy.layout();
     const Layout& PI = ps.ivgtyp.layout();
-    const Layout& CI = cs.ivgtyp.layout();
+    const Layout& CI = cs.isnowxy.layout();
     const int iswater = cs.options().iswater;
     const int nsnow = phys::noahmp::kMaxSnowLayers;
     for (int j = CZ.j0(); j < CZ.j1(); ++j)
@@ -1221,7 +1222,7 @@ void med_nest_initial(const io::Config& parent_cfg, Model& parent,
         const bool w00 = lu(ci, cj) == iswater, w10 = lu(ci + 1, cj) == iswater, w01 = lu(ci, cj + 1) == iswater,
                    w11 = lu(ci + 1, cj + 1) == iswater;
         const bool all_same = (w00 && w10 && w01 && w11) || (!w00 && !w10 && !w01 && !w11);
-        const bool water = clu[CI.index(i, j, 0)] == iswater;
+        const bool water = lu(ipos + (ni - 1) / nri, jpos + (nj - 1) / nrj) == iswater;
         for (int k = 0; k < top; ++k) {
           real v;
           if (all_same) {
