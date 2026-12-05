@@ -159,6 +159,20 @@ resumes across versions from WRF's wrfrst files.
   CPPWRF_LW_GPOINT_PAD, CPPWRF_LW_BANDSWEEP (the RRTMG longwave per band with the levels outer). The outputs are
   unchanged (unit tests compare both forms byte for byte).
 
+### Performance
+- CUDA FP32 identity build: RRTMG longwave's rtrnmc per (column, band) with the levels outer and the band's
+  g-points in registers (rrtmg_lw_bandsweep2) is the default (CPPWRF_LW_BANDSWEEP default 2 in this build only;
+  src/phys/ra_rrtmg_lw/rrtmg_lw_batch.cpp). The CUDA FP64, fast CUDA FP32 and CPU builds keep the per-g-point form
+  (default 0). CPPWRF_LW_BANDSWEEP = 0 / 1 / 2 still selects a form in every build. The outputs are byte-identical in
+  every form (ctest test_lw_bandsweep; suite cases of tests/verify/cases/87_gpu_switches.py run the other forms
+  against the same WRF references at tolerance 0). Measured on the Colab G4 (RTX PRO 6000 Blackwell, sm_120, CUDA
+  13.1.115), d01 steady time per step (mean after step 10, diagnostics off, median of 3 runs), form 2 against form
+  0: P4 -14.4 %, C4 (6 h, nest) -7.5 %, M15 -3.1 %, C1p -1.7 %; the output files' sha256 identical in all forms.
+- CPPWRF_SW_GATHER = 1 (opt-in, default 0 in every build): RRTMG shortwave's g-point kernel with layer-chunk
+  gathers (rrtmg_sw_gpoint_gather; byte-identical, ctest test_sw_gather). On the Colab G4 it gives -2.3 % on C4 in
+  the FP32 identity build (-4.6 % together with CPPWRF_SW_GPOINT_PAD = 16) and +2.9 % on C4 in the FP64 build, so it
+  stays off. Suite cases may set a run-time switch (`suite.env=CPPWRF_NAME=VALUE`, straight runs only).
+
 ### Deprecated
 - The fast CUDA FP32 build (`-DCPPWRF_CUDA_FP32_IDENTITY=OFF`: FMA contraction and CUDA's math library) is
   deprecated and will be removed in 1.9.0; CMake warns when it is selected. The default CUDA FP32 identity build

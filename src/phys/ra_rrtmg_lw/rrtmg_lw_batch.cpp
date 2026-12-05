@@ -125,6 +125,15 @@ struct KLwBandSweep {
     rrtmg_lw_bandsweepstage(nlayers, LW_X(a, b, cc), ch.views(LW_CI(a, b, cc)), *t);
   }
 };
+// CPPWRF_LW_BANDSWEEP=2: the band sweep with the band's g-points in registers (rrtmg_lw_bandsweep2), same launch
+struct KLwBandSweep2 {
+  LwChunk ch;
+  int nlayers;
+  const RrtmgLwTables* t;
+  CPPWRF_HD void operator()(int a, int b, int cc) const {
+    rrtmg_lw_bandsweep2stage(nlayers, LW_X(a, b, cc), ch.views(LW_CI(a, b, cc)), *t);
+  }
+};
 
 struct KLwLevelSum {
   LwChunk ch;
@@ -170,18 +179,26 @@ struct KLwFinish {
 
 namespace {
 // CPPWRF_LW_BANDSWEEP=1: the band sweep form (KLwBandSweep + KLwLevelSum; the layout then holds the band sums);
-// default 0: KLwGpoint + KLwLevel. The same bits either way (tests/unit/test_lw_bandsweep.cpp)
-bool lw_bandsweep_env() {
-  static const bool on = [] {
+// 2: the same with the g-points in registers (KLwBandSweep2 + KLwLevelSum); 0: KLwGpoint + KLwLevel. The same bits
+// in every form (tests/unit/test_lw_bandsweep.cpp). Default (variable unset or not 0 / 1 / 2): 2 in the CUDA FP32
+// identity build (the fastest form there on the Colab G4, CHANGELOG 1.8.0), 0 in every other build
+#if defined(CPPWRF_USE_CUDA) && defined(CPPWRF_FP32_IDENTITY)
+constexpr int kLwBandsweepDefault = 2;
+#else
+constexpr int kLwBandsweepDefault = 0;
+#endif
+int lw_bandsweep_env() {
+  static const int mode = [] {
     const char* e = std::getenv("CPPWRF_LW_BANDSWEEP");
-    return e && e[0] == '1';
+    if (e && e[0] >= '0' && e[0] <= '2' && e[1] == '\0') return e[0] - '0';
+    return kLwBandsweepDefault;
   }();
-  return on;
+  return mode;
 }
 }  // namespace
 
 RrtmgLwBatch::RrtmgLwBatch(const RrtmgLwTables& tables, int nlayers, int ncol)
-    : bandsweep_(lw_bandsweep_env()), lay_(nlayers, bandsweep_), chunk_(rrtmg_chunk_columns(ncol, lay_.nd * sizeof(rb) + lay_.ni * sizeof(int))) {
+    : bandsweep_(lw_bandsweep_env()), lay_(nlayers, bandsweep_ != 0), chunk_(rrtmg_chunk_columns(ncol, lay_.nd * sizeof(rb) + lay_.ni * sizeof(int))) {
   if (nlayers > RRTMG_LW_SWEEP_MAX) throw std::runtime_error("RRTMG LW: too many layers");
   d_tables_ = static_cast<RrtmgLwTables*>(rrtmg_shared_dev_copy(&tables, sizeof(RrtmgLwTables)));
   d_consts_ = static_cast<RrtmgLwConsts*>(rrtmg_shared_dev_copy(&rrtmg_lw_consts(), sizeof(RrtmgLwConsts)));
@@ -214,7 +231,10 @@ void RrtmgLwBatch::run(const RrtmgLwCallConfig& c, const LwBatchInput& in, const
     parallel_for(lw_range(n, c.nlayers), KLwLayer<0, 16>{ch, c.nlayers, d_tables_});
 #endif
     if (bandsweep_) {
-      parallel_for(lw_range(n, 16), KLwBandSweep{ch, c.nlayers, d_tables_});
+      if (bandsweep_ == 2)
+        parallel_for(lw_range(n, 16), KLwBandSweep2{ch, c.nlayers, d_tables_});
+      else
+        parallel_for(lw_range(n, 16), KLwBandSweep{ch, c.nlayers, d_tables_});
       parallel_for(lw_range(n, c.nlayers + 1), KLwLevelSum{ch, d_tables_});
     } else {
       // CPPWRF_LW_GPOINT_PAD: fewer resident blocks per SM (the threads' stack arrays nearer to fitting L2)

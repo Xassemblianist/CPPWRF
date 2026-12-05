@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <type_traits>
 
 #include "core/backend.hpp"
 #include "phys/ra_rrtmg_common/kissvec.hpp"
@@ -615,6 +616,247 @@ template <int ML = RRTMG_SW_COL_MAX>
 CPPWRF_FORCEINLINE void rrtmg_sw_gpoint(const RrtmgSwCallConfig& c, int iw, const SwViews& v,
                                         const RrtmgSwTables& CPPWRF_RESTRICT tables) {
   rrtmg_sw_gpoint_impl<ML>(c, iw, v, tables);
+}
+
+// ---- stage 2 with layer-chunk gathers (CPPWRF_SW_GATHER=1; the GPU batch's KSwGpoint) ----------------------------
+// rrtmg_sw_gpoint_impl (the same ccu / ccd / ccdd / cfu / cfd / cfdd / gcld, bit for bit) with each pass's layers in
+// chunks of SW_GATHER_CH, in four phases per chunk: (1) the chunk's inputs loaded (cldfmc, taur, taug, the aerosol
+// values), (2) each layer's statements up to its table reads (the direct-beam index of ztauc, the delta scaling,
+// reftra_sw_index, the direct-beam index of the scaled ztauc; in the cloudy pass cldprmc_sw_elem of a cloudy layer,
+// its own table reads in place), (3) the exp_tbl values at those indices loaded, (4) for the layers in order the
+// running products (ztdbtc_nodel / ztdbt_nodel), the ccdd / cfdd stores, reftra_sw_tab and zdbt. The layers after the
+// last whole chunk take chunks of one. Every value has gpoint_impl's operands and operations in its order (the layer
+// terms do not depend on other layers; the running products and any_cld run in layer order); a chunk's loads read
+// arrays the pass does not write. vrtqdr_sw_direct_gather in place of vrtqdr_sw_direct.
+constexpr int SW_GATHER_CH = 4;
+CPPWRF_FORCEINLINE rb sw_dbt_poly(rb ze1) { return rb(1.0) - ze1 + rb(0.5) * ze1 * ze1; }
+
+template <int ML>
+CPPWRF_FORCEINLINE void rrtmg_sw_gpoint_gather_impl(const RrtmgSwCallConfig& c, int iw, const SwViews& v,
+                                                    const RrtmgSwTables& CPPWRF_RESTRICT tables) {
+  if (CSI(v.iscal)[0] == 0) return;
+  constexpr int CH = SW_GATHER_CH;
+  constexpr rb od_lo = rb(0.06);
+  const bool aer = v.aert.p != nullptr;  // aer_opt = 1; else ztaua = 0, zasya = 0, zomga = 1
+  const int klev = c.nlayers;
+  const rb prmu0 = CSD(v.dscal)[0];
+  const int inflag = CSI(v.iscal)[2], iceflag = CSI(v.iscal)[3], liqflag = CSI(v.iscal)[4];
+  const bool has_col_cld = CSI(v.iscal)[5] != 0;
+  int ibm = 0, cum = tables.ngc[0];
+  while (iw >= cum) cum += tables.ngc[++ibm];
+  // band albedos: WRF bands 1-9 and 14 near-IR (al*), 10-13 UV/visible (as*)
+  const bool uv = ibm >= 9 && ibm <= 12;
+  const rb palbp = uv ? CSD(v.dscal)[1] : CSD(v.dscal)[3], palbd = uv ? CSD(v.dscal)[2] : CSD(v.dscal)[4];
+
+  rb zref[ML + 1], zrefd[ML + 1], ztra[ML + 1], ztrad[ML + 1];
+  rb zdbt[ML + 1];  // ztdbt (zdbt's running product from the TOA) is formed in vrtqdr_sw_direct_gather
+
+  const rb zincflx = c.adjflux * CSD(v.sfluxzen)[iw] * prmu0;
+
+  // Clear-sky TOA direct beam and surface values
+  zdbt[klev] = rb(0.0);
+  ztra[klev] = rb(0.0);
+  ztrad[klev] = rb(0.0);
+  zref[klev] = palbp;
+  zrefd[klev] = palbd;
+
+  rb ztdbtc_nodel = rb(1.0);
+  v.ccdd[klev][iw] = zincflx;
+  bool any_cld = false;
+
+  // the clear pass over layers jk0 .. jk0 + NC - 1 (top to bottom)
+  auto clear_chunk = [&](auto nc, int jk0) {
+    constexpr int NC = decltype(nc)::value;
+    rb cfv[NC], tr[NC], tg[NC], pta[NC], pas[NC], pom[NC];
+#pragma unroll
+    for (int q = 0; q < NC; ++q) {
+      const int ikl = klev - 1 - (jk0 + q);
+      cfv[q] = has_col_cld ? CSD2(v.cldfmc)[ikl][iw] : rb(0.0);
+      tr[q] = CSD2(v.taur)[ikl][iw];
+      tg[q] = CSD2(v.taug)[ikl][iw];
+    }
+    if (aer) {
+#pragma unroll
+      for (int q = 0; q < NC; ++q) {
+        const int ikl = klev - 1 - (jk0 + q);
+        pta[q] = v.aert[ikl][ibm];
+        pas[q] = v.aerg[ikl][ibm];
+        pom[q] = v.aerw[ikl][ibm];
+      }
+    } else {
+#pragma unroll
+      for (int q = 0; q < NC; ++q) {
+        pta[q] = rb(0.0);
+        pas[q] = rb(0.0);
+        pom[q] = rb(1.0);
+      }
+    }
+    rb zea[NC], zeb[NC], zg[NC], zt[NC], zw[NC];
+    int i0[NC], i1[NC], i2[NC], i3[NC];
+#pragma unroll
+    for (int q = 0; q < NC; ++q) {
+      const rb taur_val = tr[q], taug_val = tg[q], ptaua = pta[q], pasya = pas[q], pomga = pom[q];
+      rb ztauc = taur_val + taug_val + ptaua;
+      rb zomcc = taur_val * rb(1.0) + ptaua * pomga;
+      rb zgcc = (zomcc != rb(0.0)) ? pasya * pomga * ptaua / zomcc : rb(0.0);
+      zomcc = (ztauc != rb(0.0)) ? zomcc / ztauc : rb(0.0);
+
+      zea[q] = ztauc / prmu0;
+      i0[q] = reftra_sw_tblidx(zea[q]);
+
+      // delta scaling, clear sky
+      rb zf = zgcc * zgcc;
+      rb zwf = zomcc * zf;
+      ztauc = (rb(1.0) - zwf) * ztauc;
+      zomcc = (zomcc - zwf) / (rb(1.0) - zwf);
+      zgcc = (zgcc - zf) / (rb(1.0) - zf);
+      zg[q] = zgcc;
+      zt[q] = ztauc;
+      zw[q] = zomcc;
+      reftra_sw_index(zgcc, prmu0, ztauc, zomcc, i1[q], i2[q]);
+
+      zeb[q] = ztauc / prmu0;
+      i3[q] = reftra_sw_tblidx(zeb[q]);
+    }
+    rb e0[NC], e1[NC], e2[NC], e3[NC];
+#pragma unroll
+    for (int q = 0; q < NC; ++q) {
+      e0[q] = tables.exp_tbl[i0[q]];
+      e1[q] = tables.exp_tbl[i1[q]];
+      e2[q] = tables.exp_tbl[i2[q]];
+      e3[q] = tables.exp_tbl[i3[q]];
+    }
+#pragma unroll
+    for (int q = 0; q < NC; ++q) {
+      const int jk = jk0 + q, ikl = klev - 1 - jk;
+      if (has_col_cld && cfv[q] == rb(1.0)) any_cld = true;
+      const rb zdbtmc = zea[q] <= od_lo ? sw_dbt_poly(zea[q]) : e0[q];
+      ztdbtc_nodel = zdbtmc * ztdbtc_nodel;
+      v.ccdd[ikl][iw] = zincflx * ztdbtc_nodel;
+      reftra_sw_tab(zg[q], prmu0, zt[q], zw[q], e1[q], e2[q], zref[jk], zrefd[jk], ztra[jk], ztrad[jk]);
+      zdbt[jk] = zeb[q] <= od_lo ? sw_dbt_poly(zeb[q]) : e3[q];
+    }
+  };
+  {
+    int jk0 = 0;
+    for (; jk0 + CH <= klev; jk0 += CH) clear_chunk(std::integral_constant<int, CH>{}, jk0);
+    for (; jk0 < klev; ++jk0) clear_chunk(std::integral_constant<int, 1>{}, jk0);
+  }
+
+  vrtqdr_sw_direct_gather<ML>(klev, zref, zrefd, ztra, ztrad, zdbt, zincflx, v.ccd, v.ccu, iw);
+
+  // a clear subcolumn: the total-sky fluxes are the clear-sky ones (spcvmc_sw copies them), rrtmg_sw_level reads
+  // ccu, ccd, ccdd in place of cfu, cfd, cfdd
+  v.gcld[iw] = any_cld ? 1 : 0;
+  if (!any_cld) return;
+
+  // Cloudy subcolumn: update only cloudy layers in zref/zrefd/ztra/ztrad/zdbt and run total-sky vrtqdr_sw
+  rb ztdbt_nodel = rb(1.0);
+  v.cfdd[klev][iw] = zincflx;
+
+  auto cloudy_chunk = [&](auto nc, int jk0) {
+    constexpr int NC = decltype(nc)::value;
+    rb cfv[NC], tr[NC], tg[NC], pta[NC], pas[NC], pom[NC];
+#pragma unroll
+    for (int q = 0; q < NC; ++q) {
+      const int ikl = klev - 1 - (jk0 + q);
+      cfv[q] = CSD2(v.cldfmc)[ikl][iw];
+      tr[q] = CSD2(v.taur)[ikl][iw];
+      tg[q] = CSD2(v.taug)[ikl][iw];
+    }
+    if (aer) {
+#pragma unroll
+      for (int q = 0; q < NC; ++q) {
+        const int ikl = klev - 1 - (jk0 + q);
+        pta[q] = v.aert[ikl][ibm];
+        pas[q] = v.aerg[ikl][ibm];
+        pom[q] = v.aerw[ikl][ibm];
+      }
+    } else {
+#pragma unroll
+      for (int q = 0; q < NC; ++q) {
+        pta[q] = rb(0.0);
+        pas[q] = rb(0.0);
+        pom[q] = rb(1.0);
+      }
+    }
+    rb zea[NC], zeb[NC], zg[NC], zt[NC], zw[NC];
+    int i0[NC], i1[NC], i2[NC], i3[NC];
+#pragma unroll
+    for (int q = 0; q < NC; ++q) {
+      const int ikl = klev - 1 - (jk0 + q);
+      const rb cf = cfv[q];
+      const rb taur_val = tr[q], taug_val = tg[q], ptaua = pta[q], pasya = pas[q], pomga = pom[q];
+      rb ztauc = taur_val + taug_val + ptaua;
+      zeb[q] = zg[q] = zt[q] = zw[q] = rb(0.0);
+      i1[q] = i2[q] = i3[q] = 0;
+      if (cf == rb(1.0)) {
+        rb taorm = rb(0.0), taucm = rb(0.0), ssacm = rb(1.0), asmcm = rb(0.0);
+        cldprmc_sw_elem(inflag, iceflag, liqflag, iw, cf, CSD(v.ciwpth)[ikl], CSD(v.clwpth)[ikl],
+                        CSD(v.cswpth)[ikl], CSD(v.reicmc)[ikl], CSD(v.relqmc)[ikl], CSD(v.resnmc)[ikl], rb(0.0),
+                        taorm, taucm, ssacm, asmcm, tables);
+        rb tauorig = ztauc + taorm;
+        zea[q] = tauorig / prmu0;
+        i0[q] = reftra_sw_tblidx(zea[q]);
+
+        rb zomcc = taur_val * rb(1.0) + ptaua * pomga;
+        rb zgcc = (zomcc != rb(0.0)) ? pasya * pomga * ptaua / zomcc : rb(0.0);
+        zomcc = (ztauc != rb(0.0)) ? zomcc / ztauc : rb(0.0);
+        rb zf = zgcc * zgcc;
+        rb zwf = zomcc * zf;
+        ztauc = (rb(1.0) - zwf) * ztauc;
+        zomcc = (zomcc - zwf) / (rb(1.0) - zwf);
+        zgcc = (zgcc - zf) / (rb(1.0) - zf);
+
+        rb ztauo = ztauc + taucm;
+        rb zomco = ztauc * zomcc + taucm * ssacm;
+        rb zgco = (taucm * ssacm * asmcm + ztauc * zomcc * zgcc) / zomco;
+        zomco = zomco / ztauo;
+        zg[q] = zgco;
+        zt[q] = ztauo;
+        zw[q] = zomco;
+        reftra_sw_index(zgco, prmu0, ztauo, zomco, i1[q], i2[q]);
+
+        zeb[q] = ztauo / prmu0;
+        i3[q] = reftra_sw_tblidx(zeb[q]);
+      } else {
+        zea[q] = ztauc / prmu0;
+        i0[q] = reftra_sw_tblidx(zea[q]);
+      }
+    }
+    rb e0[NC], e1[NC], e2[NC], e3[NC];
+#pragma unroll
+    for (int q = 0; q < NC; ++q) {
+      e0[q] = tables.exp_tbl[i0[q]];
+      e1[q] = tables.exp_tbl[i1[q]];
+      e2[q] = tables.exp_tbl[i2[q]];
+      e3[q] = tables.exp_tbl[i3[q]];
+    }
+#pragma unroll
+    for (int q = 0; q < NC; ++q) {
+      const int jk = jk0 + q, ikl = klev - 1 - jk;
+      const rb zdbtm = zea[q] <= od_lo ? sw_dbt_poly(zea[q]) : e0[q];
+      ztdbt_nodel = zdbtm * ztdbt_nodel;
+      v.cfdd[ikl][iw] = zincflx * ztdbt_nodel;
+      if (cfv[q] == rb(1.0)) {
+        reftra_sw_tab(zg[q], prmu0, zt[q], zw[q], e1[q], e2[q], zref[jk], zrefd[jk], ztra[jk], ztrad[jk]);
+        zdbt[jk] = zeb[q] <= od_lo ? sw_dbt_poly(zeb[q]) : e3[q];
+      }
+    }
+  };
+  {
+    int jk0 = 0;
+    for (; jk0 + CH <= klev; jk0 += CH) cloudy_chunk(std::integral_constant<int, CH>{}, jk0);
+    for (; jk0 < klev; ++jk0) cloudy_chunk(std::integral_constant<int, 1>{}, jk0);
+  }
+
+  vrtqdr_sw_direct_gather<ML>(klev, zref, zrefd, ztra, ztrad, zdbt, zincflx, v.cfd, v.cfu, iw);
+}
+
+template <int ML = RRTMG_SW_COL_MAX>
+CPPWRF_FORCEINLINE void rrtmg_sw_gpoint_gather(const RrtmgSwCallConfig& c, int iw, const SwViews& v,
+                                               const RrtmgSwTables& CPPWRF_RESTRICT tables) {
+  rrtmg_sw_gpoint_gather_impl<ML>(c, iw, v, tables);
 }
 
 // ---- stage 3: per level: spcvmc_sw's sums, g-points in order ------------------------------------

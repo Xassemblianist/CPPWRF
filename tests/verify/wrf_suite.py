@@ -516,6 +516,20 @@ def tile_check_env(sets):
     return {"CPPWRF_TILE_CHECK": "1"} if "suite.tile_check" in sets else None
 
 
+def case_env(sets):
+    """The extra environment of a straight run: tile_check_env's, and NAME=VALUE for each suite.env=NAME=VALUE in the
+    --set list (a CPPWRF_* run-time switch: the case runs that form of the code; tests/verify/cases/87_gpu_switches.py);
+    None without either."""
+    env = dict(tile_check_env(sets) or {})
+    for x in sets:
+        if x.startswith("suite.env="):
+            name, _, value = x[len("suite.env="):].partition("=")
+            if not name.startswith("CPPWRF_") or not value:
+                raise ValueError(f"suite.env wants CPPWRF_NAME=VALUE: {x}")
+            env[name] = value
+    return env or None
+
+
 RESTART_ALARM = "WRF_ALARM_SECS_TIL_NEXT_RING_51"
 
 
@@ -1846,9 +1860,10 @@ def main():
         rst_waive = rst_waived(sets)
         chain = chain_at(sets)
         lrst = layout_restart_at(sets)
-        tile_env = tile_check_env(sets)
+        tile_env = case_env(sets)
         if tile_env and (mid or chain or lrst):
-            return False, f"FAIL  {name:22s} suite.tile_check is for straight runs (no restart, chain or layout_restart)"
+            return False, (f"FAIL  {name:22s} suite.tile_check / suite.env are for straight runs (no restart, chain or "
+                           "layout_restart)")
         sets = [x for x in sets if not x.startswith("suite.")]
         if lrst:  # the restart files of a decomposed run against those of one patch (layout_restart)
             bad, what = layout_restart(b, cfg, sets, refs, t, lrst[0], lrst[1], out)
@@ -1874,7 +1889,7 @@ def main():
             return not bad, (f"{'PASS' if not bad else 'FAIL'}  {name:22s} t={t:g}s exact: {what}"
                              + (f"  [{'; '.join(x[:300] for x in bad[:6])}{' ...' if len(bad) > 6 else ''}]" if bad else ""))
         rc, log = run(b, cfg, sets, out, tile_env)
-        if tile_env:  # the check's run with one patch writes OUT.ref (src/main.cpp); not compared
+        if tile_env and "CPPWRF_TILE_CHECK" in tile_env:  # the check's run with one patch writes OUT.ref (src/main.cpp)
             shutil.rmtree(out + ".ref", ignore_errors=True)
         if rc != 0:
             return False, f"FAIL  {name:22s} run failed: {log[-200:]}"
