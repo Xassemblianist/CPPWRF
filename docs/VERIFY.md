@@ -71,7 +71,8 @@ Bit identity is stated under these conditions; the report prints them and says w
 
 ## Requirements
 
-- Linux on x86-64, about 8 GB of memory, about 6 GB of free disk, network access to github.com.
+- Linux on x86-64, about 6 GB of free disk, network access to github.com. The tool starts one compile job per 2 GB
+  of memory (`--jobs N` sets it); the measured runs below had 16 GB.
 - A C and a C++20 compiler (GNU, g++ 11 or later), CMake 3.24 or later, make or ninja.
 - The NetCDF-C, HDF5 and zlib development files.
 - Python 3.8 or later with `numpy` and `netCDF4`.
@@ -107,8 +108,20 @@ The project's CI runs exactly this in `debian:13` and `ubuntu:24.04` images on G
 | `--quick` | 3 | 64 MB | 64 MB |
 | default | 7 | 1.35 GB | 1.42 GB |
 
-The two builds and the run directories take about 3 GB more. Most of the time is the two builds (CPU FP64 and CPU
-FP32, each the whole model); the cases themselves take a few minutes.
+The two builds and the run directories take about 3 GB more. Measured in the project's CI on GitHub-hosted runners
+with 4 CPUs and 16 GB of memory, from a pristine container to the result:
+
+| Step | Debian 13 (AMD EPYC 9V74) | Ubuntu 24.04 (Intel Xeon 8573C) |
+|---|---|---|
+| data (1.35 GB) | 16 s | 26 s |
+| build CPU FP64, `-j4` | 11 min | 10 min |
+| build CPU FP32, `-j4` | 11 min | 10 min |
+| the 7 cases, 4 threads | 5 min | 6 min |
+| total | 28 min | 26 min |
+
+Both runs ended with `VERIFIED: 7/7` (commit `04aa76e1`, 5 December 2026). The Ubuntu 24.04 image has glibc 2.39 and
+g++ 13.3, so its FP64 cases ran outside the stated conditions; they matched there too. That is one observation, not
+a wider claim.
 
 ## What the tool does
 

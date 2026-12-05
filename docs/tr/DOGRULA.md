@@ -40,7 +40,10 @@ real\*4'e karşı bir FP32 vakası. Liste ve veri boyutları: `bash tools/verify
 
 ## Gerekenler
 
-x86-64 Linux, yaklaşık 8 GB bellek ve 6 GB boş disk, github.com'a ağ erişimi. Debian 13 ya da Ubuntu 24.04'te:
+x86-64 Linux, yaklaşık 6 GB boş disk, github.com'a ağ erişimi (araç her 2 GB bellek için bir derleme işi başlatır;
+ölçülen koşular 16 GB bellekli makinelerdeydi). İndirme: bütün vakalar için 1,35 GB,
+`--quick` için 64 MB. 4 işlemcili bir makinede temiz bir kapsayıcıdan sonuca kadar yaklaşık 28 dakika sürer (iki
+derleme 10-11'er dakika, vakalar 5-6 dakika). Debian 13 ya da Ubuntu 24.04'te:
 
 ```bash
 sudo apt-get install -y build-essential cmake libnetcdf-dev libhdf5-dev zlib1g-dev python3 python3-numpy python3-netcdf4 git ca-certificates
