@@ -36,12 +36,16 @@ configuration starts from a fresh cache (cmake --fresh), and --cmake-arg cannot 
 build's key (precision, backend, the CUDA identity and glibc-math switches). CPPWRF_* environment variables of the
 caller are cleared for the builds and the cases (they select other code paths); the report names them.
 
+The report file holds no host name, user name or path: the work directory is written as <work>, the source tree as
+<source>, the home directory as ~, any other path as its last component (the console and the logs keep the paths).
+
 Prerequisites checked: Linux, x86-64 (another architecture runs but is outside the stated conditions), a C and a
 C++ compiler (GNU, g++ 11 or later), CMake 3.24 or later, make or ninja, the NetCDF-C, HDF5 and zlib development
 files, Python 3.8 or later with numpy and netCDF4, free disk space. No Fortran compiler, no MPI and no WRF build
 are needed.
 """
 import argparse
+import getpass
 import hashlib
 import json
 import os
@@ -77,6 +81,29 @@ BUILDS = {
     "cuda_sp_id": ("--cuda-sp-id", "build-cuda-fp32", ["-DCPPWRF_ENABLE_CUDA=ON", "-DCPPWRF_DOUBLE=OFF"],
                    "CUDA FP32 identity"),
 }
+
+
+# an absolute path left in a report line (not a URL's "//host/..." and not a part of a relative path)
+ABS_PATH = re.compile(r"(?<![\w.>~/:-])/(?:[^\s/'\"()\[\],;]+/)*([^\s/'\"()\[\],;]+)/?")
+
+
+def redact(s, work=None):
+    """A report line without host-specific paths or the user name (docs/VERIFY.md, "Sending us your result"): the
+    work directory becomes <work>, the source tree <source>, the home directory ~, a file:// URL file://<local>, any
+    other absolute path its last component, the user name <user>. The console and the logs keep the full paths."""
+    home = os.path.expanduser("~")
+    for d, tag in sorted(((work, "<work>"), (REPO, "<source>"), (home, "~")), key=lambda x: -len(x[0] or "")):
+        if d and len(d) > 1:
+            s = s.replace(d.rstrip("/"), tag)
+    s = re.sub(r"file://\S+", "file://<local>", s)
+    s = ABS_PATH.sub(lambda m: m.group(1), s)
+    try:
+        user = getpass.getuser()
+    except Exception:  # noqa: BLE001 (no user name to hide)
+        user = ""
+    if len(user) > 1:
+        s = re.sub(r"(?<![\w.-])" + re.escape(user) + r"(?![\w-])", "<user>", s)
+    return s
 
 
 class Refuse(Exception):
@@ -701,6 +728,20 @@ def build(key, work, jobs, extra, say, logs, env=None):
     return exe, t1 + t2, " ".join(cmd[6:]), facts
 
 
+def join_cmake_args(argv):
+    """`--cmake-arg -DNAME=VALUE` (docs/VERIFY.md) as `--cmake-arg=-DNAME=VALUE`: argparse would take a value that
+    starts with '-' for an option of its own and stop."""
+    out_, i = [], 0
+    while i < len(argv):
+        if argv[i] == "--cmake-arg" and i + 1 < len(argv):
+            out_.append("--cmake-arg=" + argv[i + 1])
+            i += 2
+        else:
+            out_.append(argv[i])
+            i += 1
+    return out_
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(add_help=False)
     ap.add_argument("-h", "--help", action="store_true")
@@ -719,7 +760,7 @@ def main(argv=None):
     ap.add_argument("--data-only", action="store_true")
     ap.add_argument("--report")
     ap.add_argument("--list", action="store_true")
-    a = ap.parse_args(argv)
+    a = ap.parse_args(join_cmake_args(sys.argv[1:] if argv is None else argv))
     if a.help:
         print(__doc__)
         return 0
@@ -733,7 +774,7 @@ def main(argv=None):
 
     def both(s=""):
         say(s)
-        rep.append(s)
+        rep.append(redact(s, work))  # the report: no paths, no user name (the console and the logs keep them)
 
     t_start = time.time()
     code, rows, problems, stage = 2, [], [], {}

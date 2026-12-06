@@ -222,6 +222,40 @@ try:
     check("--cmake-arg of other options: accepted", True)
 except v.Refuse as e:
     check(f"--cmake-arg of other options: accepted ({e})", False)
+check("--cmake-arg -DNAME=VALUE (the documented form, a value starting with '-') reaches the CMake options",
+      v.join_cmake_args(["--quick", "--cmake-arg", "-DCMAKE_CXX_COMPILER=g++-14", "--cmake-arg=-G", "--jobs", "2"]) ==
+      ["--quick", "--cmake-arg=-DCMAKE_CXX_COMPILER=g++-14", "--cmake-arg=-G", "--jobs", "2"])
+
+# ---- the report holds no path and no user name (docs/VERIFY.md, "Sending us your result")
+_home = os.path.expanduser("~")
+_rw = os.path.join(_home, "w", "build-verify")
+_lines = [f"  compiler: GNU 14.2.0 ({_home}/opt/gcc/bin/g++); C: /usr/bin/gcc",
+          f"  Please send the report and {_rw}/logs to x", f"  - --cpu-dp /usr/local/bin/cppwrf: no such executable",
+          f"  - {_rw}/data/wrf_runs/run_P1/wrfout_d01_2026-10-12_00:00:00 differs", "data file:///tmp/x/empty",
+          f"  C++ flags of the model: -O2 -ffile-prefix-map={REPO}=. -march=x86-64"]
+_red = [v.redact(x, _rw) for x in _lines]
+check("redact: no absolute path, home directory or work directory left",
+      all(not v.ABS_PATH.search(x) and _rw not in x and (len(_home) < 2 or _home not in x) for x in _red))
+check("redact: the lines keep what they say (<work>/logs, the file names, the URL of the data release)",
+      "<work>/logs" in _red[1] and "(g++)" not in _red[0] and "cppwrf: no such" in _red[2] and
+      "wrfout_d01_2026-10-12_00:00:00" in _red[3] and v.redact("of github.com/a/b https://x.org/c/d") ==
+      "of github.com/a/b https://x.org/c/d" and v.redact("7/7 WRF frames, 219/219 variables") ==
+      "7/7 WRF frames, 219/219 variables")
+
+
+def private(path):
+    """What a written report must not hold: an absolute path, the home directory, the work directory, the user name."""
+    text = open(path).read()
+    import getpass
+    import re
+    user = getpass.getuser()
+    found = [m.group(0) for m in v.ABS_PATH.finditer(text)]
+    found += [x for x in (_home if len(_home) > 1 else None, work) if x and x in text]
+    if len(user) > 1 and re.search(r"(?<![\w.-])" + re.escape(user) + r"(?![\w-])", text):
+        found.append("the user name")
+    return found
+
+
 gxx = fake("g++-14", "--version) echo 'g++ (Debian 14.2.0-19) 14.2.0';;\n-dumpfullversion) echo '14.2.0';;")
 clang = fake("clang++", "--version) echo 'Debian clang version 19.1.7';;\n-dumpfullversion) echo '19.1.7';;")
 
@@ -341,6 +375,11 @@ check("command line, --cmake-arg -DCPPWRF_DOUBLE=ON: status 2, refused",
       st == 2 and "the build's key sets this option" in text and "RESULT: VERIFIED" not in text)
 check("... and the report names the cleared CPPWRF_TILES",
       "cleared for the builds and the cases" in text and "CPPWRF_TILES" in text)
+for w in ("w1", "w2", "w3", "w4"):
+    rp = os.path.join(work, w, "cppwrf_verify_report.txt")
+    leak = private(rp) if os.path.exists(rp) else ["no report"]
+    check(f"the report of the command line run {w}: no path, home directory or user name ({'; '.join(leak)[:120]})",
+          not leak)
 st, text = cli("--list")
 check("--list prints the cases and sizes", st == 0 and all(n in text for n in names) and "MB to download" in text)
 json.dump({"cases": [dict(cases[0], expect={"frames": 0, "variables": 1, "files": 1})]}, open(os.path.join(work, "c.json"), "w"))
