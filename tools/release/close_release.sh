@@ -12,7 +12,9 @@
 #       cite page, then tools/sync_chrome.py. It commits on that branch and prints the diff; only --push
 #       fast-forwards the site's main to it and pushes (the site goes live);
 #   (d) lists the remote branches merged into origin/main and deletes them only with --delete-merged: never main or
-#       HEAD, never a train/vXYZ whose release tag vX.Y.Z does not exist, never a branch with commits main lacks;
+#       HEAD, never a branch of KEEP_BRANCHES (the CI configuration branches tools/GITLABCI and tools/CIRCLECI, which
+#       the CI submit scripts read), never a train/vXYZ whose release tag vX.Y.Z does not exist, never a branch with
+#       commits main lacks;
 #   (e) prints a checklist of what was done and what is left by hand.
 #
 #   tools/release/close_release.sh VERSION SHA [--dry-run] [--body FILE] [--numbers FILE] [--site DIR]
@@ -23,21 +25,28 @@
 # up once, (c) edits a temporary worktree, prints the diff and removes it, (d) lists. git fetch still runs.
 #
 # Numbers file (KEY=VALUE lines, # comments; values may be quoted; HTML allowed in GPU_DEVICE):
-#   CPU_JOBS=37/37                 CPU CI figure (jobs)
+#   CPU_JOBS=37/37                 CPU CI figure (the site's row counts jobs or cases)
+#   CPU_DETAIL="1017 against WRF at tolerance 0, ..."   (optional) what the CPU figure holds, before the commit
 #   CI_URL=https://github.com/Xassemblianist/cppwrf-data/actions/runs/N   (optional)
 #   CI_TEXT="CI run N"             link text (default "CI run N" from CI_URL)
 #   CI_COMMIT=7bea5773             commit the CPU CI ran on (default SHA)
 #   CUDA_FP64=593/593              CUDA FP64 vs WRF real*8 checks
 #   CUDA_FP64_SPLIT="569 cases and 24 restart checks"   (optional)
 #   FP32_ID=151/151                CUDA FP32 identity vs WRF real*4 checks
-#   FAST_FP32=47/47                fast CUDA FP32 checks
+#   FAST_FP32=47/47                fast CUDA FP32 checks (optional; left out or FAST_FP32=deprecated: the site's row
+#                                  "Fast CUDA FP32 (deprecated)", without a figure, stays as it is)
 #   GPU_HOST="Colab G4"
 #   GPU_DEVICE='NVIDIA RTX PRO 6000 Blackwell, <code>sm_120</code>, <code>nvcc</code> 13.1.115'
 #   GPU_COMMIT=a0b976b5            commit of the GPU proof (default SHA)
+#   GPU_COMMIT_TEXT='...'          (optional) the verification page's Commit / Commits row as it is (a proof over
+#                                  several runs), in place of the sentence made from GPU_COMMIT
 # Without --numbers the ledger figures are left as they are and the checklist says so.
 set -euo pipefail
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 CONCEPT_DOI=10.5281/zenodo.24442751
+# remote branches --delete-merged never deletes: the CI configuration branches (tools/ci/gitlab_submit.sh,
+# tools/ci/circleci_submit.sh --config-branch)
+KEEP_BRANCHES=(tools/GITLABCI tools/CIRCLECI)
 GIT_ID=(-c user.name=Xassemblianist -c user.email=106768809+Xassemblianist@users.noreply.github.com)
 usage() { sed -n '2,/^set -euo/p' "${BASH_SOURCE[0]}" | sed '$d; s/^# \{0,1\}//'; exit 2; }
 
@@ -259,13 +268,16 @@ if numbers:
         if len(v) >= 2 and v[0] == v[-1] and v[0] in "'\"":
             v = v[1:-1]
         kv[k.strip()] = v
-    need = ["CPU_JOBS", "CUDA_FP64", "FP32_ID", "FAST_FP32", "GPU_HOST", "GPU_DEVICE"]
+    need = ["CPU_JOBS", "CUDA_FP64", "FP32_ID", "GPU_HOST", "GPU_DEVICE"]
     miss = [k for k in need if not kv.get(k)]
     if miss:
         sys.exit("numbers file lacks " + ", ".join(miss))
-    for k in ("CPU_JOBS", "CUDA_FP64", "FP32_ID", "FAST_FP32"):
-        if not re.fullmatch(r"\d+/\d+", kv[k]):
-            sys.exit(f"{k}={kv[k]} is not N/M")
+    # the fast CUDA FP32 build: a figure, or deprecated (the site's row without a figure stays)
+    fast = kv.get("FAST_FP32") or "deprecated"
+    for k, v in (("CPU_JOBS", kv["CPU_JOBS"]), ("CUDA_FP64", kv["CUDA_FP64"]), ("FP32_ID", kv["FP32_ID"]),
+                 ("FAST_FP32", fast)):
+        if not re.fullmatch(r"\d+/\d+", v) and not (k == "FAST_FP32" and v == "deprecated"):
+            sys.exit(f"{k}={v} is not N/M" + (" or deprecated" if k == "FAST_FP32" else ""))
     ci_commit = kv.get("CI_COMMIT", sha)[:8]
     gpu_commit = kv.get("GPU_COMMIT", sha)[:8]
     url = kv.get("CI_URL", "")
@@ -275,10 +287,11 @@ if numbers:
     ci_ref = f'<a href="{url}">{text}</a>' if url else text
     ci_ref_cap = f'<a href="{url}">{text[0].upper() + text[1:]}</a>' if url else text[0].upper() + text[1:] + "."
     split = kv.get("CUDA_FP64_SPLIT", "")
+    detail = kv.get("CPU_DETAIL", "")
     same = sha.startswith(gpu_commit)
 
     def fig(t, dt, value, unit):
-        pat = r"(<dt>" + re.escape(dt) + r"</dt>\s*<dd class=\"fig\">)\d+/\d+(<small>" + unit + ")"
+        pat = r"(<dt>" + re.escape(dt) + r"</dt>\s*<dd class=\"fig\">)\d+/\d+(<small>(?:" + unit + "))"
         t2, n = re.subn(pat, rf"\g<1>{value}\2", t)
         if n != 1:
             sys.exit(f"ledger row '{dt}' not found once")
@@ -292,12 +305,17 @@ if numbers:
         return t2
 
     def ledger(t, page):
-        t = fig(t, "CPU CI, full suite", kv["CPU_JOBS"], "jobs")
+        t = fig(t, "CPU CI, full suite", kv["CPU_JOBS"], "jobs|cases")
         t = fig(t, "CUDA FP64 vs WRF real*8", kv["CUDA_FP64"], "checks")
         t = fig(t, "CUDA FP32 identity vs WRF real*4", kv["FP32_ID"], "checks")
-        t = fig(t, "Fast CUDA FP32 (opt-in)" if page == "index" else "Fast CUDA FP32", kv["FAST_FP32"], "checks")
+        if fast == "deprecated":
+            if not re.search(r"<dt>Fast CUDA FP32 \(deprecated\)</dt>\s*<dd class=\"fig\">[^<]*<small>not run</small>", t):
+                sys.exit("ledger row 'Fast CUDA FP32 (deprecated)' (no figure) not found: give FAST_FP32=N/M")
+        else:
+            t = fig(t, "Fast CUDA FP32 (opt-in)" if page == "index" else "Fast CUDA FP32", fast, "checks")
         if page == "index":
             t = cond(t, "CPU CI, full suite",
+                     (f"{detail}. " if detail else "") +
                      f"{'Release commit' if ci_commit == sha[:8] else 'Commit'} <code>{ci_commit}</code>, {ci_ref}.")
             t = cond(t, "CUDA FP64 vs WRF real*8", f"{split}, tolerance 0." if split else "Tolerance 0.")
             where = ("on the release commit itself" if same else
@@ -312,13 +330,14 @@ if numbers:
         else:
             t = cond(t, "CPU CI, full suite",
                      f"The full suite passed on the {'release commit ' if ci_commit == sha[:8] else 'commit '}"
-                     f"<code>{ci_commit}</code>. {ci_ref_cap}")
+                     f"<code>{ci_commit}</code>" + (f": {detail}. " if detail else ". ") + ci_ref_cap)
             t = cond(t, "CUDA FP64 vs WRF real*8",
                      f"{split} passed at tolerance 0." if split else "Passed at tolerance 0.")
             commit = (f"The release commit <code>{sha[:8]}</code> itself" if same else
                       f"The tested commit <code>{gpu_commit}</code> has the same device code as the release commit "
                       f"<code>{sha[:8]}</code>")
-            for dt, val in (("GPU", f"{kv['GPU_HOST']}: {kv['GPU_DEVICE']}"), ("Commit", commit)):
+            commit = kv.get("GPU_COMMIT_TEXT") or commit
+            for dt, val in (("GPU", f"{kv['GPU_HOST']}: {kv['GPU_DEVICE']}"), ("Commits?", commit)):
                 t, n = re.subn(r"(<dt>" + dt + r"</dt><dd>).*?(</dd>)", lambda m: m.group(1) + val + m.group(2), t)
                 if n != 1:
                     sys.exit(f"verification.html: conditions row {dt} not found once")
@@ -365,6 +384,7 @@ if [ $SKIP_BR = 0 ]; then
   while read -r ref; do
     b=${ref#origin/}
     case $b in HEAD|main) continue ;; esac
+    if printf '%s\n' "${KEEP_BRANCHES[@]}" | grep -qxF -- "$b"; then keep+=("$b (CI configuration branch)"); continue; fi
     if [ -n "$(git -C "$REPO" rev-list -n1 "origin/main..$ref")" ]; then keep+=("$b (commits not in main)"); continue; fi
     if [[ $b =~ ^train/v([0-9])([0-9])([0-9])$ ]]; then
       t="v${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.${BASH_REMATCH[3]}"
