@@ -258,4 +258,21 @@ static_assert(alignof(RrtmgLwTablesOf<double>) == 1 && alignof(RrtmgLwTablesOf<f
 // Loads the tables dump (tests/phys/ra_rrtmg_lw/dump_tables.f90, data/rrtmg/rrtmg_lw_tables.bin)
 bool load_rrtmg_lw_tables(const std::string& filepath, RrtmgLwTables& tables);
 
+// RRTMG LW's g-point layout (rrlw_wvn: ngc 10, 12, 16, 14, 16, 8, 12, 8, 12, 6, 8, 8, 4, 2, 2, 2 over the 16 bands):
+// ngs the running sums, every g-point's ngb its own band. The band-sweep forms of the GPU batch (CPPWRF_LW_BANDSWEEP=1
+// / 2) take a band's secdiff, semiss and Planck terms from the band itself and hold at most 16 g-points of a band in
+// registers: they need this layout (RrtmgLwBatch refuses other tables there; the g-point form reads ngb per g-point)
+template <typename R>
+inline bool rrtmg_lw_standard_bands(const RrtmgLwTablesOf<R>& t) {
+  constexpr int ngc[16] = {10, 12, 16, 14, 16, 8, 12, 8, 12, 6, 8, 8, 4, 2, 2, 2};
+  int s = 0;
+  for (int b = 0; b < 16; ++b) {
+    for (int q = 0; q < ngc[b]; ++q)
+      if (t.ngb[s + q] != b + 1) return false;
+    s += ngc[b];
+    if (t.ngs[b] != s) return false;
+  }
+  return true;
+}
+
 }  // namespace cppwrf::phys

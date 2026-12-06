@@ -771,7 +771,8 @@ by relative L2 (above and docs/FP32_ACCURACY.md). In the [v1.3.0 paper benchmark
 takes 2.1 to 18.0 % longer in steady stepping than the fast build (identity time / fast time - 1). docs/FP32_IDENTITY.md
 has the method, the case table, the proofs of the ported functions, the cost and what is not identical yet (three
 domains other than N3T20, restarts other than the listed restarted FP32 cases, configurations without a WRF real\*4 reference,
-other compilers for WRF).
+other compilers for WRF; WSM6's radar reflectivity in FP32 only on 44 levels: no FP32 case has the scalar remainder
+levels of real\*4's 4-level log10 loop, nz mod 4 = 1, 2 or 3).
 The moving nests MV1 and VX1 (the `cpu_sp` cases real_mv1_fp32_cpu\* and real_vx1_fp32_cpu\*) are identical to WRF
 real\*4's dmpar runs with preset moves and with vortex following on the CPU; their `cuda_sp_id` twins are among the 48
 cases of the v1.6.0 Kaggle proof.

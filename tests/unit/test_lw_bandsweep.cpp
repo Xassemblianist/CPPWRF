@@ -131,6 +131,21 @@ void clear_sums(const LwViews& v, int nl, rb fill) {
 int main() {
   auto tables = std::make_unique<RrtmgLwTables>();
   fill_tables(*tables);
+  // the layout RrtmgLwBatch requires for the band-sweep forms (rrtmg_lw_standard_bands), and a moved g-point breaks it
+  if (!rrtmg_lw_standard_bands(*tables)) {
+    std::printf("FAIL: RRTMG's g-point layout not recognised\n");
+    ++fails;
+  }
+  {
+    auto moved = std::make_unique<RrtmgLwTables>(*tables);
+    moved->ngb[tables->ngs[1]] = 6;
+    auto shifted = std::make_unique<RrtmgLwTables>(*tables);
+    shifted->ngs[3] += 1;
+    if (rrtmg_lw_standard_bands(*moved) || rrtmg_lw_standard_bands(*shifted)) {
+      std::printf("FAIL: a table with another g-point layout passes rrtmg_lw_standard_bands\n");
+      ++fails;
+    }
+  }
   std::mt19937 gen(20261204);
   Hits h;
   int columns = 0, nonzero = 0;

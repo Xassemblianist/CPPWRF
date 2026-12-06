@@ -385,5 +385,11 @@ C3 1.61 / 1.71, C4 3.32 / 3.80. The identity build is the default from 1.3.0.
   and shadow branches, the LCZ tables (use_wudapt_lcz = 1), frozen or snow-covered lakes (phase change, the snow
   layers) and the lake model with Noah-MP are not checked against WRF real\*4 (the FP64 build checks them: U4L, LK2,
   LK3, LKV, LKN and the column tests). On nests the FP32 build refuses the lake model over an LSM other than Noah.
+- WSM6's radar reflectivity (do_radar_ref 1) in FP32 is compared with WRF real\*4 on P4's 44 mass levels only (NWP1):
+  WRF real\*4 runs refl10cm_wsm6's final log10 loop four levels at a time (two 2-lane libmvec log10 calls) and the
+  last nz mod 4 levels with the scalar log10, and CPPWRF does the same (src/phys/mp_wsm6/wsm6.hpp), but with 44 levels
+  there is no remainder: a grid whose nz mod 4 is 1, 2 or 3 runs the scalar levels without a real\*4 comparison (the
+  FP64 radar column test, tests/phys/mp_radar, covers 41 levels against WRF -r8 -double-8; no real\*4 radar column test
+  runs in CI: it has no real\*4 WRF objects).
 - Other compilers or libm versions for WRF real\*4 (Intel, AVX2 builds use the 8-lane functions): not covered; the
   references are WRF real\*4 built against glibc 2.41, and CPPWRF computes glibc 2.41's float functions on any host.

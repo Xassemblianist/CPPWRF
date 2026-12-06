@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <stdexcept>
+#include <string>
 
 #include "core/backend.hpp"
 #include "phys/ra_rrtmg_common/parkind.hpp"
@@ -200,6 +201,13 @@ int lw_bandsweep_env() {
 RrtmgLwBatch::RrtmgLwBatch(const RrtmgLwTables& tables, int nlayers, int ncol)
     : bandsweep_(lw_bandsweep_env()), lay_(nlayers, bandsweep_ != 0), chunk_(rrtmg_chunk_columns(ncol, lay_.nd * sizeof(rb) + lay_.ni * sizeof(int))) {
   if (nlayers > RRTMG_LW_SWEEP_MAX) throw std::runtime_error("RRTMG LW: too many layers");
+  // the band-sweep forms assume RRTMG's g-point layout (rrtmg_lw_standard_bands): other tables stop here instead of
+  // taking another path than the g-point form's
+  if (bandsweep_ != 0 && !rrtmg_lw_standard_bands(tables))
+    throw std::runtime_error("RRTMG LW: the band-sweep form (CPPWRF_LW_BANDSWEEP=" + std::to_string(bandsweep_) +
+                             ", the CUDA FP32 identity build's default 2) needs RRTMG's g-point layout (ngs / ngb of "
+                             "rrtmg_lw_tables.bin: 16 bands of 10, 12, 16, 14, 16, 8, 12, 8, 12, 6, 8, 8, 4, 2, 2, 2 "
+                             "g-points); these tables have another one: run with CPPWRF_LW_BANDSWEEP=0");
   d_tables_ = static_cast<RrtmgLwTables*>(rrtmg_shared_dev_copy(&tables, sizeof(RrtmgLwTables)));
   d_consts_ = static_cast<RrtmgLwConsts*>(rrtmg_shared_dev_copy(&rrtmg_lw_consts(), sizeof(RrtmgLwConsts)));
   work_ = std::make_unique<RrtmgScratch>(lay_.nd * std::size_t(chunk_), lay_.ni * std::size_t(chunk_));
