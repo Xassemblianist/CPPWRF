@@ -533,6 +533,60 @@ class HarnessMutations(ScratchMutationCase):
         self.assertIn("rc=1", r.stdout, r.stdout + r.stderr)
         self.assertEqual(log.read_text().splitlines()[-1], "exit 1")
 
+    def _diff_part(self, build, diff_tests):
+        """run_diff_tests.sh's ctest runs (ctest_log to the faults) on BUILD with DIFF_TESTS; (status, diff.log,
+        ctest.log)."""
+        script = (ROOT / "tools/gcp/run_diff_tests.sh").read_text()
+        body = script[script.index("ctest_log() {"):script.index(': > "$OUT/faults.log"')]
+        body = body.replace('if [ "$FP32" = 1 ]; then', "if false; then")
+        out = self.root / "out"
+        shutil.rmtree(out, ignore_errors=True)
+        out.mkdir()
+        env = dict(os.environ, BUILD=str(build), OUT=str(out))
+        env.pop("DIFF_TESTS", None)
+        if diff_tests is not None:
+            env["DIFF_TESTS"] = diff_tests
+        r = subprocess.run(["bash", "-c", "set -uo pipefail\n" + body + 'echo "st=$st"'], capture_output=True,
+                           text=True, env=env)
+        st = int(r.stdout.strip().splitlines()[-1].split("=")[1])
+        return st, (out / "diff.log").read_text(), (out / "ctest.log").read_text()
+
+    @unittest.skipUnless(shutil.which("cmake") and shutil.which("ctest"), "cmake and ctest")
+    def test_diff_part_skips_only_unplanned_runs(self):  # FIX181B: diff parts with an empty selection of a label
+        builds = {}
+        for name, tests in (("with", "add_test(NAME d_a COMMAND true)\nadd_test(NAME d_b COMMAND true)\n"
+                                     "set_tests_properties(d_a d_b PROPERTIES LABELS diff)\n"
+                                     "add_test(NAME u_c COMMAND true)\n"), ("without", "")):
+            src, build = self.root / f"src_{name}", self.root / f"build_{name}"
+            src.mkdir()
+            (src / "CMakeLists.txt").write_text("cmake_minimum_required(VERSION 3.16)\nproject(t NONE)\n"
+                                                "enable_testing()\n" + tests)
+            subprocess.run(["cmake", "-S", src, "-B", build], check=True, capture_output=True)
+            builds[name] = build
+        # (a) a part planned with no differential test (only the other ctest tests), or with no other ctest test
+        st, diff, ctest = self._diff_part(builds["with"], r"^(u_c)$")
+        self.assertEqual(st, 0, diff + ctest)
+        self.assertIn("no tests planned for this part", diff)
+        self.assertIn("u_c", ctest)
+        self.assertEqual(ctest.splitlines()[-1], "exit 0")
+        st, diff, ctest = self._diff_part(builds["with"], r"^(d_a|d_b)$")
+        self.assertEqual(st, 0, diff + ctest)
+        self.assertIn("no tests planned for this part", ctest)
+        self.assertEqual(diff.splitlines()[-1], "exit 0")
+        # (b) planned tests the build does not have: the part fails, its diff.log ends with "exit 1"
+        for build, sel in ((builds["without"], r"^(d_a|u_c)$"), (builds["with"], r"^(d_a|d_x)$"),
+                           (builds["without"], r"^(u_c)$")):
+            st, diff, ctest = self._diff_part(build, sel)
+            self.assertEqual(st, 1, sel + diff + ctest)
+            self.assertIn("PLANNED_NOT_IN_BUILD", diff)
+            self.assertEqual(diff.splitlines()[-1], "exit 1")
+            self.assertNotIn("exit 0", diff.splitlines(), diff)  # job.sh passes a log with any line "exit 0"
+        # no DIFF_TESTS, or another regex: a run without tests fails as before
+        for sel in (None, "d_"):
+            st, diff, _ = self._diff_part(builds["without"], sel)
+            self.assertEqual(st, 1, diff)
+            self.assertIn("No tests were found", diff)
+
     def test_case_data_problems_exit_nonzero_without_manifest_changes(self):
         manifest = self.root / "archive.tar.txt"
         manifest.write_text("-rw-r--r-- user/group 1 2026-10-12 00:00 wrf_runs/input\n")

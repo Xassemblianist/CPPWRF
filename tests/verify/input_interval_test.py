@@ -26,13 +26,17 @@ def main():
         return 77
     os.makedirs(work, exist_ok=True)
     fails = 0
+    # an FP32 build (cpu_sp, cuda_sp_id, cuda_fast) stops on option values no FP32 suite case runs
+    # (data/verified_options.txt), such as grid_fdda on SU1's inputs, before the interval checks this test is about;
+    # there every run passes cppwrf.allow_unverified (the interval checks do not depend on it)
+    fp32 = "float32" in subprocess.run([binary, "--version"], capture_output=True, text=True).stdout.split()
 
     def run(name, cfg, sets, want):
         """want: the error message's start, or None: the run must succeed (one step)."""
         nonlocal fails
         cmd = [binary, cfg, "--set", f"output.dir={os.path.join(work, name)}", "--set", "time.dt=32",
                "--set", "run.run_time=32"]
-        for s in sets:
+        for s in sets + (["cppwrf.allow_unverified=true"] if fp32 else []):
             cmd += ["--set", s]
         r = subprocess.run(cmd, capture_output=True, text=True)
         out = (r.stdout + r.stderr).strip().splitlines()

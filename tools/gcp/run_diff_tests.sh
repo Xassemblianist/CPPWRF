@@ -73,10 +73,39 @@ if [ "$FP32" = 1 ]; then
   ctest_log "$OUT/ctest_sp.log" -LE diff -E '^wrf_files_vs_wrf$' -j"$(nproc)"
   exit $?
 fi
+# DIFF_TESTS as cppwrf-data's ci/job.sh writes it for a diff part ("^(name|name...)$", re.escape'd names): the
+# planned tests. A part may plan no test of one of the two runs (the differential tests all in other parts, or the
+# other ctest tests in another part): that run is not made ("no tests planned for this part", exit 0); the gate checks
+# that every test passed in some part (ci/gate.py, diff_expected.txt). A planned test the build does not have fails
+# the part. Any other DIFF_TESTS regex, or none: a run without tests fails (ctest_log).
+planned=""
+if [ -n "${DIFF_TESTS:-}" ]; then
+  planned=$(python3 -c 'import re, sys
+m = re.fullmatch(r"\^\((.*)\)\$", sys.argv[1], re.S)
+if m: print("\n".join(re.sub(r"\\(.)", r"\1", x) for x in re.split(r"(?<!\\)\|", m.group(1)) if x))
+else: print("@regex")' "$DIFF_TESTS")
+fi
+names() { ( cd "$BUILD" && ctest -N "$@" ) | sed -n 's/^ *Test *#[0-9]*: *//p' | sort -u; }
+part_run() {  # LOG LABEL-ARGS...: ctest_log of the planned tests with those labels, or "no tests planned" when none
+  local log=$1; shift
+  if [ -n "$planned" ] && [ "$planned" != "@regex" ] && \
+     [ -z "$(comm -12 <(names "$@") <(sort -u <<< "$planned"))" ]; then
+    printf 'no tests planned for this part (%s; DIFF_TESTS names none of them)\nexit 0\n' "$*" > "$log"
+    return 0
+  fi
+  ctest_log "$log" "$@" "${sel[@]}"
+}
 # serial: the column tests of one directory share its work files
 sel=(); [ -n "${DIFF_TESTS:-}" ] && sel=(-R "$DIFF_TESTS")
-ctest_log "$OUT/diff.log" -L diff "${sel[@]}"; st=$?
-ctest_log "$OUT/ctest.log" -LE diff -E '^(wrf_files_vs_wrf|wrf2cppwrf_translator)$' -j"$(nproc)" "${sel[@]}" || st=1
+part_run "$OUT/diff.log" -L diff; st=$?
+part_run "$OUT/ctest.log" -LE diff -E '^(wrf_files_vs_wrf|wrf2cppwrf_translator)$' -j"$(nproc)" || st=1
+if [ -n "$planned" ] && [ "$planned" != "@regex" ]; then
+  absent=$(comm -23 <(sort -u <<< "$planned") <(names))
+  if [ -n "$absent" ]; then  # planned, not in this build: its run would not find it
+    sed -i '$d' "$OUT/diff.log"  # its "exit N" line: the log ends with "exit 1"
+    { sed 's/^/PLANNED_NOT_IN_BUILD /' <<< "$absent"; echo "exit 1"; } >> "$OUT/diff.log"; st=1
+  fi
+fi
 
 : > "$OUT/faults.log"
 for f in "$@"; do
