@@ -4,14 +4,20 @@ Version 1.8.1. See [RELEASE_NOTES.md](RELEASE_NOTES.md) for released results and
 [changelog](../CHANGELOG.md#181-2026-12-06) for the changes in 1.8.1.
 
 For v1.8.1, the full GitLab CI of the release commit passed (its pipeline is linked in the GitHub release notes), with
-the ctest tests of a CPU FP32 build added to the CPU CI. On a Colab T4 (sm_75, nvcc 13.1.115) at `db0d1a39`, the 18 new
+the ctest tests of a CPU FP32 build added to the CPU CI; at `bbc1a1eb`, before the option-rule fixes of the review,
+GitLab pipeline 3161251517 passed 1,037 suite checks (1,035 against WRF at tolerance 0), 58 differential tests and
+93 / 95 ctest tests of the CPU FP64 / FP32 builds. On a Colab T4 (sm_75, nvcc 13.1.115) at `db0d1a39`, the 18 new
 CUDA FP32 identity twins, 4 CUDA FP32 identity cases through the RRTMG longwave band sweep's table check and the 18
 CUDA FP64 GWDO and GSL drag cases of the device `atan2` change passed at tolerance 0; ctest of the CUDA FP64 build ran
-without failures (92 of 94; 2 skipped), and the CUDA FP32 identity ctest's 6 failures there (tests that did not handle
-the new FP32 option rule) were fixed in the tests in `99814a7e` and re-checked by the CUDA FP32 identity ctest of the
-release commit. The `atan2` change has not run on `sm_120` at release time. The documented install routes passed on
-clean machines (5 of 5; `install_clean.yml` at `f6992f4c`). Details: [RELEASE_NOTES.md](RELEASE_NOTES.md#181-verification);
-the 1.8.0 results below hold for the code 1.8.1 did not change.
+without failures (92 of 94; 2 skipped). The CUDA FP32 identity ctest's 6 failures there (tests that did not handle
+the new FP32 option rule) were fixed in the tests in `99814a7e`; at `f683a085` the CUDA FP32 identity ctest on a T4
+had no failure (93 of 95 passed, 2 skipped). On an RTX PRO 6000 Blackwell (sm_120, nvcc 13.1.115) at `f683a085` the
+18 `atan2` cases passed at tolerance 0. The release commit changes `src/` after these GPU runs in the FP32 option rule
+only (host code; its CPU FP32 ctest runs in the CPU CI). The documented install routes passed on clean machines at
+`f6992f4c`, before the FP32 option rule (5 of 5; `install_clean.yml` run 47672849350); at `f683a085` the FP32
+self-test's idealized case was refused by the new rule, and the self-test now sets `allow_unverified` for its FP32
+runs. Details: [RELEASE_NOTES.md](RELEASE_NOTES.md#181-verification); the 1.8.0 results below hold for the code 1.8.1
+did not change.
 
 For v1.8.0, the full CPU CI of the release commit passed (its run is linked in the GitHub release notes). CUDA
 verification on a Colab A100 80 GB (sm_80, nvcc 13.1.115) at `de4a62d6`, `fd22ab86` (the nest, Noah-MP and lake changes
@@ -128,9 +134,10 @@ verified in FP64 runs in an FP32 build without the switch only at the values its
 (`python3 tools/verified_options.py --unproven` lists the others, among them the advection variants, constant
 K diffusion (km_opt 1), no upper damping (damp_opt 0), a nudging ramp before end_h, the moving nests' non-default
 corral and vortex options, passive tracers, topo_wind, the less used Noah-MP values, the lightning and ocean options
-and the idealised cases; values the model takes from wrfinput or namelist.input are checked as if set; the
-values users set most have FP32 cases: cudt, bldt, time_step_sound, dampcoef, diff_6th_opt, the cloud overlaps, the
-buckets, the adaptive step's limits, smooth_option 1, the MYNN options and the common Noah-MP options). The FP64 builds are
+and the idealised cases; a scheme's default that its FP32 cases do not run, such as QNSE's EDKF (mfshconv 1),
+radt 0 with radiation or the 6-layer RUC; values the model takes from wrfinput or namelist.input are checked as if
+set; targeted FP32 cases cover cudt, bldt, time_step_sound, dampcoef, diff_6th_opt, the cloud overlaps, the
+buckets, the adaptive step's limits, smooth_option 1, MYNN options and Noah-MP options). The FP64 builds are
 not checked against that table. The rule is in [USER_GUIDE.md](USER_GUIDE.md#option-values-of-the-fp32-builds).
 
 ## Verification method

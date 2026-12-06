@@ -118,7 +118,7 @@ observation nudging). `cppwrf-check namelist.input` checks a given case; the ful
 
 Version 1.8.1 is a fix release: the FP32 builds refuse option values that no FP32 suite case compares with WRF
 real\*4 (`data/verified_options.txt`; `cppwrf.allow_unverified` runs them with marked files), and 18 new CPU FP32
-cases cover the option values users set most; see the [changelog](CHANGELOG.md#181-2026-12-06).
+cases cover 71 option values that before had FP64 cases only; see the [changelog](CHANGELOG.md#181-2026-12-06).
 
 Version 1.8.0 adds the RRTMG aerosol options `aer_opt = 2` and `aer_opt = 3` (the latter with `mp_physics = 28`,
 FP64), the aerosol-aware Thompson on two-way nests from `real.exe`'s inputs (`wif_input_opt = 1`), surface analysis
