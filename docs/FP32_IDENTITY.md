@@ -178,7 +178,7 @@ references. See [STATUS.md](STATUS.md) for FP64 and [FP32_ACCURACY.md](FP32_ACCU
 
 The suite defines 243 `cpu_sp` cases, each with its `cuda_sp_id` twin; `cuda_sp_id` adds 5 cases that run P4, ICL3
 and AER1 with another form of the RRTMG kernels selected by a run-time switch (tests/verify/cases/87_gpu_switches.py),
-248 in all. The 1.8.0 release proof: [GPU PROOF PENDING]. The [1.7.4 release proof](RELEASE_NOTES.md#174-verification):
+248 in all. The [1.8.0 release proof](RELEASE_NOTES.md#180-verification): Colab A100 80 GB runs (sm_80, nvcc 13.1.115) at `de4a62d6` (241 cases), `fd22ab86` (80) and `f8bcafef` (10) passed all 248 CUDA FP32 identity checks of that version; the Colab G4 run at `0de58c78` (RTX PRO 6000 Blackwell, sm_120, nvcc 13.1.115), before the RRTMG longwave band-sweep default and the late FP32 and nest fixes, passed 228/228. The [1.7.4 release proof](RELEASE_NOTES.md#174-verification):
 the Colab G4 run at `027eeb3b` (RTX PRO 6000 Blackwell, sm_120, nvcc 13.1.115) passed all 176 CUDA FP32 identity
 checks of that version. The 1.7.3 proof (the Colab G4 run at `a0b976b5`, RTX PRO 6000 Blackwell, sm_120, nvcc 13.1.115)
 passed all 151 CUDA FP32 identity checks of that version. The 1.7.2 proof passed all 136 CUDA FP32 identity checks of that version.
@@ -292,7 +292,7 @@ The kernels, launches and their order are the fast build's. Proof:
   tests/unit/test_glibc_mathf.cpp repeats both checks on a sample in every build (the device part in CUDA builds).
 - The suite's backend `cuda_sp_id` (`tests/verify/wrf_suite.py --cuda-sp-id BIN`) runs every `cpu_sp` case on the
   GPU (names `..._cuda_id...`, e.g. `real_p4_fp32_cuda_id_1h`) against the same WRF real\*4 references at tolerance 0.
-  v1.8.0: [GPU PROOF PENDING]. v1.7.4: the Colab G4 run at `027eeb3b` (RTX PRO 6000 Blackwell, sm_120, nvcc 13.1.115) passed all 176 checks. v1.7.3: the Colab G4 run at `a0b976b5` (RTX PRO 6000 Blackwell, sm_120, nvcc 13.1.115) passed all 151 checks. The v1.7.2 GCP G4 run at `2cfc7559` (RTX PRO 6000 Blackwell, sm_120, nvcc 13.1.115) passed all 136 checks; the v1.6.2
+  v1.8.0: the Colab A100 runs at `de4a62d6`, `fd22ab86` and `f8bcafef` (sm_80, nvcc 13.1.115) passed all 248 checks; the Colab G4 run at `0de58c78` (sm_120), before the late fixes, passed 228/228. v1.7.4: the Colab G4 run at `027eeb3b` (RTX PRO 6000 Blackwell, sm_120, nvcc 13.1.115) passed all 176 checks. v1.7.3: the Colab G4 run at `a0b976b5` (RTX PRO 6000 Blackwell, sm_120, nvcc 13.1.115) passed all 151 checks. The v1.7.2 GCP G4 run at `2cfc7559` (RTX PRO 6000 Blackwell, sm_120, nvcc 13.1.115) passed all 136 checks; the v1.6.2
   run at `bc9d2b4d` passed 63.
   Earlier verified cases on an RTX 2060 (sm_75) included: P1 and P4 (3 minutes with history every step, and 1 h), P2, P3, P9, NMP1
   (1 h), P6, MYNN and C01 (3 minutes and 1 h), and D6, D5, MORR, MORG, G2, N1, N3, MON3, KESSKF, ACM7, Q4, T6, P7,

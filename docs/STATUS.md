@@ -3,7 +3,13 @@
 Version 1.8.0. See [RELEASE_NOTES.md](RELEASE_NOTES.md) for released results and the
 [changelog](../CHANGELOG.md#180-2026-12-05) for the changes in 1.8.0.
 
-For v1.8.0, the full CPU CI of the release commit: [CI PENDING]. CUDA verification: [GPU PROOF PENDING]. The fast
+For v1.8.0, the full CPU CI of the release commit passed (its run is linked in the GitHub release notes). CUDA
+verification on a Colab A100 80 GB (sm_80, nvcc 13.1.115) at `de4a62d6`, `fd22ab86` (the nest, Noah-MP and lake changes
+after it) and `f8bcafef` (the last nest fixes; the release's `src/` and build files are those of `f8bcafef`) passed
+695/695 CUDA FP64 checks and 248/248 CUDA FP32 identity checks of the release at tolerance 0. A Colab G4 (RTX PRO 6000
+Blackwell, sm_120, nvcc 13.1.115) at `0de58c78`, before the RRTMG longwave band-sweep default and the late FP32 and nest
+fixes, passed 680/680 CUDA FP64 and 228/228 CUDA FP32 identity checks; the full GPU suite of the release code has not
+run on sm_120 ([RELEASE_NOTES.md](RELEASE_NOTES.md#180-verification)). The fast
 CUDA FP32 build is not part of the 1.8.0 GPU proof (deprecated; its last results are 1.7.4's: 47/47 checks).
 
 For v1.7.3, the full CPU CI of the release commit passed (its run is linked in the GitHub release notes). CUDA
@@ -572,7 +578,7 @@ the first whose coszen depends on it) and N3D50 (N3 with d01 dt 50 s, a nest ste
 fraction of a second; both pass at tolerance 0 on the CPU (Colab L4, Intel) and in CUDA FP64 (L4).
 
 CUDA FP64 reached tolerance 0 in the configurations recorded in [release notes](RELEASE_NOTES.md) against
-the WRF v4.8.0 references described above. For 1.8.0: [GPU PROOF PENDING]. For 1.7.4, the Colab G4 runs at `027eeb3b` (628 checks) and `2cc2787e` (the 3 cases added after it) passed 631 CUDA FP64 checks (cases and restart checks). For 1.7.3, the Colab G4 run at `a0b976b5` passed 593 CUDA FP64 checks (cases and restart checks). For 1.7.2, the GCP G4 run at `2cfc7559` passed 560 CUDA FP64
+the WRF v4.8.0 references described above. For 1.8.0, the Colab A100 runs at `de4a62d6` (687 checks), `fd22ab86` (301, the nest, Noah-MP and lake changes after it) and `f8bcafef` (the last nest fixes and the SF1 restart twin) passed all 695 CUDA FP64 checks of the release (cases and restart checks); the Colab G4 run at `0de58c78`, before the late fixes, passed 680. For 1.7.4, the Colab G4 runs at `027eeb3b` (628 checks) and `2cc2787e` (the 3 cases added after it) passed 631 CUDA FP64 checks (cases and restart checks). For 1.7.3, the Colab G4 run at `a0b976b5` passed 593 CUDA FP64 checks (cases and restart checks). For 1.7.2, the GCP G4 run at `2cfc7559` passed 560 CUDA FP64
 checks (cases and restart checks). For 1.7.1, the GCP G4 run at `74a6f2e0` passed 533 CUDA FP64
 checks (cases and restart checks). For 1.7.0, the Colab G4 run at `1884e3fa` passed 509 cases and
 24 restart checks.
@@ -738,7 +744,7 @@ configuration for 1 h (138 cases; N3T20: 30 min, 2 cases; SU1 and SKU: 7 h, 2 ca
 real\*4 history at tolerance 0. The default CUDA FP32 build (`-DCPPWRF_ENABLE_CUDA=ON -DCPPWRF_DOUBLE=OFF`,
 `CPPWRF_CUDA_FP32_IDENTITY=ON` by default: no FMA contraction, glibc 2.41's float functions on the device) gives the
 same bits on the GPU: the `cuda_sp_id` cases passed on an RTX 2060 (sm_75) and on a Colab G4 (sm_120) (44 cases
-for v1.5.0), all 48 on two Tesla T4 on Kaggle (sm_75) for v1.6.0, and all 136 on a GCP G4 (sm_120) for v1.7.2; and all 151 on a Colab G4 (sm_120) for v1.7.3; and all 176 on a Colab G4 (sm_120) for v1.7.4; the 248 of v1.8.0: [GPU PROOF PENDING]. The FP32
+for v1.5.0), all 48 on two Tesla T4 on Kaggle (sm_75) for v1.6.0, and all 136 on a GCP G4 (sm_120) for v1.7.2; and all 151 on a Colab G4 (sm_120) for v1.7.3; and all 176 on a Colab G4 (sm_120) for v1.7.4; and all 248 of v1.8.0 on Colab A100 GPUs (sm_80; runs at `de4a62d6`, `fd22ab86` and `f8bcafef`), 228 of them also on a Colab G4 (sm_120) at `0de58c78`, before the late fixes. The FP32
 executables define glibc 2.41's float functions themselves (src/core/glibc_mathf_host.cpp), so binaries built on Ubuntu
 24.04 (glibc 2.39) pass these cases too. The opt-in fast CUDA FP32 build (`-DCPPWRF_CUDA_FP32_IDENTITY=OFF`) is compared
 by relative L2 (above and docs/FP32_ACCURACY.md). In the [v1.3.0 paper benchmark](#performance), the identity build

@@ -63,9 +63,9 @@ outputs; the fast CUDA FP32 build is deprecated.
 - `verify_my_machine`: each binary is identified by `cppwrf --version` (now with the build key) and must be the build
   it runs as and, in a git checkout, the source tree's commit; GPU twins need their CPU case's counts; a comparison
   that left something uncompared or uncounted beyond the case's list is refused; `--cmake-arg` cannot change a build's
-  key; the report reads each build's compiler, flags and options from its build directory and clears `CPPWRF_*`
-  variables; the report writes no path or user name (`<work>`, `<source>`, `~` or a file name instead); `--cmake-arg
-  -DNAME=VALUE` works as documented (it stopped with an argument error).
+  key; the tool reads each build's compiler, flags and options from its build directory for the report and clears
+  `CPPWRF_*` variables; the report writes no path or user name (`<work>`, `<source>`, `~` or a file name instead);
+  `--cmake-arg -DNAME=VALUE` works as documented (it stopped with an argument error).
 - NSSL 2-moment microphysics with `nwp_diagnostics = 1`: `HAIL_MAX2D` and `HAIL_MAXK1` stayed 0 (suite case `N18VH`).
 - A nest's `QNWFA2D` with `mp_physics = 28` when its `wrfinput` holds `QNWFA` / `QNWFA2D`.
 - Drop-in restarts translate the namelist as a resumed run; a native restart written without `cppwrf.allow_unverified`
@@ -87,14 +87,14 @@ outputs; the fast CUDA FP32 build is deprecated.
 
 ## Changed
 
-- Combinations without a WRF reference are refused by the model and the translator (among them BEP / BEP+BEM in
-  decomposed runs, IEVA with the adaptive time step or WENO, `fine_input_stream = 2` outside its verified setup,
-  several moving-nest combinations, the adaptive time step on a nest reaching a boundary time); see the changelog.
+- Combinations without a WRF reference are refused by the model, and by the translator where the namelist carries
+  the option (among them BEP / BEP+BEM in decomposed runs, IEVA with the adaptive time step or WENO,
+  `fine_input_stream = 2` outside its verified setup, several moving-nest combinations, the adaptive time step on a nest reaching a boundary time); see the changelog.
 - CUDA builds: diagnostic sums in two phases (values in parallel, then added in the CPU build's order) and dycore
   level loops in chunks of 8 levels in the builds that round every operation; outputs unchanged.
 - CUDA FP32 identity build: the RRTMG longwave per (column, band) with the band's g-points in registers is the default
   (`CPPWRF_LW_BANDSWEEP` 2; 0 in the other CUDA builds, where the variable still selects a form; CPU runs use the
-  column form and do not read it). On a Colab G4 (RTX PRO 6000 Blackwell, sm_120, CUDA 13.1.115), d01 steady time per
+  column form and do not read it). On a Colab G4 (RTX PRO 6000 Blackwell, sm_120, nvcc 13.1.115), d01 steady time per
   step against the previous form: P4 -14.4 %, C4 (6 h, nest) -7.5 %, M15 -3.1 %, C1p -1.7 %, the output files of these
   runs byte-identical. `CPPWRF_SW_GATHER = 1` (RRTMG shortwave gathers) stays opt-in.
 
@@ -107,8 +107,16 @@ outputs; the fast CUDA FP32 build is deprecated.
 
 | Where | Result |
 |---|---|
-| CPU CI at the release commit | [CI PENDING] |
-| Colab G4 (NVIDIA RTX PRO 6000 Blackwell, sm_120, nvcc 13.1.115) | [GPU PROOF PENDING] |
+| CPU CI at the release commit | The full CPU CI passed (its run is linked in the GitHub release notes): suite 1019/1019 (1017 against WRF at tolerance 0, 2 CPPWRF self-consistency checks), files 44, ideal files 14, differential tests 58/58, ctest 89/89. |
+| Colab A100 80 GB (NVIDIA A100, sm_80, nvcc 13.1.115) at `de4a62d6` | CUDA FP64 passed 687/687 checks (cases and restart checks; `real_bp4r_r8_fp64_cuda_1h` rerun alone after a GPU out-of-memory error in a concurrent run) and CUDA FP32 identity 241/241 at tolerance 0. ctest without failures (CUDA FP64 87 of 89, FP32 identity 88 of 90 ran; skipped: `test_libm_special` on the host's glibc 2.39, `test_wrf_readers` without its input data); the model binaries have no min/max instruction with a zero operand. |
+| Colab A100 (same GPU and toolchain) at `fd22ab86` | The nest, Noah-MP and lake changes after `de4a62d6`: CUDA FP64 301/301, CUDA FP32 identity 80/80 at tolerance 0. |
+| Colab A100 (same GPU and toolchain) at `f8bcafef` | The last nest fixes: 20/20 CUDA twins (`NMPSZ`, `NMPSN`, `LKIN`, `LKINO`, `NMPN3`, `NMPN3R`; 10 CUDA FP64, 10 CUDA FP32 identity) and `real_sf1_r8_fp64_cuda_1h_rst` with the release commit's test files. With the two rows above: all 695 CUDA FP64 and 248 CUDA FP32 identity checks of the release at tolerance 0. |
+| Colab G4 (NVIDIA RTX PRO 6000 Blackwell, sm_120, nvcc 13.1.115) at `0de58c78` | The full GPU suite before the RRTMG longwave band-sweep default and the late FP32 and nest fixes: CUDA FP64 680/680 (`real_bm4_r8_fp64_cuda_1h_nrst` rerun alone after a GPU out-of-memory error in a concurrent run), CUDA FP32 identity 228/228 at tolerance 0. |
+| Colab T4 (sm_75, nvcc 13.1.115) at `de4a62d6` | The FP32 radar fix: 4/4 CUDA FP32 identity cases (`NWP1` 1 h, `P4` 3 steps and 1 h, `PLZ` 1 h). |
+
+`src/` and the build files of the release commit are those of `f8bcafef`. The RRTMG longwave band-sweep default of the
+CUDA FP32 identity build is covered by the A100 runs above (and by byte-identical outputs in the G4 timing runs); the
+full GPU suite of the release code has not run on an sm_120 GPU.
 
 The exact suite comparisons used WRF v4.8.0 real\*8 and real\*4 references (gfortran 14.2, glibc 2.41, one process);
 the Shin-Hong references are WRF 4.8.0 with the fix of WRF PR #2376, the real\*8 `ndown` references WRF 4.8.0's `-r8`
@@ -136,8 +144,8 @@ of the Noah-MP integer fields' nest interpolation ([STATUS.md](STATUS.md)).
   WRF real\*4's `RRTM_DATA`.
 - Resume across versions from WRF-format `wrfrst` files. Native `restart_<step>.nc` files are tied to the commit that
   wrote them.
-- The CPU CI of the release commit (above) runs the 1.7.4 cases again, all but the slow ones (`suite.slow`: the 24 h
-  and 72 h runs, which run on request).
+- The CPU CI of the release commit (above) runs the 1.7.4 cases again, all but the slow ones (`suite.slow`: the 24 h, 30 h
+  and 72 h runs and 145 Noah-MP option cases, 154 CPU FP64 cases in all, which run on request).
 
 See [the 1.8.0 changelog](../CHANGELOG.md#180-2026-12-05) for case details. Cite with the [concept DOI
 10.5281/zenodo.24442751](https://doi.org/10.5281/zenodo.24442751) for all versions. Project contact is
