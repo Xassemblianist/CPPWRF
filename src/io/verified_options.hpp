@@ -6,7 +6,7 @@
 // this table holds every other option: its class and default (key rows), and per FP32 build the values a suite run
 // of the build has against WRF real*4. A run of an FP32 build is verified in its options when every such key that a
 // domain's configuration sets (normalised: WRF's aliases and derived values, normalize_option_entries), and every key
-// of a nodefault row of the build (set or not),
+// of a nodefault row of the build (set or not; where the key acts, option_acts),
 //   - is inert in the domain (option_inert: e.g. km_opt 1 / 4 without diffusion), or
 //   - has the key's default (and the build has no nodefault row of the key: no case of it runs that default), or
 //   - has a value with a row of the build (a quantity with a default: a row "*", the option away from its default;
@@ -38,11 +38,19 @@ struct OptionRow {
   std::string case_name;
   int line = 0;
 };
+// an acts row: the key's code runs where the controller (its default when the domain has no entry) has one of the
+// values (inside) / none of them (!inside); a key acts where any of its rows holds, a key without rows everywhere
+struct OptionActs {
+  std::string controller, def;
+  std::vector<std::string> values;
+  bool inside = true;
+};
 struct OptionTable {
   std::vector<std::string> sections;  // every key of these is an option of the rule
   std::map<std::string, OptionKey> keys;
   std::vector<OptionRow> rows;
   std::set<std::pair<std::string, std::string>> nodefault;  // (build, key): no case of the build runs the default
+  std::map<std::string, std::vector<OptionActs>> acts;      // key -> its acts rows (tools/verified_options.py ACTS_WHEN)
 };
 
 // the table of a text (data/verified_options.txt's format); throws ConfigError on a malformed line
@@ -58,17 +66,23 @@ bool option_values_equal(const std::string& a, const std::string& b);
 // the builds the rule applies to: the FP32 ones (cpu_sp, cuda_sp_id, cuda_fast, hip_sp)
 bool option_rule_applies(const std::string& build);
 
-// a domain's option entries: the keys of cfg (entries(): marks nothing accessed) that the rule looks at, normalised
+// a domain's option entries: the keys of cfg (entries(): marks nothing accessed) that the rule looks at, normalised,
+// and the physics selectors and the acts rows' controllers (read by option_acts and the normalisation, not checked)
 using OptionEntries = std::map<std::string, std::string>;
 OptionEntries option_entries(const OptionTable& t, const Config& cfg);
 // WRF's aliases and derived values as the model reads them (tools/verified_options.py normalize): stoch_force_opt = 1
 // is skebs = 1, stoch_vertstruc_opt = 1 is skebs_vertstruc = 1 (cases/stoch_setup.cpp), prec_acc_opt equal to its
-// derived value (prec_acc_dt > 0) and an empty tracers.names are no entries
+// derived value (prec_acc_dt > 0) and an empty tracers.names are no entries; num_soil_layers is the number of layers
+// the model runs (cases/real_physics.cpp: 5 without a land surface model and with the slab, 4 Noah / Noah-MP, 6 or 9
+// RUC, another value 6) where the domain sets it or sf_surface_physics
 void normalize_option_entries(OptionEntries& e);
 // the key is switched off by the domain's other options (tools/verified_options.py inert): km_opt 0, 1, 4 without
 // diffusion, khdif without diffusion or with km_opt /= 1, kvdif without diffusion (diff_opt's default: 1 when khdif or
 // kvdif > 0, cases/model.cpp)
 bool option_inert(const std::string& key, const std::string& value, const OptionEntries& e);
+// the key's code runs in the domain (the table's acts rows; tools/verified_options.py acts): a nodefault key at its
+// default is refused only where it acts
+bool option_acts(const OptionTable& t, const std::string& key, const OptionEntries& e);
 
 struct OptionMiss {
   std::string key, value;

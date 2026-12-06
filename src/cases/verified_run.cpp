@@ -59,6 +59,12 @@ RunCombination run_combination(const io::Config& root, bool decomposed, const st
           for (const std::string& k : {sp.tag + "." + name, "domains." + sp.tag + "_" + name})
             if (const auto it = e.find(k); it != e.end()) o[std::string("domains.") + name] = it->second;
       }
+      // the run-wide controllers of the acts rows (time.adaptive): the root configuration's, in every domain
+      io::OptionEntries& o = c.options.back();
+      for (const char* k : {"time.adaptive"}) {
+        o.erase(k);
+        if (const auto it = root.entries().find(k); it != root.entries().end()) o[k] = it->second;
+      }
     }
   } else {
     c.domains.push_back(io::domain_physics(root));
@@ -147,6 +153,13 @@ std::string enforce_input_options(const io::Config& cfg) {
   noted.swap(t_input_options);
   const std::string build = option_rule_build(combo_build());
   if (noted.empty() || build.empty()) return "";
+  // the run's cppwrf.allow_unverified: the root configuration's (armed by main; a nest's d0N.config does not set it),
+  // else (the ensemble's members, unit drivers) this configuration's
+  bool allow = allow_unverified(cfg);
+  {
+    std::lock_guard<std::mutex> lk(g_armed_m);
+    if (g_armed) allow = g_armed->allow;
+  }
   const io::OptionTable& t = io::verified_options();
   io::OptionEntries e = io::option_entries(t, cfg);
   for (const auto& [k, v] : noted) e[k] = v;
@@ -157,9 +170,9 @@ std::string enforce_input_options(const io::Config& cfg) {
         misses.push_back(std::move(m));
         break;
       }
-  return io::enforce_options(misses, allow_unverified(cfg), build, false,
-                             "values read from the input files without a configuration key (wrfinput: hybrid_opt, "
-                             "hypsometric_opt; namelist.input: convtrans_avglen_m): ");
+  return io::enforce_options(misses, allow, build, false,
+                             "values read from the input files (wrfinput: hybrid_opt, hypsometric_opt; "
+                             "namelist.input: convtrans_avglen_m): ");
 }
 
 void enforce_armed_combination() {

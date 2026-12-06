@@ -762,8 +762,19 @@ The table has
 - one row per build (`cpu_sp`, `cuda_sp_id`, `cuda_fast`) and option value that a suite run of the build has, with
   the first case that runs it;
 - one `nodefault` row per build and option whose default no case of the build runs where the option acts:
-  `dyn.damp_opt` (every FP32 real case runs damp_opt 3, so 0 is refused there, set or not) and `dyn.km_opt` with
-  diffusion (constant K, km_opt 1, has no FP32 case).
+  `dyn.damp_opt` (every FP32 real case runs damp_opt 3, so 0 is refused there, set or not), `dyn.km_opt` with
+  diffusion (constant K, km_opt 1, has no FP32 case), and the options of a scheme or feature whose FP32 cases all set
+  them (for example `phys.mfshconv`: the CPU FP32 and CUDA FP32 identity QNSE cases run `mfshconv = 0`, so QNSE's
+  EDKF, the default 1, is refused there; `phys.radt` with radiation: every FP32 radiation case sets `radt`; the
+  observation nudging switches and `obs_ionf`);
+- one `acts` row per option and condition where the option's code runs only with another option: `acts <key>
+  <controller>=<its default> <values>` (`!values`: none of them), for example `acts phys.mfshconv
+  phys.bl_pbl_physics=0 4` and `acts phys.radt phys.ra_lw_physics=0 !0` (radt acts with longwave or shortwave
+  radiation or `topo_shading`). The conditions are written in `tools/verified_options.py` (`ACTS_WHEN`) from the
+  sources' guarded reads: the scheme's options with their scheme (QNSE's EDKF, Pleim-Xiu, the lake, lightning), grid,
+  spectral, surface and observation nudging's options with their switches, the p / z level diagnostics' options, the
+  adaptive time step's limits, `auxinput4_interval` with `sst_update`, `nwp_history_interval` with
+  `nwp_diagnostics`. A default counts for a build only from a case where the option acts there.
 
 The classes: a **switch** (an integer or logical option, and `phys.bl_mynn_closure`) is proven value by value; a
 **quantity** (a real-valued option such as `radt`, `khdif`, `bucket_mm`, a nudging coefficient; and the integer
@@ -780,7 +791,7 @@ of the build whether set or not,
 1. is switched off by the domain's other options (`km_opt` 0, 1 or 4 and `kvdif` without diffusion, `diff_opt = 0`;
    `khdif` without diffusion or with another `km_opt` than 1), or
 2. has the key's default value (a key that is not set, or set to its default, is accepted unless the build has a
-   `nodefault` row of it), or
+   `nodefault` row of it and the key acts in the domain by its `acts` rows), or
 3. has a value with a row of the build (the fast CUDA FP32 build: its own rows or the identity build's).
 
 WRF's aliases count as the options they stand for: `stoch_force_opt = 1` is `skebs = 1`, `stoch_vertstruc_opt = 1`
@@ -788,12 +799,20 @@ is `skebs_vertstruc = 1`, and `prec_acc_opt` equal to its derived value (1 with 
 `wrf2cppwrf.py` writes) is no entry. Each domain is checked with its own values (a nest's `[d0N]` entries over the
 run's, or over its `d0N.config` file; in a nested run `[d01]` entries count for domain 1). The values the model takes
 from its input files when the configuration has no key are checked as if it set them: `dyn.hybrid_opt` and
-`dyn.hypsometric_opt` from `wrfinput_d01` (the table's defaults are real.exe's 2) and `phys.convtrans_avglen_m` from
-`namelist.input` (default 30). An option whose default the sources do not give as one literal (`dyn.diff_opt`,
+`dyn.hypsometric_opt` from `wrfinput_d01` (the table's defaults are real.exe's 2; an input without a valid
+`HYPSOMETRIC_OPT` attribute runs 1 whatever the configuration sets, and that 1 is checked) and `phys.convtrans_avglen_m` from
+`namelist.input` (default 30). `phys.num_soil_layers` is checked as the number of soil layers the model runs, which
+it takes from the land surface model as WRF does (5 without one and with the slab, 4 for Noah and Noah-MP, 6 or 9 for
+RUC: RUC without `num_soil_layers = 9`, or with 4 or 5, runs 6), wherever the domain sets it or
+`sf_surface_physics`. An option whose default the sources do not give as one literal (`dyn.diff_opt`,
 `phys.num_soil_layers`: the table's `?`) and a key without a `key` row are accepted at the values of the build's rows
-only. Resumed and decomposed runs of the
-cases count as runs. The rule does not pair an option with a scheme or a feature: `do_radar_ref = 1` has a row from
-its WSM6 case, and the model's own refusal covers the other microphysics.
+only. In a nested run the `cppwrf.allow_unverified` of the run's own configuration applies to every domain, also to
+the values a nest's `d0N.config` reads from its input files. Resumed and decomposed runs of the
+cases count as runs. Besides the `acts` rows, which decide only where a default counts, the rule does not pair a
+value with a scheme or a feature: a value set away from its default is accepted by any row of the build (a value
+of a scheme's option with another scheme too), and `do_radar_ref = 1` has a row from its WSM6 case, where the
+model's own refusal covers the other microphysics. The `acts` conditions cover the options listed above, not every
+option of every scheme: a default of another scheme option counts from any case of the build that runs it.
 
 A run with another value stops at start-up, after the specific refusals and the combination check, for example:
 

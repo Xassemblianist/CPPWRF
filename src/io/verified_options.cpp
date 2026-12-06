@@ -116,6 +116,21 @@ OptionTable parse_verified_options(const std::string& text, const std::string& s
       t.keys[f[1]] = k;
       continue;
     }
+    if (f[0] == "acts") {
+      OptionActs a;
+      const std::size_t eq = f[2].find('=');
+      std::string vals = f[3];
+      a.inside = vals.empty() || vals[0] != '!';
+      if (!a.inside) vals.erase(0, 1);
+      if (eq == std::string::npos || eq == 0 || eq + 1 == f[2].size() || vals.empty())
+        throw ConfigError(where + ": an acts row is acts <key> <controller>=<default> <values>");
+      a.controller = f[2].substr(0, eq);
+      a.def = f[2].substr(eq + 1);
+      std::istringstream vs(vals);
+      for (std::string v; std::getline(vs, v, ',');) a.values.push_back(v);
+      t.acts[f[1]].push_back(std::move(a));
+      continue;
+    }
     if (f[0] == "nodefault") {
       if (std::find(std::begin(kOptionBuilds), std::end(kOptionBuilds), f[1]) == std::end(kOptionBuilds))
         throw ConfigError(where + ": unknown build '" + f[1] + "'");
@@ -185,6 +200,34 @@ void normalize_option_entries(OptionEntries& e) {
     if (dt.number && v.number && v.x == (dt.x > 0 ? 1.0 : 0.0)) e.erase(it);
   }
   if (const auto it = e.find("tracers.names"); it != e.end() && trim(it->second).empty()) e.erase(it);
+  // the soil layers the model runs (cases/real_physics.cpp, WRF's set_physics_rconfigs; tools/verified_options.py
+  // soil_layers): the configuration's value is replaced by it
+  const auto ns = e.find("phys.num_soil_layers");
+  const auto ls = e.find("phys.sf_surface_physics");
+  if (ns != e.end() || ls != e.end()) {
+    const Canon lsm = canon(ls == e.end() ? std::string("0") : ls->second);
+    const Canon given = canon(ns == e.end() ? std::string("-1") : ns->second);
+    if (lsm.number) {
+      const double l = lsm.x;
+      const bool kept = given.number && (given.x == 6.0 || given.x == 9.0);
+      const int n = l == 0.0 || l == 1.0 ? 5 : l == 3.0 ? (kept ? int(given.x) : 6) : l == 5.0 ? 10 : l == 7.0 ? 2
+                    : l == 8.0 ? 3 : 4;
+      e["phys.num_soil_layers"] = std::to_string(n);
+    }
+  }
+}
+
+bool option_acts(const OptionTable& t, const std::string& key, const OptionEntries& e) {
+  const auto it = t.acts.find(key);
+  if (it == t.acts.end() || it->second.empty()) return true;
+  for (const OptionActs& a : it->second) {
+    const auto v = e.find(a.controller);
+    const Canon x = canon(v == e.end() ? a.def : v->second);
+    bool in = false;
+    for (const std::string& w : a.values) in = in || canon(w) == x;
+    if (in == a.inside) return true;
+  }
+  return false;
 }
 
 bool option_inert(const std::string& key, const std::string& value, const OptionEntries& e) {
@@ -207,9 +250,12 @@ bool option_inert(const std::string& key, const std::string& value, const Option
 }
 
 OptionEntries option_entries(const OptionTable& t, const Config& cfg) {
+  std::set<std::string> controllers;
+  for (const auto& [k, rows] : t.acts)
+    for (const OptionActs& a : rows) controllers.insert(a.controller);
   OptionEntries e;
   for (const auto& [k, v] : cfg.entries())
-    if (gated(t, k)) e[k] = v;
+    if (gated(t, k) || is_selector(k) || controllers.count(k)) e[k] = v;
   normalize_option_entries(e);
   return e;
 }
@@ -234,7 +280,7 @@ std::vector<OptionMiss> option_misses(const OptionTable& t, const std::string& b
       if (option_inert(key, raw, domains[d])) continue;
       const Canon x = canon(raw);
       const bool at_default = k->has_default && x == canon(k->def);
-      if (at_default && !t.nodefault.count({build, key})) continue;
+      if (at_default && (!t.nodefault.count({build, key}) || !option_acts(t, key, domains[d]))) continue;
       const bool quantity = (k->cls == OptionKey::kQuantity || k->cls == OptionKey::kSigned) && k->has_default;
       const std::string star = k->cls == OptionKey::kSigned && x.number && x.x < 0 ? "-*" : "*";
       bool have = false;

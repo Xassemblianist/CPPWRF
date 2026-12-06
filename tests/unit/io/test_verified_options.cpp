@@ -64,6 +64,15 @@ static std::string misses(const OptionTable& t, const std::string& build, const 
   return s;
 }
 
+// the misses of one key only (a row's value can switch other options on: their nodefault defaults then act)
+static std::string misses_of(const OptionTable& t, const std::string& build, const OptionEntries& e,
+                             const std::string& key) {
+  std::string s;
+  for (const OptionMiss& m : option_misses(t, build, {e}))
+    if (m.key == key) s += (s.empty() ? "" : " ") + m.key + "=" + m.value;
+  return s;
+}
+
 int main() {
   // --- the parser
   const OptionTable t = parse_verified_options(kSmall, "small");
@@ -166,6 +175,40 @@ int main() {
     OptionEntries f{{"phys.prec_acc_opt", "1"}, {"stoch.stoch_force_opt", "0"}, {"stoch.skebs", "1"}};
     normalize_option_entries(f);
     CHECK(f == (OptionEntries{{"phys.prec_acc_opt", "1"}, {"stoch.skebs", "1"}}));  // no prec_acc_dt: not derived
+    // the soil layers the model runs (cases/real_physics.cpp): RUC without 6 / 9 runs 6, Noah 4 whatever is set
+    auto layers = [](OptionEntries g) {
+      normalize_option_entries(g);
+      const auto it = g.find("phys.num_soil_layers");
+      return it == g.end() ? std::string("-") : it->second;
+    };
+    CHECK(layers({{"phys.sf_surface_physics", "3"}}) == "6" && layers({{"phys.sf_surface_physics", "3"},
+                                                                        {"phys.num_soil_layers", "4"}}) == "6");
+    CHECK(layers({{"phys.sf_surface_physics", "3"}, {"phys.num_soil_layers", "9"}}) == "9");
+    CHECK(layers({{"phys.sf_surface_physics", "2"}, {"phys.num_soil_layers", "9"}}) == "4");
+    CHECK(layers({{"phys.num_soil_layers", "4"}}) == "5" && layers({}) == "-");
+    CHECK(layers({{"phys.sf_surface_physics", "x"}}) == "-");
+    // acts rows: a nodefault key's default is refused only where its code runs; a value away from it everywhere
+    const OptionTable a = parse_verified_options(
+        "sections phys\nkey phys.mf switch 1\nkey phys.radt quantity 0\nnodefault cpu_sp phys.mf -\n"
+        "nodefault cpu_sp phys.radt -\nacts phys.mf phys.bl_pbl_physics=0 4\nacts phys.radt phys.ra_lw_physics=0 !0\n"
+        "acts phys.radt phys.ra_sw_physics=0 !0\ncpu_sp phys.mf 0 case_a\ncpu_sp phys.radt * case_a\n",
+        "acts");
+    CHECK(a.acts.at("phys.radt").size() == 2 && !a.acts.at("phys.radt")[0].inside &&
+          a.acts.at("phys.mf")[0].controller == "phys.bl_pbl_physics" && a.acts.at("phys.mf")[0].def == "0");
+    CHECK(misses(a, "cpu_sp", {}) == "" && misses(a, "cpu_sp", {{"phys.bl_pbl_physics", "4"}}) == "phys.mf=1");
+    CHECK(misses(a, "cpu_sp", {{"phys.bl_pbl_physics", "4"}, {"phys.mf", "0"}}) == "");
+    CHECK(misses(a, "cpu_sp", {{"phys.mf", "2"}}) == "phys.mf=2");
+    CHECK(misses(a, "cpu_sp", {{"phys.ra_sw_physics", "1"}}) == "phys.radt=0");
+    CHECK(misses(a, "cpu_sp", {{"phys.ra_sw_physics", "1"}, {"phys.radt", "10"}}) == "");
+    CHECK(option_acts(a, "phys.mf", {{"phys.bl_pbl_physics", "4"}}) && !option_acts(a, "phys.mf", {}) &&
+          option_acts(a, "phys.other", {}));
+    for (const char* bad : {"acts phys.mf phys.bl_pbl_physics 4\n", "acts phys.mf =0 4\n", "acts phys.mf phys.x=0 !\n"})
+      CHECK(has(error_of([&] { parse_verified_options(bad, "bad"); }), "an acts row"));
+    // option_entries keeps the selectors and the controllers (read by the rule, not checked)
+    const Config c = Config::from_string("[phys]\nbl_pbl_physics = 4\nra_lw_physics = 4\n[time]\nadaptive = true\n"
+                                         "[output]\ndir = x\n", {});
+    const OptionEntries ce = option_entries(a, c);
+    CHECK(ce.count("phys.bl_pbl_physics") && ce.count("phys.ra_lw_physics") && !ce.count("output.dir"));
   }
 
   // --- the gate
@@ -247,13 +290,13 @@ int main() {
     } else if (k != b.keys.end() && k->second.has_default) {
       CHECK(!option_values_equal(k->second.def, v));  // the generator writes no row for a default
     }
-    CHECK(misses(b, r.build, with(r.key, v)) == "");
+    CHECK(misses_of(b, r.build, with(r.key, v), r.key) == "");
     // the mutant without this row: refused (the fast build: unless the identity build has the value too)
     OptionTable m = b;
     m.rows.erase(m.rows.begin() + long(i));
-    const bool other = r.build == "cuda_fast" && misses(m, "cuda_sp_id", with(r.key, v)).empty();
+    const bool other = r.build == "cuda_fast" && misses_of(m, "cuda_sp_id", with(r.key, v), r.key).empty();
     if (!other) {
-      CHECK(misses(m, r.build, with(r.key, v)) == r.key + "=" + v);
+      CHECK(misses_of(m, r.build, with(r.key, v), r.key) == r.key + "=" + v);
       ++killed;
     }
   }

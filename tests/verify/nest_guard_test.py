@@ -29,11 +29,15 @@ to domain 3's input, here a file name no data holds, and stops there. A nest wit
 MYJSFC or QNSESFC (sf_sfclay_physics = 2 / 4, which read TKE_PBL) is refused.
 A run of zero length (run.run_time = 0) with the nest, in one patch and decomposed (run.tiles = 2x1), ends cleanly as
 WRF's does (it segfaulted in med_nest_initial: no time integration is built for zero steps).
+With d02 from its own configuration file (d02.config) whose namelist.input has convtrans_avglen_m = 10 (no FP32 case
+runs it; an FP64 build applies cpu_sp's rule through CPPWRF_OPTION_RULE_AS): the run's cppwrf.allow_unverified lets
+it run with the warning, the file's own allow_unverified does not.
 
   nest_guard_test.py CPPWRF_BINARY WORK_DIR   (from the repository root; exit 77 without
                                               ${CPPWRF_WRF_RUNS}/run_N3s_r8/wrfinput_d01 or without NetCDF)
 """
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -50,17 +54,18 @@ def main():
         return 77
     fails = 0
 
-    def run(name, sets, ini="configs/real_n3_steps.ini", inputs=None):
+    def run(name, sets, ini="configs/real_n3_steps.ini", inputs=None, allow=True, env=None):
         d = os.path.join(work, name)
         shutil.rmtree(d, ignore_errors=True)
         os.makedirs(d)
         cmd = [binary, ini, "--set", f"output.dir={d}", "--set", f"real.dir={inputs or data}",
-               "--set", f"phys.table_dir={data}", "--set", "run.run_time=60", "--set", "output.diag_interval=1000",
-               # the specific refusals of nested runs: the verified-combination gate (data/verified_combos.txt) only warns
-               "--set", "cppwrf.allow_unverified=true"]
+               "--set", f"phys.table_dir={data}", "--set", "run.run_time=60", "--set", "output.diag_interval=1000"]
+        # the specific refusals of nested runs: the verified-combination gate (data/verified_combos.txt) only warns
+        if allow:
+            cmd += ["--set", "cppwrf.allow_unverified=true"]
         for s in sets:
             cmd += ["--set", s]
-        r = subprocess.run(cmd, capture_output=True, text=True)
+        r = subprocess.run(cmd, capture_output=True, text=True, env=dict(os.environ, **(env or {})))
         out = r.stdout + r.stderr
         if "require NetCDF" in out or "requires NetCDF" in out:
             print("skip: no NetCDF in this build")
@@ -246,6 +251,36 @@ def main():
     ok = past_dt_checks(rc, out)
     print(f"{'ok  ' if ok else 'FAIL'} deep_dt_rounded ({'FP32' if fp32 else 'FP64'}): exit {rc} "
           f"{out.strip().splitlines()[-1:] if out.strip() else []}")
+    fails += not ok
+
+    # REV181 M1: d02 from its own configuration file (d02.config) whose namelist.input has a convtrans_avglen_m no FP32
+    # case runs (a value the model reads from the input files, checked when d02 is built): the run's own
+    # cppwrf.allow_unverified decides, not the d02.config file's. An FP64 build applies cpu_sp's rule through the hook.
+    hook = {} if fp32 else {"CPPWRF_OPTION_RULE_AS": "cpu_sp"}
+    nl = os.path.join(work, "namelist_convtrans10.input")  # N3s's namelist.input with convtrans_avglen_m = 10
+    with open(os.path.join(data, "namelist.input")) as f:
+        wrf_nl = f.read()
+    with open(nl, "w") as f:
+        f.write(re.sub(r"^&physics *$", "&physics\n convtrans_avglen_m = 10,", wrf_nl, count=1, flags=re.M | re.I))
+    with open("configs/real_n3_steps.ini") as f:
+        text = f.read()
+    # d02's own file: N3s's sections before [domains] ([d02]'s wrfinput and dt reach it from the run's [d02]), without
+    # domain 1's boundary file, with that namelist.input
+    own = text[:text.index("[domains]")].replace("wrfbdy = wrfbdy_d01\n", "").replace(
+        "[output]\n", f"[output]\nwrf_namelist = {nl}\n")
+    assert "wrf_namelist" in own and "wrfbdy" not in own
+    for name, extra in (("d02_ini", ""), ("d02_allow_ini", "\n[cppwrf]\nallow_unverified = true\n")):
+        with open(os.path.join(work, name), "w") as f:
+            f.write(own + extra)
+    marked = "phys.convtrans_avglen_m = 10"
+    rc, out = run("config_d02_root_allow", [f"d02.config={os.path.join(work, 'd02_ini')}"], env=hook)
+    ok = rc == 0 and marked in out and "run because cppwrf.allow_unverified = true is set" in out
+    print(f"{'ok  ' if ok else 'FAIL'} config_d02_root_allow: exit {rc} {out.strip().splitlines()[-1:]}")
+    fails += not ok
+    rc, out = run("config_d02_file_allow", [f"d02.config={os.path.join(work, 'd02_allow_ini')}"], allow=False,
+                  env=hook)
+    ok = rc != 0 and marked in out and "values read from the input files" in out
+    print(f"{'ok  ' if ok else 'FAIL'} config_d02_file_allow: exit {rc} {out.strip().splitlines()[-1:]}")
     fails += not ok
     return 1 if fails else 0
 

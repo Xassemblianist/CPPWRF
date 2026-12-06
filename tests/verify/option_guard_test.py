@@ -4,6 +4,9 @@
 P4 (configs/real_p4_r8.ini, ${CPPWRF_WRF_RUNS}/run_P4_r8/steps, one minute, wrfout / wrfrst files written):
  - P4 as it is, and with an option at its default written out (phys.cldovrlp = 2) or at a value an FP32 case runs
    (phys.do_radar_ref = 1: NWP1 FP32): the run ends, its files carry no option mark;
+ - P4's inputs with a wrfinput_d01 without the HYPSOMETRIC_OPT attribute (hypsometric_opt 1, also with
+   dyn.hypsometric_opt = 2 set) and a namelist.input with convtrans_avglen_m = 10: refused as values read from the
+   input files;
  - P4 with a value no FP32 case runs (phys.kfeta_trigger = 3; phys.opt_thcnd = 2 and phys.shadlen = 20000 together): the
    run stops at start-up, before any file, naming each option, its value, what the build's cases run and
    cppwrf.allow_unverified; with cppwrf.allow_unverified = true it runs, warns, and every wrfout / wrfrst file carries
@@ -119,9 +122,24 @@ def main():
     with open(nl, "w") as f:
         f.write("&physics\n convtrans_avglen_m = 10,\n/\n")
     d, out = run("namelist_convtrans_refused", [f"output.wrf_namelist={nl}"],
-                 [refusal, "values read from the input files without a configuration key",
-                  "phys.convtrans_avglen_m = 10 ("])
+                 [refusal, "values read from the input files", "phys.convtrans_avglen_m = 10 ("])
     check("namelist_convtrans_refused files", not marks(d), f"files {sorted(marks(d))}")
+    # a wrfinput without the HYPSOMETRIC_OPT attribute runs hypsometric_opt 1 (input_wrf), whatever the configuration
+    # sets: checked as 1 also when the configuration writes out the default 2 (REV181 H3)
+    nohyp = os.path.join(work, "inputs_no_hypsometric")
+    shutil.rmtree(nohyp, ignore_errors=True)
+    os.makedirs(nohyp)
+    for n in os.listdir(data):
+        if n != "wrfinput_d01":
+            os.symlink(os.path.join(data, n), os.path.join(nohyp, n))
+    shutil.copyfile(os.path.join(data, "wrfinput_d01"), os.path.join(nohyp, "wrfinput_d01"))
+    with netCDF4.Dataset(os.path.join(nohyp, "wrfinput_d01"), "a") as nc:
+        if "HYPSOMETRIC_OPT" in nc.ncattrs():
+            nc.delncattr("HYPSOMETRIC_OPT")
+    for name, sets in (("hypsometric_attr_missing", []), ("hypsometric_attr_missing_set2", ["dyn.hypsometric_opt=2"])):
+        d, out = run(name, [f"real.dir={nohyp}"] + sets,
+                     [refusal, "values read from the input files", "dyn.hypsometric_opt = 1 ("])
+        check(f"{name} files", not marks(d), f"files {sorted(marks(d))}")
     # ... and run with the switch: a warning, every file marked with each value
     d, out = run("kfeta3_allowed", ["phys.kfeta_trigger=3"], None, allow=True)
     m = marks(d)

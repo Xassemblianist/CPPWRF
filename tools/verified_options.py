@@ -26,15 +26,18 @@ The table has two kinds of rows.
                                   away from its default; case the first suite case (in the cases' order) with it
 
   nodefault <build> <key> -      no case of the build runs the key at its default (where the key acts): the
-                                  default is refused in the build too, set or not (dyn.damp_opt 0: every FP32 real
-                                  case runs 3)
+                                  default is refused in the build too, set or not, where the key acts (dyn.damp_opt 0:
+                                  every FP32 real case runs 3)
+  acts <key> <ctl>=<def> <vals>  the key's code runs only where the controller ctl (def without it) has one of the
+                                  values (!vals: none of them); a key acts where one of its acts rows holds (ACTS_WHEN)
 
 The rule, for a run of an FP32 build (the FP64 builds are not looked at): in each domain's configuration (one domain:
 the run's; nests: the run's with each domain's [d0N] entries, or a d0N.config file with them, as
 src/cases/nest_driver.cpp parse_nest_specs builds it), normalised (normalize: WRF's aliases and derived values), every
 key of the sections GATED_SECTIONS and of EXTRA_KEYS that is set, and every key of a nodefault row of the build, must
   - be inert there (INERT: an option the domain's other options switch off, e.g. km_opt 1 / 4 without diffusion), or
-  - equal the key's default (and the build has no nodefault row of the key), or
+  - equal the key's default (and the build has no nodefault row of the key, or the key does not act in the domain
+    by its acts rows), or
   - have a row of the build (cuda_fast: also cuda_sp_id's) with the same value (a quantity with a default: a * row; a
     signed quantity: * above zero, -* below).
 A key the table does not list (the sources read it in a way the scan does not see) is a switch without a default. Keys
@@ -97,6 +100,56 @@ NEST_KEYS = {"domains.corral_dist": ("quantity", 8.0), "domains.vortex_interval"
 # (`gd(vk[r][v][0], r == 2 ? -5000 : 50)`, `gd(vk[r][v][1], 50)`)
 TABLE_READ_KEYS = ((r"fdda\.obs_nudgezfullr4_(uv|t|q)", "quantity", -5000.0),
                    (r"fdda\.obs_nudgez(full|ramp)r[124]_(uv|t|q)", "quantity", 50.0))
+# options whose code runs only where another option switches it on (the scheme or feature they belong to; the
+# model reads or uses them only there): key -> ((controller, controller's default, values, True: the key acts where
+# the controller has one of the values / False: where it has none of them), ...); the key acts where any entry holds.
+# A case credits a key's default to its build only where the key acts (else a nodefault row: the default is refused
+# where the key acts), and a nodefault key at its default is refused only where it acts. A value set away from the
+# default is checked everywhere, as before. The table writes them as rows "acts <key> <controller>=<default> <values>"
+# (!values: none of them). Sources: src/cases/real_physics.cpp (the guarded reads), src/phys/driver/radiation.cpp and
+# suite.cpp (radt: the radiation and topo_shading steps), src/cases/wrf_history.cpp (the p / z level diagnostics),
+# src/cases/model.cpp init_adaptive (the adaptive time step), src/cases/domain_runner.cpp (auxinput4).
+_ON = lambda k: ((k, 0.0, (0.0,), False),)  # noqa: E731  the controller is not 0
+_IS = lambda k, *v: ((k, 0.0, tuple(float(x) for x in v), True),)  # noqa: E731
+_OBS = ("fdda.obs_nudge_wind", "fdda.obs_nudge_temp", "fdda.obs_nudge_mois", "fdda.obs_nudge_pstr",
+        "fdda.obs_coef_wind", "fdda.obs_coef_temp", "fdda.obs_coef_mois", "fdda.obs_coef_pstr", "fdda.obs_rinxy",
+        "fdda.obs_twindo", "fdda.obs_ionf", "fdda.obs_prt_freq", "fdda.obs_no_pbl_nudge_uv",
+        "fdda.obs_no_pbl_nudge_t", "fdda.obs_no_pbl_nudge_q", "fdda.fdda_end", "fdda.obs_idynin", "fdda.obs_dtramp",
+        "fdda.obs_sfc_scheme_horiz", "fdda.obs_sfc_scheme_vert", "fdda.obs_max_sndng_gap", "fdda.obs_sfcfact",
+        "fdda.obs_sfcfacr", "fdda.obs_dpsmx", "fdda.obs_nudgezfullmin", "fdda.obs_nudgezrampmin", "fdda.obs_nudgezmax",
+        "fdda.obs_scl_neg_qv_innov", "fdda.max_obs") + tuple(
+        f"fdda.obs_nudgez{a}r{r}_{v}" for a in ("full", "ramp") for r in (1, 2, 4) for v in ("uv", "t", "q"))
+_ADAPT = ("time.target_cfl", "time.target_hcfl", "time.max_step_increase_pct", "time.starting_time_step",
+          "time.starting_time_step_den", "time.max_time_step_den", "time.min_time_step", "time.min_time_step_den",
+          "time.adaptation_domain")
+ACTS_WHEN = {
+    "phys.mfshconv": _IS("phys.bl_pbl_physics", 4),  # QNSE's EDKF: 0 unless bl_pbl_physics = 4
+    "phys.radt": _ON("phys.ra_lw_physics") + _ON("phys.ra_sw_physics") + _ON("phys.topo_shading"),
+    **{k: _IS("fdda.obs_nudge_opt", 1) for k in _OBS},
+    **{k: _IS("diags.p_lev_diags", 1) for k in ("diags.p_lev_missing", "diags.use_tot_or_hyd_p",
+                                                "diags.extrap_below_grnd")},
+    "diags.z_lev_missing": _IS("diags.z_lev_diags", 1),
+    **{k: _ON("fdda.grid_fdda") for k in ("fdda.guv", "fdda.gt", "fdda.gq", "fdda.gfdda_interval_m",
+                                          "fdda.gfdda_end_h", "fdda.if_ramping", "fdda.dtramp_min")},
+    **{k: _IS("fdda.grid_fdda", 2) for k in ("fdda.gph", "fdda.xwavenum", "fdda.ywavenum")},
+    **{k: _ON("fdda.grid_sfdda") for k in ("fdda.sgfdda_interval_m", "fdda.sgfdda_end_h", "fdda.guv_sfc",
+                                           "fdda.gt_sfc", "fdda.gq_sfc", "fdda.rinblw")},
+    **{k: _IS("phys.sf_surface_physics", 7) for k in ("phys.pxlsm_smois_init", "phys.pxlsm_modis_veg",
+                                                      "fdda.pxlsm_soil_nudge")},
+    "phys.auxinput4_interval": _IS("phys.sst_update", 1),
+    **{k: _ON("phys.lightning_option") for k in ("phys.lightning_dt", "phys.lightning_start_seconds",
+                                                 "phys.flashrate_factor", "phys.iccg_method",
+                                                 "phys.iccg_prescribed_num", "phys.iccg_prescribed_den",
+                                                 "phys.cellcount_method", "phys.cldtop_adjustment")},
+    "phys.nwp_history_interval": _ON("phys.nwp_diagnostics"),
+    **{k: _ON("phys.sf_lake_physics") for k in ("phys.use_lakedepth", "phys.lakedepth_default",
+                                                "phys.lake_min_elev")},
+    **{k: _IS("time.adaptive", 1) for k in _ADAPT},
+    # max_time_step: the adaptive step's, and nwp_diagnostics' (cal_helicity)
+    "time.max_time_step": _IS("time.adaptive", 1) + _ON("phys.nwp_diagnostics"),
+}
+# controllers outside the gated sections: one value for the run (the root configuration's), carried into each domain
+RUN_CONTROLLERS = ("time.adaptive",)
 # the model's readers of a configuration key: Config's and the local helpers of src/cases (gi, gd, gf, sw, stepc)
 READERS = {"get_int": "int", "gi": "int", "sw": "int", "get_bool": "bool", "get_double": "real", "gd": "real",
            "gf": "real", "get_string": "text", "get_double_list": "list", "stepc": "text"}
@@ -114,6 +167,8 @@ HEADER = """\
 #                                first suite case with it
 # sections <section> ...         the sections whose every key is an option of the rule (key rows: the ones the
 #                                sources' readers name, and the options of other sections)
+# nodefault <build> <key> -      no case of the build runs the key's default where the key acts: refused there
+# acts <key> <ctl>=<def> <vals>  the key acts only where ctl (def without it) has one of vals (!vals: none of them)
 #
 # A run of an FP32 build (cpu_sp, cuda_sp_id, cuda_fast: also checked against cuda_sp_id's rows) is verified in its
 # options when every listed key that a domain's configuration sets has the key's default or a value with a row of the
@@ -264,7 +319,8 @@ def normalize(c, cfg):
     """A domain's entries with WRF's aliases and derived values written as the model reads them
     (src/io/verified_options.cpp normalize_option_entries): stoch_force_opt = 1 is skebs = 1 and stoch_vertstruc_opt =
     1 is skebs_vertstruc = 1 (src/cases/stoch_setup.cpp), prec_acc_opt equal to its derived value (prec_acc_dt > 0:
-    src/cases/real_physics.cpp) is no entry, nor an empty tracers.names."""
+    src/cases/real_physics.cpp) is no entry, nor an empty tracers.names; num_soil_layers is the number of layers the
+    model runs (soil_layers) where the domain sets it or a land surface model."""
     c = dict(c)
     if "stoch.stoch_force_opt" in c:
         v = canon(c.pop("stoch.stoch_force_opt"))
@@ -284,7 +340,22 @@ def normalize(c, cfg):
             del c["phys.prec_acc_opt"]
     if "tracers.names" in c and not str(c["tracers.names"]).strip():
         del c["tracers.names"]
+    if ("phys.num_soil_layers" in c or "phys.sf_surface_physics" in c) and soil_layers(c) is not None:
+        c["phys.num_soil_layers"] = soil_layers(c)
     return c
+
+
+def soil_layers(c):
+    """The soil layers the model runs (src/cases/real_physics.cpp, WRF's set_physics_rconfigs): 5 without a land
+    surface model and with the slab, 4 for Noah and Noah-MP, 6 or 9 for RUC (another value: 6), 10 CLM, 2 Pleim-Xiu,
+    3 SSiB; the configuration's value is replaced by it. None when sf_surface_physics is no number (the model stops)."""
+    lsm = canon(c.get("phys.sf_surface_physics", "0"))
+    given = canon(c.get("phys.num_soil_layers", "-1"))
+    if not isinstance(lsm, float):
+        return None
+    n = (5 if lsm in (0.0, 1.0) else (int(given) if given in (6.0, 9.0) else 6) if lsm == 3.0 else 10 if lsm == 5.0
+         else 2 if lsm == 7.0 else 3 if lsm == 8.0 else 4)
+    return str(n)
 
 
 def _num(c, key, default):
@@ -309,6 +380,19 @@ def inert(key, value, c):
     return diff == 0.0 or _num(c, "dyn.km_opt", 1.0) != 1.0
 
 
+def acts(key, c, keys=None):
+    """True when the key's code runs in the domain c (ACTS_WHEN; a table's acts rows): a key without an entry acts
+    everywhere."""
+    rel = (getattr(keys, "acts", None) if keys is not None else None)
+    rel = (ACTS_WHEN if rel is None else rel).get(key)
+    if not rel:
+        return True
+    for ctl, default, values, inside in rel:
+        if (canon(c.get(ctl, text(default))) in values) == inside:
+            return True
+    return False
+
+
 def domain_configs(cfg):
     """Each domain's option entries {key: value}, d01 first, normalised (normalize). One domain: the run's keys of the
     gated sections and EXTRA_KEYS (but the [domains] ones). Nests (as parse_nest_specs builds them): the run's keys,
@@ -319,8 +403,9 @@ def domain_configs(cfg):
     smoother: its own entry, else the run's."""
     n = vc._int(cfg.get("domains.max_dom", 1), "domains.max_dom")
     base = {k: v for k, v in cfg.items() if _gated_key(k) and not k.startswith("domains.")}
+    run = {k: cfg[k] for k in RUN_CONTROLLERS if k in cfg}  # (not options: acts reads them)
     if n <= 1:
-        return [normalize(base, cfg)]
+        return [normalize({**base, **run}, cfg)]
     out = []
     for d in range(1, n + 1):
         tag = f"{d:02d}"
@@ -360,18 +445,20 @@ def domain_configs(cfg):
                 c[sub] = v
             else:
                 c[f"dyn.{sub}"] = v
-        out.append(normalize({k: v for k, v in c.items() if _gated_key(k)}, cfg))
+        out.append(normalize({**{k: v for k, v in c.items() if _gated_key(k)}, **run}, cfg))
     return out
 
 
 class Keys(dict):
     """{key: (class, default or None)} of a table: classes switch, quantity, signed, word and free (no option value);
-    sections: the sections whose every key is an option of the rule; nodefault: {(build, key)} of nodefault rows."""
+    sections: the sections whose every key is an option of the rule; nodefault: {(build, key)} of nodefault rows;
+    acts: {key: ((controller, default, values, inside), ...)} of acts rows (ACTS_WHEN)."""
 
-    def __init__(self, *a, sections=GATED_SECTIONS, nodefault=(), **kw):
+    def __init__(self, *a, sections=GATED_SECTIONS, nodefault=(), acts=None, **kw):
         super().__init__(*a, **kw)
         self.sections = tuple(sections)
         self.nodefault = set(nodefault)
+        self.acts = dict(ACTS_WHEN if acts is None else acts)
 
 
 def gated(key, keys):
@@ -409,7 +496,8 @@ def _nodefault(keys, build):
 def option_misses(table, build, domains):
     """The rule: [(key, value text, [domain numbers])] of the entries of a run's domains (domain_configs) that the
     build has no row for; [] when the run's options are verified. table: (keys, rows) of load_table / build_table.
-    A key of a nodefault row of the build at its default (set or not) is a miss too (value: the default)."""
+    A key of a nodefault row of the build at its default (set or not) is a miss too (value: the default), where the
+    key acts (acts)."""
     keys, rows = table[0], table[1]
     have = {(k, v) for b, k, v, _ in rows if b in LOOKUP.get(build, (build,))}
     nodef = _nodefault(keys, build)
@@ -424,7 +512,7 @@ def option_misses(table, build, domains):
                 continue
             v = proven_value(k, raw, keys)
             if v is None:
-                if k in nodef and g[1] is not None and canon(raw) == g[1]:
+                if k in nodef and g[1] is not None and canon(raw) == g[1] and acts(k, c, keys):
                     miss.setdefault((k, str(raw).strip()), []).append(d)
                 continue
             if (k, v) not in have:
@@ -477,7 +565,7 @@ def build_table():
                 if default is None:
                     continue
                 raw = c.get(k, text(default))
-                if canon(raw) == default and not inert(k, raw, c):
+                if canon(raw) == default and not inert(k, raw, c) and acts(k, c, keys):
                     at_default[build].add(k)
             for k in sorted(c):
                 if inert(k, c[k], c):
@@ -510,6 +598,12 @@ def render(keys, rows, free):
                "there, set or not)")
     for b, k in nd:
         out.append(f"nodefault {b:<10} {k:<{w}} -")
+    ac = [(k, r) for k in sorted(keys.acts) if k in opts for r in keys.acts[k]]
+    out.append(f"\n# acts: {len(ac)} conditions of keys whose code runs only where another option switches it on "
+               "(controller=default values; !values: none of them; a key acts where one of its rows holds)")
+    for k, (ctl, default, values, inside) in ac:
+        vals = ("" if inside else "!") + ",".join(text(x) for x in values)
+        out.append(f"acts {k:<{w}} {ctl}={text(default)} {vals}")
     cur = None
     for b, k, v, name in rows:
         if b != cur:
@@ -521,7 +615,7 @@ def render(keys, rows, free):
 
 def parse_table(txt, source="data/verified_options.txt"):
     """(keys, rows) of a table text: keys a Keys (free keys with class free, the sections, the nodefault rows)."""
-    keys, rows = Keys(sections=()), []
+    keys, rows = Keys(sections=(), acts={}), []
     sections = None
     for n, line in enumerate(txt.splitlines(), 1):
         f = line.split("#", 1)[0].split()
@@ -544,6 +638,14 @@ def parse_table(txt, source="data/verified_options.txt"):
             if f[1] not in BUILDS:
                 raise ValueError(f"{source}:{n}: unknown build '{f[1]}'")
             keys.nodefault.add((f[1], f[2]))
+        elif f[0] == "acts":
+            ctl, eq, default = f[2].partition("=")
+            vals = f[3][1:] if f[3].startswith("!") else f[3]
+            if not eq or not ctl or not default or not vals:
+                raise ValueError(f"{source}:{n}: an acts row is acts <key> <controller>=<default> <values>")
+            keys.acts.setdefault(f[1], ())
+            keys.acts[f[1]] += ((ctl, canon(default), tuple(canon(x) for x in vals.split(",")),
+                                 not f[3].startswith("!")),)
         elif f[0] in BUILDS:
             rows.append((f[0], f[1], f[2] if f[2] in ("*", "-*") else canon(f[2]), f[3]))
         else:

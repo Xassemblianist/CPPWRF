@@ -261,6 +261,26 @@ class Rule(unittest.TestCase):
         self.assertEqual(misses(t, "cpu_sp", {"dyn.damp_opt": "3", "fdda.ramp": "-30"}), [("fdda.ramp", "-30", [1])])
         self.assertFalse(any(vo.applies(b) for b in ("cpu_dp", "cuda_dp", "hip_dp")))
 
+    def test_acts(self):
+        t = vo.parse_table(SMALL + "key phys.mf switch 1\nnodefault cpu_sp phys.mf -\nnodefault cpu_sp phys.radt -\n"
+                           "acts phys.mf phys.bl_pbl_physics=0 4\nacts phys.radt phys.ra_lw_physics=0 !0\n"
+                           "acts phys.radt phys.ra_sw_physics=0 !0\ncpu_sp phys.mf 0 case_a\n", "acts")
+        self.assertEqual(t[0].acts["phys.radt"], (("phys.ra_lw_physics", 0.0, (0.0,), False),
+                                                  ("phys.ra_sw_physics", 0.0, (0.0,), False)))
+        # a nodefault key's default is refused only where it acts; a value away from it is checked everywhere
+        self.assertEqual(misses(t, "cpu_sp", {}), [])
+        self.assertEqual(misses(t, "cpu_sp", {"phys.bl_pbl_physics": "4"}), [("phys.mf", "1", [1])])
+        self.assertEqual(misses(t, "cpu_sp", {"phys.bl_pbl_physics": "4", "phys.mf": "0"}), [])
+        self.assertEqual(misses(t, "cpu_sp", {"phys.mf": "2"}), [("phys.mf", "2", [1])])
+        self.assertEqual(misses(t, "cpu_sp", {"phys.ra_sw_physics": "1"}), [("phys.radt", "0", [1])])
+        self.assertEqual(misses(t, "cpu_sp", {"phys.ra_sw_physics": "1", "phys.radt": "10"}), [])
+        self.assertEqual(misses(t, "cpu_sp", {"phys.ra_lw_physics": "0", "phys.ra_sw_physics": "0"}), [])
+        # per domain: the nest with the scheme
+        self.assertEqual(misses(t, "cpu_sp", {}, {"phys.bl_pbl_physics": "4"}), [("phys.mf", "1", [2])])
+        for bad in ("acts phys.mf phys.bl_pbl_physics 4\n", "acts phys.mf =0 4\n", "acts phys.mf phys.x=0 !\n"):
+            with self.assertRaisesRegex(ValueError, "an acts row"):
+                vo.parse_table(bad, "bad")
+
     def test_mutants(self):
         def mutant(a, b):
             self.assertIn(a, SMALL)
@@ -371,6 +391,46 @@ class Table(unittest.TestCase):
                                 {**P4, "phys.radt": "30", "phys.kfeta_trigger": "3"}),
                          [("phys.kfeta_trigger", "3", [2])])
 
+    def test_scheme_defaults_where_they_act(self):
+        """A default credited only by cases where its scheme is off is refused where the scheme runs (REV181 H1), and
+        the soil layers are the ones the model runs (H2)."""
+        t = self.table
+        cfg = lambda p, **kw: {**vc.configuration(p), **kw}  # noqa: E731
+        drop = lambda c, *ks: {k: v for k, v in c.items() if k not in ks}  # noqa: E731
+        for b in ("cpu_sp", "cuda_sp_id"):
+            # QNSE's EDKF (mfshconv 1): no FP32 case of the build runs it
+            self.assertEqual(vo.option_misses(t, b, vo.domain_configs(cfg("configs/real_q4m_r8.ini"))),
+                             [("phys.mfshconv", "1", [1])], b)
+            self.assertEqual(vo.option_misses(t, b, vo.domain_configs(cfg("configs/real_q4_r8.ini"))), [], b)
+            # radiation every step (radt 0): refused; without radiation radt is no option of the run
+            p4 = cfg("configs/real_p4_r8.ini")
+            self.assertEqual(vo.option_misses(t, b, vo.domain_configs(drop(p4, "phys.radt"))),
+                             [("phys.radt", "0", [1])], b)
+            norad = {**drop(p4, "phys.radt"), "phys.ra_lw_physics": "0", "phys.ra_sw_physics": "0"}
+            self.assertNotIn("phys.radt", [m[0] for m in vo.option_misses(t, b, vo.domain_configs(norad))], b)
+            # observation nudging at the defaults of obs_ionf / the nudging switches: refused
+            ob = cfg("configs/real_ob1_r8.ini")
+            got = {m[0] for m in vo.option_misses(t, b, vo.domain_configs(
+                drop(ob, "fdda.obs_ionf", "fdda.obs_nudge_wind")))}
+            self.assertEqual(got, {"fdda.obs_ionf", "fdda.obs_nudge_wind"}, b)
+            # RUC: without num_soil_layers, or with 4 / 5 (replaced by 6), the model runs 6 layers
+            ruc = cfg("configs/real_ruc4_r8.ini")
+            self.assertEqual(vo.option_misses(t, b, vo.domain_configs(ruc)), [], b)
+            for c in (drop(ruc, "phys.num_soil_layers"), {**ruc, "phys.num_soil_layers": "4"},
+                      {**ruc, "phys.num_soil_layers": "5"}):
+                self.assertEqual(vo.option_misses(t, b, vo.domain_configs(c)), [("phys.num_soil_layers", "6", [1])])
+        # cuda_fast has a 6-layer RUC case and a QNSE EDKF case
+        self.assertEqual(vo.option_misses(t, "cuda_fast", vo.domain_configs(cfg("configs/real_q4m_r8.ini"))), [])
+        self.assertEqual(vo.soil_layers({"phys.sf_surface_physics": "2", "phys.num_soil_layers": "9"}), "4")
+        self.assertEqual(vo.soil_layers({"phys.sf_surface_physics": "3", "phys.num_soil_layers": "9"}), "9")
+        self.assertEqual(vo.soil_layers({"phys.sf_surface_physics": "3"}), "6")
+        self.assertEqual(vo.soil_layers({"phys.num_soil_layers": "4"}), "5")
+        # every acts row names a key of the table and a controller the domains carry
+        for k, rel in t[0].acts.items():
+            self.assertIn(k, t[0], k)
+            for ctl, *_ in rel:
+                self.assertTrue(ctl in vo.SELECTOR_KEYS or vo._gated_key(ctl) or ctl in vo.RUN_CONTROLLERS, ctl)
+
     def test_unproven_list(self):
         un = vo.unproven()
         self.assertEqual(set(un), set(vo.BUILDS))
@@ -382,6 +442,9 @@ class Table(unittest.TestCase):
         for k, v, _ in un["cpu_sp"]:
             val = {"*": "12345.5", "-*": "-12345.5"}.get(v, v)
             base = P4 if not vo.inert(k, val, {**P4, k: val}) else {**P4, "dyn.km_opt": "1"}  # khdif: constant K
+            if not vo.acts(k, {**base, k: val}, self.table[0]):  # a default refused where the key acts: switch it on
+                ctl, _, values, inside = self.table[0].acts[k][0]
+                base = {**base, ctl: vo.text(values[0]) if inside else "1"}
             self.assertIn(k, [m[0] for m in misses(self.table, "cpu_sp", {**base, k: val})], (k, v))
 
 
