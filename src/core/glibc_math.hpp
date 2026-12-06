@@ -73,6 +73,18 @@ CPPWRF_GM std::uint64_t addk(std::uint64_t a, std::uint64_t k) {
   return a + k;
 #endif
 }
+// x < y kept a comparison of its own on the device: nvcc 13.0 for sm_120 merges `ax < c || ay < c` into
+// min.f64(ax, ay) < c (and > into max.f64); setp + selp gives the C++ comparison's result (false on NaN) without the
+// merge. Host: the plain comparison. (The same result either way: the bits do not change.)
+CPPWRF_GM bool cmp_lt(double x, double y) {
+#if defined(__CUDA_ARCH__) && !defined(__HIP_DEVICE_COMPILE__)
+  unsigned r;
+  asm("{\n\t.reg .pred p;\n\tsetp.lt.f64 p, %1, %2;\n\tselp.u32 %0, 1, 0, p;\n\t}" : "=r"(r) : "d"(x), "d"(y));
+  return r != 0;
+#else
+  return x < y;
+#endif
+}
 CPPWRF_GM double fma(double a, double b, double c) {
 #if defined(CPPWRF_DEVICE_CODE)
   return CPPWRF_FMA_RN(a, b, c);
@@ -1248,11 +1260,12 @@ CPPWRF_GM double atan2(double y, double x) {
     if (x > 0) return copysign(ay / ax, y);
     return y > 0 ? opi : -opi;
   }
-  if (ax < twom500 || ay < twom500) {
+  // nvcc 13.0 for sm_120 compiles each pair to min.f64 / max.f64 and one comparison: cmp_lt keeps the comparisons
+  if (cmp_lt(ax, twom500) || cmp_lt(ay, twom500)) {
     ax *= two500;
     ay *= two500;
   }
-  if (ax > two500 || ay > two500) {
+  if (cmp_lt(two500, ax) || cmp_lt(two500, ay)) {
     ax *= twom500;
     ay *= twom500;
   }
