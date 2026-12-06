@@ -182,12 +182,27 @@ def dropin_like(cases_mod):
     return out
 
 
+def dropin_sets(cases_mod):
+    """{drop-in case: [section.key=value]} from the groups' DROPIN_SETS: the options of the drop-in's namelist.input
+    (in the configuration's keys, as tools/wrf2cppwrf.py translates them) that its DROPIN_LIKE case does not have.
+    tests/verify/wrf_suite.py checks each against the configuration the drop-in run translates (an FP32 case:
+    tools/verified_options.py takes the build's proven option values from these runs). The derived cuda_sp_id cases
+    have their cpu_sp case's."""
+    out = {}
+    for g in cases_mod.GROUPS:
+        out.update(getattr(g, "DROPIN_SETS", {}))
+    sp = {c[0] for c in cases_mod.CASES if c[1] == "cpu_sp"}
+    out.update({cases_mod._id_name(n): v for n, v in list(out.items()) if n in sp})
+    return out
+
+
 def suite_legs():
     """Every model run of the suite that is compared with WRF (directly, or as the resumed / decomposed run of a
     compared one): (build, case, config, --set list without suite.*, features of the case beyond the configuration's).
     A restarted case gives two legs: the first run and the resumed one (run.restart_file)."""
     cases_mod, restart_wrf = _cases()
     like = dropin_like(cases_mod)
+    more = dropin_sets(cases_mod)
     by_name = {c[0]: c for c in cases_mod.CASES}
     legs, missing = [], []
     for c in cases_mod.CASES:
@@ -199,8 +214,10 @@ def suite_legs():
                 missing.append(name)
                 continue
             t = by_name[twin]
-            # the twin's configuration; the drop-in's own restart (a WRF wrfrst file linked) and domains
+            # the twin's configuration, the options the drop-in's namelist has besides (DROPIN_SETS) and the drop-in
+            # case's own --set list; the drop-in's own restart (a WRF wrfrst file linked) and domains
             cfg, base = t[2], [s for s in t[3] if not s.startswith("suite.")]
+            base += list(more.get(name, [])) + [s for s in sets if not s.startswith("suite.")]
             resumed = any(s.startswith("suite.dropin_link=") and "/wrfrst_" in s for s in sets)
             legs.append((build, name, cfg, base, False))
             if resumed:

@@ -152,6 +152,13 @@ try:
     VERIFIED_COMBOS = _vc.load_table() if os.path.exists(_vc.TABLE) else []
 except ImportError:  # an installation without tools/verified_combos.py
     _vc, VERIFIED_COMBOS = None, []
+# Verified option values of the FP32 builds (data/verified_options.txt, tools/verified_options.py; the model's gate is
+# src/io/verified_options.cpp): the translator names the option values no real*4 case of an FP32 build runs
+try:
+    import verified_options as _vo  # noqa: E402
+    VERIFIED_OPTIONS = _vo.load_table() if os.path.exists(_vo.TABLE) else None
+except ImportError:  # an installation without tools/verified_options.py
+    _vo, VERIFIED_OPTIONS = None, None
 
 
 def wrf_get_fieldstr(ix: int, c: str, instr: str, noutstr: int) -> Tuple[bool, str]:
@@ -899,6 +906,8 @@ class WrfTranslator:
         # the verified-combination verdict of the translation (check_verified_combination; "" when not computed:
         # errors, or no data/verified_combos.txt)
         self.combination = ""
+        # the FP32 builds' option values without a real*4 case (check_verified_options; "" when none or not computed)
+        self.fp32_options = ""
 
         self.warnings: List[str] = []
         self.errors: List[str] = []
@@ -4948,7 +4957,38 @@ class WrfTranslator:
         if getattr(self, "_moving_ids", None):
             self.check_moving_nest_physics(sections)
         self.check_verified_combination(sections)
+        self.check_verified_options(sections)
         return sections
+
+    def check_verified_options(self, sections: Dict[str, Dict[str, Any]]):
+        """A notice naming the option values of the run that no suite case of an FP32 build compares with WRF real*4
+        (data/verified_options.txt): an FP32 build's model stops on them unless &cppwrf allow_unverified = .true.; the
+        FP64 builds are not checked against that table (the build is the model's, not known here)."""
+        if VERIFIED_OPTIONS is None or self.errors:
+            return
+        flat = {f"{sec}.{k}": (str(v).lower() if isinstance(v, bool) else str(v))
+                for sec, kv in sections.items() if isinstance(kv, dict) for k, v in kv.items()
+                if not isinstance(v, (list, tuple, dict))}
+        try:
+            doms = _vo.domain_configs(flat)
+        except ValueError:
+            return
+        miss = {}  # (key, value, domains) -> the builds without a case
+        for b in _vo.BUILDS:
+            for k, v, ds in _vo.option_misses(VERIFIED_OPTIONS, b, doms):
+                miss.setdefault((k, v, tuple(ds)), []).append(b)
+        if not miss:
+            return
+        many = len(doms) > 1
+        items = "; ".join(f"{k} = {v}" + (f" on {', '.join(f'd{d:02d}' for d in ds)}" if many else "")
+                          + ("" if len(bs) == len(_vo.BUILDS) else f" (not in {', '.join(bs)})")
+                          for (k, v, ds), bs in sorted(miss.items()))
+        then = ("runs there because &cppwrf allow_unverified = .true." if sections.get("cppwrf", {}).get("allow_unverified")
+                else "an FP32 build's model stops on them unless &cppwrf allow_unverified = .true.")
+        self.fp32_options = (f"Verified option values of the FP32 builds (data/verified_options.txt; "
+                             f"{', '.join(_vo.BUILDS)}): no suite case compares these with WRF real*4: {items}: "
+                             f"{then} (the FP64 builds are not checked against this table)")
+        self.notice(self.fp32_options)
 
     def check_verified_combination(self, sections: Dict[str, Dict[str, Any]]):
         """A notice naming the builds in which the run is not a verified combination (data/verified_combos.txt): the

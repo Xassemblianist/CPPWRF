@@ -35,6 +35,15 @@ set_tests_properties(docs_claims_current PROPERTIES LABELS unit)
 # data/verified_combos.txt is the suite cases' (tools/verified_combos.py --check)
 add_test(NAME verified_combos_current COMMAND python3 tools/verified_combos.py --check WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(verified_combos_current PROPERTIES LABELS unit)
+# data/verified_options.txt (the FP32 builds' verified option values) is the suite cases' and the sources'
+# (tools/verified_options.py --check)
+add_test(NAME verified_options_current COMMAND python3 tools/verified_options.py --check WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+set_tests_properties(verified_options_current PROPERTIES LABELS unit)
+# tools/verified_options.py: the scan of the sources, a run's domains, the rule with mutants of the table and of the
+# run, every FP32 suite run accepted and every row needed, the translator's notice (no model binary, no data)
+add_test(NAME verified_options_tool COMMAND python3 -m unittest discover -v -s tests/tools -p test_verified_options.py
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+set_tests_properties(verified_options_tool PROPERTIES LABELS unit)
 # cppwrf-post (python/cppwrf/post): the port of wrf-python's diagnostics on fields with known answers; the GRIB2
 # encoder, projections, configuration and whole runs on synthetic wrfout files (no network, no GPU)
 add_test(NAME post_diagnostics COMMAND python3 -m unittest discover -s python/tests -p "test_post_diag.py"

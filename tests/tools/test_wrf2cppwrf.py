@@ -696,6 +696,8 @@ class TestValidationAndWarnings(unittest.TestCase):
         for lsm, nl, want in ((2, 5, 4), (2, 3, 4), (4, 5, 4), (1, 4, 5), (3, 4, 6), (3, 9, 9), (3, 6, 6),
                               (2, None, 4), (1, None, 5), (3, None, 6)):
             err, notes, p = phys(lsm, "" if nl is None else f", num_soil_layers = {nl}")
+            # (the FP32 builds' notice of option values without a real*4 case names the written value: RUC's 6)
+            notes = [n for n in notes if not n.startswith("Verified option values of the FP32 builds")]
             self.assertEqual(err, [], (lsm, nl))
             self.assertEqual(p["num_soil_layers"], want, (lsm, nl))
             replaced = f"num_soil_layers = {nl} is replaced by {want}"

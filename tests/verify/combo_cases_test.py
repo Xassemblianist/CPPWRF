@@ -9,6 +9,15 @@ the suite, and agrees with tools/verified_combos.py:
 - runs no suite case makes are refused (Kessler with the P1 physics, Pleim-Xiu in FP32, a resumed Kessler run,
   Morrison decomposed in FP32, a HIP build), and the model's verdict equals the Python one on each leg with one
   selector changed.
+The FP32 builds' option values (data/verified_options.txt, src/io/verified_options.cpp, tools/verified_options.py):
+- every suite run of every build passes the model's check (cppwrf --check-combination --options --list; the FP64
+  builds have no rule);
+- the model's verdict equals the Python one on each FP32 run with option values changed (on d01, and on a nest's
+  [d0N] entries), value by value and domain by domain;
+- option values no FP32 case runs are refused for an FP32 build and not looked at for an FP64 one;
+  $CPPWRF_OPTION_RULE_AS makes this build apply an FP32 build's rule;
+- mutants of the table ($CPPWRF_VERIFIED_OPTIONS_FILE): without a row, the suite run that needs it is refused; a
+  malformed table stops the model.
 
   combo_cases_test.py CPPWRF_BINARY WORK_DIR   (from the repository root; no data needed: no run is made)"""
 import os
@@ -18,10 +27,11 @@ import sys
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.insert(0, os.path.join(REPO, "tools"))
 import verified_combos as vc  # noqa: E402
+import verified_options as vo  # noqa: E402
 
 
-def check(binary, work, legs, name):
-    """The model's verdicts of legs [(build, config, sets)]: [(verified, text)]."""
+def check(binary, work, legs, name, options=False, env_add=None):
+    """The model's verdicts of legs [(build, config, sets)]: [(verified, text)]; options: of their option values."""
     path = os.path.join(work, name + ".tsv")
     with open(path, "w") as f:
         for b, cfg, sets in legs:
@@ -29,12 +39,150 @@ def check(binary, work, legs, name):
     env = dict(os.environ)
     env.setdefault("CPPWRF_WRF_RUNS", os.path.expanduser("~/wrf_real480"))
     env.setdefault("CPPWRF_WRF_REF", os.path.expanduser("~/wrf_ref480"))
-    r = subprocess.run([binary, "--check-combination", "--list", path], cwd=REPO, env=env, capture_output=True,
-                       text=True)
+    env.update(env_add or {})
+    r = subprocess.run([binary, "--check-combination"] + (["--options"] if options else []) + ["--list", path],
+                       cwd=REPO, env=env, capture_output=True, text=True)
     lines = [ln for ln in r.stdout.splitlines() if ln.split(" ", 1)[0].isdigit()]
     if len(lines) != len(legs):
         raise SystemExit(f"FAIL: {len(legs)} runs, {len(lines)} verdicts (exit {r.returncode}): {r.stderr[-2000:]}")
     return [(ln.split(" ", 1)[1].startswith("verified"), ln) for ln in lines]
+
+
+def _cfg(cfg, sets):
+    return vc.configuration(cfg, [s.replace("${CPPWRF_SCRATCH:-/nonexistent}", "/nonexistent") for s in sets])
+
+
+def _tokens(text):
+    """The model's list line "N not verified: <build> options: k=v@1,2 ..." as {(key, value, (domains))}."""
+    if ": " not in text.split(" options", 1)[-1]:
+        return set()
+    out = set()
+    for tok in text.split(" options: ", 1)[1].split():
+        kv, _, ds = tok.rpartition("@")
+        k, _, v = kv.partition("=")
+        out.add((k, v, tuple(int(d) for d in ds.split(","))))
+    return out
+
+
+def option_checks(binary, work, legs, runs):
+    """The FP32 builds' option values (the module's text); returns the failures."""
+    bad = []
+    table = vo.load_table()
+    keys, rows = table
+
+    # 5. every suite run of every build passes the model's option check
+    for (ok, text), (b, name, *_r) in zip(check(binary, work, runs, "options", options=True), legs):
+        if not ok:
+            bad.append(f"options: {name} ({b}): {text}")
+    print(f"{len(runs)} suite runs' options checked")
+
+    # 6. the model's verdict is the Python one, each FP32 run with option values changed: a value an FP64 case runs
+    # and no FP32 case does, a value of the build's own rows, a default, on d01 and (a nested run) in [d02]
+    un = vo.unproven()
+    fp32 = [(b, cfg, sets) for b, cfg, sets in runs if b in vo.BUILDS]
+    mutated, seen = [], set()
+    for n, (b, cfg, sets) in enumerate(fp32):
+        c = _cfg(cfg, sets)
+        nested = vc._int(c.get("domains.max_dom", 1), "domains.max_dom") > 1
+        k1, v1, _ = un[b][n % len(un[b])]
+        own = [r for r in rows if r[0] == b]
+        _, k2, v2, _ = own[(7 * n) % len(own)]
+        k3 = sorted(k for k, (_, d) in keys.items() if d is not None)[(11 * n) % sum(d is not None for _, d in keys.values())]
+
+        def val(k, v):
+            return "12345.5" if v == "*" else vo.text(v)
+
+        def where(k, dom):  # the [d02] entry of a key (parse_nest_specs map_key), or the run's
+            sec, _, name = k.partition(".")
+            if not dom or sec not in ("phys", "time", "fdda", "dyn"):
+                return k
+            return f"d02.{name}" if sec == "dyn" else f"d02.{sec}_{name}"
+        adds = [f"{where(k1, nested and n % 2 == 0)}={val(k1, v1)}", f"{where(k2, nested and n % 3 == 0)}={val(k2, v2)}",
+                f"{k3}={vo.text(keys[k3][1])}"]
+        if nested:
+            adds.append(f"d02.smooth_option={n % 3}")
+        m = (b, cfg, tuple(sets) + tuple(adds))
+        if m not in seen:
+            seen.add(m)
+            mutated.append(m)
+    got = check(binary, work, mutated, "options_mutated", options=True)
+    refused = 0
+    for (b, cfg, sets), (ok, text) in zip(mutated, got):
+        if " error: " in text:  # the configuration itself refused first (parse_nest_specs): not compared
+            continue
+        want = {(k, v, tuple(ds)) for k, v, ds in vo.option_misses(table, b, vo.domain_configs(_cfg(cfg, sets)))}
+        refused += bool(want)
+        if ok != (not want) or _tokens(text) != want:
+            bad.append(f"options: model and tools/verified_options.py disagree on {(b, cfg, sets[-4:])}: {text} / {sorted(want)}")
+            if len(bad) > 20:
+                break
+    print(f"{len(mutated)} changed FP32 runs' options compared ({refused} refused)")
+    if refused < len(mutated) // 3:
+        bad.append(f"options: only {refused} of {len(mutated)} changed runs refused (the changes are no test)")
+
+    # 7. one run: an FP32 build refuses a value no FP32 case runs and names it; an FP64 build is not checked, unless
+    # $CPPWRF_OPTION_RULE_AS names an FP32 build
+    p4 = "configs/real_p4_r8.ini"
+
+    def one(build, sets, env_add=None):
+        cmd = [binary, "--check-combination", "--build", build, p4]
+        for s in sets:
+            cmd += ["--set", s]
+        r = subprocess.run(cmd, cwd=REPO, capture_output=True, text=True, env=dict(os.environ, **(env_add or {})))
+        return r.returncode, r.stdout + r.stderr
+    for build, sets, env_add, status, want in (
+            ("cpu_sp", [], None, 0, "options verified: cpu_sp options"),
+            ("cpu_sp", ["phys.kfeta_trigger=3"], None, 1, "options not verified: cpu_sp options: phys.kfeta_trigger = 3 (the cpu_sp "
+                                                      "cases run 2 (the default))"),
+            ("cuda_sp_id", ["phys.cldovrlp=2", "phys.sst_skin=1"], None, 0, "options verified: cuda_sp_id options"),
+            ("cuda_sp_id", ["phys.opt_thcnd=2", "phys.shadlen=20000"], None, 1, "phys.opt_thcnd = 2 (the cuda_sp_id cases run 1 (the default)); phys.shadlen = 20000"),
+            ("cuda_fast", ["phys.kfeta_trigger=3"], None, 1, "options not verified: cuda_fast options: phys.kfeta_trigger = 3"),
+            ("cpu_dp", ["phys.kfeta_trigger=3"], None, 0, "options not checked: cpu_dp options"),
+            ("cuda_dp", ["phys.kfeta_trigger=3"], None, 0, "options not checked: cuda_dp options"),
+            ("cpu_dp", ["phys.kfeta_trigger=3"], {"CPPWRF_OPTION_RULE_AS": "cpu_sp"}, 1, "options not verified: cpu_sp options: phys.kfeta_trigger = 3"),
+            ("cpu_dp", [], {"CPPWRF_OPTION_RULE_AS": "cpu_sp"}, 0, "options verified: cpu_sp options"),
+            ("cpu_dp", [], {"CPPWRF_OPTION_RULE_AS": "cpu_dp"}, None, "CPPWRF_OPTION_RULE_AS=cpu_dp is not an FP32 build")):
+        rc, out = one(build, sets, env_add)
+        if (status is not None and rc != status) or (status is None and rc == 0) or want not in out:
+            bad.append(f"options: {build} {sets} {env_add}: exit {rc}, expected {status} and {want!r}: {out[-600:]}")
+
+    # 8. mutants of the table ($CPPWRF_VERIFIED_OPTIONS_FILE): without a row, the first FP32 suite run that needs
+    # it is refused with that key; with the table as it is, accepted; a malformed table stops the model
+    with open(vo.TABLE, encoding="utf-8") as f:
+        lines = f.read().splitlines(keepends=True)
+    mut = os.path.join(work, "options_mutant.txt")
+    with open(mut, "w") as f:
+        f.writelines(lines)
+    for (ok, text), (b, cfg, sets) in zip(check(binary, work, fp32[:50], "options_file", options=True,
+                                                env_add={"CPPWRF_VERIFIED_OPTIONS_FILE": mut}), fp32):
+        if not ok:
+            bad.append(f"options: the table by $CPPWRF_VERIFIED_OPTIONS_FILE refuses {(b, cfg)}: {text}")
+    row_lines = [i for i, ln in enumerate(lines) if ln.split()[:1] and ln.split()[0] in ("cpu_sp", "cuda_sp_id")]
+    killed = 0
+    for i in row_lines[::max(1, len(row_lines) // 24)]:
+        b, k, v, _ = lines[i].split()
+        need = next(((bb, cfg, sets) for bb, cfg, sets in fp32 if bb == b and any(
+            vo.proven_value(kk, vv, keys) == ("*" if v == "*" else vo.canon(v))
+            for d in vo.domain_configs(_cfg(cfg, sets)) for kk, vv in d.items() if kk == k)), None)
+        if need is None:
+            bad.append(f"options: no {b} suite run has the row {k} {v}")
+            continue
+        with open(mut, "w") as f:
+            f.writelines(lines[:i] + lines[i + 1:])
+        (ok, text), = check(binary, work, [need], "options_killed", options=True,
+                            env_add={"CPPWRF_VERIFIED_OPTIONS_FILE": mut})
+        if ok or k not in {t[0] for t in _tokens(text)}:
+            bad.append(f"options: the table without the row {b} {k} {v} still accepts {need[:2]}: {text}")
+        else:
+            killed += 1
+    print(f"{killed} table mutants refused")
+    with open(mut, "w") as f:
+        f.write("cpu_sp phys.sst_skin 1\n")
+    r = subprocess.run([binary, "--check-combination", "--build", "cpu_sp", p4], cwd=REPO, capture_output=True, text=True,
+                       env=dict(os.environ, CPPWRF_VERIFIED_OPTIONS_FILE=mut))
+    if r.returncode == 0 or "a row is key <key> <class> <default> or <build> <key> <value> <case>" not in r.stderr:
+        bad.append(f"options: a malformed table is not refused: {r.stdout}{r.stderr}")
+    return bad
 
 
 def main():
@@ -105,6 +253,8 @@ def main():
             bad.append(f"CPPWRF_VERIFIED_COMBOS_EXTRA row not used: {r.stdout}{r.stderr}")
         if want is not None and (r.returncode == 0 or want not in r.stderr):
             bad.append(f"malformed row {text.strip()!r} not refused with {want!r}: {r.stdout}{r.stderr}")
+
+    bad += option_checks(binary, work, legs, runs)
 
     for b in bad:
         print("FAIL:", b)

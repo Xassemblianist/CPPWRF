@@ -31,6 +31,7 @@
 #include "core/data_dir.hpp"
 #include "io/option_tiers.hpp"
 #include "io/verified_combos.hpp"
+#include "io/verified_options.hpp"
 #include "nest/nest_move.hpp"
 
 
@@ -137,9 +138,11 @@ WrfHistory::WrfHistory(const io::Config& cfg, const Model& m, std::string out_di
       f2_(std::move(fields2)), f3_(std::move(fields3)) {
   // options below the verified tier (run with cppwrf.allow_unverified): CPPWRF_UNVERIFIED_OPTIONS of every file
   // and an unverified combination of the run (io/verified_combos.hpp, recorded by the gate in main / the ensemble)
-  unverified_ = io::join_attributes(io::join_attributes(io::tier_attribute(io::config_tier_hits(cfg)),
-                                                       io::combination_attribute()),
-                                    io::extra_combos_attribute());
+  // (and the FP32 builds' option values, io/verified_options.hpp, which the same gate records)
+  unverified_ = io::join_attributes(io::join_attributes(io::join_attributes(io::tier_attribute(io::config_tier_hits(cfg)),
+                                                                           io::combination_attribute()),
+                                                       io::extra_combos_attribute()),
+                                    io::options_file_attribute());
   // a decomposed run: the writer's code; the other workers answer its requests for the fields (tile::Service)
   const tile::Service svc;
   if (svc.served()) return;

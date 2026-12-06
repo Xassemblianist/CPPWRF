@@ -108,6 +108,19 @@ no case of that build runs stops the model with the same switch, and a run with 
 `combination=<build>:<features>:<physics>:unverified` in `CPPWRF_UNVERIFIED_OPTIONS`. The rule and its granularity are
 in [USER_GUIDE.md](USER_GUIDE.md#verified-combinations); `cppwrf-check` prints the verdict of a namelist per build.
 
+**Option values of the FP32 builds.** The combinations look at the ten physics selectors. In the FP32 builds (CPU
+FP32, CUDA FP32 identity, fast CUDA FP32) every other option of a run is checked too, against
+`data/verified_options.txt`: the values that a suite case of the build runs against WRF real\*4, generated from the
+cases, with each option's default from the model's sources. A value that is neither the option's default nor a value
+of a case of the build stops the model with the same switch, and a run with the switch carries
+`option=<build>:<key>=<value>:unverified` in `CPPWRF_UNVERIFIED_OPTIONS`. So an option listed in the table above as
+verified in FP64 runs in an FP32 build without the switch only at the values its FP32 cases have
+(`python3 tools/verified_options.py --unproven` lists the others, among them the advection variants, constant
+khdif / kvdif, topo_wind, the less used Noah-MP values, the lightning and ocean options and the idealised cases; the
+values users set most have FP32 cases: cudt, bldt, time_step_sound, dampcoef, diff_6th_opt, the cloud overlaps, the
+buckets, the adaptive step's limits, smooth_option 1, the MYNN options and the common Noah-MP options). The FP64 builds are
+not checked against that table. The rule is in [USER_GUIDE.md](USER_GUIDE.md#option-values-of-the-fp32-builds).
+
 ## Verification method
 
 1. **Column and kernel tests** (`tests/phys`, `tests/dyn`, `tests/nest`, ctest label `diff`):
@@ -731,16 +744,21 @@ and STA (all of them), FER1 (Ferrier-Aligo), OML1 (the ocean mixed layer), PWP1 
 drag), SH and SHO (Shin-Hong; against WRF 4.8.0 real\*4 with the one patch of WRF PR #2376, not stock), ICL2 and ICL3 (icloud 2, 3), SWI1 (swint_opt 1), AER1 (aer_opt 1), AER2 and AER2S (aer_opt 2), SF1 (surface analysis nudging, a drop-in
 run of WRF's namelist) and SMS1 (SMS-3DTKE), on two-way nests PLK2N3 and PLN3
 (LES nest without a PBL scheme under a YSU parent), FEN3 (Ferrier-Aligo), FIS3 (the nest through input stream 2) and
-ADN3 (the adaptive time step on the nest), these restarted at 30 min from their own wrfrst files (LINN3R, D6N3R, TAN3R, TN3R,
+ADN3 (the adaptive time step on the nest), the option configurations OPA and OPB (P4 for 6 h with cudt, bldt,
+cu_rad_feedback, time_step_sound, dampcoef, diff_6th_opt 2 / 1, cldovrlp 4 with idcor 1 / cldovrlp 3, the buckets,
+prec_acc_dt, slope_rad, topo_shading, ysu_topdown_pblmix 0, hail_opt 1, isftcflx 1, iz0tlnd 1, usemonalb, rdlai2d),
+GFSH (Grell-Freitas with ishallow 1), ADS (N3 with smooth_option 1 and the adaptive step's limits per domain), MYO1
+and MYO2 (MYNN with the options of MYNNX1 / MYNNX2, cldovrlp 1 / 5, icloud_bl 0), X4L, X4OA and X4OB (Noah-MP with
+the P4 physics for 6 h, its default options and two sets of other options), these restarted at 30 min from their own wrfrst files (LINN3R, D6N3R, TAN3R, TN3R,
 NMPN3R, P3N3R, NSN3R, RUCN3R, LKN3R, SKN, RUC4, N18, P3MP, LK1, and N3T20R at 15 min; the wrfrst files identical to WRF real\*4's, but RUC4's TSNAV: WRF's
 uninitialised ILNB, src/phys/lsm_ruc/ruc.hpp), and the UCM restarted at 30 min against WRF real\*4 restarted there (U4R,
 UCN3R, TAN3WR; wrfrst FLXHUMVG_URB / FLXHUMT_URB not compared:
 uninitialised locals in WRF), STA (STAR), PLK2N3 (PLK2N3R), FER1, OML1, PWP1, SMS1, D0 (D0R) and FEN3 (FEN3R, against WRF real\*4's run
 resumed from its wrfrst files) restarted at 30 min, BP4 (BP4R) restarted at 30 min against WRF real\*4 restarted
 there, and U4, BP4 and BM4 resumed from CPPWRF's own restart files; P1, P4, N3, D0 and TN3 run as 2 x 2 and 3 x 1 tiles, TN3R and
-D0R as 2 x 2 tiles, against the same WRF real\*4 runs. With the spectral nudging cases SN4A-C / SN5A-C and two drop-in cases, the 243 `cpu_sp` cases run each
-configuration for 1 h (138 cases; N3T20: 30 min, 2 cases; SU1 and SKU: 7 h, 2 cases; LKIN and LKINO: 10 min, 2 cases; NMPSZ and PLN3: 3 parent steps only) and most of them also for
-3 minutes, 3 steps or 3 parent steps (99 cases) with history every step (every minute on the nests of N3 and MON3), every variable of the WRF
+D0R as 2 x 2 tiles, against the same WRF real\*4 runs. With the spectral nudging cases SN4A-C / SN5A-C and two drop-in cases, the 261 `cpu_sp` cases run each
+configuration for 1 h (142 cases; N3T20: 30 min, 2 cases; SU1 and SKU: 7 h, 2 cases; OPA, OPB, X4L, X4OA and X4OB: 6 h, 5 cases; LKIN and LKINO: 10 min, 2 cases; NMPSZ and PLN3: 3 parent steps only) and most of them also for
+3 minutes, 3 steps or 3 parent steps (108 cases) with history every step (every minute on the nests of N3 and MON3), every variable of the WRF
 real\*4 history at tolerance 0. The default CUDA FP32 build (`-DCPPWRF_ENABLE_CUDA=ON -DCPPWRF_DOUBLE=OFF`,
 `CPPWRF_CUDA_FP32_IDENTITY=ON` by default: no FMA contraction, glibc 2.41's float functions on the device) gives the
 same bits on the GPU: the `cuda_sp_id` cases passed on an RTX 2060 (sm_75) and on a Colab G4 (sm_120) (44 cases

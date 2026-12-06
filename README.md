@@ -41,7 +41,8 @@ in [docs/FP32_IDENTITY.md](docs/FP32_IDENTITY.md) are checked against WRF real\*
 options (among them Goddard microphysics, the Pleim-Xiu LSM, DFI, lightning, `nwp_diagnostics` with Thompson, `tslist` and some
 nest combinations), and every build stops on a combination of schemes and features that none of its suite cases runs
 (`data/verified_combos.txt`; `cppwrf-check` names the builds, `&cppwrf allow_unverified = .true.` runs it with a mark
-in the output files). Terms are explained in the [glossary](docs/GLOSSARY.md).
+in the output files). An FP32 build also stops, with the same switch, on a value of any other option that none of its
+real\*4 cases runs (`data/verified_options.txt`; an option's default is always accepted). Terms are explained in the [glossary](docs/GLOSSARY.md).
 
 ## Quick start
 

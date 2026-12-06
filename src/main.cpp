@@ -87,33 +87,65 @@ static void check_one_process(const io::Config& cfg) {
 }
 
 // cppwrf --check-combination [--build B] [--decomposed] <config.ini> [--set section.key=value ...]: the verified-
-// combination check of the run (io/verified_combos.hpp) without running it, for this build or the build B (cpu_dp,
-// cuda_dp, cpu_sp, cuda_sp_id, cuda_fast). Prints "verified: ..." (exit 0) or "not verified: ..." (exit 1).
+// combination check of the run (io/verified_combos.hpp) and the check of its option values (io/verified_options.hpp:
+// the FP32 builds) without running it, for this build or the build B (cpu_dp, cuda_dp, cpu_sp, cuda_sp_id,
+// cuda_fast). Prints "verified: ..." or "not verified: ..." for the combination, then "options verified: ...",
+// "options not verified: ..." or "options not checked: ..." (a build without the rule); exit 0 when both pass.
 // cppwrf --check-combination --list FILE: one run per line, tab-separated: build, configuration file, then its --set
-// entries (tests/verify/combo_cases_test.py: every suite run of every build); exit 1 when any is not verified. A line
-// whose configuration is refused before the check prints "N error: <message>".
+// entries (tests/verify/combo_cases_test.py: every suite run of every build); the combination's line of each; exit 1
+// when any is not verified. With --options: the option values' line of each instead ("N verified: ..." / "N not
+// verified: <build> options: <key>=<value>@<domain>,<domain> ..."). A line whose configuration is refused before the
+// check prints "N error: <message>".
 static bool check_one_combination(const std::string& build, bool decomposed, const std::string& path,
-                                  const std::vector<std::string>& ov, const std::string& label) {
+                                  const std::vector<std::string>& ov, const std::string& label, int mode) {
+  // mode 0: the combination's line (a list); 1: the options' line (a list with --options); 2: both (one run)
   const io::Config cfg = io::Config::load(path, ov);
   const tile::Options tiles = tile::options(cfg.get_string("run.tiles", "1"));
   const cases::RunCombination c = cases::run_combination(cfg, decomposed || tiles.count() > 1, build);
-  const io::ComboVerdict v = io::combination_verdict(io::verified_combos(), c.build, c.features, c.domains);
-  std::string why;
-  for (const std::string& r : v.reasons) why += (why.empty() ? "" : "; ") + r;
-  std::printf("%s%s: %s features %s physics %s%s%s%s%s\n", label.c_str(), v.verified ? "verified" : "not verified",
-              c.build.c_str(), io::feature_names(c.features).c_str(), io::domains_text(c.domains).c_str(),
-              why.empty() ? "" : ": ", why.c_str(), v.verified || !v.nearest ? "" : "; nearest ",
-              v.verified || !v.nearest ? "" : v.nearest->case_name.c_str());
-  return v.verified;
+  bool ok = true;
+  if (mode != 1) {
+    const io::ComboVerdict v = io::combination_verdict(io::verified_combos(), c.build, c.features, c.domains);
+    std::string why;
+    for (const std::string& r : v.reasons) why += (why.empty() ? "" : "; ") + r;
+    std::printf("%s%s: %s features %s physics %s%s%s%s%s\n", label.c_str(), v.verified ? "verified" : "not verified",
+                c.build.c_str(), io::feature_names(c.features).c_str(), io::domains_text(c.domains).c_str(),
+                why.empty() ? "" : ": ", why.c_str(), v.verified || !v.nearest ? "" : "; nearest ",
+                v.verified || !v.nearest ? "" : v.nearest->case_name.c_str());
+    ok = v.verified;
+  }
+  if (mode != 0) {
+    const std::string ob = cases::option_rule_build(build);
+    const char* pre = mode == 2 ? "options " : "";
+    if (ob.empty()) {
+      std::printf("%s%s%s: %s options (an FP64 build: no rule of data/verified_options.txt)\n", label.c_str(), pre,
+                  mode == 2 ? "not checked" : "verified", c.build.c_str());
+    } else {
+      const std::vector<io::OptionMiss> miss = cases::run_option_misses(c, ob);
+      std::string text;
+      if (mode == 1) {  // a list: one token per value, <key>=<value>@<domain>,<domain>
+        for (const io::OptionMiss& m : miss) {
+          text += (text.empty() ? "" : " ") + m.key + "=" + m.value + "@";
+          for (std::size_t i = 0; i < m.domains.size(); ++i) text += (i ? "," : "") + std::to_string(m.domains[i]);
+        }
+      } else {
+        text = io::option_misses_text(miss, ob, c.domains.size() > 1);
+      }
+      std::printf("%s%s%s: %s options%s%s\n", label.c_str(), pre, miss.empty() ? "verified" : "not verified",
+                  ob.c_str(), miss.empty() ? "" : ": ", text.c_str());
+      ok = ok && miss.empty();
+    }
+  }
+  return ok;
 }
 
 static int check_combination(int argc, char** argv) {
   std::string build = cases::combo_build(), path, list;
-  bool decomposed = false;
+  bool decomposed = false, options = false;
   std::vector<std::string> ov;
   for (int a = 2; a < argc; ++a) {
     const std::string s = argv[a];
     if (s == "--build" && a + 1 < argc) build = argv[++a];
+    else if (s == "--options") options = true;
     else if (s == "--list" && a + 1 < argc) list = argv[++a];
     else if (s == "--decomposed") decomposed = true;
     else if (s == "--set" && a + 1 < argc) ov.push_back(argv[++a]);
@@ -143,7 +175,7 @@ static int check_combination(int argc, char** argv) {
       if (fields.size() >= 2) {
         const std::vector<std::string> sets(fields.begin() + 2, fields.end());
         try {
-          all = check_one_combination(fields[0], false, fields[1], sets, std::to_string(n) + " ") && all;
+          all = check_one_combination(fields[0], false, fields[1], sets, std::to_string(n) + " ", options ? 1 : 0) && all;
         } catch (const std::exception& e) {  // a refusal of the configuration itself (parse_nest_specs, a key)
           std::printf("%d error: %s\n", n, e.what());
           all = false;
@@ -156,7 +188,7 @@ static int check_combination(int argc, char** argv) {
     return all ? 0 : 1;
   }
   if (path.empty()) throw std::runtime_error("--check-combination: no configuration file");
-  return check_one_combination(build, decomposed, path, ov, "") ? 0 : 1;
+  return check_one_combination(build, decomposed, path, ov, "", 2) ? 0 : 1;
 }
 
 static int run(int argc, char** argv, bool mpi) {

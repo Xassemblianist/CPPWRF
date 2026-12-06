@@ -1,0 +1,172 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""The FP32 builds' gate of option values (data/verified_options.txt, src/io/verified_options.cpp) in whole runs, on
+P4 (configs/real_p4_r8.ini, ${CPPWRF_WRF_RUNS}/run_P4_r8/steps, one minute, wrfout / wrfrst files written):
+ - P4 as it is, and with an option at its default written out (phys.cldovrlp = 2) or at a value an FP32 case runs
+   (phys.do_radar_ref = 1: NWP1 FP32): the run ends, its files carry no option mark;
+ - P4 with a value no FP32 case runs (phys.kfeta_trigger = 3; phys.opt_thcnd = 2 and phys.shadlen = 20000 together): the
+   run stops at start-up, before any file, naming each option, its value, what the build's cases run and
+   cppwrf.allow_unverified; with cppwrf.allow_unverified = true it runs, warns, and every wrfout / wrfrst file carries
+   option=<build>:<key>=<value>:unverified in CPPWRF_UNVERIFIED_OPTIONS;
+ - a specific refusal still comes first (phys.lightning_option in FP32: "supported in FP64 only");
+ - an [ensemble] of two members, one with phys.kfeta_trigger = 3: refused naming the member; allowed, only that member's
+   files carry the mark;
+ - $CPPWRF_VERIFIED_OPTIONS_FILE (a test hook that replaces the table): a warning naming it, every file marked
+   verified_options_file; a mutant table without P4's phys.radt row refuses P4.
+An FP32 build applies the rule of its own build. An FP64 build has no such rule: P4 with phys.kfeta_trigger = 3 runs
+there without a mark; the test then repeats the rows above with CPPWRF_OPTION_RULE_AS=cpu_sp (a test hook: the FP64
+build applies cpu_sp's rule), so that the CPU FP64 ctest job covers the gate's whole path.
+
+  option_guard_test.py CPPWRF_BINARY WORK_DIR   (from the repository root; exit 77 without
+                                                ${CPPWRF_WRF_RUNS}/run_P4_r8/steps/wrfinput_d01, without NetCDF or
+                                                without python3-netCDF4)
+"""
+import os
+import shutil
+import subprocess
+import sys
+
+P4 = "configs/real_p4_r8.ini"
+MARK = "CPPWRF_UNVERIFIED_OPTIONS"
+
+
+def main():
+    binary, work = sys.argv[1], sys.argv[2]
+    data = os.path.join(os.environ.get("CPPWRF_WRF_RUNS", ""), "run_P4_r8", "steps")
+    if not os.path.isfile(os.path.join(data, "wrfinput_d01")):
+        print(f"skip: no {data}/wrfinput_d01")
+        return 77
+    try:
+        import netCDF4
+    except ImportError:
+        print("skip: no python3 netCDF4")
+        return 77
+    os.makedirs(work, exist_ok=True)
+    version = subprocess.run([binary, "--version"], capture_output=True, text=True).stdout.split()
+    build = version[version.index("build") + 1] if "build" in version else ""
+    fp32 = "float32" in version
+    # the build whose rule runs, and the hook that makes an FP64 build apply it
+    rule = build if fp32 else "cpu_sp"
+    hook = {} if fp32 else {"CPPWRF_OPTION_RULE_AS": rule}
+    fails = 0
+
+    def run(name, sets, message, ini=P4, allow=False, env=None):
+        """message: the run must stop with every text of it (a str or a list); None: it must end with exit 0.
+        Returns (output directory, log)."""
+        nonlocal fails
+        d = os.path.join(work, name)
+        shutil.rmtree(d, ignore_errors=True)
+        os.makedirs(d)
+        cmd = [binary, ini, "--set", f"output.dir={d}", "--set", f"real.dir={data}", "--set", "run.run_time=60",
+               "--set", "output.diag_interval=1000", "--set", "output.format=wrfout", "--set", "restart.interval=60"]
+        if allow:
+            cmd += ["--set", "cppwrf.allow_unverified=true"]
+        for s in sets:
+            cmd += ["--set", s]
+        r = subprocess.run(cmd, capture_output=True, text=True, env=dict(os.environ, **(hook if env is None else env)))
+        out = r.stdout + r.stderr
+        if "require NetCDF" in out or "requires NetCDF" in out:
+            print("skip: no NetCDF in this build")
+            sys.exit(77)
+        msgs = [message] if isinstance(message, str) else message
+        ok = (r.returncode != 0 and all(m in out for m in msgs)) if msgs else r.returncode == 0
+        tail = out.strip().splitlines()[-1:] if out.strip() else []
+        print(f"{'ok  ' if ok else 'FAIL'} {name}: exit {r.returncode} {[t[-400:] for t in tail]}")
+        fails += not ok
+        return d, out
+
+    def marks(d):
+        """{file: its CPPWRF_UNVERIFIED_OPTIONS ("" without the attribute)} of the wrfout / wrfrst files below d"""
+        res = {}
+        for root, _, names in os.walk(d):
+            for n in sorted(names):
+                if n.startswith(("wrfout_d01", "wrfrst_d01")):
+                    with netCDF4.Dataset(os.path.join(root, n)) as nc:
+                        res[os.path.relpath(os.path.join(root, n), d)] = str(nc.getncattr(MARK)) if MARK in nc.ncattrs() else ""
+        return res
+
+    def check(name, ok, what):
+        nonlocal fails
+        print(f"{'ok  ' if ok else 'FAIL'} {name}: {what}")
+        fails += not ok
+
+    def files_ok(m):
+        return any(f.startswith("wrfout_") for f in m) and any(f.startswith("wrfrst_") for f in m)
+
+    refusal = f"this FP32 run sets option values that no suite case of the {rule} build compares with WRF real*4"
+    how = ["cppwrf.allow_unverified = true", "&cppwrf allow_unverified = .true. /", "data/verified_options.txt"]
+
+    # accepted: the case as it is, a default written out, a value an FP32 case runs
+    for name, sets in (("p4", []), ("default_written", ["phys.cldovrlp=2", "dyn.diff_6th_opt=0", "phys.usemonalb=false"]),
+                       ("proven_value", ["phys.do_radar_ref=1"])):
+        d, out = run(name, sets, None)
+        m = marks(d)
+        check(f"{name} files", files_ok(m) and not any("option=" in v for v in m.values()) and refusal not in out,
+              f"{len(m)} files, marks {sorted(set(m.values()))}")
+
+    # refused: a value no FP32 case runs; nothing is written
+    d, out = run("kfeta3_refused", ["phys.kfeta_trigger=3"],
+                 [refusal, f"phys.kfeta_trigger = 3 (the {rule} cases run 1 (the default))"] + how)
+    check("kfeta3_refused files", not marks(d), f"files {sorted(marks(d))}")
+    d, out = run("two_options_refused", ["phys.opt_thcnd=2", "phys.shadlen=20000"],
+                 [refusal, "phys.opt_thcnd = 2 (", "phys.shadlen = 20000 ("] + how)
+    check("two_options_refused files", not marks(d), f"files {sorted(marks(d))}")
+    # ... and run with the switch: a warning, every file marked with each value
+    d, out = run("kfeta3_allowed", ["phys.kfeta_trigger=3"], None, allow=True)
+    m = marks(d)
+    check("kfeta3_allowed files", files_ok(m) and all(f"option={rule}:phys.kfeta_trigger=3:unverified" in v for v in m.values())
+          and "run because cppwrf.allow_unverified = true is set" in out and "phys.kfeta_trigger = 3" in out,
+          f"{len(m)} files, marks {sorted(set(m.values()))}")
+    d, out = run("two_options_allowed", ["phys.opt_thcnd=2", "phys.shadlen=20000"], None, allow=True)
+    m = marks(d)
+    check("two_options_allowed files", files_ok(m) and
+          all(f"option={rule}:phys.opt_thcnd=2:unverified" in v and f"option={rule}:phys.shadlen=20000:unverified" in v
+              for v in m.values()), f"{len(m)} files, marks {sorted(set(m.values()))}")
+
+    # a specific refusal of the FP32 build comes before the gate's
+    if fp32:
+        run("lightning_first", ["phys.lightning_option=1", "phys.do_radar_ref=1"], "supported in FP64 only (no real*4 reference)")
+
+    # an ensemble: the member with the value is named; allowed, its files alone carry the mark
+    ens = os.path.join(work, "ensemble.ini")
+    with open(P4) as f, open(ens, "w") as g:
+        g.write(f.read() + "\n[ensemble]\nmembers = 2\nmode = sequential\nmember2 = phys.kfeta_trigger=3\n")
+    run("ensemble_refused", [], ["ensemble member 2: " + refusal, "phys.kfeta_trigger = 3"], ini=ens)
+    d, out = run("ensemble_allowed", [], None, ini=ens, allow=True)
+    m1, m2 = marks(os.path.join(d, "member1")), marks(os.path.join(d, "member2"))
+    check("ensemble_allowed files", m1 and m2 and not any("option=" in v for v in m1.values()) and
+          all(f"option={rule}:phys.kfeta_trigger=3:unverified" in v for v in m2.values()),
+          f"member1 {sorted(set(m1.values()))}, member2 {sorted(set(m2.values()))}")
+
+    # an FP64 build without the hook has no rule: the value runs, unmarked
+    if not fp32:
+        d, out = run("fp64_no_rule", ["phys.kfeta_trigger=3"], None, env={})
+        m = marks(d)
+        check("fp64_no_rule files", files_ok(m) and not any(m.values()) and refusal not in out,
+              f"{len(m)} files, marks {sorted(set(m.values()))}")
+        run("hook_not_fp32", [], "CPPWRF_OPTION_RULE_AS=cuda_dp is not an FP32 build", env={"CPPWRF_OPTION_RULE_AS": "cuda_dp"})
+
+    # $CPPWRF_VERIFIED_OPTIONS_FILE: the table as it is -> the run ends, warned and marked; a mutant without the
+    # build's phys.radt row -> P4 (radt = 1) is refused
+    with open(os.path.join("data", "verified_options.txt"), encoding="utf-8") as f:
+        lines = f.read().splitlines(keepends=True)
+    table = os.path.join(work, "table.txt")
+    with open(table, "w") as f:
+        f.writelines(lines)
+    d, out = run("table_file", [], None, env=dict(hook, CPPWRF_VERIFIED_OPTIONS_FILE=table))
+    m = marks(d)
+    check("table_file files", files_ok(m) and "CPPWRF_VERIFIED_OPTIONS_FILE=" + table in out and
+          all("verified_options_file" in v for v in m.values()), f"{len(m)} files, marks {sorted(set(m.values()))}")
+    lookup = (rule, "cuda_sp_id") if rule == "cuda_fast" else (rule,)
+    mutant = [ln for ln in lines if ln.split()[:2] not in [[b, "phys.radt"] for b in lookup]]
+    check("table mutant", len(mutant) < len(lines), f"{len(lines) - len(mutant)} phys.radt rows of {lookup} removed")
+    with open(table, "w") as f:
+        f.writelines(mutant)
+    run("table_mutant_refused", [], [refusal, "phys.radt = "], env=dict(hook, CPPWRF_VERIFIED_OPTIONS_FILE=table))
+
+    print("option_guard:", "FAIL" if fails else "PASS")
+    return 1 if fails else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

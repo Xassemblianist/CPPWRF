@@ -172,6 +172,35 @@ def dropin_run(binary, cfg, sets, out):
     return r.returncode, log
 
 
+def dropin_sets_check(name, sets, out):
+    """A drop-in case with DROPIN_SETS (its group's list of the options its namelist.input has besides its DROPIN_LIKE
+    case's: tools/verified_combos.py dropin_sets, from which tools/verified_options.py takes the option values an FP32
+    build has proven): each declared option is in the configuration the run translated (cppwrf_work/run.ini, then
+    the case's --set list) with the same value. The differences ([]: none, or a case without DROPIN_SETS)."""
+    sys.path.insert(0, os.path.join(REPO, "tools"))
+    try:
+        import verified_combos as vc
+        import verified_options as vo
+    finally:
+        sys.path.pop(0)
+    import cases
+    declared = vc.dropin_sets(cases).get(name)
+    if not declared:
+        return []
+    ini = os.path.join(out, "cppwrf_work", "run.ini")
+    if not os.path.exists(ini):
+        return [f"no {ini} to check DROPIN_SETS against"]
+    conf = vc.configuration(ini, [x for x in sets if not x.startswith("suite.")])
+    bad = []
+    for x in declared:
+        key, _, value = x.partition("=")
+        if key not in conf:
+            bad.append(f"DROPIN_SETS has {x}: the translated configuration does not set {key}")
+        elif vo.canon(conf[key]) != vo.canon(value):
+            bad.append(f"DROPIN_SETS has {x}: the translated configuration has {key} = {conf[key]}")
+    return bad
+
+
 def configuration(cfg, sets):
     """Effective INI options, including the last --set assignment of each key."""
     conf, sec = {}, None
@@ -1845,6 +1874,9 @@ def main():
             rc, log = dropin_run(b, cfg, sets, out)
             if rc != 0:
                 return False, f"FAIL  {name:22s} drop-in run failed: {log[-200:]}"
+            undeclared = dropin_sets_check(name, sets, out)
+            if undeclared:
+                return False, f"FAIL  {name:22s} {'; '.join(undeclared)}"
             bad, what = exact_case(refs, out, t, sets, cfg=cfg)
             if wrfrst_check(sets):
                 b2, w2 = wrfrst_case(refs, out, cfg, sets)

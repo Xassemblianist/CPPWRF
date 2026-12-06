@@ -11,7 +11,10 @@ A group file may define STATUS, its rows of docs/STATUS.md's table of the CPU FP
 --status-table), and DATA, the data tars (tests/verify/vm_data.txt) each case reads, {name: "TAR,TAR"} in
 vm_data.txt's order (tests/verify/case_data.py derives and checks them; tools/colab/colab_suite.sh --cases fetches
 only those). restarts.py defines RESTARTS, the restart checks, and DATA for wrf_suite.py's special checks (Straka, the
-restart checks). Case names are unique."""
+restart checks). A group with drop-in cases defines DROPIN_LIKE, {drop-in case: the suite case of the same physics and
+domains}, and where the drop-in's namelist.input has options that case does not, DROPIN_SETS, {drop-in case:
+[section.key=value]} (tools/verified_combos.py, tools/verified_options.py: the tables of what each build has run;
+wrf_suite.py checks the list against the run's translated configuration). Case names are unique."""
 import glob
 import importlib.util
 import os
