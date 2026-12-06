@@ -193,7 +193,22 @@ resumes across versions from WRF's wrfrst files.
   identity); data nestice_data.tar (tests/verify/refs/nestice_refs.txt, nestice_prep.sh).
 - A nest's own `feedback`, `smooth_option`, `spec_bdy_width` or `blend_width` ([d0N] or domains.d0N_*) different from
   the [domains] value is refused: WRF has one value of each for the run (domain 1's), and the files' attributes hold
-  one value.
+  one value. Domain 1's own value ([d01], domains.d01_*) is refused the same way (it was dropped, or forwarded to
+  domain 1 only for spec_bdy_width).
+- Noah-MP: ZSNSO is on WRF's input stream (real.exe and cppwrf-real write it, zero, with sf_surface_physics = 4).
+  WRF reads it from the wrfinput when the file has it, so the slots above the top snow layer, which NoahmpSnowInit
+  leaves, keep the file's values; on a nest the file's ZSNSO replaces med_interp_domain's (input_input after the
+  interpolation). CPPWRF ignored the file's ZSNSO and gave a nest the parent's interpolated values whatever its
+  input held (NMPSN's inputs, from real.exe with Noah, have no ZSNSO). Suite case NMPSZ (NMPSN with non-zero ZSNSO
+  in both wrfinput files, 3 parent steps, FP64 and FP32 with CUDA twins; nestice_data.tar).
+- Noah-MP's init took FNDSNOWH from whether the wrfinput has SNOWH; WRF's phy_init passes FNDSNOWH = .true. always
+  (module_physics_init.F). On a domain whose wrfinput lacks SNOWH, the second phy_init after a two-way nest's feedback
+  replaced the fed-back SNOWH with SNOW x 0.005; it is now kept as in WRF (real.exe always writes SNOWH: no case
+  changes).
+- Two-way nests with the single-layer urban model: UTYPE_URB (Registry UTYPE_URB2D, copy_fcni) was not fed back. In
+  a fresh run the parent's second urban_var_init recomputed it from the fed-back IVGTYP; a run resumed from wrfrst
+  files with feedback switched from 0 to 1 kept the parent's own urban type where the nest's land use is urban and the
+  parent's is not (the urban model then read its tables at type 0). ctest nest_urban_feedback.
 
 ### Changed
 - Combinations without a WRF reference are refused instead of run: BEP and BEP+BEM in decomposed runs (run.tiles /

@@ -63,8 +63,12 @@ identity build runs the RRTMG longwave in a faster form with unchanged outputs; 
 - Nests: Noah-MP's number of snow layers (`ISNOW`) is fed back to the parent at every parent step (suite case
   `NMPSN`, snow over the nest), and the nest and its parent run WRF's second `phy_init` when the nest opens, also with
   `feedback = 0`: lake points with lake ice now get WRF's open-water surface properties after `lakeini` (suite cases
-  `LKIN`, `LKINO`). A nest's own `feedback`, `smooth_option`, `spec_bdy_width` or `blend_width` different from the
-  `[domains]` value is refused (WRF has one value of each).
+  `LKIN`, `LKINO`). A domain's own `feedback`, `smooth_option`, `spec_bdy_width` or `blend_width` different from
+  the `[domains]` value is refused (WRF has one value of each).
+- Noah-MP reads `ZSNSO` from the `wrfinput` when the file has it (as `real.exe` writes it with
+  `sf_surface_physics = 4`), and a nest whose input has it no longer takes the parent's (suite case `NMPSZ`).
+- Two-way nests with the single-layer urban model feed `UTYPE_URB` back (it mattered in a run resumed with
+  `feedback` switched from 0 to 1); Noah-MP keeps a fed-back `SNOWH` when the parent's `wrfinput` lacks `SNOWH`.
 
 ## Changed
 
