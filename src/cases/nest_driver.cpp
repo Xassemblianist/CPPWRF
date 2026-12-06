@@ -1185,12 +1185,25 @@ void med_nest_initial(const io::Config& parent_cfg, Model& parent,
   // zeroes). The child's own init left those slots as they were (zero): they take the parent's interpolated values
   // here. The parent's LU_INDEX is its IVGTYP (NINT(LU_INDEX); Noah-MP refuses NLCD40); the nest's is not yet its
   // input's but med_interp_domain's (interp_fcnm_lu, earlier in the list): the parent's at the coarse cell holding
-  // the nest point (checked against WRF -r8 at the 31 mixed land / water points of NMPSN)
+  // the nest point (checked against WRF -r8 at the 31 mixed land / water points of NMPSN). ZSNSO is on the input
+  // stream (Registry zsnsoxy i02rhd): when the nest's wrfinput has it (real.exe and cppwrf-real write it with
+  // sf_surface_physics = 4), med_initialdata_input's input_input reads it over med_interp_domain's values
+  // (mediation_integrate.F:685, 723), and the child's own init took the file's values already (NMPSZ)
+  bool zsnso_in_input = false;
+  if (child.suite && child.suite->options().sf_surface_physics == 4) {
+    int nc = -1, v = 0;
+    if (nc_open(wi.c_str(), NC_NOWRITE, &nc) != NC_NOERR)
+      throw std::runtime_error(child_spec.tag + ": cannot open " + wi);
+    zsnso_in_input = nc_inq_varid(nc, "ZSNSO", &v) == NC_NOERR;
+    nc_close(nc);
+  }
   if (child.suite && child.suite->options().sf_surface_physics == 4) {
     if (!parent.suite || parent.suite->options().sf_surface_physics != 4)
       throw std::runtime_error(child_spec.tag + ": Noah-MP on a nest needs it on the parent");
     if (tile::tiled())
       throw std::runtime_error(child_spec.tag + ": Noah-MP on a nest is not supported in a decomposed run");
+  }
+  if (child.suite && child.suite->options().sf_surface_physics == 4 && !zsnso_in_input) {
     phys::driver::PhysicsSuite& cs = *child.suite;
     phys::driver::PhysicsSuite& ps = *parent.suite;
     std::vector<real> pz, cz;

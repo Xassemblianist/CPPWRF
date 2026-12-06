@@ -16,3 +16,9 @@ LKINO_r8 /w/wrf_runs/base_LKIN r8 domains.feedback=0 time_control.run_seconds=60
 NMPSN_r4 /w/wrf_runs/base_NMPSNR4 r4 time_control.run_seconds=3600 time_control.history_interval_s=600,600 time_control.restart_interval=1440
 LKIN_r4 /w/wrf_runs/base_LKINR4 r4 time_control.run_seconds=600 time_control.history_interval_s=600,600 time_control.restart_interval=1440
 LKINO_r4 /w/wrf_runs/base_LKINR4 r4 domains.feedback=0 time_control.run_seconds=600 time_control.history_interval_s=600,600 time_control.restart_interval=1440
+# Dispatch 3 (branch wrfref-mnp, flavor r8nmp, restart_refs none, data v17nmn_data.tar, prep BASES="NMPZ") and
+# dispatch 4 (branch wrfref-mnp, flavor r4, data v17fp32n_data.tar, prep BASES="NMPZ4"): NMPSZ = NMPSN with ZSNSO in both
+# wrfinput files (base_NMPSZ / base_NMPSZR4: the nest reads ZSNSO from its input over med_interp_domain's values);
+# the 3-step run (steps/) is the reference, the 3-minute run is not used
+NMPSZ_r8 /w/wrf_runs/base_NMPSZ r8nmp time_control.run_seconds=180 time_control.history_interval_s=180,180 time_control.restart_interval=1440
+NMPSZ_r4 /w/wrf_runs/base_NMPSZR4 r4 time_control.run_seconds=180 time_control.history_interval_s=180,180 time_control.restart_interval=1440

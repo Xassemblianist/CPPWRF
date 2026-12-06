@@ -10,6 +10,11 @@
 #        saw-tooth, SNOW = 100 kg m-3 x SNOWH, SNOWC = 1; the parent's point takes the value of the nest point at its
 #        centre. The ground is above freezing: the layers thin and melt within the hour, so the layer count changes at
 #        different steps on the two grids.
+#   NMPZ / NMPZ4: base_NMPSZ / base_NMPSZR4 = base_NMPSN / base_NMPSNR4 (the same snow) with ZSNSO in both wrfinput
+#        files and SF_SURFACE_PHYSICS = 4, as real.exe / cppwrf-real write them for Noah-MP (input stream): the nest's
+#        input_input then reads ZSNSO over med_interp_domain's values, and NoahmpSnowInit keeps its slots above the top
+#        snow layer. real.exe writes zeros there; the values here are not zero (depths from -2 to -17.5 cm with a
+#        saw-tooth), so the slots that WRF keeps show that they come from the files
 #   LKI / LKI4:   base_LKIN / base_LKINR4 = run_LKN3_r8 / run_LKN3_r4 with SEAICE between 0.55 and 1 at two of three
 #        lake points (LAKEMASK = 1) of the nest and at one of four of the parent (under the nest and outside it)
 set -e
@@ -57,6 +62,30 @@ with netCDF4.Dataset(f"{base}/wrfinput_d02", "a") as n, netCDF4.Dataset(f"{base}
           float(np.asarray(n["TSK"][0])[np.asarray(n["SNOWH"][0]) > 0].max()))
 PY
 }
+zsnso() {  # zsnso BASE
+  python3 - "$1" <<'PY'
+import sys
+import netCDF4
+import numpy as np
+base = sys.argv[1]
+for dom in ("d01", "d02"):
+    with netCDF4.Dataset(f"{base}/wrfinput_{dom}", "a") as f:
+        assert "ZSNSO" not in f.variables
+        t = f["TSLB"]
+        ny, nx = t.shape[2:]
+        if "snso_layers_stag" not in f.dimensions:
+            f.createDimension("snso_layers_stag", 7)
+        z = f.createVariable("ZSNSO", t.dtype, ("Time", "snso_layers_stag", "south_north", "west_east"))
+        for a, v in (("FieldType", t.FieldType), ("MemoryOrder", "XYZ"), ("description", "layer-bottom depth from snow surf"),
+                     ("units", "m"), ("stagger", "Z"), ("coordinates", t.coordinates)):
+            z.setncattr(a, v)
+        j, i = np.mgrid[0:ny, 0:nx]
+        saw = ((i * 11 + j * 5) % 89) / 89.0
+        z[0] = np.stack([-(0.02 * (k + 1)) * (1.0 + 0.25 * saw) for k in range(7)]).astype(t.dtype)
+        f.SF_SURFACE_PHYSICS = np.int32(4)
+        print(base, dom, "ZSNSO", z.dtype, z.shape, float(z[0].min()), float(z[0].max()))
+PY
+}
 ice() {  # ice BASE
   python3 - "$1" <<'PY'
 import sys
@@ -89,6 +118,8 @@ for b in $BASES; do
   case $b in
     NMPS) copy_base $D/run_NMPN3_r8 base_NMPSN; snow base_NMPSN ;;
     NMPS4) copy_base $D/run_NMPN3_r4 base_NMPSNR4; snow base_NMPSNR4 ;;
+    NMPZ) copy_base $D/run_NMPN3_r8 base_NMPSZ; snow base_NMPSZ; zsnso base_NMPSZ ;;
+    NMPZ4) copy_base $D/run_NMPN3_r4 base_NMPSZR4; snow base_NMPSZR4; zsnso base_NMPSZR4 ;;
     LKI) copy_base $D/run_LKN3_r8 base_LKIN; ice base_LKIN ;;
     LKI4) copy_base $D/run_LKN3_r4 base_LKINR4; ice base_LKINR4 ;;
     *) echo "unknown base $b"; exit 1 ;;

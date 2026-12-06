@@ -330,7 +330,8 @@ struct NoahmpInitKernel {
       snliqxy(i, j, iz + nsnow - 1) = snliq(iz);
     }
     // ZSNSOXY from the top snow layer down only (NoahmpSnowInitMod.F90:108-111): the slots above it keep their
-    // values (on a nest the parent's, interpolated by med_interp_domain; zero on domain 1)
+    // values (the wrfinput's ZSNSO when it has one; else zero on domain 1 and, on a nest, the parent's interpolated
+    // by med_interp_domain)
     for (int iz = isnow + 1; iz <= nsoil; ++iz) {
       zsnsoxy(i, j, iz + nsnow - 1) = zsnso(iz);
     }

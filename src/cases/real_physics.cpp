@@ -1009,6 +1009,11 @@ void init_real_physics(const io::Config& cfg, Model& m) {
     put_soil(su.smois, smois);
     if (in.has("SH2O")) put_soil(su.sh2o, in.var("SH2O", n2 * ns));
     if (in.has("SNOWH")) put2(su.snowh, rd2("SNOWH"));
+    // ZSNSO is on the input stream (Registry zsnsoxy i02rhd; real.exe writes it, zero, with sf_surface_physics = 4):
+    // input_wrf reads it when the wrfinput has it, and NoahmpSnowInit sets the slots from the top snow layer down
+    // only, so the ones above it keep the file's values
+    if (in.has("ZSNSO"))
+      put_soil(su.zsnsoxy, in.var("ZSNSO", n2 * std::size_t(phys::noahmp::kMaxSnowLayers + ns)));
     su.init_noahmp(in.has("SNOWH"));
   }
   if (o.sf_surface_physics == 7) {

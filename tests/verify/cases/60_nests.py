@@ -284,6 +284,12 @@ CASES = [
     ("real_nmpsn_r8_fp64_cpu_1h", "cpu_dp", "configs/real_n3.ini", _ni("NMPSN", False, _NMP),
      {d: f"{WR}/run_NMPSN_r8/wrfout_{d}_2026-10-12_00:00:00" for d in ("d01", "d02")}, 3600,
      {f"{d}.{x}": 0.0 for d in ("d01", "d02") for x in _NMPSV}),
+    # NMPSZ = NMPSN with ZSNSO in both wrfinput files (as real.exe / cppwrf-real write them for Noah-MP; values not
+    # zero, SF_SURFACE_PHYSICS = 4): input_wrf reads ZSNSO on both domains (on the nest over med_interp_domain's
+    # values), NoahmpSnowInit keeps the slots above the top snow layer. 3 parent steps (run_NMPSZ_r8/steps, r8nmp)
+    ("real_nmpsz_r8_fp64_cpu", "cpu_dp", "configs/real_n3_steps.ini", _ni("NMPSZ", True, _NMP),
+     {d: f"{WR}/run_NMPSZ_r8/steps/wrfout_{d}_2026-10-12_00:00:00" for d in ("d01", "d02")}, 180,
+     {f"{d}.{x}": 0.0 for d in ("d01", "d02") for x in _NMPSV + ("ZSNSO",)}),
     # LKIN / LKINO = LKN3 with lake ice (SEAICE 0.55 to 1 at two of three lake points of the nest and one of four of
     # the parent), two-way / one-way (feedback = 0): lakeini takes the ice (XICE = 0, XLAND = 2), and WRF's second
     # phy_init of the nest and of the parent (med_nest_initial's start_domain calls) then sees open water (EMISS,
@@ -404,6 +410,7 @@ STATUS = [
     ('LKN3 / LKN3R', 'N3 with the CLM lake model (sf_lake_physics 1) on both domains (lakeini on the parent after the feedback); LKN3R restarted at 30 min', '3 parent steps, 1 h'),
     ('LKN3M', 'LKN3 with lake points of one domain only under the nest (the nest LAKEMASK changed at three points)', '3 parent steps, 1 h'),
     ('NMPSN', 'NMPN3 with snow over the nest (zero to two Noah-MP snow layers, melting: ISNOW fed back)', '3 parent steps, 1 h'),
+    ('NMPSZ', 'NMPSN with ZSNSO in both wrfinput files (the nest reads it from its input, not from the parent)', '3 parent steps'),
     ('LKIN / LKINO', 'LKN3 with lake ice at lake points of both domains, two-way / one-way (the second phy_init of the nest and of the parent)', '3 parent steps, 10 min'),
     ('NSN3 / NSN3R', 'N3 with the NSSL 2-moment microphysics (mp_physics 18) on both domains; NSN3R restarted at 30 min', '3 parent steps, 1 h'),
     ('D6N3 / D6N3R / D5N3', 'N3 with WDM6 / WDM5 (mp_physics 16 / 14) on both domains; D6N3R restarted at 30 min', '3 parent steps, 1 h'),
@@ -460,6 +467,7 @@ DATA = {
     'real_lkn3m_r8_fp64_cpu_1h': 'v17lakn_data.tar',
     'real_nmpsn_r8_fp64_cpu': 'nestice_data.tar',
     'real_nmpsn_r8_fp64_cpu_1h': 'nestice_data.tar',
+    'real_nmpsz_r8_fp64_cpu': 'nestice_data.tar',
     'real_lkin_r8_fp64_cpu': 'nestice_data.tar',
     'real_lkin_r8_fp64_cpu_10m': 'nestice_data.tar',
     'real_lkino_r8_fp64_cpu': 'nestice_data.tar',
@@ -491,7 +499,7 @@ DATA = {
 # reference and variables (cases.gpu_twin_gaps: wrf_suite.py --cuda-dp skipped them)
 _GPU_TWINS = ("nmpn3", "nmpn3r", "tan3", "tan3r", "tan3w", "tan3wr", "p3n3", "p3n3r", "p3ncn3", "rucn3", "rucn3r", "ucn3", "ucn3r", "lkn3", "lkn3r",
               "lkn3m", "nsn3", "nsn3r", "d6n3", "d6n3r", "d5n3", "d6hn3", "d6cn3", "twn3", "twn3r", "tw2n3", "srn3",
-              "srn3r", "tsn3", "tsn3r", "pl1", "pl2", "zl1", "zl2", "nmpsn", "lkin", "lkino")
+              "srn3r", "tsn3", "tsn3r", "pl1", "pl2", "zl1", "zl2", "nmpsn", "nmpsz", "lkin", "lkino")
 _names = {c[0] for c in CASES}
 _twins = [(c[0].replace("_fp64_cpu", "_fp64_cuda"), "cuda_dp") + tuple(c[2:]) for c in CASES
           if c[1] == "cpu_dp" and c[0].split("_")[1] in _GPU_TWINS and c[0].replace("_fp64_cpu", "_fp64_cuda") not in _names]
@@ -517,9 +525,10 @@ _FP32UR = ("ucn3r",)
 # the aerosol-aware Thompson on real.exe real*4's mp_physics 28 inputs (TAN3W / TAN3WR: base_TAN3WR4, run_N3_cpu_sp's
 # namelist and tables with run_C01_cpu_sp's CCN_ACTIVATE.BIN): tag mp28n, data mp28n_data.tar
 _FP32W = ("tan3w", "tan3wr")
-# snow over a Noah-MP nest and lake ice on nests (NMPSN, LKIN, LKINO: base_NMPSNR4 / base_LKINR4, run_NMPN3_r4's /
-# run_LKN3_r4's real*4 inputs edited as the FP64 bases): tests/verify/refs/nestice_refs.txt, data nestice_data.tar
-_FP32NI = ("nmpsn", "lkin", "lkino")
+# snow over a Noah-MP nest and lake ice on nests (NMPSN, NMPSZ, LKIN, LKINO: base_NMPSNR4 / base_NMPSZR4 /
+# base_LKINR4, run_NMPN3_r4's / run_LKN3_r4's real*4 inputs edited as the FP64 bases): tests/verify/refs/nestice_refs.txt,
+# data nestice_data.tar
+_FP32NI = ("nmpsn", "nmpsz", "lkin", "lkino")
 
 
 def _r4(x):
