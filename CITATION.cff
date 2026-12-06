@@ -11,6 +11,13 @@ license: GPL-3.0-or-later
 repository-code: "https://github.com/Xassemblianist/CPPWRF"
 url: "https://cppwrf.org"
 doi: "10.5281/zenodo.24442751"
+identifiers:
+  - type: doi
+    value: "10.5281/zenodo.24442751"
+    description: "Concept DOI (all versions)"
+  - type: doi
+    value: "10.5281/zenodo.24886360"
+    description: "Version 1.8.0"
 keywords:
   - WRF
   - numerical weather prediction
