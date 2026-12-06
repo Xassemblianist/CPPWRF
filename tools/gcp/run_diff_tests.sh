@@ -58,12 +58,14 @@ done
 export WRF_DIR=$DATA/wrf_build/r8 WRF_R8D8_DIR=$DATA/wrf_build/r8d8 CPPWRF_WRF_RUNS=$RUNS
 export OMP_NUM_THREADS=${OMP_NUM_THREADS:-4} OMP_WAIT_POLICY=passive
 
-ctest_log() {  # LOG ctest-args...: the run, the skipped tests as SKIPPED lines, "exit N"
+ctest_log() {  # LOG ctest-args...: the run, the skipped tests as SKIPPED lines, "exit N" (N > 0 also when no test ran)
   local log=$1; shift
-  ( cd "$BUILD" && ctest --output-on-failure --timeout 5400 "$@" ) > "$log" 2>&1; local s=$?
+  ( cd "$BUILD" && ctest --output-on-failure --no-tests=error --timeout 5400 "$@" ) > "$log" 2>&1; local s=$?
   # ctest: "  12 - test_phys_wsm6 (Skipped)" / "(Not Run)" under "The following tests did not run:"
   grep -E '^\s+[0-9]+ - .* \((Skipped|Not Run|Disabled)\)' "$log" | sed 's/^/SKIPPED /' >> "$log"
   grep -q '^SKIPPED ' "$log" && [ $s = 0 ] && s=1
+  # no test (an empty selection, a build without tests): ctest without --no-tests=error exits 0
+  grep -q 'No tests were found' "$log" && [ $s = 0 ] && s=1
   echo "exit $s" >> "$log"
   return $s
 }

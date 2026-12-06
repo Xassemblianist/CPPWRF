@@ -169,6 +169,19 @@ class ProofFixture(unittest.TestCase):
         self.assertIn("SHARD 02 MISSING", result.stdout)
         self.assertIn('shard 02 Kaggle status: fixture/kernel/1 has status "KernelWorkerStatus.RUNNING"', result.stdout)
         self.artifact(plan, 2)
+        # the fixture's case lists hold one case of each build: the rest of the candidate's cases are not run, so
+        # the run is no release proof (REV181 H4)
+        result = self.launcher("collect", "--local")
+        self.assertEqual(result.returncode, 3, result.stdout + result.stderr)
+        self.assertNotIn("KAGGLE PROOF PASS", result.stdout)
+        self.assertIn("KAGGLE PROOF PARTIAL", result.stdout)
+        self.assertRegex(result.stdout, r"NOT RUN \d+ cuda_dp cases of the candidate that dp_cases.txt leaves out: ")
+        self.assertRegex(result.stdout, r"NOT RUN \d+ cuda_sp_id cases of the candidate that id_cases.txt leaves out")
+        self.assertGreater(len(plan["omitted"]["dp"]), 600)
+        self.assertNotIn("real_p1t2_r8_fp64_cuda_1h", plan["omitted"]["dp"])
+        # the same plan with complete lists (nothing omitted) passes
+        whole = dict(plan, omitted={})
+        proof.write_json(self.out / "plan.json", whole)
         result = self.launcher("collect", "--local")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("KAGGLE PROOF PASS", result.stdout)
@@ -176,6 +189,12 @@ class ProofFixture(unittest.TestCase):
         # The deprecated fast FP32 build is stated as not run, without making the proof partial.
         self.assertIn("NOT RUN suite_fast and ctest b-fast: fast FP32 CUDA build (deprecated", result.stdout)
         self.assertEqual(result.stdout.count("NOT RUN"), 1)
+        # a plan written without the case-list check is not a release proof either
+        proof.write_json(self.out / "plan.json", {k: v for k, v in plan.items() if k != "omitted"})
+        result = self.launcher("collect", "--local")
+        self.assertEqual(result.returncode, 3, result.stdout + result.stderr)
+        self.assertIn("NOT CHECKED the case lists against the candidate's suite", result.stdout)
+        proof.write_json(self.out / "plan.json", whole)
         id_shard = next(s["number"] for s in plan["shards"]
                         if any(c["mode"] == "id" for b in s["batches"] for lane in b["lanes"] for c in lane))
         self.artifact(plan, id_shard, "FAIL")
@@ -238,6 +257,7 @@ class ProofFixture(unittest.TestCase):
 
     def test_h3_artifact_of_an_earlier_push(self):
         plan = self.dry_run()
+        proof.write_json(self.out / "plan.json", dict(plan, omitted={}))  # as with complete case lists
         old = self.push(plan, 1)
         self.artifact(plan, 1, nonce=old)
         self.artifact(plan, 2)

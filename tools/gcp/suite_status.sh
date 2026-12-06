@@ -81,19 +81,33 @@ if [ -z "$CASES" ] || [ "$FILES" = 1 ]; then  # the full suite: the output files
     grep -q '^exit 0\( \|$\)' "$OUT/$f.log" && grep -q '^PASS ' "$OUT/$f.log" || bad=1
   done
 fi
+# a ctest log of tools/gcp/run_diff_tests.sh (NAME LOG): passes only when its last "exit N" line (run_diff_tests.sh
+# writes it after ctest) is "exit 0", ctest's last summary line is "100% tests passed, 0 tests failed out of N" with
+# N > 0, and it has no SKIPPED line and no "No tests were found" (a failing test's --output-on-failure text can hold
+# lines such as "exit 0" or a summary of its own: only the last of each counts)
+ctest_ok() {
+  local name=$1 log=$2 sum last
+  sum=$(grep -E 'tests passed, [0-9]+ tests failed out of [0-9]+' "$log" | tail -1 || true)
+  echo "$name: ${sum:-no ctest summary}"
+  grep -E '^\s*[0-9]+ - .*\((Failed|Timeout|SEGFAULT|Subprocess|Skipped|Not Run|Disabled)|^SKIPPED ' "$log" || true
+  last=$(grep -E '^exit [0-9]+$' "$log" | tail -1 || true)
+  [ "$last" = "exit 0" ] || { echo "[gcp_run] $name: ${last:-no exit line}"; return 1; }
+  echo "$sum" | grep -Eq '^100% tests passed, 0 tests failed out of [1-9][0-9]*$' || {
+    echo "[gcp_run] $name: not every test passed, or no test ran"; return 1; }
+  ! grep -Eq '^SKIPPED |No tests were found' "$log" || { echo "[gcp_run] $name: skipped tests or no tests"; return 1; }
+}
 if [ -z "$CASES" ]; then
   for f in diff ctest; do
     if [ ! -f "$OUT/$f.log" ]; then echo "[gcp_run] INCOMPLETE: no $f.log"; bad=1; continue; fi
-    echo "$f: $(grep -E 'tests passed' "$OUT/$f.log" || echo 'no ctest summary')"
-    grep -E '^\s*[0-9]+ - .*\((Failed|Timeout|SEGFAULT|Subprocess|Skipped|Not Run)|^SKIPPED ' "$OUT/$f.log" || true
-    grep -qx "exit 0" "$OUT/$f.log" || bad=1
+    ctest_ok "$f" "$OUT/$f.log" || bad=1
   done
 fi
 # the ctest tests of the CPU FP32 build (cppwrf-data's diff job "sp", tools/gcp/run_diff_tests.sh CPPWRF_CTEST_FP32=1):
-# judged whenever the run had that job (its gate writes ctest_sp.log, empty when the job left no log)
+# judged whenever the run had that job (its gate writes ctest_sp.log, empty when the job left no log); NEED_SP=1 in the
+# environment: a run without ctest_sp.log fails (a pipeline whose plan has the job)
 if [ -f "$OUT/ctest_sp.log" ]; then
-  echo "ctest_sp: $(grep -E 'tests passed' "$OUT/ctest_sp.log" || echo 'no ctest summary')"
-  grep -E '^\s*[0-9]+ - .*\((Failed|Timeout|SEGFAULT|Subprocess|Skipped|Not Run)|^SKIPPED ' "$OUT/ctest_sp.log" || true
-  grep -qx "exit 0" "$OUT/ctest_sp.log" || bad=1
+  ctest_ok ctest_sp "$OUT/ctest_sp.log" || bad=1
+elif [ "${NEED_SP:-0}" = 1 ]; then
+  echo "[gcp_run] INCOMPLETE: no ctest_sp.log (NEED_SP=1)"; bad=1
 fi
 exit $bad

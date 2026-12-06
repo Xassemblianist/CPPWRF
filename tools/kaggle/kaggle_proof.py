@@ -156,7 +156,8 @@ def historical_times(g4):
     return result
 
 
-def suite_cases(src, g4, release, scale, builds=tuple(BUILDS)):
+def candidate_modes(src):
+    """{case: suite key} of the candidate revision's wrf_suite.py (CASES and the FP64 CUDA SPECIAL checks)."""
     suite = src / "tests/verify/wrf_suite.py"
     sys.path.insert(0, str(suite.parent))
     import wrf_suite as wrf
@@ -164,6 +165,28 @@ def suite_cases(src, g4, release, scale, builds=tuple(BUILDS)):
     modes = {c[0]: c[1] for c in wrf.CASES}
     modes.update({n: "cuda_dp" for n in wrf.SPECIAL if n.endswith("_fp64_cuda")})
     modes["restart_p1_fp32_cuda"] = "cuda"
+    return modes
+
+
+def omitted_cases(src, g4, builds=tuple(BUILDS)):
+    """{mode: [case]}: the candidate's cases of each build that <mode>_cases.txt leaves out (a list of an older
+    revision, or a shortened one); a plan with any is a reduced run, not a release proof (not_run_lines)."""
+    modes = candidate_modes(src)
+    out = {}
+    for mode in builds:
+        names = set(lines(g4 / f"{mode}_cases.txt"))
+        left = sorted(n for n, key in modes.items() if key == BUILDS[mode] and n not in names)
+        if left:
+            out[mode] = left
+    return out
+
+
+def suite_cases(src, g4, release, scale, builds=tuple(BUILDS)):
+    suite = src / "tests/verify/wrf_suite.py"
+    sys.path.insert(0, str(suite.parent))
+    import wrf_suite as wrf
+
+    modes = candidate_modes(src)
     times = historical_times(g4)
     cases = []
     for mode in builds:
@@ -277,6 +300,9 @@ def print_plan(plan, selected):
           f"reserve {plan['reserve'] / GIB:g} GiB beyond peak data on each shard.")
     if 2 * hours >= 30:
         print("WARNING estimated T4 device-hours meet or exceed 30", file=sys.stderr)
+    for mode, left in plan.get("omitted", {}).items():
+        print(f"WARNING {mode}_cases.txt leaves out {len(left)} {BUILDS[mode]} cases of the candidate: the collector "
+              "reports this run as PARTIAL, not a release proof", file=sys.stderr)
     for name, spec in plan["tars"].items():
         if not spec["exact"]:
             print(f"  {name}: bounded size from its {len(spec['assets'])} SHA256SUMS parts (512 MiB each)")
@@ -556,6 +582,17 @@ def not_run_lines(plan):
     if not plan.get("ctest", True):
         partial = True
         lines.append(f"NOT RUN ctest {', '.join(f'b-{m}' for m in BUILDS)} and the glibc math proof (--no-ctest)")
+    for mode in modes:
+        left = plan.get("omitted", {}).get(mode, [])
+        if mode not in BUILDS or mode in DEPRECATED or not left:
+            continue
+        partial = True
+        shown = ", ".join(left[:5]) + (f", ... ({len(left) - 5} more)" if len(left) > 5 else "")
+        lines.append(f"NOT RUN {len(left)} {BUILDS[mode]} cases of the candidate that {mode}_cases.txt leaves out: "
+                     f"{shown}")
+    if "omitted" not in plan:  # a plan written before the check: its case lists were not compared with the candidate
+        partial = True
+        lines.append("NOT CHECKED the case lists against the candidate's suite (a plan without 'omitted')")
     return lines, partial
 
 
@@ -758,6 +795,7 @@ def main():
         plan = {"commit": commit, "reserve": int(args.reserve_gib * GIB), "limit": round(args.limit_hours * 3600),
                 "session_disk": int(args.session_disk_gib * GIB), "build_disk": BUILD_GIB * GIB,
                 "modes": list(args.modes), "ctest": args.ctest,
+                "omitted": omitted_cases(src, args.cases_dir, args.modes),
                 "ctest_tests": ctest_tests, "ctest_skip_allow": skip_allow,
                 "bundle": {"src.tgz.dat": file_digest(archive), BODY: file_digest(HERE / BODY)},
                 "shards": shards, "tars": release.specs}

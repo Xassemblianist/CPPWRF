@@ -44,6 +44,11 @@ set_tests_properties(verified_options_current PROPERTIES LABELS unit)
 add_test(NAME verified_options_tool COMMAND python3 -m unittest discover -v -s tests/tools -p test_verified_options.py
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(verified_options_tool PROPERTIES LABELS unit)
+# tools/release/close_release.sh's website step on a tiny site: the ledger figures and the CUDA sentences of a numbers
+# file, a proof over several commits (GPU_COMMIT_TEXT) on both pages (no network, no git)
+add_test(NAME close_release_site COMMAND python3 -m unittest discover -v -s tests/tools -p test_close_release.py
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+set_tests_properties(close_release_site PROPERTIES LABELS unit ENVIRONMENT "CPPWRF_TEST_DIR=${CMAKE_BINARY_DIR}")
 # cppwrf-post (python/cppwrf/post): the port of wrf-python's diagnostics on fields with known answers; the GRIB2
 # encoder, projections, configuration and whole runs on synthetic wrfout files (no network, no GPU)
 add_test(NAME post_diagnostics COMMAND python3 -m unittest discover -s python/tests -p "test_post_diag.py"

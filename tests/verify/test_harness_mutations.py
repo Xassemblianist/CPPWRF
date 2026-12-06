@@ -479,6 +479,60 @@ class HarnessMutations(ScratchMutationCase):
                                 capture_output=True, text=True)
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
 
+    def _ctest_status(self, logs):
+        """suite_status.sh on a passing targeted suite with the given ctest logs ({name: text}); its exit code."""
+        for name in ("unit.log", "selftest.log"):
+            (self.root / name).write_text("exit 0\n")
+        (self.root / "setup.out").touch()
+        (self.root / "suite.log").write_text("PASS c [self only]  (0 s)\nSUITE PASS 1 FAIL 0 SKIP 0\nexit 0\n")
+        for name in ("ctest_sp.log", "ctest.log", "diff.log"):
+            (self.root / name).unlink(missing_ok=True)
+        for name, text in logs.items():
+            (self.root / name).write_text(text)
+        r = subprocess.run(["bash", ROOT / "tools/gcp/suite_status.sh", self.root, "c"], capture_output=True, text=True)
+        return r.returncode, r.stdout + r.stderr
+
+    def test_reporter_judges_ctest_logs_by_their_end(self):  # REV181 H5, H6
+        good = "100% tests passed, 0 tests failed out of 95\nexit 0\n"
+        self.assertEqual(self._ctest_status({"ctest_sp.log": good})[0], 0)
+        for text in ("No tests were found!!!\nexit 0\n",                                     # H5: no test ran
+                     "100% tests passed, 0 tests failed out of 0\nexit 0\n",
+                     "exit 0\n99% tests passed, 1 tests failed out of 95\nThe following tests FAILED:\n"
+                     "\t 42 - some_test (Failed)\nexit 1\n",                                 # H6: an earlier exit 0
+                     "100% tests passed, 0 tests failed out of 3\nexit 1\n",
+                     "100% tests passed, 0 tests failed out of 3\nSKIPPED   4 - t (Skipped)\nexit 1\n",
+                     "100% tests passed, 0 tests failed out of 3\n"):                        # no exit line
+            rc, out = self._ctest_status({"ctest_sp.log": text})
+            self.assertEqual(rc, 1, text + out)
+        # a merged log of several diff parts (cppwrf-data's ci/gate.py merge_ctest): its last summary and exit
+        merged = ("of the part's tests ok, 0 tests failed out of 30\npart 1 exit 0\n"
+                  "of the part's tests ok, 1 tests failed out of 28\npart 2 exit 8\n"
+                  "96% tests passed, 1 tests failed out of 58\nexit 1\n")
+        self.assertEqual(self._ctest_status({"ctest_sp.log": merged})[0], 1)
+        self.assertEqual(self._ctest_status({"ctest_sp.log": merged.replace("1 tests failed out of 28", "0 tests "
+                         "failed out of 28").replace("part 2 exit 8", "part 2 exit 0").replace(
+                         "96% tests passed, 1 tests failed out of 58\nexit 1", "100% tests passed, 0 tests failed "
+                         "out of 58\nexit 0")})[0], 0)
+        # the job is required: a missing log fails with NEED_SP=1 only
+        with patch.dict(os.environ, {"NEED_SP": "1"}):
+            self.assertEqual(self._ctest_status({})[0], 1)
+        self.assertEqual(self._ctest_status({})[0], 0)
+
+    def test_ctest_log_fails_without_tests(self):  # REV181 H5: run_diff_tests.sh's ctest_log
+        bin_dir, build = self.root / "bin", self.root / "build"
+        bin_dir.mkdir()
+        build.mkdir()
+        (bin_dir / "ctest").write_text("#!/bin/sh\necho 'No tests were found!!!'\nexit 0\n")
+        (bin_dir / "ctest").chmod(0o755)
+        script = (ROOT / "tools/gcp/run_diff_tests.sh").read_text()
+        func = script[script.index("ctest_log() {"):script.index("\n}\n", script.index("ctest_log() {")) + 3]
+        self.assertIn("--no-tests=error", func)
+        log = self.root / "c.log"
+        r = subprocess.run(["bash", "-c", func + f'BUILD={build}; ctest_log {log}; echo "rc=$?"'], capture_output=True,
+                           text=True, env=dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}"))
+        self.assertIn("rc=1", r.stdout, r.stdout + r.stderr)
+        self.assertEqual(log.read_text().splitlines()[-1], "exit 1")
+
     def test_case_data_problems_exit_nonzero_without_manifest_changes(self):
         manifest = self.root / "archive.tar.txt"
         manifest.write_text("-rw-r--r-- user/group 1 2026-10-12 00:00 wrf_runs/input\n")

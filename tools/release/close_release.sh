@@ -39,7 +39,11 @@
 #   GPU_DEVICE='NVIDIA RTX PRO 6000 Blackwell, <code>sm_120</code>, <code>nvcc</code> 13.1.115'
 #   GPU_COMMIT=a0b976b5            commit of the GPU proof (default SHA)
 #   GPU_COMMIT_TEXT='...'          (optional) the verification page's Commit / Commits row as it is (a proof over
-#                                  several runs), in place of the sentence made from GPU_COMMIT
+#                                  several runs), in place of the sentence made from GPU_COMMIT; the index page's
+#                                  CUDA note ends with it too ("CUDA ran on <GPU_HOST>: <GPU_COUNT> <GPU_DEVICE>.
+#                                  <GPU_COMMIT_TEXT>.")
+#   GPU_COUNT=one                  (optional) how many of GPU_DEVICE ran ("one" by default; "two" for 2x T4, or a
+#                                  phrase such as "a T4 and an RTX PRO 6000" with GPU_DEVICE='' for several devices)
 # Without --numbers the ledger figures are left as they are and the checklist says so.
 set -euo pipefail
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
@@ -269,7 +273,7 @@ if numbers:
             v = v[1:-1]
         kv[k.strip()] = v
     need = ["CPU_JOBS", "CUDA_FP64", "FP32_ID", "GPU_HOST", "GPU_DEVICE"]
-    miss = [k for k in need if not kv.get(k)]
+    miss = [k for k in need if not kv.get(k) and not (k == "GPU_DEVICE" and kv.get("GPU_COUNT"))]
     if miss:
         sys.exit("numbers file lacks " + ", ".join(miss))
     # the fast CUDA FP32 build: a figure, or deprecated (the site's row without a figure stays)
@@ -320,9 +324,12 @@ if numbers:
             t = cond(t, "CUDA FP64 vs WRF real*8", f"{split}, tolerance 0." if split else "Tolerance 0.")
             where = ("on the release commit itself" if same else
                      f"The tested commit <code>{gpu_commit}</code> has the same device code as the release commit")
-            dev = kv["GPU_DEVICE"]
-            note = (f"CUDA ran on {kv['GPU_HOST']}: one {dev}, {where}." if same else
-                    f"CUDA ran on {kv['GPU_HOST']}: one {dev}. {where}.")
+            dev = " ".join(x for x in (kv.get("GPU_COUNT") or "one", kv["GPU_DEVICE"]) if x)
+            if kv.get("GPU_COMMIT_TEXT"):  # a proof over several runs / commits: its own sentence, here too
+                note = f"CUDA ran on {kv['GPU_HOST']}: {dev}. {kv['GPU_COMMIT_TEXT'].rstrip('.')}."
+            else:
+                note = (f"CUDA ran on {kv['GPU_HOST']}: {dev}, {where}." if same else
+                        f"CUDA ran on {kv['GPU_HOST']}: {dev}. {where}.")
             t, n = re.subn(r'(<p class="note after-ledger">)CUDA ran on .*?(?= <a href="verification\.html">)',
                            lambda m: m.group(1) + note, t, flags=re.S)
             if n != 1:
