@@ -1256,6 +1256,8 @@ void WrfHistory::feedback_physics(WrfHistory& child, int ipos, int jpos, int rat
           phys::driver::PhysicsSuite& su = *m.suite;
           if (v.name == "IVGTYP") return &su.ivgtyp;
           if (v.name == "ISLTYP") return &su.isltyp;
+          // Registry UTYPE_URB2D "UTYPE_URB" (copy_fcni): value() serves it from the model, so only this feeds it back
+          if (v.name == "UTYPE_URB" && su.urb_) return &su.urb_->utype_urb2d;
           if (su.options().sf_surface_physics == 4) {
             // the NetCDF names (Registry isnowxy "ISNOW", pgsxy "PGS": copy_fcni / copy_fcnm at every feedback)
             if (v.name == "ISNOW") return &su.isnowxy;
