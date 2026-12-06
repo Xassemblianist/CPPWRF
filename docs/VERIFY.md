@@ -129,8 +129,8 @@ a wider claim.
 1. **Prerequisites.** It checks the list above and prints the machine and the tool chain (operating system, glibc,
    CPU model, compilers, CMake, NetCDF, Python). The report holds no host name, user name or path.
 2. **Data.** For the selected cases it reads the needed files from their places inside the tars of the public release
-   [`data-v1`](https://github.com/Xassemblianist/cppwrf-data/releases/tag/data-v1) with HTTP range requests, so
-   no tar is downloaded whole. Every file is checked against the sha256 recorded in `tools/verify/verify_data.tsv`.
+   [`data-v1`](https://github.com/Xassemblianist/cppwrf-data/releases/tag/data-v1) (a tar that the manifest records
+   in a later release, from that release) with HTTP range requests, so no tar is downloaded whole. Every file is checked against the sha256 recorded in `tools/verify/verify_data.tsv`.
    A second run downloads nothing and checks the files again.
 3. **Build.** `cmake --fresh -DCMAKE_BUILD_TYPE=Release -DCPPWRF_ENABLE_CUDA=OFF -DCPPWRF_DOUBLE=ON` (CPU FP64) and
    `-DCPPWRF_DOUBLE=OFF` (CPU FP32) with the source tree's default options, in the work directory. Each

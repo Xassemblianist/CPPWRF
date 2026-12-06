@@ -159,12 +159,13 @@ def select(cases, quick=False, names=None, gpu=False, gpu_only=False):
 
 
 def load_manifest(path=None):
-    """verify_data.tsv: (release repo, tag, {tar: (bytes, sha256, [part sizes])}, files, links)."""
+    """verify_data.tsv: (release repo, tag, {tar: (bytes, sha256, [part sizes], release tag or None)}, files, links).
+    A tar of another release than the first (the tar releases after a full one: "# R <tar> <tag>") has its tag."""
     path = path or os.path.join(HERE, "verify_data.tsv")
     if not os.path.exists(path):
         raise Refuse(f"{path} is missing: the source tree is incomplete")
     repo = tag = None
-    tars, files, links = {}, [], []
+    tars, files, links, rel = {}, [], [], {}
     for ln in open(path):
         ln = ln.rstrip("\n")
         f = ln.split("\t")
@@ -172,7 +173,12 @@ def load_manifest(path=None):
             repo, tag = ln.split()[2:4]
         elif ln.startswith("# T "):
             t = ln.split()
-            tars[t[2]] = (int(t[3]), t[4], [int(x) for x in t[5:]])
+            tars[t[2]] = (int(t[3]), t[4], [int(x) for x in t[5:]], None)
+        elif ln.startswith("# R "):
+            t = ln.split()
+            if len(t) != 4:
+                raise Refuse(f"{path}: unreadable line: {ln[:80]}")
+            rel[t[2]] = t[3]
         elif f[0] == "F" and len(f) == 7:
             files.append({"path": f[1], "size": int(f[2]), "sha256": f[3], "tar": f[4], "offset": int(f[5]),
                           "cases": f[6].split(",")})
@@ -182,7 +188,21 @@ def load_manifest(path=None):
             raise Refuse(f"{path}: unreadable line: {ln[:80]}")
     if not repo or not files:
         raise Refuse(f"{path}: no release or no files")
+    for t, r in rel.items():
+        if t not in tars:
+            raise Refuse(f"{path}: a release line for {t}, which has no part sizes")
+        tars[t] = tars[t][:3] + (r,)
     return repo, tag, tars, files, links
+
+
+def tar_base(manifest, tar, base=None):
+    """The URL of a tar's parts: its release's (DATA_URL), or base / $CPPWRF_VERIFY_DATA_URL (a mirror: "{tag}" in it
+    is the tar's release tag; without it every tar is read from there)."""
+    repo, tag, tars, _, _ = manifest
+    entry = tars.get(tar) or ()
+    t = (entry[3] if len(entry) > 3 else None) or tag
+    b = base or os.environ.get("CPPWRF_VERIFY_DATA_URL")
+    return b.replace("{tag}", t) if b else DATA_URL.format(repo=repo, tag=t)
 
 
 def needed(manifest, names):
@@ -245,13 +265,15 @@ def fetch_data(manifest, names, dest, say=print, base=None):
     """The files of the checks under dest (wrf_runs/..., wrf_ref/...), each checked against its sha256. Returns
     (files, bytes on disk, bytes downloaded). Any file that cannot be had as recorded: Refuse."""
     repo, tag, tars, _, _ = manifest
-    base = base or os.environ.get("CPPWRF_VERIFY_DATA_URL") or DATA_URL.format(repo=repo, tag=tag)
+    shown = tar_base(manifest, "", base)  # the first release's (a tar of another release: tar_base)
     files, links = needed(manifest, names)
     os.makedirs(dest, exist_ok=True)
     have = {}  # sha256 -> a checked file with this content
     total = sum(f["size"] for f in files)
     todo = sum({f["sha256"]: f["size"] for f in files}.values())
-    say(f"data: {len(files)} files, {total / 1e6:.0f} MB on disk, up to {todo / 1e6:.0f} MB to download from {base}")
+    others = sorted({tars[f["tar"]][3] for f in files if len(tars.get(f["tar"], ())) > 3 and tars[f["tar"]][3]})
+    say(f"data: {len(files)} files, {total / 1e6:.0f} MB on disk, up to {todo / 1e6:.0f} MB to download from {shown}"
+        + (f" (and the release{'s' if len(others) > 1 else ''} {', '.join(others)})" if others else ""))
     done = down = 0
     t0 = last = time.time()
     for f in sorted(files, key=lambda f: (f["tar"], f["offset"])):
@@ -278,7 +300,8 @@ def fetch_data(manifest, names, dest, say=print, base=None):
                 def sink(b, w=w, h=h):
                     w.write(b)
                     h.update(b)
-                down += read_range(base, f["tar"], tars[f["tar"]][2], f["offset"], f["size"], sink)
+                down += read_range(tar_base(manifest, f["tar"], base), f["tar"], tars[f["tar"]][2], f["offset"],
+                                   f["size"], sink)
             if h.hexdigest() != f["sha256"]:
                 os.remove(path + ".part")
                 raise Refuse(f"{f['path']}: the downloaded bytes differ from the recorded sha256 (the data release "

@@ -344,6 +344,28 @@ refused("a link whose target is not among the data",
                              os.path.join(work, "d4"), quiet, base))
 refused("a manifest path outside the data directory",
         lambda: v.fetch_data(man([row("../escape", 0, 10)]), ["c1"], os.path.join(work, "d5"), quiet, base))
+# a tar of a later release (the tar releases after a full one): its "# R" line, its parts read from its release
+two = os.path.join(work, "two")
+for tag, data in (("first", blob), ("later", blob[::-1])):
+    os.makedirs(os.path.join(two, tag))
+    open(os.path.join(two, tag, ("t" if tag == "first" else "u") + ".tar.part000"), "wb").write(data)
+mf = os.path.join(work, "two.tsv")
+with open(mf, "w") as f:
+    f.write("# release local/release first\n# T t.tar 5000 " + "0" * 64 + " 5000\n# T u.tar 5000 " + "0" * 64 +
+            " 5000\n# R u.tar later\n")
+    for path, tar, off, data in (("wrf_runs/a/x", "t.tar", 10, blob), ("wrf_runs/b/y", "u.tar", 20, blob[::-1])):
+        f.write(f"F\t{path}\t100\t{hashlib.sha256(data[off:off + 100]).hexdigest()}\t{tar}\t{off}\tc1\n")
+m2 = v.load_manifest(mf)
+check("a manifest's release line: the tar's release, the others the first", m2[2]["u.tar"][3] == "later" and
+      m2[2]["t.tar"][3] is None and v.tar_base(m2, "u.tar") == "https://github.com/local/release/releases/download/later"
+      and v.tar_base(m2, "t.tar") == "https://github.com/local/release/releases/download/first")
+d6 = os.path.join(work, "d6")
+n, size, down = v.fetch_data(m2, ["c1"], d6, quiet, "file://" + two + "/{tag}")
+check("data from two releases ({tag} in the base URL)", n == 2 and down == 200 and
+      open(os.path.join(d6, "wrf_runs/b/y"), "rb").read() == blob[::-1][20:120])
+with open(mf, "a") as f:
+    f.write("# R v.tar later\n")
+refused("a release line for a tar without part sizes", lambda: v.load_manifest(mf))
 os.remove(os.path.join(rel, "t.tar.part001"))
 short = lambda: v.read_range(base, "t.tar", [3000, 2000], 2500, 1000, quiet, tries=1)  # noqa: E731
 refused("a release that lost a part", short)

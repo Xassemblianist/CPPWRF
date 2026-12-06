@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The data manifest of tools/verify/verify_my_machine.py (maintainers; docs/VERIFY.md).
 
-  verify_manifest.py [--tag data-v1] [--repo Xassemblianist/cppwrf-data] [--cache DIR] [--check]
+  verify_manifest.py [--tag data-v1] [--extra-tags data-v3] [--repo Xassemblianist/cppwrf-data] [--cache DIR]
+                     [--base URL] [--check]
 
 For the curated cases of tools/verify/verify_cases.json (and their GPU twins) it lists the files the checks read,
 from tests/verify/case_data.py's model of each case (needs()): every entry directly in the directory of each WRF
@@ -14,8 +15,13 @@ the NAME.tar.links tars. No tar is downloaded whole: the tar headers are read wi
 member's place, and each needed file is read once for its sha256 (kept in --cache, default
 ${CPPWRF_SCRATCH:-~/cppwrf_scratch}/verify_manifest_cache).
 
+The tars may be spread over several releases (a GitHub release holds at most 1000 assets): --tag first, then the
+--extra-tags releases in order (one that does not exist yet is left out); a tar comes from the first release that
+lists it (cppwrf-data's ci/fetch_data.sh does the same). --base: the releases' URL with {tag} (a mirror; tests).
+
 Writes tools/verify/verify_data.tsv:
-  # lines: the release, the date, the tars' part sizes (T tar bytes sha256-of-TARS.txt-row part-size ...)
+  # lines: the release, the date, the tars' part sizes (T tar bytes sha256-of-TARS.txt-row part-size ...), the release
+    of each tar that is not --tag's (R tar tag)
   F <path> <bytes> <sha256> <tar> <offset of the data in the tar> <cases>
   L <path> <link target> <tar> <cases>
 --check: exit 1 if the file on disk differs from what would be written (the date line aside).
@@ -39,13 +45,15 @@ sys.path.insert(0, os.path.join(REPO, "tests", "verify"))
 OUTPUT = re.compile(r"(wrfout|wrfrst|auxhist\d+)_d\d\d_.*|rsl\..*|.*\.log")
 
 
-def fetch(url, rng=None, tries=6):
+def fetch(url, rng=None, tries=6, missing_ok=False):
     for i in range(tries):
         try:
             req = urllib.request.Request(url, headers={"Range": f"bytes={rng[0]}-{rng[1]}"} if rng else {})
             with urllib.request.urlopen(req, timeout=120) as r:
                 return r.read()
         except Exception as e:  # noqa: BLE001
+            if missing_ok and getattr(e, "code", None) == 404:
+                return None
             if i == tries - 1:
                 raise
             print(f"  retry {url.rsplit('/', 1)[-1]} {rng}: {e}", file=sys.stderr)
@@ -228,22 +236,43 @@ def case_entries(idx, name):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--tag", default="data-v1")
+    ap.add_argument("--extra-tags", default="data-v3", help="comma list of the tar releases after --tag")
+    ap.add_argument("--base", default="", help="URL of the releases with {tag} (default: GitHub's)")
     ap.add_argument("--repo", default="Xassemblianist/cppwrf-data")
     ap.add_argument("--cache", default=os.path.join(os.environ.get("CPPWRF_SCRATCH", os.path.expanduser("~/cppwrf_scratch")),
                                                     "verify_manifest_cache"))
     ap.add_argument("--check", action="store_true")
     a = ap.parse_args()
-    base = f"https://github.com/{a.repo}/releases/download/{a.tag}"
+    def base_of(tag):
+        return (a.base or "https://github.com/{repo}/releases/download/{tag}").replace("{repo}", a.repo).replace(
+            "{tag}", tag)
     os.makedirs(a.cache, exist_ok=True)
-    sums = fetch(f"{base}/SHA256SUMS").decode().split("\n")
-    tars_txt = {ln.split()[0]: ln.split() for ln in fetch(f"{base}/TARS.txt").decode().split("\n") if ln.strip()}
-    rows = [ln.rstrip("\n").split("\t")[:4] for ln in gzip.decompress(fetch(f"{base}/INDEX.tsv.gz")).decode().split("\n")
-            if ln.count("\t") >= 3]
+    # the releases' metadata: a tar (and its parts, its .links tar) from the first release that lists it
+    sums, tars_txt, rows, release = [], {}, [], {}  # release: tar or asset -> tag
+    for i, tag in enumerate([a.tag] + [t for t in a.extra_tags.split(",") if t.strip()]):
+        tag, b = tag.strip(), base_of(tag.strip())
+        s = fetch(f"{b}/SHA256SUMS", missing_ok=i > 0)
+        if s is None:
+            print(f"release {tag}: none", file=sys.stderr)
+            continue
+        new_tars = {ln.split()[0]: ln.split() for ln in fetch(f"{b}/TARS.txt").decode().split("\n")
+                    if ln.strip() and ln.split()[0] not in tars_txt}
+        for ln in s.decode().split("\n"):
+            f = ln.split()
+            if len(f) == 2 and f[1] not in release:
+                sums.append(ln)
+                release[f[1]] = tag
+        for t in new_tars:
+            release[t] = tag
+        tars_txt.update(new_tars)
+        rows += [r for r in (ln.rstrip("\n").split("\t")[:4] for ln in
+                             gzip.decompress(fetch(f"{b}/INDEX.tsv.gz")).decode().split("\n") if ln.count("\t") >= 3)
+                 if r[0] in new_tars]
     link_rows = []
     for ln in sums:  # the NAME.tar.links tars (links between reference directories), unpacked after every tar
         f = ln.split()
         if len(f) == 2 and f[1].endswith(".links"):
-            blob = fetch(f"{base}/{f[1]}")
+            blob = fetch(f"{base_of(release[f[1]])}/{f[1]}")
             if hashlib.sha256(blob).hexdigest() != f[0]:
                 sys.exit(f"{f[1]}: sha256 differs from SHA256SUMS")
             for m in tarfile.open(fileobj=io.BytesIO(blob)):
@@ -263,8 +292,11 @@ def main():
         typ, link, tar = idx.ent[e]
         if typ in ("0", "1"):
             need[tar].add(e)
-    lines, tar_lines = [], []
+    lines, tar_lines, rel_lines = [], [], []
     for tar in sorted(need):
+        base = base_of(release.get(tar, a.tag))
+        if release.get(tar, a.tag) != a.tag:
+            rel_lines.append(f"# R {tar} {release[tar]}")
         parts = sorted(ln.split()[1] for ln in sums if re.fullmatch(r"[0-9a-f]{64}  " + re.escape(tar) + r"\.part\d+", ln))
         sizes = part_sizes(base, parts)
         if tar not in tars_txt or sum(sizes) != int(tars_txt[tar][1]):
@@ -310,7 +342,7 @@ def main():
             sys.exit(f"{e}: type {typ}")
     head = [f"# The data of tools/verify/verify_my_machine.py: made by tools/verify/verify_manifest.py, do not edit.",
             f"# release {a.repo} {a.tag}",
-            f"# date {time.strftime('%Y-%m-%d', time.gmtime())}"] + tar_lines
+            f"# date {time.strftime('%Y-%m-%d', time.gmtime())}"] + tar_lines + rel_lines
     text = "\n".join(head + sorted(lines)) + "\n"
     path = os.path.join(HERE, "verify_data.tsv")
     if a.check:

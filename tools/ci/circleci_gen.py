@@ -35,6 +35,9 @@ import time
 import urllib.request
 
 DATA_REPO = "Xassemblianist/cppwrf-data"
+# the tar releases after DATA_TAG (a GitHub release holds at most 1000 assets: data-v1 is full): a tar comes from the
+# first release that has it (cppwrf-data's ci/fetch_data.sh, DATA_EXTRA_TAGS: the same default)
+DATA_EXTRA_TAGS = "data-v3"
 SRC_REPO = "Xassemblianist/CPPWRF"
 IMAGE = "ubuntu-2404:current"  # CircleCI Linux VM image (docker preinstalled); the jobs run in debian:13 inside it
 KINDS_ALL = ("suite", "checks", "files", "idealfiles", "diff")
@@ -52,6 +55,30 @@ PARAMS = {
 
 def env(k, d=""):
     return os.environ.get(k, d).strip()
+
+
+def merge_release_meta(tars_text, index_bytes, extra_tags, fetch_=None):
+    """TARS.txt and INDEX.tsv (uncompressed) of the first tar release, with the rows of the extra releases' tars that
+    no earlier release has (a release that does not exist: left out). Returns (TARS.txt text, INDEX.tsv bytes)."""
+    fetch_ = fetch_ or fetch
+    have = {ln.split()[0] for ln in (tars_text or "").splitlines() if ln.split()}
+    tars_out, index_out = tars_text or "", index_bytes or b""
+    for tag in [t for t in extra_tags.replace(" ", "").split(",") if t]:
+        base = f"https://github.com/{DATA_REPO}/releases/download/{tag}"
+        t = fetch_(f"{base}/TARS.txt")
+        if t is None:
+            continue
+        new = [ln for ln in t.splitlines() if ln.split() and ln.split()[0] not in have]
+        names = {ln.split()[0] for ln in new}
+        have |= names
+        if new:
+            tars_out += ("" if not tars_out or tars_out.endswith("\n") else "\n") + "\n".join(new) + "\n"
+        idx = fetch_(f"{base}/INDEX.tsv.gz", binary=True)
+        if idx and index_out:
+            rows = [r for r in gzip.decompress(idx).split(b"\n") if r and r.split(b"\t")[0].decode() in names]
+            if rows:
+                index_out += (b"" if index_out.endswith(b"\n") else b"\n") + b"\n".join(rows) + b"\n"
+    return tars_out, index_out
 
 
 def fetch(url, binary=False):
@@ -101,9 +128,13 @@ def plan_jobs(home, prog="circleci_gen", target_default="35", max_gib_default="6
     # the plan step of suite.yml (its arguments, its data release metadata)
     os.makedirs(os.path.join(home, "meta"), exist_ok=True)
     tars_txt, index_tsv = os.path.join(home, "meta", "TARS.txt"), os.path.join(home, "meta", "INDEX.tsv")
-    open(tars_txt, "w").write(fetch(f"{base}/TARS.txt") or "")
+    layout = fetch(f"{base}/LAYOUT") or ""
     idx = fetch(f"{base}/INDEX.tsv.gz", binary=True)
-    open(index_tsv, "wb").write(gzip.decompress(idx) if idx else b"")
+    tars_text, index_bytes = fetch(f"{base}/TARS.txt") or "", gzip.decompress(idx) if idx else b""
+    if not layout.startswith("packs"):  # a tar release: the extra tar releases' tars too
+        tars_text, index_bytes = merge_release_meta(tars_text, index_bytes, env("DATA_EXTRA_TAGS", DATA_EXTRA_TAGS))
+    open(tars_txt, "w").write(tars_text)
+    open(index_tsv, "wb").write(index_bytes)
     times_txt = os.path.join(ci, "ci", "times.txt")
     speed = float(env("SPEED", "1") or 1)
     if speed != 1 and os.path.exists(times_txt):  # runners faster than GitHub's 4 vCPU: the recorded times / SPEED
@@ -116,7 +147,6 @@ def plan_jobs(home, prog="circleci_gen", target_default="35", max_gib_default="6
     args = ["--tars", tars_txt, "--times", times_txt]
     if os.path.getsize(index_tsv):
         args += ["--index", index_tsv]
-    layout = fetch(f"{base}/LAYOUT") or ""
     if layout.startswith("packs"):
         args += ["--layout", "packs"]
         for line in layout.splitlines()[1:]:

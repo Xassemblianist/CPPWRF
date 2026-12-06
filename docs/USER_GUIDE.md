@@ -1384,7 +1384,9 @@ are public: the tars of `tests/verify/vm_data.txt` are release assets of
 `TARS.txt`, `INDEX.tsv.gz`; `diff_data.tar` is replaced by `diff_runs.tar`, its WRF run files without the reference
 machine's WRF build trees, whose files name that machine's paths; `v05_files_data.tar.links` and `v05_suite_refs.tar.links`
 restore four links between ideal reference directories that pointed into that machine's home, unpacked after a job's
-tars), and the full CPU FP64 suite (wrf_suite.py's CPU cases, the output files tests, the
+tars; a GitHub release holds at most 1000 assets, so tars added after `data-v1` filled up go to the next tar release,
+`data-v3`, with the same metadata files, and the fetchers take each tar from the first of `data-v1`, `data-v3` that
+lists it; `data-v2` is an earlier re-packing of `data-v1`'s tars into packs), and the full CPU FP64 suite (wrf_suite.py's CPU cases, the output files tests, the
 ideal files test, the differential and ctest tests, the translator tests and the comparators' self-test) runs on free
 GitHub-hosted runners with the workflow `suite.yml` of that repository. The references are Intel-made; on an AMD CPU
 the model gives the same results (`CPPWRF_PORTABLE_LIBMVEC`, see below) and so does WRF's side of the differential
