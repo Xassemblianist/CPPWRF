@@ -18,10 +18,30 @@ on:
       image_tag:
         description: "GHCR tag prefix for the docker job (latest, or a version such as 1.8.0)"
         default: latest
+  # pushes to main and the merge trains that change what the documented routes run: the workflow, its script, the
+  # documents it takes the commands from, the self-test and quick-start examples, the packaging, the drop-in tools and
+  # the tables of the gates that can refuse those runs (the FP32 option rule refused the FP32 self-test in v1.8.1
+  # unnoticed: data/verified_options.txt was no trigger). CI-only tools (tools/gcp, tools/ci besides install_clean.sh,
+  # tests/) and the model's sources are no trigger: the CPU CI covers them, and a 5-job run per source push would hold
+  # the shared runners; it is run by hand (workflow_dispatch) on each release candidate, as the header says.
   push:
+    branches: [main, "train/**"]
     paths:
       - ".github/workflows/install_clean.yml"
       - "tools/ci/install_clean.sh"
+      - "docs/INSTALL.md"
+      - "docs/QUICKSTART.md"
+      - "docs/VERIFY.md"
+      - "examples/selftest/**"
+      - "examples/quickstart/**"
+      - "packaging/**"
+      - "tools/cppwrf-*"
+      - "python/cppwrf/dropin.py"
+      - "tools/wrf2cppwrf.py"
+      - "tools/verify/**"
+      - "data/verified_options.txt"
+      - "data/verified_combos.txt"
+      - "data/option_tiers.txt"
 permissions:
   contents: read
 concurrency:
