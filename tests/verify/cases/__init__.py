@@ -54,7 +54,7 @@ DATA.update({_id_name(c[0]): DATA[c[0]] for c in CASES if c[1] == "cpu_sp" and c
 # CUDA FP64 twins of CPU restart cases (key cuda_dp, the same configuration, overrides, reference and variables,
 # tolerance 0): the schemes whose restart was proven on the CPU only (WSM3, WSM5, Grell-3D, MSKF, QNSE and EDKF,
 # BouLac, Shin-Hong, gwd_opt 3, sst_skin / tmn_update, topo_wind, slope_rad / topo_shading, icloud 3, swint_opt 1,
-# aer_opt 1, lightning, the Noah-MP option cases); real_x_r8_fp64_cpu_1h_rst -> real_x_r8_fp64_cuda_1h_rst
+# aer_opt 1, lightning, the Noah-MP option cases, surface analysis nudging); real_x_r8_fp64_cpu_1h_rst -> real_x_r8_fp64_cuda_1h_rst
 _RESTART_GPU_TWINS = (
     "real_p4w3_r8_fp64_cpu_1h_rst", "real_p4w5_r8_fp64_cpu_1h_rst", "real_p8g3_r8_fp64_cpu_1h_rst",
     "real_m4_r8_fp64_cpu_1h_rst", "real_q4_r8_fp64_cpu_1h_rst", "real_q4m_r8_fp64_cpu_1h_rst",
@@ -63,7 +63,7 @@ _RESTART_GPU_TWINS = (
     "real_tw2_r8_fp64_cpu_1h_rst", "real_sr1_r8_fp64_cpu_5h_rst", "real_sr1_r8_fp64_cpu_5h_nrst",
     "real_icl3_r8_fp64_cpu_1h_rst", "real_swi1_r8_fp64_cpu_1h_rst", "real_aer1_r8_fp64_cpu_1h_rst",
     "real_ltn2_r8_fp64_cpu_1h_rst", "real_ndv2_r8_fp64_cpu_1h_rst", "real_ndv5_r8_fp64_cpu_1h_rst",
-    "real_nrun1_r8_fp64_cpu_1h_rst", "real_nwet1_r8_fp64_cpu_1h_rst")
+    "real_nrun1_r8_fp64_cpu_1h_rst", "real_nwet1_r8_fp64_cpu_1h_rst", "real_sf1_r8_fp64_cpu_1h_rst")
 _RT = [(c[0].replace("_fp64_cpu", "_fp64_cuda", 1), "cuda_dp") + tuple(c[2:]) for c in CASES
        if c[1] == "cpu_dp" and c[0] in _RESTART_GPU_TWINS]
 if len(_RT) != len(_RESTART_GPU_TWINS) or {c[0] for c in _RT} & {c[0] for c in CASES}:
