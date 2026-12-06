@@ -61,6 +61,26 @@ yenidir: `wrf.exe`'yi nerede çalıştırıyorsanız `cppwrf-wrf`'yi (ya da tek 
 - **Python 3** (`netCDF4`, `numpy`; harita için `matplotlib`).
 - **İnternet bağlantısı:** yaklaşık 500'er MB'lık iki GFS dosyası için.
 
+Debian 13 ya da Ubuntu 24.04'te, [KURULUM.md](KURULUM.md#gerekli-paketler) belgesindeki paketlerden sonra gerisi şu
+satırla gelir (ikinci yarıdaki derleyici ve kitaplıklar WPS'i derlemek içindir):
+
+```bash
+sudo apt install curl tcsh netcdf-bin python3-matplotlib gfortran libnetcdff-dev m4 make patch perl file
+```
+
+WPS ve WRF ağacınız yoksa Docker imgelerinin betiği bunları hazırlar (yalnızca x86-64; WRF v4.8.0 ile WPS 4.6.0'ı
+GitHub'dan indirir, iki resmî WPS düzeltmesini uygular ve WPS'i yaklaşık on dakikada derler); coğrafi veriyi UCAR
+sunar:
+
+```bash
+export CPPWRF=/path/to/CPPWRF                                # kaynak ağacı
+bash "$CPPWRF/packaging/docker/build-wps.sh" ~/weather       # WPS ~/weather/wps, WRF'nin run/ tabloları ~/weather/wrf/run
+cd ~ && curl -fLO https://www2.mmm.ucar.edu/wrf/src/wps_files/geog_low_res_mandatory.tar.gz
+tar -xzf geog_low_res_mandatory.tar.gz                       # ~/WPS_GEOG_LOW_RES dizinine açılır (yaklaşık 1,5 GiB)
+```
+
+Ardından aşağıda `WPS_DIR=~/weather/wps`, `WRF_DIR=~/weather/wrf` ve `GEOG_DIR=~/WPS_GEOG_LOW_RES` kullanın.
+
 ## Tek komutla
 
 ```bash

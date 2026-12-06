@@ -69,6 +69,26 @@ where you would run `wrf.exe`. The Turkish version is [tr/HIZLI_BASLANGIC.md](tr
 - **`curl`, `tcsh` and `ncdump`** for downloads, WPS's `link_grib.csh`, and inspecting `met_em` headers.
 - **Internet access** for two GFS files of about 500 MB each.
 
+On Debian 13 or Ubuntu 24.04, after the packages of [INSTALL.md](INSTALL.md#2-packages), the rest comes from (the
+compilers and libraries in the second half build WPS):
+
+```bash
+sudo apt install curl tcsh netcdf-bin python3-matplotlib gfortran libnetcdff-dev m4 make patch perl file
+```
+
+If you have no WPS and WRF tree, the script of the Docker images builds them (x86-64 only; it downloads WRF v4.8.0 and
+WPS 4.6.0 from GitHub, applies two upstream WPS fixes and builds WPS in about ten minutes), and UCAR serves the static
+data:
+
+```bash
+export CPPWRF=/path/to/CPPWRF                                # the source tree
+bash "$CPPWRF/packaging/docker/build-wps.sh" ~/weather       # WPS in ~/weather/wps, WRF's run/ tables in ~/weather/wrf/run
+cd ~ && curl -fLO https://www2.mmm.ucar.edu/wrf/src/wps_files/geog_low_res_mandatory.tar.gz
+tar -xzf geog_low_res_mandatory.tar.gz                       # unpacks to ~/WPS_GEOG_LOW_RES (about 1.5 GiB)
+```
+
+Then use `WPS_DIR=~/weather/wps`, `WRF_DIR=~/weather/wrf` and `GEOG_DIR=~/WPS_GEOG_LOW_RES` below.
+
 ## The whole way in one command
 
 ```bash

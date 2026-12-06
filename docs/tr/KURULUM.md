@@ -28,6 +28,7 @@ kararlı adım ölçümünde hızlı kipten %2,1–%18,0 daha uzun sürer (özde
 WRF referans derlemeleri, yani bit bit özdeşliğin denetlendiği sistem, Debian 13'tür (gcc 14.2, glibc 2.41):
 
 ```bash
+sudo apt update
 sudo apt install build-essential gcc-14 g++-14 cmake libnetcdf-dev zlib1g-dev libhdf5-dev python3 python3-netcdf4 python3-numpy git
 ```
 
@@ -55,8 +56,13 @@ Ubuntu 24.04'te de aynı paketler vardır (GCC 14 `universe` deposundadır). GCC
 ```bash
 git clone https://github.com/Xassemblianist/CPPWRF.git && cd CPPWRF
 
+# CPU, FP64
 cmake -S . -B build-cpu -DCMAKE_BUILD_TYPE=Release -DCPPWRF_ENABLE_CUDA=OFF -DCPPWRF_DOUBLE=ON
 cmake --build build-cpu -j "$(nproc)"
+
+# CPU, FP32
+cmake -S . -B build-cpu-sp -DCMAKE_BUILD_TYPE=Release -DCPPWRF_ENABLE_CUDA=OFF -DCPPWRF_DOUBLE=OFF
+cmake --build build-cpu-sp -j "$(nproc)"
 
 # GPU derlemeleri (bu makinedeki GPU için; başka GPU'lar için CMAKE_CUDA_ARCHITECTURES verin;
 # varsayılan FP32 özdeşlik derlemesidir, hızlı kip için -DCPPWRF_CUDA_FP32_IDENTITY=OFF ekleyin)
@@ -130,7 +136,8 @@ Her birinin açıklaması: [USER_GUIDE.md](../USER_GUIDE.md#required-flags-and-d
 ## Kurulum
 
 ```bash
-cmake --install build-cpu --prefix "$HOME/cppwrf"     # build-gpu-dp ve build-gpu de aynı dizine kurulabilir
+cmake --install build-cpu --prefix "$HOME/cppwrf"
+cmake --install build-cpu-sp --prefix "$HOME/cppwrf"  # build-gpu-dp ve build-gpu de aynı dizine kurulabilir
 export PATH="$HOME/cppwrf/bin:$PATH"
 ```
 
@@ -150,8 +157,15 @@ Kurulan programlar verilerini kendi konumlarından (`bin/../share/cppwrf/data`) 
 Başka bir yer göstermek için `CPPWRF_DATA_DIR` ortam değişkenini kullanın. Kurulmamış bir derleme ağacı `data/`
 dizinini derlendiği kaynak ağacından okur.
 
-Python paketi pip ile de kurulabilir (`pip install ./python`, bkz. [PYTHON.md](../PYTHON.md)). pip olmadan
-`PYTHONPATH=$HOME/cppwrf/share/cppwrf/python` ayarlayın.
+Kurulu araçlar `cppwrf` Python paketini kendileri bulur. Paketi kendi betiklerinizde içe aktarmak için
+`PYTHONPATH=$HOME/cppwrf/share/cppwrf/python` ayarlayın ya da pip ile kurun ([PYTHON.md](../PYTHON.md)). Debian 13 ve
+Ubuntu 24.04 sistem Python'una `pip install` yapılmasını reddeder; sistemin NumPy ve netCDF4 paketlerini gören bir
+sanal ortam kullanın (önce `sudo apt install python3-venv`):
+
+```bash
+python3 -m venv --system-site-packages ~/cppwrf-venv
+~/cppwrf-venv/bin/pip install ./python                   # kaynak ağacında
+```
 
 Gerçek veri koşuları için fizik tablolarını (`LANDUSE.TBL`, `VEGPARM.TBL`, `RRTM_DATA`, ...) WRF v4.8.0'ın `run/`
 dizininden vaka dizinine kopyalayın ya da bağlayın; WRF'yi derlemeniz gerekmez. Derlenmemiş bir WRF kaynak ağacında
@@ -160,7 +174,7 @@ dizininden vaka dizinine kopyalayın ya da bağlayın; WRF'yi derlemeniz gerekme
 ## Kurulumu denetleme
 
 ```bash
-$HOME/cppwrf/share/cppwrf/examples/selftest/run.sh cpu-fp64        # GPU için: gpu-fp64, gpu-fp32
+$HOME/cppwrf/share/cppwrf/examples/selftest/run.sh cpu-fp64        # diğerleri: cpu-fp32, gpu-fp64, gpu-fp32
 ```
 
 Bu betik, `cppwrf-wrf` ile 10 x 10 x 10 noktalık, 5 adımlık küçük bir em_quarter_ss koşusu yapar. Son çıktının
@@ -171,19 +185,23 @@ selftest cpu-fp64: 1c771835584e049d54934c255fb2a6db152c615e3601bb6d52d25682fce9b
 PASS: identical to the reference values (expected_fp64.txt)
 ```
 
-`gpu-fp64` de aynı özeti verir, çünkü varsayılan katı ayarlarla `cpu-fp64` ile bit bit özdeştir. `gpu-fp32` için referans özeti yoktur; koşunun
-başarıyla ve sonlu değerlerle bittiği denetlenir. Özet dosyanın baytlarını değil değerleri kapsadığı için NetCDF
+`gpu-fp64` de aynı özeti verir, çünkü varsayılan katı ayarlarla `cpu-fp64` ile bit bit özdeştir. FP32 derlemeleri (`cpu-fp32`, `gpu-fp32`) için
+referans özeti yoktur; koşunun başarıyla ve sonlu değerlerle bittiği denetlenir. Özet dosyanın baytlarını değil değerleri kapsadığı için NetCDF
 sürümünden etkilenmez.
 
 ## Hazır paketler ve kapsayıcılar
 
-- **Sürüm paketleri.** Her derleme türü için bir `.tar.gz` vardır, ör. `cppwrf-1.7.0-cpu-fp64-linux-x86_64.tar.gz` ve
-  `cppwrf-1.7.0-gpu-fp32-sm80-86-89-90-120-linux-x86_64.tar.gz`. Herhangi bir yere açıp `bin/` dizinini kullanmanız
-  yeterlidir. İkili dosyalar Debian 13'te taşınabilir biçimde (`CPPWRF_NATIVE=OFF`) derlenir ve şunları ister:
+- **Sürüm paketleri.** GitHub sürümlerine şimdilik hazır `.tar.gz` paketleri eklenmiyor. Paket bir derlemeden, her
+  derleme türü için ayrı yapılır: `cmake --build build-cpu --target package` komutu `build-cpu` içinde ör.
+  `cppwrf-1.8.0-cpu-fp64-linux-x86_64.tar.gz` üretir (`tools/release/make_release.sh SÜRÜM` bütün türleri sürüm
+  etiketinden derler). Paketi herhangi bir yere açıp `bin/` dizinini kullanmanız yeterlidir; öz denetim
+  `share/cppwrf/examples/selftest/run.sh` ile çalışır. Başka makinelerde çalışacak ikililer için `-DCPPWRF_NATIVE=OFF`
+  ile yapılandırın. Debian 13'te derlenen ikililer şunları ister:
   - glibc 2.38 ya da üstü ve GCC 13.2 ya da üstünün libstdc++'ı (`GLIBCXX_3.4.32`); Debian 13 ve Ubuntu 24.04'te
     ikisi de vardır;
   - Debian 13'ün NetCDF ve HDF5 kitaplıkları (`libnetcdf.so.22`, `libhdf5_serial.so.310`: `apt install libnetcdf22`)
     ve `libgomp1`; başka NetCDF sürümleri olan dağıtımlarda kaynaktan derleyin ya da kapsayıcı kullanın;
+  - öz denetim ve araçlar için `python3`, `python3-numpy` ve `python3-netcdf4`;
   - GPU paketleri için: derlemenin CUDA sürümüne uygun bir NVIDIA sürücüsü (CUDA 12.8 için 570 ya da üstü, CUDA
     13.0 için 580 ya da üstü), CUDA çalışma kitaplığı `libcudart.so.<ana sürüm>` ve dosya adındaki mimarilerden
     birinde bir GPU.
@@ -204,8 +222,12 @@ sürümünden etkilenmez.
   ve FP64 derlemelerinin ana makine kodu glibc'nin libm'ini çağırır: bu imgede WRF ile bit bit özdeşliğe güvenmeden
   önce `gpu-fp64` sonuçlarını `cpu-fp64` ile `cppwrf-compare` kullanarak karşılaştırın. x86-64 FP32 derlemeleri
   glibc 2.41'in float işlevlerini içinde taşır; sonuçları imgenin libm'ine bağlı değildir. `packaging/spack`
-  altında denenmemiş bir Spack tarifi de vardır (`spack repo add packaging/spack`, ardından
-  `spack install cppwrf +cuda cuda_arch=89 precision=single`).
+  altında Spack 1.2 için bir tarif de vardır (önce C ve C++ derleyicilerinin yanına `gfortran` kurun; Open MPI gibi bazı
+  bağımlılıklar Fortran bölümleri derler): kaynak ağacında `spack repo add packaging/spack`, ardından CPU FP64 için
+  `spack install cppwrf precision=double`, sm_89 için CUDA FP32 özdeşlik kipi için
+  `spack install cppwrf +cuda cuda_arch=89 precision=single`. Spack bağımlılıkları (NetCDF-C, HDF5, Python, NumPy,
+  netCDF4) ilk seferde kaynaktan derler; bu bir saati aşabilir. CPU FP64 biçimi `.github/workflows/install_clean.yml`
+  içinde derlenip öz denetimden geçirilir; CUDA biçimi orada yalnızca çözümlenir (`spack spec`), derlenmez.
 
 ## Sık karşılaşılan sorunlar
 

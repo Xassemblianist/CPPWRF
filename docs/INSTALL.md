@@ -28,6 +28,7 @@ FP32 identity took 2.1 to 18.0 % longer in steady stepping than fast FP32 (ident
 Debian 13 is the system of the WRF reference builds that bit identity is checked against (gcc 14.2, glibc 2.41). On it:
 
 ```bash
+sudo apt update
 sudo apt install build-essential gcc-14 g++-14 cmake libnetcdf-dev zlib1g-dev libhdf5-dev python3 python3-netcdf4 python3-numpy git
 ```
 
@@ -55,12 +56,18 @@ What CPPWRF needs:
 
 ## 3. Build
 
-From the source tree (`git clone https://github.com/Xassemblianist/CPPWRF.git`):
+Get the source and build the flavours you need (each build directory is one flavour):
 
 ```bash
+git clone https://github.com/Xassemblianist/CPPWRF.git && cd CPPWRF
+
 # CPU, FP64
 cmake -S . -B build-cpu -DCMAKE_BUILD_TYPE=Release -DCPPWRF_ENABLE_CUDA=OFF -DCPPWRF_DOUBLE=ON
 cmake --build build-cpu -j "$(nproc)"
+
+# CPU, FP32
+cmake -S . -B build-cpu-sp -DCMAKE_BUILD_TYPE=Release -DCPPWRF_ENABLE_CUDA=OFF -DCPPWRF_DOUBLE=OFF
+cmake --build build-cpu-sp -j "$(nproc)"
 
 # GPU, FP64 and FP32 (the GPU of this machine, see CMAKE_CUDA_ARCHITECTURES below; default FP32 is the identity build,
 # -DCPPWRF_CUDA_FP32_IDENTITY=OFF the fast build)
@@ -132,7 +139,8 @@ included):
 ## 4. Install
 
 ```bash
-cmake --install build-cpu --prefix "$HOME/cppwrf"       # and build-gpu-dp, build-gpu: one prefix holds them all
+cmake --install build-cpu --prefix "$HOME/cppwrf"
+cmake --install build-cpu-sp --prefix "$HOME/cppwrf"    # and build-gpu-dp, build-gpu: one prefix holds them all
 export PATH="$HOME/cppwrf/bin:$PATH"
 ```
 
@@ -153,8 +161,15 @@ The installed binaries find their data from their own location (`bin/../share/cp
 be deleted. `CPPWRF_DATA_DIR` overrides the location. A build tree that is not installed reads `data/` from the
 source tree it was built from.
 
-The Python package can also be installed with pip (`pip install ./python`, see [PYTHON.md](PYTHON.md)). Without pip, set
-`PYTHONPATH=$HOME/cppwrf/share/cppwrf/python`.
+The installed tools find the `cppwrf` Python package themselves. To import it in your own scripts, set
+`PYTHONPATH=$HOME/cppwrf/share/cppwrf/python`, or install it with pip ([PYTHON.md](PYTHON.md)). Debian 13 and
+Ubuntu 24.04 refuse `pip install` into the system Python, so use a virtual environment that sees the system's NumPy
+and netCDF4 (`sudo apt install python3-venv` first):
+
+```bash
+python3 -m venv --system-site-packages ~/cppwrf-venv
+~/cppwrf-venv/bin/pip install ./python                   # from the source tree
+```
 
 For native real-data runs, copy or link the physics tables (`LANDUSE.TBL`, `VEGPARM.TBL`, `RRTM_DATA`, ...) from
 the `run/` directory of WRF v4.8.0 into your case directory. In an unbuilt source tree, copy or link Noah-MP
@@ -164,7 +179,7 @@ The Docker images bundle the tables, and the one-command quick start stages them
 ## 5. Check the installation
 
 ```bash
-$HOME/cppwrf/share/cppwrf/examples/selftest/run.sh cpu-fp64     # and gpu-fp64, gpu-fp32 for the GPU builds
+$HOME/cppwrf/share/cppwrf/examples/selftest/run.sh cpu-fp64     # and cpu-fp32, gpu-fp64, gpu-fp32 for the other builds
 ```
 
 The self-test runs a tiny idealized supercell case (`em_quarter_ss`, 10 x 10 x 10 points, 5 steps) through `cppwrf-wrf`. It then hashes
@@ -176,22 +191,31 @@ selftest cpu-fp64: 1c771835584e049d54934c255fb2a6db152c615e3601bb6d52d25682fce9b
 PASS: identical to the reference values (expected_fp64.txt)
 ```
 
-The `gpu-fp64` self-test uses the same reference hash. `gpu-fp32` has no reference hash.
-The test checks that its run succeeds with finite values. The hash covers the values only, not the bytes of the
+The `gpu-fp64` self-test uses the same reference hash. The FP32 flavours (`cpu-fp32`, `gpu-fp32`) have no
+reference hash: the test checks that the run succeeds with finite values and prints
+`PASS: the run succeeded with finite values (FP32 has no reference hash)`. The hash covers the values only, not the bytes of the
 NetCDF file, so it does not depend on the NetCDF or HDF5 version.
 
 `cppwrf-bench` ([TOOLS.md](TOOLS.md)) then measures the speed of this machine.
 
 ## 6. Release tarballs
 
-A release has one tarball per flavour, for example `cppwrf-1.7.0-cpu-fp64-linux-x86_64.tar.gz` and
-`cppwrf-1.7.0-gpu-fp32-sm80-86-89-90-120-linux-x86_64.tar.gz`. Unpack one anywhere and use its `bin/`; it has the
-layout of section 4. The binaries are built portably (`CPPWRF_NATIVE=OFF`) on Debian 13 and need:
+The GitHub releases do not attach prebuilt tarballs at present. A tarball is made from a build, one per flavour, for
+example `cppwrf-1.8.0-cpu-fp64-linux-x86_64.tar.gz` or `cppwrf-1.8.0-gpu-fp32-sm80-86-89-90-120-linux-x86_64.tar.gz`:
+
+```bash
+cmake --build build-cpu --target package       # in build-cpu: cppwrf-<version>-cpu-fp64-linux-x86_64.tar.gz
+```
+
+Unpack one anywhere and use its `bin/`; it has the layout of section 4, and the self-test of section 5 runs from its
+`share/cppwrf/examples/selftest/run.sh`. For binaries that run on other machines, configure with
+`-DCPPWRF_NATIVE=OFF` (and list `CMAKE_CUDA_ARCHITECTURES` for GPU builds). Built on Debian 13, they need:
 
 - **glibc 2.38 or later** and the **libstdc++ of GCC 13.2 or later** (`GLIBCXX_3.4.32`). Debian 13 and Ubuntu 24.04
   have both.
 - **Debian 13's NetCDF and HDF5 libraries** (`libnetcdf.so.22`, `libhdf5_serial.so.310`: `apt install libnetcdf22`)
   and `libgomp1`. Other distributions ship other NetCDF versions: build from source there, or use a container.
+- **For the self-test and the tools:** `python3`, `python3-numpy` and `python3-netcdf4`.
 - **For the GPU tarballs:**
   - an NVIDIA driver for the CUDA version of the build. The tarball's notes name the version; CUDA 12.8 needs a
     driver of 570 or later, and CUDA 13.0 needs 580 or later;
@@ -199,8 +223,7 @@ layout of section 4. The binaries are built portably (`CPPWRF_NATIVE=OFF`) on De
     toolkit);
   - a GPU among the architectures in the file name.
 
-`cmake --build build-cpu --target package` makes such a tarball from a build. `tools/release/make_release.sh VERSION`
-builds every flavour from the release tag, with checksums.
+`tools/release/make_release.sh VERSION` builds every flavour portably from the release tag, with checksums.
 
 ## 7. Containers
 
@@ -229,7 +252,19 @@ cd case && apptainer run --nv ../cppwrf-cuda.sif --mode gpu-fp64
 - The Dockerfiles pin the base images by tag and digest. Registry builds record the CPPWRF source revision in the
   image labels.
 
-An untested Spack recipe is in `packaging/spack`. After `spack repo add packaging/spack`, run `spack install cppwrf +cuda cuda_arch=89 precision=single` for CUDA FP32 identity.
+A Spack recipe is in `packaging/spack` (written for Spack 1.2). Install `gfortran` beside the C and C++ compilers
+first: some dependencies (Open MPI for HDF5) build Fortran parts. From the source tree:
+
+```bash
+spack repo add packaging/spack
+spack install cppwrf precision=double                       # CPU FP64; precision=single for CPU FP32
+spack install cppwrf +cuda cuda_arch=89 precision=single    # CUDA FP32 identity for sm_89
+```
+
+Spack builds the dependencies (NetCDF-C, HDF5, Python, NumPy, netCDF4) from source the first time, which takes an
+hour or more. After `spack load cppwrf`, the self-test is
+`"$(spack location -i cppwrf)"/share/cppwrf/examples/selftest/run.sh cpu-fp64`. The CPU FP64 form is built and
+self-tested by `.github/workflows/install_clean.yml`; the CUDA form is only resolved there (`spack spec`), not built.
 
 ## 8. Troubleshooting
 
