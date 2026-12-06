@@ -116,7 +116,9 @@ of a case of the build stops the model with the same switch, and a run with the 
 `option=<build>:<key>=<value>:unverified` in `CPPWRF_UNVERIFIED_OPTIONS`. So an option listed in the table above as
 verified in FP64 runs in an FP32 build without the switch only at the values its FP32 cases have
 (`python3 tools/verified_options.py --unproven` lists the others, among them the advection variants, constant
-khdif / kvdif, topo_wind, the less used Noah-MP values, the lightning and ocean options and the idealised cases; the
+K diffusion (km_opt 1), no upper damping (damp_opt 0), a nudging ramp before end_h, the moving nests' non-default
+corral and vortex options, passive tracers, topo_wind, the less used Noah-MP values, the lightning and ocean options
+and the idealised cases; values the model takes from wrfinput or namelist.input are checked as if set; the
 values users set most have FP32 cases: cudt, bldt, time_step_sound, dampcoef, diff_6th_opt, the cloud overlaps, the
 buckets, the adaptive step's limits, smooth_option 1, the MYNN options and the common Noah-MP options). The FP64 builds are
 not checked against that table. The rule is in [USER_GUIDE.md](USER_GUIDE.md#option-values-of-the-fp32-builds).

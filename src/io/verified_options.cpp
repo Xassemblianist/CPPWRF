@@ -2,6 +2,7 @@
 #include "io/verified_options.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -42,10 +43,11 @@ Canon canon(const std::string& v) {
   } else if (c.word == "false" || c.word == "no" || c.word == ".false.") {
     c.number = true;
     c.x = 0.0;
-  } else if (!c.word.empty()) {
+  } else if (!c.word.empty() && c.word.find_first_not_of("0123456789+-.e") == std::string::npos) {
+    // decimal numbers only (tools/verified_options.py canon): hex, nan, inf stay words
     char* end = nullptr;
     const double x = std::strtod(c.word.c_str(), &end);
-    if (*end == '\0') {
+    if (*end == '\0' && std::isfinite(x)) {
       c.number = true;
       c.x = x;
     }
@@ -99,17 +101,25 @@ OptionTable parse_verified_options(const std::string& text, const std::string& s
       continue;
     }
     if (f.size() != 4)
-      throw ConfigError(where + ": a row is key <key> <class> <default> or <build> <key> <value> <case>");
+      throw ConfigError(where + ": a row is key <key> <class> <default>, nodefault <build> <key> - or <build> <key> "
+                        "<value> <case>");
     if (f[0] == "key") {
       OptionKey k;
       if (f[2] == "switch") k.cls = OptionKey::kSwitch;
       else if (f[2] == "quantity") k.cls = OptionKey::kQuantity;
+      else if (f[2] == "signed") k.cls = OptionKey::kSigned;
       else if (f[2] == "word") k.cls = OptionKey::kWord;
       else if (f[2] == "free") k.cls = OptionKey::kFree;
       else throw ConfigError(where + ": unknown class '" + f[2] + "'");
       k.has_default = k.cls != OptionKey::kFree && f[3] != "?";
       if (k.has_default) k.def = f[3];
       t.keys[f[1]] = k;
+      continue;
+    }
+    if (f[0] == "nodefault") {
+      if (std::find(std::begin(kOptionBuilds), std::end(kOptionBuilds), f[1]) == std::end(kOptionBuilds))
+        throw ConfigError(where + ": unknown build '" + f[1] + "'");
+      t.nodefault.insert({f[1], f[2]});
       continue;
     }
     if (std::find(std::begin(kOptionBuilds), std::end(kOptionBuilds), f[0]) == std::end(kOptionBuilds))
@@ -155,10 +165,52 @@ bool option_rule_applies(const std::string& build) {
   return build.size() > 3 && build.compare(build.size() - 3, 3, "_sp") == 0;
 }
 
+void normalize_option_entries(OptionEntries& e) {
+  for (const auto& [alias, key] : {std::pair<const char*, const char*>{"stoch.stoch_force_opt", "stoch.skebs"},
+                                   {"stoch.stoch_vertstruc_opt", "stoch.skebs_vertstruc"}}) {
+    const auto it = e.find(alias);
+    if (it == e.end()) continue;
+    const Canon v = canon(it->second);
+    if (v.number && v.x == 1.0) {
+      e.erase(it);
+      e[key] = "1";
+    } else if (v.number && v.x == 0.0) {
+      e.erase(it);
+    }
+  }
+  if (const auto it = e.find("phys.prec_acc_opt"); it != e.end()) {
+    const auto dt_it = e.find("phys.prec_acc_dt");
+    const Canon dt = canon(dt_it == e.end() ? std::string("0") : dt_it->second);
+    const Canon v = canon(it->second);
+    if (dt.number && v.number && v.x == (dt.x > 0 ? 1.0 : 0.0)) e.erase(it);
+  }
+  if (const auto it = e.find("tracers.names"); it != e.end() && trim(it->second).empty()) e.erase(it);
+}
+
+bool option_inert(const std::string& key, const std::string& value, const OptionEntries& e) {
+  if (key != "dyn.km_opt" && key != "dyn.khdif" && key != "dyn.kvdif") return false;
+  // a number of the entries, or def (nan: not a number)
+  auto num = [&](const char* k, double def) {
+    const auto it = e.find(k);
+    if (it == e.end()) return def;
+    const Canon c = canon(it->second);
+    return c.number ? c.x : std::nan("");
+  };
+  const double kh = num("dyn.khdif", 0.0), kv = num("dyn.kvdif", 0.0);
+  const double diff = num("dyn.diff_opt", (kh > 0 || kv > 0) ? 1.0 : 0.0);
+  if (key == "dyn.km_opt") {
+    const Canon km = canon(value);
+    return diff == 0.0 && !(km.number && (km.x == 2.0 || km.x == 3.0 || km.x == 5.0));
+  }
+  if (key == "dyn.kvdif") return diff == 0.0;
+  return diff == 0.0 || num("dyn.km_opt", 1.0) != 1.0;
+}
+
 OptionEntries option_entries(const OptionTable& t, const Config& cfg) {
   OptionEntries e;
   for (const auto& [k, v] : cfg.entries())
     if (gated(t, k)) e[k] = v;
+  normalize_option_entries(e);
   return e;
 }
 
@@ -166,20 +218,33 @@ std::vector<OptionMiss> option_misses(const OptionTable& t, const std::string& b
                                       const std::vector<OptionEntries>& domains) {
   std::vector<OptionMiss> out;
   std::map<std::pair<std::string, std::string>, std::size_t> at;
-  for (std::size_t d = 0; d < domains.size(); ++d)
-    for (const auto& [key, raw] : domains[d]) {
+  // the build's nodefault keys: checked in every domain, set or not
+  std::vector<std::string> nodef;
+  for (const auto& [b, k] : t.nodefault)
+    if (b == build) nodef.push_back(k);
+  for (std::size_t d = 0; d < domains.size(); ++d) {
+    std::map<std::string, std::string> look(domains[d].begin(), domains[d].end());
+    for (const std::string& k : nodef) {
+      const OptionKey* g = gated(t, k);
+      if (g && g->has_default && !look.count(k)) look[k] = g->def;
+    }
+    for (const auto& [key, raw] : look) {
       const OptionKey* k = gated(t, key);
       if (!k) continue;
+      if (option_inert(key, raw, domains[d])) continue;
       const Canon x = canon(raw);
-      if (k->has_default && x == canon(k->def)) continue;
-      const bool star = k->cls == OptionKey::kQuantity && k->has_default;
+      const bool at_default = k->has_default && x == canon(k->def);
+      if (at_default && !t.nodefault.count({build, key})) continue;
+      const bool quantity = (k->cls == OptionKey::kQuantity || k->cls == OptionKey::kSigned) && k->has_default;
+      const std::string star = k->cls == OptionKey::kSigned && x.number && x.x < 0 ? "-*" : "*";
       bool have = false;
-      for (const OptionRow& r : t.rows)
-        if (lookup_build(r.build, build) && r.key == key &&
-            (star ? r.value == "*" : (r.value != "*" && canon(r.value) == x))) {
-          have = true;
-          break;
-        }
+      if (!at_default)
+        for (const OptionRow& r : t.rows)
+          if (lookup_build(r.build, build) && r.key == key &&
+              (quantity ? r.value == star : (r.value != "*" && r.value != "-*" && canon(r.value) == x))) {
+            have = true;
+            break;
+          }
       if (have) continue;
       const std::string value = trim(raw);
       const auto it = at.find({key, value});
@@ -191,12 +256,14 @@ std::vector<OptionMiss> option_misses(const OptionTable& t, const std::string& b
       m.key = key;
       m.value = value;
       m.domains.push_back(int(d) + 1);
-      // what the build's cases run: the default, then the rows' values
+      // what the build's cases run: the default (but a nodefault key's), then the rows' values
       std::vector<std::string> items;
-      if (k->has_default) items.push_back(k->def + " (the default)");
+      if (k->has_default && !t.nodefault.count({build, key})) items.push_back(k->def + " (the default)");
       for (const OptionRow& r : t.rows)
         if (lookup_build(r.build, build) && r.key == key) {
-          const std::string v = r.value == "*" ? "other values (" + r.case_name + ")"
+          const std::string v = r.value == "*"    ? (k->cls == OptionKey::kSigned ? "values above 0 (" : "other values (") +
+                                                     r.case_name + ")"
+                                : r.value == "-*" ? "values below 0 (" + r.case_name + ")"
                                 : k->has_default && canon(r.value) == canon(k->def) ? std::string() : r.value;
           if (!v.empty() && std::find(items.begin(), items.end(), v) == items.end()) items.push_back(v);
         }
@@ -204,6 +271,7 @@ std::vector<OptionMiss> option_misses(const OptionTable& t, const std::string& b
       at[{key, value}] = out.size();
       out.push_back(std::move(m));
     }
+  }
   std::sort(out.begin(), out.end(), [](const OptionMiss& a, const OptionMiss& b) {
     return a.key != b.key ? a.key < b.key : a.value < b.value;
   });

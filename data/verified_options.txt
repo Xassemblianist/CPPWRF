@@ -22,15 +22,22 @@
 
 sections phys dyn fdda stoch diags
 
-# keys: 349 options
+# keys: 356 options
 key diags.extrap_below_grnd       switch   1
 key diags.p_lev_diags             switch   0
 key diags.p_lev_missing           quantity -999
 key diags.use_tot_or_hyd_p        switch   2
 key diags.z_lev_diags             switch   0
 key diags.z_lev_missing           quantity -999
+key domains.blend_width           switch   5
+key domains.corral_dist           quantity 8
 key domains.feedback              switch   1
+key domains.max_vortex_speed      quantity 40
 key domains.smooth_option         switch   2
+key domains.spec_bdy_width        switch   5
+key domains.time_to_move          quantity 0
+key domains.track_level           switch   50000
+key domains.vortex_interval       quantity 15
 key dyn.c_k                       quantity 0.15
 key dyn.c_s                       quantity 0.25
 key dyn.damp_opt                  switch   0
@@ -46,8 +53,8 @@ key dyn.gwd_dx_factor             quantity 2
 key dyn.gwd_if_nonhyd             switch   1
 key dyn.gwd_opt                   switch   0
 key dyn.h_adv_order               switch   5
-key dyn.hybrid_opt                switch   ?
-key dyn.hypsometric_opt           switch   ?
+key dyn.hybrid_opt                switch   2
+key dyn.hypsometric_opt           switch   2
 key dyn.khdif                     quantity 0
 key dyn.km_opt                    switch   1
 key dyn.kvdif                     quantity 0
@@ -80,7 +87,7 @@ key fdda.dk_zfac_ph               quantity 1
 key fdda.dk_zfac_q                quantity 1
 key fdda.dk_zfac_t                quantity 1
 key fdda.dk_zfac_uv               quantity 1
-key fdda.dtramp_min               quantity 0
+key fdda.dtramp_min               signed   0
 key fdda.fdda_end                 quantity 0
 key fdda.fgdt                     quantity 0
 key fdda.fgdtzero                 switch   0
@@ -196,7 +203,7 @@ key phys.cellcount_method         switch   0
 key phys.cldovrlp                 switch   2
 key phys.cldtop_adjustment        quantity 0
 key phys.clos_choice              switch   0
-key phys.convtrans_avglen_m       quantity ?
+key phys.convtrans_avglen_m       quantity 30
 key phys.cu_rad_feedback          switch   0
 key phys.cudt                     quantity 0
 key phys.cugd_avedx               switch   1
@@ -309,7 +316,6 @@ key stoch.gridpt_stddev_spp_conv  quantity 0.3
 key stoch.gridpt_stddev_spp_lsm   quantity 0.3
 key stoch.gridpt_stddev_spp_pbl   quantity 0.15
 key stoch.gridpt_stddev_sppt      quantity 0.5
-key stoch.hrrr_cycling            switch   1
 key stoch.iseed_rand_pert         quantity 17
 key stoch.iseed_skebs             quantity 811
 key stoch.iseed_spp_conv          quantity 171
@@ -360,7 +366,7 @@ key stoch.vertstruc_spp_lsm       switch   0
 key stoch.vertstruc_spp_pbl       switch   0
 key stoch.ztau_psi                quantity 10800
 key stoch.ztau_t                  quantity 10800
-key time.adaptation_domain        quantity 1
+key time.adaptation_domain        switch   1
 key time.max_step_increase_pct    quantity 5
 key time.max_time_step            quantity -1
 key time.max_time_step_den        quantity 0
@@ -368,12 +374,13 @@ key time.min_time_step            quantity -1
 key time.min_time_step_den        quantity 0
 key time.starting_time_step       quantity -1
 key time.starting_time_step_den   quantity 0
-key time.step_to_output_time      quantity 1
+key time.step_to_output_time      switch   1
 key time.target_cfl               quantity 1.2
 key time.target_hcfl              quantity 0.84
 key time.time_step_sound          quantity 0
+key tracers.names                 word     ?
 
-# free: 9 keys of the sections that are no option values (paths, file names, level lists, the keys the model writes into a nest's configuration)
+# free: 10 keys of the sections that are no option values (paths, file names, level lists, the keys the model writes into a nest's configuration)
 key diags.press_levels            free     -
 key diags.z_levels                free     -
 key fdda.obs_file                 free     -
@@ -383,8 +390,19 @@ key fdda.obs_parent_grid_ratio    free     -
 key fdda.obs_twindo_cg            free     -
 key phys.rrtmg_tables             free     -
 key phys.table_dir                free     -
+key stoch.hrrr_cycling            free     -
 
-# cpu_sp: 183 rows
+# nodefault: 8 keys whose default no case of the build runs where the key acts (refused there, set or not)
+nodefault cpu_sp     dyn.damp_opt                  -
+nodefault cpu_sp     dyn.khdif                     -
+nodefault cpu_sp     dyn.km_opt                    -
+nodefault cuda_sp_id dyn.damp_opt                  -
+nodefault cuda_sp_id dyn.khdif                     -
+nodefault cuda_sp_id dyn.km_opt                    -
+nodefault cuda_fast  dyn.khdif                     -
+nodefault cuda_fast  dyn.km_opt                    -
+
+# cpu_sp: 181 rows
 cpu_sp     diags.p_lev_diags             1            real_plz_fp32_cpu_1h
 cpu_sp     diags.z_lev_diags             1            real_plz_fp32_cpu_1h
 cpu_sp     diags.z_lev_missing           *            real_plz_fp32_cpu_1h
@@ -401,8 +419,6 @@ cpu_sp     dyn.diff_opt                  2            real_sku_fp32_cpu
 cpu_sp     dyn.gwd_diags                 1            real_gs_fp32_cpu
 cpu_sp     dyn.gwd_opt                   1            real_g2_fp32_cpu
 cpu_sp     dyn.gwd_opt                   3            real_gs_fp32_cpu
-cpu_sp     dyn.hybrid_opt                2            real_mynn_fp32_cpu
-cpu_sp     dyn.km_opt                    0            real_n1_fp32_cpu
 cpu_sp     dyn.km_opt                    2            real_plk2n3_fp32_cpu
 cpu_sp     dyn.km_opt                    3            real_pln3_fp32_cpu
 cpu_sp     dyn.km_opt                    4            real_p4_fp32_cpu
@@ -569,7 +585,7 @@ cpu_sp     time.target_cfl               *            real_ads_fp32_cpu
 cpu_sp     time.target_hcfl              *            real_ads_fp32_cpu
 cpu_sp     time.time_step_sound          *            real_opa_fp32_cpu
 
-# cuda_sp_id: 183 rows
+# cuda_sp_id: 181 rows
 cuda_sp_id diags.p_lev_diags             1            real_plz_fp32_cuda_id_1h
 cuda_sp_id diags.z_lev_diags             1            real_plz_fp32_cuda_id_1h
 cuda_sp_id diags.z_lev_missing           *            real_plz_fp32_cuda_id_1h
@@ -586,8 +602,6 @@ cuda_sp_id dyn.diff_opt                  2            real_sku_fp32_cuda_id
 cuda_sp_id dyn.gwd_diags                 1            real_gs_fp32_cuda_id
 cuda_sp_id dyn.gwd_opt                   1            real_g2_fp32_cuda_id
 cuda_sp_id dyn.gwd_opt                   3            real_gs_fp32_cuda_id
-cuda_sp_id dyn.hybrid_opt                2            real_mynn_fp32_cuda_id
-cuda_sp_id dyn.km_opt                    0            real_n1_fp32_cuda_id
 cuda_sp_id dyn.km_opt                    2            real_plk2n3_fp32_cuda_id
 cuda_sp_id dyn.km_opt                    3            real_pln3_fp32_cuda_id
 cuda_sp_id dyn.km_opt                    4            real_p4_fp32_cuda_id_1h_lwbs1
@@ -754,7 +768,7 @@ cuda_sp_id time.target_cfl               *            real_ads_fp32_cuda_id
 cuda_sp_id time.target_hcfl              *            real_ads_fp32_cuda_id
 cuda_sp_id time.time_step_sound          *            real_opa_fp32_cuda_id
 
-# cuda_fast: 54 rows
+# cuda_fast: 51 rows
 cuda_fast  domains.feedback              0            real_n1_fp32_1h
 cuda_fast  domains.smooth_option         0            real_n1_fp32_1h
 cuda_fast  dyn.damp_opt                  2            ideal_squall2d_x_fp32
@@ -764,9 +778,6 @@ cuda_fast  dyn.diff_opt                  0            real_n1_fp32_1h
 cuda_fast  dyn.diff_opt                  1            real_p4_fp32_1h
 cuda_fast  dyn.diff_opt                  2            ideal_squall2d_x_fp32
 cuda_fast  dyn.hybrid_opt                0            ideal_squall2d_x_fp32
-cuda_fast  dyn.hybrid_opt                2            real_n1_fp32_1h
-cuda_fast  dyn.khdif                     *            ideal_squall2d_x_fp32
-cuda_fast  dyn.km_opt                    0            real_n1_fp32_1h
 cuda_fast  dyn.km_opt                    2            ideal_squall2d_x_fp32
 cuda_fast  dyn.km_opt                    4            real_p4_fp32_1h
 cuda_fast  dyn.kvdif                     *            ideal_squall2d_x_fp32

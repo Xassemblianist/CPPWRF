@@ -38,6 +38,8 @@ cpu_sp     run.case  real case_a
 cuda_sp_id phys.cld  3    case_b
 cuda_fast  phys.cld  4    case_c
 """
+# a real case's proven options (the FP32 real cases all run damp_opt 3: its default 0 is refused there)
+P4 = {"dyn.damp_opt": "3", "dyn.diff_opt": "1", "dyn.km_opt": "4"}
 
 
 def misses(table, build, *domains):
@@ -66,6 +68,10 @@ class Values(unittest.TestCase):
         self.assertNotEqual(vo.canon("1"), vo.canon("real"))
         self.assertEqual([vo.text(vo.canon(v)) for v in ("1.0", "-1", "0.0003", "true", "em_b")],
                          ["1", "-1", "0.0003", "1", "em_b"])
+        # decimal numbers only, as the model's canon: hex, underscores, nan and inf are words
+        for w in ("0x1", "1_0", "nan", "inf", "1e", "--1"):
+            self.assertEqual(vo.canon(w), w)
+        self.assertEqual(vo.canon("1E3"), 1000.0)
 
 
 class Scan(unittest.TestCase):
@@ -98,23 +104,33 @@ class Scan(unittest.TestCase):
         self.assertEqual(k["time.time_step_sound"], ("quantity", 0.0))
         self.assertEqual(k["fdda.obs_nudgezfullr4_t"], ("quantity", -5000.0))  # read through a table of key names
         self.assertEqual(k["fdda.obs_nudgezrampr1_uv"], ("quantity", 50.0))
+        self.assertEqual(k["fdda.dtramp_min"], ("signed", 0.0))            # the sign chooses the ramp's side
+        self.assertEqual(k["dyn.hypsometric_opt"], ("switch", 2.0))        # DEFAULT_OVERRIDES
+        self.assertEqual(k["phys.convtrans_avglen_m"], ("quantity", 30.0))
+        self.assertEqual(k["domains.corral_dist"], ("quantity", 8.0))      # NEST_KEYS
+        self.assertEqual(k["domains.track_level"], ("switch", 50000.0))
+        self.assertEqual(k["domains.spec_bdy_width"], ("switch", 5.0))
+        self.assertEqual(k["tracers.names"], ("word", None))
+        self.assertEqual(k["time.step_to_output_time"], ("switch", 1.0))  # a logical, not a magnitude
+        self.assertEqual(k["time.adaptation_domain"], ("switch", 1.0))
 
     def test_no_single_default(self):
         # two readers with different defaults (the real and the idealised cases), or a computed default
-        for key in ("dyn.hypsometric_opt", "dyn.diff_opt", "phys.num_soil_layers"):
+        for key in ("dyn.diff_opt", "phys.num_soil_layers", "phys.prec_acc_opt"):
             self.assertEqual(self.keys[key][1], None, key)
 
     def test_left_out(self):
         for key in vo.SELECTOR_KEYS + ("phys.table_dir", "diags.press_levels", "time.dt", "time.adaptive",
-                                       "run.restart_file", "output.format", "fdda.obs_grid_id"):
+                                       "run.restart_file", "output.format", "fdda.obs_grid_id", "stoch.hrrr_cycling"):
             self.assertNotIn(key, self.keys, key)
         self.assertIn("phys.table_dir", vo._free_keys())
         self.assertIn("fdda.obs_grid_id", vo._free_keys())
+        self.assertIn("stoch.hrrr_cycling", vo._free_keys())
 
     def test_every_key_has_a_class(self):
         self.assertGreater(len(self.keys), 300)
         for key, (cls, default) in self.keys.items():
-            self.assertIn(cls, ("switch", "quantity", "word"), key)
+            self.assertIn(cls, ("switch", "quantity", "signed", "word"), key)
             self.assertTrue(default is None or isinstance(default, float), key)
 
 
@@ -139,24 +155,64 @@ class Domains(unittest.TestCase):
         # [d03] feedback holds over domains.d03_feedback (parse_nest_specs get_int_dom)
         self.assertEqual(d3, {"phys.radt": "2", "dyn.km_opt": "4", "domains.feedback": "1", "stoch.sppt": "1"})
 
+    def test_d01_entries_and_nest_config(self):
+        # [d01] / domains.d01_ entries reach domain 1 of a nested run (parse_nest_specs maps them for every domain)
+        c = {"domains.max_dom": "2", "phys.radt": "10", "d01.phys_kfeta_trigger": "3", "domains.d01_km_opt": "2",
+             "domains.spec_bdy_width": "6", "d02.corral_dist": "28", "d02.vortex_interval": "1"}
+        d1, d2 = vo.domain_configs(c)
+        self.assertEqual(d1, {"phys.radt": "10", "phys.kfeta_trigger": "3", "dyn.km_opt": "2"})
+        self.assertEqual(d2, {"phys.radt": "10", "domains.spec_bdy_width": "6", "domains.corral_dist": "28",
+                              "domains.vortex_interval": "1"})
+        # one domain: [d01] entries are no nest's (the model reads the run's keys)
+        self.assertEqual(vo.domain_configs({"phys.radt": "10", "d01.phys_radt": "5"}), [{"phys.radt": "10"}])
+        # a nest's d0N.config file replaces the run's keys for that domain (Config::load of the file)
+        import tempfile
+        with tempfile.NamedTemporaryFile("w", suffix=".ini", delete=False) as f:
+            f.write("[phys]\nkfeta_trigger = 3\n")
+        try:
+            d1, d2 = vo.domain_configs({"domains.max_dom": "2", "phys.radt": "10", "d02.config": f.name})
+        finally:
+            os.unlink(f.name)
+        self.assertEqual(d1, {"phys.radt": "10"})
+        self.assertEqual(d2, {"phys.kfeta_trigger": "3"})
+
+    def test_normalize(self):
+        n = lambda c: vo.domain_configs(c)[0]  # noqa: E731
+        self.assertEqual(n({"stoch.stoch_force_opt": "1", "stoch.stoch_vertstruc_opt": "1"}),
+                         {"stoch.skebs": "1", "stoch.skebs_vertstruc": "1"})
+        self.assertEqual(n({"stoch.stoch_force_opt": "0", "stoch.skebs": "1"}), {"stoch.skebs": "1"})
+        self.assertEqual(n({"phys.prec_acc_dt": "30", "phys.prec_acc_opt": "1"}), {"phys.prec_acc_dt": "30"})
+        self.assertEqual(n({"phys.prec_acc_opt": "false"}), {})
+        self.assertEqual(n({"phys.prec_acc_opt": "1"}), {"phys.prec_acc_opt": "1"})  # no prec_acc_dt: not derived
+        self.assertEqual(n({"tracers.names": " "}), {})
+
+    def test_inert(self):
+        self.assertTrue(vo.inert("dyn.km_opt", "1", {"dyn.diff_opt": "0"}))
+        self.assertTrue(vo.inert("dyn.km_opt", "1", {}))                       # diff_opt's default 0
+        self.assertFalse(vo.inert("dyn.km_opt", "1", {"dyn.khdif": "100"}))    # khdif > 0: diff_opt 1
+        self.assertFalse(vo.inert("dyn.km_opt", "2", {"dyn.diff_opt": "0"}))   # the TKE fields
+        self.assertFalse(vo.inert("dyn.km_opt", "1", {"dyn.diff_opt": "1"}))
+        self.assertTrue(vo.inert("dyn.khdif", "100", {"dyn.diff_opt": "2", "dyn.km_opt": "2"}))
+        self.assertFalse(vo.inert("dyn.khdif", "100", {"dyn.diff_opt": "1", "dyn.km_opt": "1"}))
+        self.assertFalse(vo.inert("dyn.kvdif", "1", {"dyn.diff_opt": "2", "dyn.km_opt": "2"}))
+        self.assertTrue(vo.inert("dyn.kvdif", "1", {"dyn.diff_opt": "0"}))
+
 
 class Rule(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.t = vo.parse_table(SMALL, "small")
 
-    def tearDown(self):
-        vo.parse_table(SMALL, "small")  # the rule's set of free keys is the last table's
-
     def test_parse(self):
         keys, rows = self.t
         self.assertEqual(keys["phys.cld"], ("switch", 2.0))
         self.assertEqual(keys["phys.len"], ("quantity", None))
-        self.assertNotIn("phys.dir", keys)
+        self.assertEqual(keys["phys.dir"], ("free", None))
+        self.assertEqual(keys.sections, ("phys", "dyn", "fdda", "stoch", "diags"))
         self.assertEqual(rows[0], ("cpu_sp", "phys.skin", 1.0, "case_a"))
         self.assertEqual(rows[1], ("cpu_sp", "phys.radt", "*", "case_a"))
         for bad, why in (("cpu_sp phys.x 1\n", "a row is"), ("cpu_dp phys.x 1 c\n", "unknown build"),
-                         ("key phys.x choice 1\n", "unknown class"), ("sections phys\n", "the sections are")):
+                         ("key phys.x choice 1\n", "unknown class"), ("nodefault cpu_dp phys.x -\n", "unknown build")):
             with self.assertRaisesRegex(ValueError, why):
                 vo.parse_table(bad, "bad")
 
@@ -180,6 +236,29 @@ class Rule(unittest.TestCase):
         self.assertEqual(misses(t, "cpu_sp", {"phys.skin": "1", "phys.cld": "5"}, {"phys.skin": "3", "phys.cld": "5"}),
                          [("phys.cld", "5", [1, 2]), ("phys.skin", "3", [2])])
         self.assertTrue(all(vo.applies(b) for b in ("cpu_sp", "cuda_sp_id", "cuda_fast", "hip_sp")))
+        # a table's free keys and sections are its own (another table parsed later changes nothing)
+        other = vo.parse_table("sections phys\nkey phys.dir switch 0\n", "other")
+        self.assertEqual(misses(t, "cpu_sp", {"phys.dir": "/x"}), [])
+        self.assertEqual(misses(other, "cpu_sp", {"phys.dir": "/x"}), [("phys.dir", "/x", [1])])
+        self.assertEqual(misses(other, "cpu_sp", {"dyn.x": "1"}), [])  # not a section of that table
+        self.assertEqual(misses(vo.parse_table("key phys.a switch 0\n"), "cpu_sp", {"dyn.x": "1"}), [])
+
+    def test_nodefault_inert_signed(self):
+        t = vo.parse_table(SMALL + "key dyn.damp_opt switch 0\nkey dyn.km_opt switch 1\nkey dyn.diff_opt switch ?\n"
+                           "key fdda.ramp signed 0\nnodefault cpu_sp dyn.damp_opt -\nnodefault cpu_sp dyn.km_opt -\n"
+                           "cpu_sp dyn.damp_opt 3 case_a\ncpu_sp dyn.diff_opt 1 case_a\ncpu_sp dyn.km_opt 4 case_a\n"
+                           "cpu_sp fdda.ramp * case_a\n", "nd")
+        # the default of a nodefault key is refused, set or not; the rows' values pass
+        self.assertEqual(misses(t, "cpu_sp", {}), [("dyn.damp_opt", "0", [1])])
+        self.assertEqual(misses(t, "cpu_sp", {"dyn.damp_opt": "0"}), [("dyn.damp_opt", "0", [1])])
+        self.assertEqual(misses(t, "cpu_sp", {"dyn.damp_opt": "3"}), [])
+        self.assertEqual(misses(t, "cuda_sp_id", {}), [])  # another build's nodefault rows
+        # km_opt 1 (its default) is inert without diffusion and refused with it
+        self.assertEqual(misses(t, "cpu_sp", {"dyn.damp_opt": "3", "dyn.diff_opt": "1"}), [("dyn.km_opt", "1", [1])])
+        self.assertEqual(misses(t, "cpu_sp", {"dyn.damp_opt": "3", "dyn.diff_opt": "1", "dyn.km_opt": "4"}), [])
+        # a signed quantity: * covers values above zero only
+        self.assertEqual(misses(t, "cpu_sp", {"dyn.damp_opt": "3", "fdda.ramp": "30"}), [])
+        self.assertEqual(misses(t, "cpu_sp", {"dyn.damp_opt": "3", "fdda.ramp": "-30"}), [("fdda.ramp", "-30", [1])])
         self.assertFalse(any(vo.applies(b) for b in ("cpu_dp", "cuda_dp", "hip_dp")))
 
     def test_mutants(self):
@@ -251,7 +330,7 @@ class Table(unittest.TestCase):
         for b, k, v, _ in rows:
             if k in keys and keys[k][1] is not None:
                 self.assertNotEqual(v, keys[k][1], (b, k))
-                self.assertEqual(v == "*", keys[k][0] == "quantity", (b, k))
+                self.assertEqual(v in ("*", "-*"), keys[k][0] in ("quantity", "signed"), (b, k))
 
     def test_fp32_refusals(self):
         """What no FP32 case runs is refused in the FP32 builds: the options the reviews named and the idealised
@@ -261,13 +340,35 @@ class Table(unittest.TestCase):
             for k, v in (("phys.kfeta_trigger", "3"), ("phys.opt_thcnd", "2"), ("phys.shadlen", "20000"),
                          ("phys.topo_wind", "1"), ("phys.opt_runsrf", "7"), ("phys.bl_mynn_closure", "2.7"),
                          ("run.case", "em_quarter_ss"), ("dyn.diff_6th_opt", "3"), ("phys.sst_skin", "2")):
-                self.assertEqual(misses(t, b, {k: v}), [(k, v, [1])], (b, k))
+                self.assertEqual(misses(t, b, {**P4, k: v}), [(k, v, [1])], (b, k))
             for k, v in (("phys.sst_skin", "1"), ("phys.tmn_update", "1"), ("phys.do_radar_ref", "1"),
                          ("phys.cldovrlp", "2"), ("phys.radt", "30"), ("run.case", "real"), ("phys.dveg", "4"),
                          ("dyn.diff_6th_opt", "0"), ("phys.usemonalb", "false"), ("phys.table_dir", "/anywhere")):
-                self.assertEqual(misses(t, b, {k: v}), [], (b, k))
+                self.assertEqual(misses(t, b, {**P4, k: v}), [], (b, k))
+            # the review's findings: values no FP32 case runs (damp_opt 0, km_opt 1 with diffusion, a ramp before
+            # end_h, the moving nests' and tracers' options, other boundary widths) are refused
+            for extra, want in (({"dyn.damp_opt": "0"}, ("dyn.damp_opt", "0")),
+                                ({"dyn.km_opt": "1"}, ("dyn.km_opt", "1")),
+                                ({"fdda.dtramp_min": "-30"}, ("fdda.dtramp_min", "-30")),
+                                ({"tracers.names": "tr1"}, ("tracers.names", "tr1"))):
+                self.assertIn(want + ([1],), misses(t, b, {**P4, **extra}), (b, extra))
+            self.assertEqual(misses(t, b, {**P4, "fdda.dtramp_min": "30"}), [])
+            d1, d2 = vo.domain_configs({**P4, "domains.max_dom": "2", "domains.track_level": "70000",
+                                        "d02.corral_dist": "28", "d02.time_to_move": "2", "domains.blend_width": "6"})
+            got = {k for k, _, _ in misses(t, b, d1, d2)}
+            self.assertEqual(got, {"domains.track_level", "domains.corral_dist", "domains.time_to_move",
+                                   "domains.blend_width"}, b)
+            # the aliases and derived values of verified runs pass: stoch_force_opt / stoch_vertstruc_opt (skebs,
+            # skebs_vertstruc), hrrr_cycling (no option value), prec_acc_opt with prec_acc_dt, the real cases'
+            # hypsometric_opt and WRF's convtrans_avglen_m
+            for extra in ({"stoch.stoch_force_opt": "1", "stoch.stoch_vertstruc_opt": "1"},
+                          {"stoch.skebs": "1", "stoch.hrrr_cycling": "false"},
+                          {"phys.prec_acc_dt": "30", "phys.prec_acc_opt": "1"},
+                          {"dyn.hypsometric_opt": "2"}, {"phys.convtrans_avglen_m": "30"}):
+                self.assertEqual(misses(t, b, vo.domain_configs({**P4, **extra})[0]), [], (b, extra))
         # a nest's value counts on its domain
-        self.assertEqual(misses(t, "cpu_sp", {"phys.radt": "30"}, {"phys.radt": "30", "phys.kfeta_trigger": "3"}),
+        self.assertEqual(misses(t, "cpu_sp", {**P4, "phys.radt": "30"},
+                                {**P4, "phys.radt": "30", "phys.kfeta_trigger": "3"}),
                          [("phys.kfeta_trigger", "3", [2])])
 
     def test_unproven_list(self):
@@ -279,7 +380,9 @@ class Table(unittest.TestCase):
         self.assertIn(("run.case", "em_quarter_ss"), ids)
         self.assertNotIn(("phys.sst_skin", "1"), ids)
         for k, v, _ in un["cpu_sp"]:
-            self.assertNotEqual(misses(self.table, "cpu_sp", {k: "12345.5" if v == "*" else v}), [], (k, v))
+            val = {"*": "12345.5", "-*": "-12345.5"}.get(v, v)
+            base = P4 if not vo.inert(k, val, {**P4, k: val}) else {**P4, "dyn.km_opt": "1"}  # khdif: constant K
+            self.assertIn(k, [m[0] for m in misses(self.table, "cpu_sp", {**base, k: val})], (k, v))
 
 
 NAMELIST = """
@@ -287,15 +390,16 @@ NAMELIST = """
 &domains time_step = 60, dx = 15000, dy = 15000 /
 &physics mp_physics = 6, cu_physics = 1, bl_pbl_physics = 1, sf_sfclay_physics = 1, sf_surface_physics = 2,
          ra_lw_physics = 4, ra_sw_physics = 4, radt = 15{physics} /
-&dynamics diff_opt = 1, km_opt = 4{dynamics} /
+&dynamics diff_opt = 1, km_opt = {km_opt}, damp_opt = {damp_opt}{dynamics} /
 &bdy_control specified = .true. /
 {more}
 """
 
 
 class Translator(unittest.TestCase):
-    def translate(self, physics="", dynamics="", more=""):
-        t = tr.WrfTranslator(tr.parse_namelist(NAMELIST.format(physics=physics, dynamics=dynamics, more=more)))
+    def translate(self, physics="", dynamics="", more="", km_opt=4, damp_opt=3):
+        t = tr.WrfTranslator(tr.parse_namelist(NAMELIST.format(physics=physics, dynamics=dynamics, more=more,
+                                                               km_opt=km_opt, damp_opt=damp_opt)))
         t.translate()
         self.assertEqual(t.errors, [])
         return t
@@ -314,6 +418,17 @@ class Translator(unittest.TestCase):
         self.assertIn(t.fp32_options, t.notices)
         t = self.translate(physics=", kfeta_trigger = 3", more="&cppwrf allow_unverified = .true. /")
         self.assertIn("runs there because &cppwrf allow_unverified = .true.", t.fp32_options)
+
+    def test_review_cases(self):
+        # prec_acc_dt (OPB's): the translator writes prec_acc_opt = 1, the derived value: no notice
+        self.assertEqual(self.translate(physics=", prec_acc_dt = 30").fp32_options, "")
+        # SKEBS through WRF's alias, with hrrr_cycling = .false. on a fresh run: no notice
+        t = self.translate(more="&stoch stoch_force_opt = 1, stoch_vertstruc_opt = 1, hrrr_cycling = .false. /")
+        self.assertEqual(t.fp32_options, "")
+        # damp_opt 0 and constant K (km_opt 1 with diffusion) are named
+        self.assertIn("dyn.damp_opt = 0", self.translate(damp_opt=0).fp32_options)
+        self.assertIn("dyn.km_opt = 1", self.translate(km_opt=1, dynamics=", khdif = 100").fp32_options)
+        self.assertIn("dyn.km_opt = 1", self.translate(km_opt=1).fp32_options)
 
 
 if __name__ == "__main__":

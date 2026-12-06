@@ -646,7 +646,7 @@ def check_main(argv: Optional[Sequence[str]] = None) -> int:
     if a.json:
         import json
         print(json.dumps({"ok": res.ok and not res.stopped_by_gate, "ported": res.ok, "general": res.general,
-                          "combination": res.combination,
+                          "combination": res.combination, "fp32_options": res.fp32_options,
                           "options": [{"group": o.group, "option": o.option, "values": o.values, "status": o.status,
                                        "reason": o.reason, "suggestion": o.suggestion} for o in res.options]},
                          indent=1, default=str))

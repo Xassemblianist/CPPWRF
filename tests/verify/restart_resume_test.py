@@ -98,11 +98,12 @@ def main():
           [(f"00:{m:02d}:00", 60) for m in range(6, 9)])
     for x in (full5, rsm5):
         shutil.rmtree(x, ignore_errors=True)
-    # output_diagnostics = 1: another auxhist3_interval than the file's is refused
-    fd = run("full_diag", ["run.run_time=120", "restart.interval=120", "phys.output_diagnostics=1",
-                           "phys.auxhist3_interval=2"])
-    rc, out = run("native_aux3", ["run.run_time=240", "restart.interval=120", "phys.output_diagnostics=1",
-                                  "phys.auxhist3_interval=3", f"run.restart_file={fd}/restart_000002.nc"], fail=True)
+    # output_diagnostics = 1: another auxhist3_interval than the file's is refused (no FP32 case runs these values:
+    # an FP32 build runs them with cppwrf.allow_unverified, data/verified_options.txt)
+    diag = ["phys.output_diagnostics=1", "cppwrf.allow_unverified=true"]
+    fd = run("full_diag", ["run.run_time=120", "restart.interval=120", "phys.auxhist3_interval=2"] + diag)
+    rc, out = run("native_aux3", ["run.run_time=240", "restart.interval=120", "phys.auxhist3_interval=3",
+                                  f"run.restart_file={fd}/restart_000002.nc"] + diag, fail=True)
     check("native resume with another auxhist3_interval, output_diagnostics = 1: refused",
           (rc != 0, "phys.auxhist3_interval differs" in out), (True, True))
     shutil.rmtree(fd, ignore_errors=True)

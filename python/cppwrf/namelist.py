@@ -81,6 +81,8 @@ class Translation:
     # the verified-combination verdict (data/verified_combos.txt) per build; "" when not computed (translation errors,
     # or an installation without the table)
     combination: str = ""
+    # the FP32 builds' option values without a real*4 case (data/verified_options.txt); "" when none or not computed
+    fp32_options: str = ""
 
     @property
     def ok(self) -> bool:
@@ -104,7 +106,7 @@ def translate(nml: Any, namelist_path: str = "", output_format: str = "wrfout", 
     sections = tr.translate()
     ini = tr.format_ini(sections)
     return Translation(ini, sections, list(tr.errors), list(tr.warnings), list(tr.notices),
-                       getattr(tr, "combination", ""))
+                       getattr(tr, "combination", ""), getattr(tr, "fp32_options", ""))
 
 
 # -----------------------------------------------------------------------------------------------------------------
@@ -187,6 +189,11 @@ class CheckResult:
     def combination(self) -> str:
         """The verified-combination verdict per build (the translator's; "" when not computed)."""
         return self.translation.combination
+
+    @property
+    def fp32_options(self) -> str:
+        """The option values no suite case of an FP32 build runs (the translator's notice; "" when none)."""
+        return self.translation.fp32_options
 
     @property
     def stopped_by_gate(self) -> bool:
@@ -289,6 +296,8 @@ def format_check(res: CheckResult, verbose: bool = False, errors_only: bool = Fa
         lines.append(f"NOT PORTED  (combination) {g}")
     if res.ok and res.combination and not errors_only:
         lines.append(res.combination)
+    if res.ok and res.fp32_options and not errors_only:
+        lines.append(res.fp32_options)
     n = {s: len(res.by_status(s)) for s in (PORTED, IGNORED, NOT_PORTED)}
     if not res.ok:
         verdict = ": CPPWRF cannot run this namelist."
@@ -297,6 +306,9 @@ def format_check(res: CheckResult, verbose: bool = False, errors_only: bool = Fa
                    "&cppwrf allow_unverified = .true.")
     elif "; not in " in res.combination:
         verdict = ": CPPWRF runs this namelist in the builds where the combination is verified (above)."
+    elif res.fp32_options and "runs there because" not in res.fp32_options:
+        verdict = (": CPPWRF runs this namelist; the FP32 builds stop on the option values named above unless "
+                   "&cppwrf allow_unverified = .true.")
     else:
         verdict = ": CPPWRF runs this namelist."
     lines.append(f"{len(res.options)} options: {n[PORTED]} ported, {n[IGNORED]} ignored, {n[NOT_PORTED]} not ported"

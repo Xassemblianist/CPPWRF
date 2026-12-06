@@ -111,6 +111,17 @@ def main():
     d, out = run("two_options_refused", ["phys.opt_thcnd=2", "phys.shadlen=20000"],
                  [refusal, "phys.opt_thcnd = 2 (", "phys.shadlen = 20000 ("] + how)
     check("two_options_refused files", not marks(d), f"files {sorted(marks(d))}")
+    # a default no FP32 case runs (a nodefault row: every FP32 real case runs damp_opt 3), and a value the model takes
+    # from namelist.input without a configuration key (convtrans_avglen_m), checked as if set
+    d, out = run("damp_opt0_refused", ["dyn.damp_opt=0"], [refusal, "dyn.damp_opt = 0 ("] + how)
+    check("damp_opt0_refused files", not marks(d), f"files {sorted(marks(d))}")
+    nl = os.path.join(work, "namelist_convtrans.input")
+    with open(nl, "w") as f:
+        f.write("&physics\n convtrans_avglen_m = 10,\n/\n")
+    d, out = run("namelist_convtrans_refused", [f"output.wrf_namelist={nl}"],
+                 [refusal, "values read from the input files without a configuration key",
+                  "phys.convtrans_avglen_m = 10 ("])
+    check("namelist_convtrans_refused files", not marks(d), f"files {sorted(marks(d))}")
     # ... and run with the switch: a warning, every file marked with each value
     d, out = run("kfeta3_allowed", ["phys.kfeta_trigger=3"], None, allow=True)
     m = marks(d)

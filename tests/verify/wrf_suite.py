@@ -176,7 +176,9 @@ def dropin_sets_check(name, sets, out):
     """A drop-in case with DROPIN_SETS (its group's list of the options its namelist.input has besides its DROPIN_LIKE
     case's: tools/verified_combos.py dropin_sets, from which tools/verified_options.py takes the option values an FP32
     build has proven): each declared option is in the configuration the run translated (cppwrf_work/run.ini, then
-    the case's --set list) with the same value. The differences ([]: none, or a case without DROPIN_SETS)."""
+    the case's --set list) with the same value; an FP32 drop-in case (with or without DROPIN_SETS): every option value
+    its rows of data/verified_options.txt come from (the DROPIN_LIKE case's configuration with DROPIN_SETS) is the
+    translated run's. The differences ([]: none, or an FP64 case without DROPIN_SETS)."""
     sys.path.insert(0, os.path.join(REPO, "tools"))
     try:
         import verified_combos as vc
@@ -185,19 +187,39 @@ def dropin_sets_check(name, sets, out):
         sys.path.pop(0)
     import cases
     declared = vc.dropin_sets(cases).get(name)
-    if not declared:
+    # an FP32 drop-in case: tools/verified_options.py takes its rows from its DROPIN_LIKE case's configuration with
+    # DROPIN_SETS (suite_legs); every option value that configuration proves must be the translated run's too
+    leg = next(((b, cfg, st) for b, n, cfg, st, _ in vc.suite_legs()[0] if n == name), None)
+    fp32 = leg is not None and leg[0] in vo.BUILDS
+    if not declared and not fp32:
         return []
     ini = os.path.join(out, "cppwrf_work", "run.ini")
     if not os.path.exists(ini):
-        return [f"no {ini} to check DROPIN_SETS against"]
+        return [f"no {ini} to check DROPIN_SETS / DROPIN_LIKE against"]
     conf = vc.configuration(ini, [x for x in sets if not x.startswith("suite.")])
     bad = []
-    for x in declared:
+    for x in declared or []:
         key, _, value = x.partition("=")
         if key not in conf:
             bad.append(f"DROPIN_SETS has {x}: the translated configuration does not set {key}")
         elif vo.canon(conf[key]) != vo.canon(value):
             bad.append(f"DROPIN_SETS has {x}: the translated configuration has {key} = {conf[key]}")
+    if fp32:
+        keys = vo.load_table()[0]
+        want = vo.domain_configs(vc.configuration(leg[1], [x.replace("${CPPWRF_SCRATCH:-/nonexistent}", "/nonexistent")
+                                                           for x in leg[2]]))
+        have = vo.domain_configs(conf)
+        if len(want) != len(have):
+            bad.append(f"DROPIN_LIKE: {len(want)} domains, the translated configuration {len(have)}")
+        for d, (w, h) in enumerate(zip(want, have), 1):
+            for k in sorted(w):
+                pv = vo.proven_value(k, w[k], keys)
+                if pv is None or vo.inert(k, w[k], w):
+                    continue
+                if k not in h or vo.proven_value(k, h[k], keys) != pv:
+                    bad.append(f"DROPIN_LIKE / DROPIN_SETS give d{d:02d} {k} = {w[k]} (a row of "
+                               f"data/verified_options.txt), the translated configuration "
+                               + (f"{k} = {h[k]}" if k in h else "does not set it"))
     return bad
 
 

@@ -90,7 +90,7 @@ def option_checks(binary, work, legs, runs):
         k3 = sorted(k for k, (_, d) in keys.items() if d is not None)[(11 * n) % sum(d is not None for _, d in keys.values())]
 
         def val(k, v):
-            return "12345.5" if v == "*" else vo.text(v)
+            return {"*": "12345.5", "-*": "-12345.5"}.get(v, None) or vo.text(v)
 
         def where(k, dom):  # the [d02] entry of a key (parse_nest_specs map_key), or the run's
             sec, _, name = k.partition(".")
@@ -133,7 +133,7 @@ def option_checks(binary, work, legs, runs):
     for build, sets, env_add, status, want in (
             ("cpu_sp", [], None, 0, "options verified: cpu_sp options"),
             ("cpu_sp", ["phys.kfeta_trigger=3"], None, 1, "options not verified: cpu_sp options: phys.kfeta_trigger = 3 (the cpu_sp "
-                                                      "cases run 2 (the default))"),
+                                                      "cases run 1 (the default))"),
             ("cuda_sp_id", ["phys.cldovrlp=2", "phys.sst_skin=1"], None, 0, "options verified: cuda_sp_id options"),
             ("cuda_sp_id", ["phys.opt_thcnd=2", "phys.shadlen=20000"], None, 1, "phys.opt_thcnd = 2 (the cuda_sp_id cases run 1 (the default)); phys.shadlen = 20000"),
             ("cuda_fast", ["phys.kfeta_trigger=3"], None, 1, "options not verified: cuda_fast options: phys.kfeta_trigger = 3"),
@@ -145,6 +145,17 @@ def option_checks(binary, work, legs, runs):
         rc, out = one(build, sets, env_add)
         if (status is not None and rc != status) or (status is None and rc == 0) or want not in out:
             bad.append(f"options: {build} {sets} {env_add}: exit {rc}, expected {status} and {want!r}: {out[-600:]}")
+
+    # an ensemble: each member is checked (member 2's value refused, member 1 verified)
+    ens = os.path.join(work, "ensemble.ini")
+    with open(os.path.join(REPO, p4)) as f, open(ens, "w") as g:
+        g.write(f.read() + "\n[ensemble]\nmembers = 2\nmode = sequential\nmember2 = phys.kfeta_trigger=3\n")
+    r = subprocess.run([binary, "--check-combination", "--build", "cpu_sp", ens], cwd=REPO, capture_output=True,
+                       text=True)
+    out = r.stdout + r.stderr
+    if (r.returncode != 1 or "member 1: options verified: cpu_sp options" not in out or
+            "member 2: options not verified: cpu_sp options: phys.kfeta_trigger = 3" not in out):
+        bad.append(f"options: the ensemble's members: exit {r.returncode}: {out[-600:]}")
 
     # 8. mutants of the table ($CPPWRF_VERIFIED_OPTIONS_FILE): without a row, the first FP32 suite run that needs
     # it is refused with that key; with the table as it is, accepted; a malformed table stops the model
@@ -162,7 +173,7 @@ def option_checks(binary, work, legs, runs):
     for i in row_lines[::max(1, len(row_lines) // 24)]:
         b, k, v, _ = lines[i].split()
         need = next(((bb, cfg, sets) for bb, cfg, sets in fp32 if bb == b and any(
-            vo.proven_value(kk, vv, keys) == ("*" if v == "*" else vo.canon(v))
+            vo.proven_value(kk, vv, keys) == (v if v in ("*", "-*") else vo.canon(v))
             for d in vo.domain_configs(_cfg(cfg, sets)) for kk, vv in d.items() if kk == k)), None)
         if need is None:
             bad.append(f"options: no {b} suite run has the row {k} {v}")
@@ -180,7 +191,7 @@ def option_checks(binary, work, legs, runs):
         f.write("cpu_sp phys.sst_skin 1\n")
     r = subprocess.run([binary, "--check-combination", "--build", "cpu_sp", p4], cwd=REPO, capture_output=True, text=True,
                        env=dict(os.environ, CPPWRF_VERIFIED_OPTIONS_FILE=mut))
-    if r.returncode == 0 or "a row is key <key> <class> <default> or <build> <key> <value> <case>" not in r.stderr:
+    if r.returncode == 0 or "a row is key <key> <class> <default>, nodefault <build> <key> - or <build> <key> <value> <case>" not in r.stderr:
         bad.append(f"options: a malformed table is not refused: {r.stdout}{r.stderr}")
     return bad
 

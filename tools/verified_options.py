@@ -25,13 +25,22 @@ The table has two kinds of rows.
                                   cuda_fast (the fast CUDA FP32 build's tolerance cases); value * for a quantity
                                   away from its default; case the first suite case (in the cases' order) with it
 
-The rule, for a run of an FP32 build (the FP64 builds are not looked at): in each domain's configuration (d01: the
-run's; a nest: the run's with its [d0N] entries, as src/cases/nest_driver.cpp parse_nest_specs builds it), every key
-of the sections GATED_SECTIONS and of EXTRA_KEYS that is set must
-  - equal the key's default, or
-  - have a row of the build (cuda_fast: also cuda_sp_id's) with the same value (a quantity with a default: a * row).
+  nodefault <build> <key> -      no case of the build runs the key at its default (where the key acts): the
+                                  default is refused in the build too, set or not (dyn.damp_opt 0: every FP32 real
+                                  case runs 3)
+
+The rule, for a run of an FP32 build (the FP64 builds are not looked at): in each domain's configuration (one domain:
+the run's; nests: the run's with each domain's [d0N] entries, or a d0N.config file with them, as
+src/cases/nest_driver.cpp parse_nest_specs builds it), normalised (normalize: WRF's aliases and derived values), every
+key of the sections GATED_SECTIONS and of EXTRA_KEYS that is set, and every key of a nodefault row of the build, must
+  - be inert there (INERT: an option the domain's other options switch off, e.g. km_opt 1 / 4 without diffusion), or
+  - equal the key's default (and the build has no nodefault row of the key), or
+  - have a row of the build (cuda_fast: also cuda_sp_id's) with the same value (a quantity with a default: a * row; a
+    signed quantity: * above zero, -* below).
 A key the table does not list (the sources read it in a way the scan does not see) is a switch without a default. Keys
-that are no options (FREE_KEYS: paths, internal keys) and text or list values are not looked at.
+that are no options (FREE_KEYS: paths, internal keys) and text or list values are not looked at. Values the model takes
+from its input files when the configuration has no key (dyn.hybrid_opt and dyn.hypsometric_opt from wrfinput,
+phys.convtrans_avglen_m from namelist.input) are checked by the model as if set (src/cases/model.cpp).
 """
 import os
 import re
@@ -50,21 +59,39 @@ LOOKUP = {"cpu_sp": ("cpu_sp",), "cuda_sp_id": ("cuda_sp_id",), "cuda_fast": ("c
 GATED_SECTIONS = ("phys", "dyn", "fdda", "stoch", "diags")
 # and these keys of other sections: the case (an idealised case is its own initialisation and boundary code), the
 # nest feedback and its smoother (per domain: [d0N] feedback / smooth_option), the options of the time step
-EXTRA_KEYS = ("run.case", "domains.feedback", "domains.smooth_option", "time.time_step_sound",
+EXTRA_KEYS = ("run.case", "domains.feedback", "domains.smooth_option", "domains.spec_bdy_width", "domains.blend_width",
+              "domains.track_level", "domains.corral_dist", "domains.vortex_interval", "domains.max_vortex_speed",
+              "domains.time_to_move", "tracers.names", "time.time_step_sound",
               "time.step_to_output_time", "time.adaptation_domain", "time.target_cfl", "time.target_hcfl",
               "time.max_step_increase_pct", "time.max_time_step", "time.min_time_step", "time.starting_time_step",
               "time.max_time_step_den", "time.min_time_step_den", "time.starting_time_step_den")
 SELECTOR_KEYS = tuple(f"phys.{k}" for _, k in vc.SELECTORS)
-# keys of the gated sections that are no options: the keys parse_nest_specs writes into a nest's configuration
-FREE_KEYS = ("fdda.obs_grid_id", "fdda.obs_levidn", "fdda.obs_parent_grid_ratio", "fdda.obs_twindo_cg")
+# keys of the gated sections that are no options: the keys parse_nest_specs writes into a nest's configuration, and
+# stoch.hrrr_cycling (it acts only on a resumed run with skebs / sppt / rand_perturb, which the model refuses with
+# hrrr_cycling = false: src/cases/stoch_setup.cpp)
+FREE_KEYS = ("fdda.obs_grid_id", "fdda.obs_levidn", "fdda.obs_parent_grid_ratio", "fdda.obs_twindo_cg",
+             "stoch.hrrr_cycling")
 # integer options whose value is a magnitude (a count, an interval, a level, a seed), not a choice of code: a quantity
-INT_QUANTITIES = (r"time\..*", r"phys\.lagday", r"phys\.ocean_levels", r"phys\.auxhist3_interval",
+INT_QUANTITIES = (r"time\.(?!step_to_output_time$|adaptation_domain$).*", r"phys\.lagday", r"phys\.ocean_levels", r"phys\.auxhist3_interval",
                   r"phys\.nwp_history_interval", r"fdda\.s?gfdda_interval_m", r"fdda\.s?gfdda_end_h",
                   r"fdda\.d?k_zfac_(uv|t|ph|q)", r"fdda\.[xy]wavenum", r"fdda\.ktrop", r"fdda\.max_obs", r"fdda\.obs_prt_freq", r"fdda\.obs_ionf",
                   r"stoch\.nens", r"stoch\.iseed_.*", r"stoch\.[kl](min|max)forc[ht]")
 # real-valued options whose value chooses code: each value proven by itself
 EXACT_REALS = ("phys.bl_mynn_closure",)
-WORD_KEYS = ("run.case",)
+# quantities whose sign chooses code: proven above zero (*) and below zero (-*) separately (fdda dtramp_min: the ramp
+# after end_h or before it, src/phys/driver/fdda_driver.cpp)
+SIGNED_QUANTITIES = ("fdda.dtramp_min",)
+WORD_KEYS = ("run.case", "tracers.names")
+# defaults the sources give in a form the scan cannot read: dyn.hypsometric_opt and dyn.hybrid_opt (real.exe writes
+# WRF's defaults 2 into wrfinput, the real cases' values; the model checks an input file's value as if set, and the
+# idealised cases' own default is the value the case runs without the key), phys.convtrans_avglen_m (WRF's namelist
+# default 30, read from namelist.input when the configuration has no key: the model checks another value as if set)
+DEFAULT_OVERRIDES = {"dyn.hypsometric_opt": ("switch", 2.0), "dyn.hybrid_opt": ("switch", 2.0),
+                     "phys.convtrans_avglen_m": ("quantity", 30.0)}
+# the moving nests' per-domain keys ([d0N] corral_dist, ...; src/cases/nest_move.cpp reads them through a list of
+# names): (class, default)
+NEST_KEYS = {"domains.corral_dist": ("quantity", 8.0), "domains.vortex_interval": ("quantity", 15.0),
+             "domains.max_vortex_speed": ("quantity", 40.0), "domains.time_to_move": ("quantity", 0.0)}
 # options the sources read through a table of key names, where the scan sees no reader: (pattern, class, default).
 # src/cases/real_physics.cpp, observation nudging: the full / ramp heights of the regimes 1, 2, 4
 # (`gd(vk[r][v][0], r == 2 ? -5000 : 50)`, `gd(vk[r][v][1], 50)`)
@@ -101,17 +128,22 @@ HEADER = """\
 # values
 # ---------------------------------------------------------------------------------------------------------------
 
+_DECIMAL = re.compile(r'[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?')
+
+
 def canon(v):
-    """A value as the rule compares it: a number (true / yes = 1, false / no = 0) or a lower-case word."""
+    """A value as the rule compares it: a decimal number (true / yes = 1, false / no = 0) or a lower-case word (hex,
+    nan, inf, 1_0: words, as src/io/verified_options.cpp canon has them)."""
     t = str(v).strip().lower()
     if t in ("true", "yes", ".true."):
         return 1.0
     if t in ("false", "no", ".false."):
         return 0.0
-    try:
-        return float(t)
-    except ValueError:
-        return t
+    if _DECIMAL.fullmatch(t):
+        x = float(t)
+        if x == x and abs(x) != float("inf"):
+            return x
+    return t
 
 
 def text(x):
@@ -131,14 +163,22 @@ _NUMBER = re.compile(r'[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?')
 _MEMBER = re.compile(r'[A-Za-z_]\w*\.([A-Za-z_]\w*)')
 
 
+_CODE = re.compile(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'', re.S)
+
+
+def _strip_comments(src):
+    """C++ source without its // and /* */ comments (which name options and values in prose); string and character
+    literals kept as they are."""
+    return _CODE.sub(lambda m: m[0] if m[0][0] in "\"'" else ("\n" * m[0].count("\n") or " "), src)
+
+
 def _sources(headers=False):
     out = []
     for root, _, files in sorted(os.walk(os.path.join(REPO, "src"))):
         for f in sorted(files):
             if f.endswith((".hpp", ".h") if headers else (".cpp", ".hpp", ".cu", ".h")):
                 with open(os.path.join(root, f), encoding="utf-8") as fh:
-                    # (headers: without their // comments, which name options and values in prose)
-                    out.append(re.sub(r'//[^\n]*', '', fh.read()) if headers else fh.read())
+                    out.append(_strip_comments(fh.read()))
     return out
 
 
@@ -179,13 +219,17 @@ def scan_keys():
             continue
         if kinds & {"list"} or not kinds & {"int", "bool", "real"}:
             continue  # a list or a text (a path, a file): no option value
-        if "real" in kinds:
+        if key in SIGNED_QUANTITIES:
+            cls = "signed"
+        elif "real" in kinds:
             cls = "switch" if key in EXACT_REALS else "quantity"
         else:
             cls = "quantity" if any(re.fullmatch(p, key) for p in INT_QUANTITIES) else "switch"
         # the default: the one literal of every read that gives a default (a read without one follows a has())
         defs = {_literal(d, headers) for k, d in rd if d is not None and k in ("int", "bool", "real")}
         keys[key] = (cls, defs.pop() if len(defs) == 1 and None not in defs else None)
+    keys.update(DEFAULT_OVERRIDES)
+    keys.update(NEST_KEYS)
     # the keys read through a table: every "section.key" literal of the sources that a pattern names
     for key in sorted({k for s in sources for k in re.findall(r'"([a-z0-9_]+\.[A-Za-z0-9_]+)"', s)} - set(keys)):
         for pat, cls, default in TABLE_READ_KEYS:
@@ -202,69 +246,147 @@ def scan_keys():
 _DOM_KEY = re.compile(r'(?:d(\d\d)\.|domains\.d(\d\d)_)(.+)')
 # [d0N] entries that are the nest's geometry, files and steps (parse_nest_specs map_key): no option of the rule
 _STRUCT = ("config", "parent_id", "i_parent_start", "j_parent_start", "parent_grid_ratio", "parent_time_step_ratio",
-           "blend_width", "fine_input_stream", "corral_dist", "vortex_interval", "max_vortex_speed", "time_to_move",
-           "spec_bdy_width", "wrfinput", "wrfbdy", "dir", "bdy_interval", "nested", "e_we", "e_sn", "e_vert",
-           "wrflowinp", "wrffdda", "wrfsfdda", "dt", "out_interval", "diag_interval", "format", "out_dir",
-           "restart_interval", "nx", "ny", "nz", "dx", "dy")
+           "fine_input_stream", "spec_bdy_width", "blend_width", "wrfinput", "wrfbdy", "dir", "bdy_interval", "nested",
+           "e_we", "e_sn", "e_vert", "wrflowinp", "wrffdda", "wrfsfdda", "dt", "out_interval", "diag_interval",
+           "format", "out_dir", "restart_interval", "nx", "ny", "nz", "dx", "dy")
+# [d0N] entries of the moving nests (src/cases/nest_move.cpp): the domain's domains.<key> (NEST_KEYS)
+_MOVE = ("corral_dist", "vortex_interval", "max_vortex_speed", "time_to_move")
+# the run-wide [domains] keys a nest's configuration carries (parse_nest_specs: one value for the run)
+_RUN_WIDE = ("domains.feedback", "domains.smooth_option", "domains.spec_bdy_width", "domains.blend_width",
+             "domains.track_level")
+
+
+def _gated_key(k):
+    return k.split(".", 1)[0] in GATED_SECTIONS or k in EXTRA_KEYS
+
+
+def normalize(c, cfg):
+    """A domain's entries with WRF's aliases and derived values written as the model reads them
+    (src/io/verified_options.cpp normalize_option_entries): stoch_force_opt = 1 is skebs = 1 and stoch_vertstruc_opt =
+    1 is skebs_vertstruc = 1 (src/cases/stoch_setup.cpp), prec_acc_opt equal to its derived value (prec_acc_dt > 0:
+    src/cases/real_physics.cpp) is no entry, nor an empty tracers.names."""
+    c = dict(c)
+    if "stoch.stoch_force_opt" in c:
+        v = canon(c.pop("stoch.stoch_force_opt"))
+        if v == 1.0:
+            c["stoch.skebs"] = "1"
+        elif v != 0.0:
+            c["stoch.stoch_force_opt"] = cfg.get("stoch.stoch_force_opt")
+    if "stoch.stoch_vertstruc_opt" in c:
+        v = canon(c.pop("stoch.stoch_vertstruc_opt"))
+        if v == 1.0:
+            c["stoch.skebs_vertstruc"] = "1"
+        elif v != 0.0:
+            c["stoch.stoch_vertstruc_opt"] = cfg.get("stoch.stoch_vertstruc_opt")
+    if "phys.prec_acc_opt" in c:
+        dt = canon(c.get("phys.prec_acc_dt", "0"))
+        if isinstance(dt, float) and canon(c["phys.prec_acc_opt"]) == (1.0 if dt > 0 else 0.0):
+            del c["phys.prec_acc_opt"]
+    if "tracers.names" in c and not str(c["tracers.names"]).strip():
+        del c["tracers.names"]
+    return c
+
+
+def _num(c, key, default):
+    x = canon(c.get(key, default))
+    return x if isinstance(x, float) else None
+
+
+def inert(key, value, c):
+    """True when the domain's other options switch the key off (src/dyn/diffusion_driver.cpp): km_opt 0, 1 or 4
+    without diffusion (diff_opt 0; km_opt 2, 3, 5 allocate the TKE fields even then), khdif without diffusion or with
+    another km_opt than 1, kvdif without diffusion. diff_opt's default: 1 when khdif or kvdif > 0, else 0
+    (src/cases/model.cpp)."""
+    if key not in ("dyn.km_opt", "dyn.khdif", "dyn.kvdif"):
+        return False
+    kh, kv = _num(c, "dyn.khdif", 0.0), _num(c, "dyn.kvdif", 0.0)
+    diff = _num(c, "dyn.diff_opt", 1.0 if (kh or 0) > 0 or (kv or 0) > 0 else 0.0)
+    if key == "dyn.km_opt":
+        km = canon(value)
+        return diff == 0.0 and km not in (2.0, 3.0, 5.0)
+    if key == "dyn.kvdif":
+        return diff == 0.0
+    return diff == 0.0 or _num(c, "dyn.km_opt", 1.0) != 1.0
 
 
 def domain_configs(cfg):
-    """Each domain's option entries {key: value}, d01 first: the run's keys of the gated sections and EXTRA_KEYS; a
-    nest's [d0N] (or domains.d0N_*) entries over them (phys_x -> phys.x, time_x -> time.x, fdda_x -> fdda.x,
-    section.key as it is, time_step_sound -> time., feedback / smooth_option -> domains., any other -> dyn.x)."""
+    """Each domain's option entries {key: value}, d01 first, normalised (normalize). One domain: the run's keys of the
+    gated sections and EXTRA_KEYS (but the [domains] ones). Nests (as parse_nest_specs builds them): the run's keys,
+    or the d0N.config file's (domains.d0N_config) for a domain with one, then the domain's [d0N] (or domains.d0N_*)
+    entries over them, d01's too (phys_x -> phys.x, time_x -> time.x, fdda_x -> fdda.x, section.key as it is,
+    time_step_sound -> time., the moving nests' keys -> domains., any other -> dyn.x); a nest (d02 on) carries the
+    run-wide [domains] keys (feedback, smooth_option, spec_bdy_width, blend_width, track_level) and its feedback and
+    smoother: its own entry, else the run's."""
     n = vc._int(cfg.get("domains.max_dom", 1), "domains.max_dom")
-    base = {k: v for k, v in cfg.items()
-            if k.split(".", 1)[0] in GATED_SECTIONS or (k in EXTRA_KEYS and not k.startswith("domains."))}
+    base = {k: v for k, v in cfg.items() if _gated_key(k) and not k.startswith("domains.")}
+    if n <= 1:
+        return [normalize(base, cfg)]
     out = []
     for d in range(1, n + 1):
-        c = dict(base)
+        tag = f"{d:02d}"
+        ext = cfg.get(f"d{tag}.config", cfg.get(f"domains.d{tag}_config"))
+        if ext:
+            try:
+                ec = vc.configuration(str(ext))
+            except (OSError, ValueError) as e:
+                raise ValueError(f"d{tag}.config: {e}") from e
+            c = {k: v for k, v in ec.items() if _gated_key(k) and not k.startswith("domains.")}
+        else:
+            c = dict(base)
         if d > 1:
-            tag = f"{d:02d}"
-            # a nest's feedback and smoother: its own entry, else the run's [domains] one
-            for k in ("feedback", "smooth_option"):
-                if f"domains.{k}" in cfg:
-                    c[f"domains.{k}"] = cfg[f"domains.{k}"]
-            # (Config's keys in sorted order: a [d0N] entry is applied before a domains.d0N_ one, which then holds)
-            for k in sorted(cfg):
-                m = _DOM_KEY.fullmatch(k)
-                if not m or (m[1] or m[2]) != tag:
-                    continue
-                sub, v = m[3], cfg[k]
-                if sub in ("feedback", "smooth_option"):
-                    # parse_nest_specs get_int_dom: [d0N] first, then domains.d0N_
-                    if m[1] or f"d{tag}.{sub}" not in cfg:
-                        c[f"domains.{sub}"] = v
-                elif sub in _STRUCT:
-                    continue
-                elif sub == "time_step_sound":
-                    c["time.time_step_sound"] = v
-                elif sub.startswith(("phys_", "time_", "fdda_")):
-                    c[f"{sub[:4]}.{sub[5:]}"] = v
-                elif "." in sub:
-                    c[sub] = v
-                else:
-                    c[f"dyn.{sub}"] = v
-            c = {k: v for k, v in c.items()
-                 if k.split(".", 1)[0] in GATED_SECTIONS or k in EXTRA_KEYS}
-        out.append(c)
+            for k in _RUN_WIDE:
+                if k in cfg:
+                    c[k] = cfg[k]
+        # (Config's keys in sorted order: a [d0N] entry is applied before a domains.d0N_ one, which then holds)
+        for k in sorted(cfg):
+            m = _DOM_KEY.fullmatch(k)
+            if not m or (m[1] or m[2]) != tag:
+                continue
+            sub, v = m[3], cfg[k]
+            if sub in ("feedback", "smooth_option"):
+                # parse_nest_specs get_int_dom: [d0N] first, then domains.d0N_ (d01: one value for the run)
+                if d > 1 and (m[1] or f"d{tag}.{sub}" not in cfg):
+                    c[f"domains.{sub}"] = v
+            elif sub in _MOVE:
+                if d > 1:
+                    c[f"domains.{sub}"] = v
+            elif sub in _STRUCT:
+                continue
+            elif sub == "time_step_sound":
+                c["time.time_step_sound"] = v
+            elif sub.startswith(("phys_", "time_", "fdda_")):
+                c[f"{sub[:4]}.{sub[5:]}"] = v
+            elif "." in sub:
+                c[sub] = v
+            else:
+                c[f"dyn.{sub}"] = v
+        out.append(normalize({k: v for k, v in c.items() if _gated_key(k)}, cfg))
     return out
+
+
+class Keys(dict):
+    """{key: (class, default or None)} of a table: classes switch, quantity, signed, word and free (no option value);
+    sections: the sections whose every key is an option of the rule; nodefault: {(build, key)} of nodefault rows."""
+
+    def __init__(self, *a, sections=GATED_SECTIONS, nodefault=(), **kw):
+        super().__init__(*a, **kw)
+        self.sections = tuple(sections)
+        self.nodefault = set(nodefault)
 
 
 def gated(key, keys):
     """The key's (class, default) when the rule looks at it, else None."""
     if key in keys:
-        return keys[key]
-    if key.split(".", 1)[0] in GATED_SECTIONS and key not in SELECTOR_KEYS and key not in FREE_KEYS:
-        return None if key in _UNGATED else ("switch", None)
+        return None if keys[key][0] == "free" else keys[key]
+    sections = getattr(keys, "sections", GATED_SECTIONS)
+    if key.split(".", 1)[0] in sections and key not in SELECTOR_KEYS and key not in FREE_KEYS:
+        return ("switch", None)
     return None
-
-
-_UNGATED = set()  # keys of the gated sections that the sources read as text or lists (set by load / scan)
 
 
 def proven_value(key, value, keys):
     """The table value of a run's entry: None when it is the key's default or the key is no option of the rule; * for
-    a quantity (with a default) away from it; else the value."""
+    a quantity (with a default) away from it (a signed quantity: * above zero, -* below); else the value."""
     g = gated(key, keys)
     if g is None:
         return None
@@ -272,22 +394,41 @@ def proven_value(key, value, keys):
     x = canon(value)
     if default is not None and x == default:
         return None
+    if cls == "signed" and default is not None:
+        return "-*" if isinstance(x, float) and x < 0 else "*"
     if cls == "quantity" and default is not None:
         return "*"
     return x
 
 
+def _nodefault(keys, build):
+    nd = getattr(keys, "nodefault", set())
+    return sorted(k for b, k in nd if b == build)
+
+
 def option_misses(table, build, domains):
     """The rule: [(key, value text, [domain numbers])] of the entries of a run's domains (domain_configs) that the
-    build has no row for; [] when the run's options are verified. table: (keys, rows) of load_table / build_table."""
-    keys, rows = table
+    build has no row for; [] when the run's options are verified. table: (keys, rows) of load_table / build_table.
+    A key of a nodefault row of the build at its default (set or not) is a miss too (value: the default)."""
+    keys, rows = table[0], table[1]
     have = {(k, v) for b, k, v, _ in rows if b in LOOKUP.get(build, (build,))}
+    nodef = _nodefault(keys, build)
     miss = {}
     for d, c in enumerate(domains, 1):
-        for k in sorted(c):
-            v = proven_value(k, c[k], keys)
-            if v is not None and (k, v) not in have:
-                miss.setdefault((k, str(c[k]).strip()), []).append(d)
+        for k in sorted(set(c) | set(nodef)):
+            g = gated(k, keys)
+            if g is None:
+                continue
+            raw = c[k] if k in c else text(g[1])
+            if inert(k, raw, c):
+                continue
+            v = proven_value(k, raw, keys)
+            if v is None:
+                if k in nodef and g[1] is not None and canon(raw) == g[1]:
+                    miss.setdefault((k, str(raw).strip()), []).append(d)
+                continue
+            if (k, v) not in have:
+                miss.setdefault((k, str(raw).strip()), []).append(d)
     return [(k, v, ds) for (k, v), ds in sorted(miss.items())]
 
 
@@ -310,42 +451,65 @@ def _free_keys():
             (v & {"list"} or not v & {"int", "bool", "real"}) and k not in WORD_KEYS} | set(FREE_KEYS)
 
 
-def build_table():
-    """(keys, rows, free): the key rows of the sources and the rows of the suite's FP32 runs."""
-    keys = scan_keys()
-    free = _free_keys()
-    _UNGATED.clear()
-    _UNGATED.update(free)
+def _fp32_legs():
     legs, missing = vc.suite_legs()
     if missing:
         raise SystemExit("drop-in cases without DROPIN_LIKE (tests/verify/cases): " + ", ".join(missing))
-    seen, rows = set(), []
     for build, name, cfg_path, sets, _ in legs:
-        if build not in BUILDS:
-            continue
-        cfg = vc.configuration(cfg_path, [s.replace("${CPPWRF_SCRATCH:-/nonexistent}", "/nonexistent") for s in sets])
+        if build in BUILDS:
+            yield build, name, vc.configuration(
+                cfg_path, [s.replace("${CPPWRF_SCRATCH:-/nonexistent}", "/nonexistent") for s in sets])
+
+
+def build_table():
+    """(keys, rows, free): the key rows of the sources (keys: a Keys with the nodefault rows) and the rows of the
+    suite's FP32 runs."""
+    scanned = scan_keys()
+    free = _free_keys()
+    keys = Keys(scanned, sections=GATED_SECTIONS)
+    for k in free:
+        keys.setdefault(k, ("free", None))
+    seen, rows = set(), []
+    at_default = {b: set() for b in BUILDS}  # keys a case of the build runs at their default, where they act
+    for build, name, cfg in _fp32_legs():
         for c in domain_configs(cfg):
+            for k, (cls, default) in scanned.items():
+                if default is None:
+                    continue
+                raw = c.get(k, text(default))
+                if canon(raw) == default and not inert(k, raw, c):
+                    at_default[build].add(k)
             for k in sorted(c):
+                if inert(k, c[k], c):
+                    continue
                 v = proven_value(k, c[k], keys)
                 if v is not None and (build, k, v) not in seen:
                     seen.add((build, k, v))
                     rows.append((build, k, v, name))
     order = {b: i for i, b in enumerate(BUILDS)}
     rows.sort(key=lambda r: (order[r[0]], r[1], (isinstance(r[2], str), r[2])))
+    keys.nodefault = {(b, k) for b in BUILDS for k, (_, d) in scanned.items()
+                      if d is not None and not any(k in at_default[x] for x in LOOKUP[b])}
     return keys, rows, free
 
 
 def render(keys, rows, free):
     out = [HEADER]
-    w = max(len(k) for k in list(keys) + [r[1] for r in rows] + list(free))
-    out.append(f"\nsections {' '.join(GATED_SECTIONS)}")
-    out.append(f"\n# keys: {len(keys)} options")
-    for k, (cls, d) in sorted(keys.items()):
+    opts = {k: v for k, v in keys.items() if v[0] != "free"}
+    w = max(len(k) for k in list(opts) + [r[1] for r in rows] + list(free))
+    out.append(f"\nsections {' '.join(keys.sections)}")
+    out.append(f"\n# keys: {len(opts)} options")
+    for k, (cls, d) in sorted(opts.items()):
         out.append(f"key {k:<{w}} {cls:<8} {'?' if d is None else text(d)}")
     out.append(f"\n# free: {len(free)} keys of the sections that are no option values (paths, file names, level lists, "
                "the keys the model writes into a nest's configuration)")
     for k in sorted(free):
         out.append(f"key {k:<{w}} free     -")
+    nd = sorted(keys.nodefault, key=lambda r: (BUILDS.index(r[0]), r[1]))
+    out.append(f"\n# nodefault: {len(nd)} keys whose default no case of the build runs where the key acts (refused "
+               "there, set or not)")
+    for b, k in nd:
+        out.append(f"nodefault {b:<10} {k:<{w}} -")
     cur = None
     for b, k, v, name in rows:
         if b != cur:
@@ -356,31 +520,35 @@ def render(keys, rows, free):
 
 
 def parse_table(txt, source="data/verified_options.txt"):
-    """(keys, rows) of a table text; the free keys go to the rule's set of keys it does not look at."""
-    keys, rows, free = {}, [], set()
+    """(keys, rows) of a table text: keys a Keys (free keys with class free, the sections, the nodefault rows)."""
+    keys, rows = Keys(sections=()), []
+    sections = None
     for n, line in enumerate(txt.splitlines(), 1):
         f = line.split("#", 1)[0].split()
         if not f:
             continue
         if f[0] == "sections":
-            if tuple(f[1:]) != GATED_SECTIONS:
-                raise ValueError(f"{source}:{n}: the sections are {' '.join(GATED_SECTIONS)}")
+            sections = tuple(f[1:])
             continue
         if len(f) != 4:
-            raise ValueError(f"{source}:{n}: a row is key <key> <class> <default> or <build> <key> <value> <case>")
+            raise ValueError(f"{source}:{n}: a row is key <key> <class> <default>, nodefault <build> <key> - or "
+                             "<build> <key> <value> <case>")
         if f[0] == "key":
             if f[2] == "free":
-                free.add(f[1])
-            elif f[2] in ("switch", "quantity", "word"):
+                keys[f[1]] = ("free", None)
+            elif f[2] in ("switch", "quantity", "signed", "word"):
                 keys[f[1]] = (f[2], None if f[3] == "?" else canon(f[3]))
             else:
                 raise ValueError(f"{source}:{n}: unknown class '{f[2]}'")
+        elif f[0] == "nodefault":
+            if f[1] not in BUILDS:
+                raise ValueError(f"{source}:{n}: unknown build '{f[1]}'")
+            keys.nodefault.add((f[1], f[2]))
         elif f[0] in BUILDS:
-            rows.append((f[0], f[1], "*" if f[2] == "*" else canon(f[2]), f[3]))
+            rows.append((f[0], f[1], f[2] if f[2] in ("*", "-*") else canon(f[2]), f[3]))
         else:
             raise ValueError(f"{source}:{n}: unknown build '{f[0]}'")
-    _UNGATED.clear()
-    _UNGATED.update(free)
+    keys.sections = sections or ()
     return keys, rows
 
 
@@ -392,21 +560,19 @@ def load_table():
 def unproven():
     """{build: [(key, value text, first FP64 case)]}: the option values an FP64 suite run has that the rule refuses
     in the build."""
-    keys, rows, _ = build_table()
+    table = build_table()
     legs, _ = vc.suite_legs()
     out = {}
     for b in BUILDS:
-        have = {(k, v) for bb, k, v, _ in rows if bb in LOOKUP[b]}
         seen = {}
         for build, name, cfg_path, sets, _ in legs:
             if build not in ("cpu_dp", "cuda_dp"):
                 continue
             cfg = vc.configuration(cfg_path, [s.replace("${CPPWRF_SCRATCH:-/nonexistent}", "/nonexistent") for s in sets])
-            for c in domain_configs(cfg):
-                for k in sorted(c):
-                    v = proven_value(k, c[k], keys)
-                    if v is not None and (k, v) not in have:
-                        seen.setdefault((k, text(v)), name)
+            for k, v, _ in option_misses(table, b, domain_configs(cfg)):
+                g = gated(k, table[0])
+                pv = proven_value(k, v, table[0])
+                seen.setdefault((k, text(pv) if pv is not None else text(g[1])), name)
         out[b] = [(k, v, n) for (k, v), n in sorted(seen.items())]
     return out
 

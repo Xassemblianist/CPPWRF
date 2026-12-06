@@ -754,27 +754,44 @@ not checked against this table; their behaviour is unchanged.
 The table has
 
 - one `key` row per option: every key the model reads in the sections `[phys]`, `[dyn]`, `[fdda]`, `[stoch]` and
-  `[diags]` besides the ten selectors, and `run.case`, a nest's `feedback` and `smooth_option`, and the time step's
-  options (`time.time_step_sound`, `time.step_to_output_time`, the adaptive step's limits); with its class and the
-  value the model takes without the key, both read from the sources' own readers of the configuration;
+  `[diags]` besides the ten selectors, and `run.case`, `tracers.names`, a nest's `feedback`, `smooth_option`,
+  `spec_bdy_width` and `blend_width`, the moving nests' `track_level`, `corral_dist`, `vortex_interval`,
+  `max_vortex_speed` and `time_to_move`, and the time step's options (`time.time_step_sound`,
+  `time.step_to_output_time`, the adaptive step's limits); with its class and the value the model takes without the
+  key, both read from the sources' own readers of the configuration;
 - one row per build (`cpu_sp`, `cuda_sp_id`, `cuda_fast`) and option value that a suite run of the build has, with
-  the first case that runs it.
+  the first case that runs it;
+- one `nodefault` row per build and option whose default no case of the build runs where the option acts:
+  `dyn.damp_opt` (every FP32 real case runs damp_opt 3, so 0 is refused there, set or not) and `dyn.km_opt` with
+  diffusion (constant K, km_opt 1, has no FP32 case).
 
 The classes: a **switch** (an integer or logical option, and `phys.bl_mynn_closure`) is proven value by value; a
 **quantity** (a real-valued option such as `radt`, `khdif`, `bucket_mm`, a nudging coefficient; and the integer
 magnitudes: counts, intervals, levels, seeds) is proven as a whole, away from its default, by any case of the build
-that runs it away from its default; `run.case` is proven name by name. Paths and lists (`table_dir`,
-`press_levels`) are not looked at.
+that runs it away from its default; a **signed** quantity (`fdda.dtramp_min`: its sign chooses the ramp before or after
+`end_h`) is proven above and below zero separately; `run.case` and `tracers.names` are proven name by name. Paths and
+lists (`table_dir`, `press_levels`) and `stoch.hrrr_cycling` (it acts only on resumed runs with SKEBS / SPPT /
+RAND_PERTURB, which the model refuses with `hrrr_cycling = .false.`) are not looked at.
 
 The rule (`src/io/verified_options.cpp`; `tools/verified_options.py` is the same in Python). A run of an FP32 build
-is verified in its options when every such key that a domain's configuration sets
+is verified in its options when every such key that a domain's configuration sets, and every key of a `nodefault` row
+of the build whether set or not,
 
-1. has the key's default value (a key that is not set, or set to its default, is always accepted), or
-2. has a value with a row of the build (the fast CUDA FP32 build: its own rows or the identity build's).
+1. is switched off by the domain's other options (`km_opt` 0, 1 or 4 and `kvdif` without diffusion, `diff_opt = 0`;
+   `khdif` without diffusion or with another `km_opt` than 1), or
+2. has the key's default value (a key that is not set, or set to its default, is accepted unless the build has a
+   `nodefault` row of it), or
+3. has a value with a row of the build (the fast CUDA FP32 build: its own rows or the identity build's).
 
-Each domain is checked with its own values (a nest's `[d0N]` entries over the run's). An option whose default the
-sources do not give as one literal (`dyn.hypsometric_opt`, `dyn.diff_opt`, `phys.num_soil_layers`: the table's `?`)
-and a key without a `key` row are accepted at the values of the build's rows only. Resumed and decomposed runs of the
+WRF's aliases count as the options they stand for: `stoch_force_opt = 1` is `skebs = 1`, `stoch_vertstruc_opt = 1`
+is `skebs_vertstruc = 1`, and `prec_acc_opt` equal to its derived value (1 with `prec_acc_dt > 0`, which
+`wrf2cppwrf.py` writes) is no entry. Each domain is checked with its own values (a nest's `[d0N]` entries over the
+run's, or over its `d0N.config` file; in a nested run `[d01]` entries count for domain 1). The values the model takes
+from its input files when the configuration has no key are checked as if it set them: `dyn.hybrid_opt` and
+`dyn.hypsometric_opt` from `wrfinput_d01` (the table's defaults are real.exe's 2) and `phys.convtrans_avglen_m` from
+`namelist.input` (default 30). An option whose default the sources do not give as one literal (`dyn.diff_opt`,
+`phys.num_soil_layers`: the table's `?`) and a key without a `key` row are accepted at the values of the build's rows
+only. Resumed and decomposed runs of the
 cases count as runs. The rule does not pair an option with a scheme or a feature: `do_radar_ref = 1` has a row from
 its WSM6 case, and the model's own refusal covers the other microphysics.
 
@@ -796,7 +813,8 @@ naming the values of a namelist that no FP32 case runs (`Verified option values 
 this rule refuses in an FP32 build although the FP64 builds are verified for it. An FP32 suite case with the option
 adds its row when the table is regenerated (`python3 tools/verified_options.py`); a drop-in case counts with its
 `DROPIN_LIKE` case's configuration and the options its group's `DROPIN_SETS` lists for its namelist (the suite fails
-the case when its translated configuration lacks one of them); the ctest
+the case when its translated configuration lacks one of them, or has another value of an option the case's rows come
+from); `cppwrf --check-combination` checks each member of an ensemble; the ctest
 `verified_options_current` fails when the table is out of date with the cases or the sources, `combo_cases` checks
 that the model accepts every suite run of every build and agrees with the Python rule on changed runs, and
 `option_guard` checks the refusal, the switch and the files' mark in whole runs. Two test hooks:

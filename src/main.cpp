@@ -96,10 +96,9 @@ static void check_one_process(const io::Config& cfg) {
 // when any is not verified. With --options: the option values' line of each instead ("N verified: ..." / "N not
 // verified: <build> options: <key>=<value>@<domain>,<domain> ..."). A line whose configuration is refused before the
 // check prints "N error: <message>".
-static bool check_one_combination(const std::string& build, bool decomposed, const std::string& path,
-                                  const std::vector<std::string>& ov, const std::string& label, int mode) {
+static bool check_one_combination(const std::string& build, bool decomposed, const io::Config& cfg,
+                                  const std::string& label, int mode) {
   // mode 0: the combination's line (a list); 1: the options' line (a list with --options); 2: both (one run)
-  const io::Config cfg = io::Config::load(path, ov);
   const tile::Options tiles = tile::options(cfg.get_string("run.tiles", "1"));
   const cases::RunCombination c = cases::run_combination(cfg, decomposed || tiles.count() > 1, build);
   bool ok = true;
@@ -136,6 +135,11 @@ static bool check_one_combination(const std::string& build, bool decomposed, con
     }
   }
   return ok;
+}
+
+static bool check_one_combination(const std::string& build, bool decomposed, const std::string& path,
+                                  const std::vector<std::string>& ov, const std::string& label, int mode) {
+  return check_one_combination(build, decomposed, io::Config::load(path, ov), label, mode);
 }
 
 static int check_combination(int argc, char** argv) {
@@ -188,7 +192,16 @@ static int check_combination(int argc, char** argv) {
     return all ? 0 : 1;
   }
   if (path.empty()) throw std::runtime_error("--check-combination: no configuration file");
-  return check_one_combination(build, decomposed, path, ov, "", 2) ? 0 : 1;
+  const io::Config cfg = io::Config::load(path, ov);
+  if (!cases::is_ensemble(cfg)) return check_one_combination(build, decomposed, cfg, "", 2) ? 0 : 1;
+  // an ensemble: each member's configuration (cases/ensemble.cpp checks each member so at its start)
+  bool all = true;
+  const int n = int(cfg.get_int("ensemble.members", 1));
+  for (int i = 1; i <= n; ++i)
+    all = check_one_combination(build, decomposed, cases::ensemble_member_config(path, ov, cfg, i),
+                                "member " + std::to_string(i) + ": ", 2) &&
+          all;
+  return all ? 0 : 1;
 }
 
 static int run(int argc, char** argv, bool mpi) {

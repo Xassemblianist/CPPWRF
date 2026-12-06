@@ -19,6 +19,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -26,6 +27,7 @@
 #include <vector>
 
 #include "cases/model.hpp"
+#include "cases/verified_run.hpp"
 #include "core/tiles.hpp"
 #include "phys/driver/cldfra.hpp"
 #include "phys/driver/landuse_tables.hpp"
@@ -445,6 +447,13 @@ void init_real_physics(const io::Config& cfg, Model& m) {
                               ? wrf_io::Namelist::read(nl_path).get_real("physics", "convtrans_avglen_m", 30.0)
                               : 30.0;
     o.convtrans_avglen_m = cfg.get_double("phys.convtrans_avglen_m", nl_avg);
+    // the FP32 builds' option rule: a namelist.input value (cases/verified_run.hpp)
+    if (!cfg.has("phys.convtrans_avglen_m")) {
+      std::ostringstream v;
+      v.precision(17);
+      v << nl_avg;
+      note_input_option("phys.convtrans_avglen_m", v.str());
+    }
   }
   o.kfeta_trigger = int(cfg.get_int("phys.kfeta_trigger", 1));
   o.ishallow = int(cfg.get_int("phys.ishallow", 0));          // Grell-Freitas shallow convection

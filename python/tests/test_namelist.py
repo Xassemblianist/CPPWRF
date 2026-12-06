@@ -61,6 +61,25 @@ class Namelist(unittest.TestCase):
         self.assertEqual(st.status, nlm.PORTED)
         self.assertFalse(nlm.check(os.path.join(d, "namelist.input"), dropin=False).ok)
 
+    def test_check_prints_fp32_options(self):
+        # cppwrf-check names the option values no FP32 case runs (data/verified_options.txt), as wrf2cppwrf.py does:
+        # the fixture is an idealised case (run.case em_quarter_ss: no FP32 real*4 case), in text and in --json
+        import contextlib
+        import io
+        import json
+        from cppwrf import dropin
+        res = nlm.check(os.path.join(run_dir(), "namelist.input"))
+        if not res.fp32_options:
+            self.skipTest("no data/verified_options.txt in this installation")
+        self.assertIn("run.case = em_quarter_ss", res.fp32_options)
+        text = nlm.format_check(res)
+        self.assertIn(res.fp32_options, text)
+        self.assertIn("the FP32 builds stop on the option values named above", text)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            dropin.check_main([os.path.join(run_dir(), "namelist.input"), "--json"])
+        self.assertEqual(json.loads(out.getvalue())["fp32_options"], res.fp32_options)
+
     def test_check_prints_verified_combination(self):
         # cppwrf-check names the builds in which the combination is verified (data/verified_combos.txt): the default
         # line for a combination verified everywhere, the builds that refuse it, and exit status 1 when every build's

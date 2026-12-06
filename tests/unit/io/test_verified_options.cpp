@@ -81,6 +81,9 @@ int main() {
   CHECK(option_values_equal("1", "1.0") && option_values_equal(" true ", "1") && option_values_equal("no", "0"));
   CHECK(option_values_equal("3.e8", "300000000") && option_values_equal("Real", "real") && option_values_equal("5.", "5"));
   CHECK(!option_values_equal("1", "2") && !option_values_equal("real", "1") && !option_values_equal("", "0"));
+  // decimal numbers only (tools/verified_options.py canon): hex, nan, inf are words
+  CHECK(!option_values_equal("0x1", "1") && !option_values_equal("1_0", "10") && option_values_equal("1E3", "1000"));
+  CHECK(!option_values_equal("nan", "nan0") && option_values_equal("inf", "INF") && !option_values_equal("inf", "1e999"));
   CHECK(option_rule_applies("cpu_sp") && option_rule_applies("cuda_sp_id") && option_rule_applies("cuda_fast") &&
         option_rule_applies("hip_sp"));
   CHECK(!option_rule_applies("cpu_dp") && !option_rule_applies("cuda_dp") && !option_rule_applies("hip_dp") &&
@@ -126,6 +129,43 @@ int main() {
           "dyn.new_opt = 1 (no cpu_sp case sets this option)");
     CHECK(option_misses(t, "cpu_sp", {{{"phys.bucket", "5"}}})[0].proven == "-1 (the default)");
     CHECK(option_misses(t, "cuda_fast", {{{"phys.cld", "7"}}})[0].proven == "2 (the default), 3, 4");
+  }
+
+  // --- nodefault rows, inert keys, signed quantities, WRF's aliases and derived values
+  {
+    const OptionTable n = parse_verified_options(
+        std::string(kSmall) +
+            "key dyn.damp_opt switch 0\nkey dyn.km_opt switch 1\nkey dyn.diff_opt switch ?\nkey dyn.khdif quantity 0\n"
+            "key fdda.ramp signed 0\nnodefault cpu_sp dyn.damp_opt -\nnodefault cpu_sp dyn.km_opt -\n"
+            "cpu_sp dyn.damp_opt 3 case_a\ncpu_sp dyn.diff_opt 1 case_a\ncpu_sp dyn.km_opt 4 case_a\n"
+            "cpu_sp fdda.ramp * case_a\n",
+        "nd");
+    CHECK(n.nodefault.size() == 2 && n.nodefault.count({"cpu_sp", "dyn.damp_opt"}));
+    CHECK(has(error_of([] { parse_verified_options("nodefault cpu_dp dyn.x -\n", "bad"); }), "unknown build 'cpu_dp'"));
+    // the default of a nodefault key is refused, set or not; another build's rows do not count
+    CHECK(misses(n, "cpu_sp", {}) == "dyn.damp_opt=0" && misses(n, "cpu_sp", {{"dyn.damp_opt", "0"}}) == "dyn.damp_opt=0");
+    CHECK(misses(n, "cpu_sp", {{"dyn.damp_opt", "3"}}) == "" && misses(n, "cuda_sp_id", {}) == "");
+    CHECK(option_misses(n, "cpu_sp", {{}})[0].proven == "3");
+    // km_opt: its default inert without diffusion, refused with it; khdif > 0 switches diffusion on
+    CHECK(misses(n, "cpu_sp", {{"dyn.damp_opt", "3"}, {"dyn.diff_opt", "1"}}) == "dyn.km_opt=1");
+    CHECK(misses(n, "cpu_sp", {{"dyn.damp_opt", "3"}, {"dyn.diff_opt", "1"}, {"dyn.km_opt", "4"}}) == "");
+    CHECK(option_inert("dyn.km_opt", "1", {}) && !option_inert("dyn.km_opt", "1", {{"dyn.khdif", "100"}}));
+    CHECK(!option_inert("dyn.km_opt", "2", {{"dyn.diff_opt", "0"}}) && option_inert("dyn.km_opt", "4", {{"dyn.diff_opt", "0"}}));
+    CHECK(option_inert("dyn.khdif", "100", {{"dyn.diff_opt", "2"}, {"dyn.km_opt", "2"}}));
+    CHECK(!option_inert("dyn.khdif", "100", {{"dyn.diff_opt", "1"}, {"dyn.km_opt", "1"}}));
+    CHECK(!option_inert("dyn.kvdif", "1", {{"dyn.diff_opt", "2"}}) && option_inert("dyn.kvdif", "1", {}));
+    CHECK(!option_inert("phys.radt", "1", {}));
+    // a signed quantity: * proves values above zero only
+    CHECK(misses(n, "cpu_sp", {{"dyn.damp_opt", "3"}, {"fdda.ramp", "30"}}) == "");
+    CHECK(misses(n, "cpu_sp", {{"dyn.damp_opt", "3"}, {"fdda.ramp", "-30"}}) == "fdda.ramp=-30");
+    // the aliases and derived values (option_entries normalises; here by hand)
+    OptionEntries e{{"stoch.stoch_force_opt", "1"}, {"stoch.stoch_vertstruc_opt", "1"}, {"phys.prec_acc_dt", "30"},
+                    {"phys.prec_acc_opt", "1"}, {"tracers.names", " "}};
+    normalize_option_entries(e);
+    CHECK(e == (OptionEntries{{"stoch.skebs", "1"}, {"stoch.skebs_vertstruc", "1"}, {"phys.prec_acc_dt", "30"}}));
+    OptionEntries f{{"phys.prec_acc_opt", "1"}, {"stoch.stoch_force_opt", "0"}, {"stoch.skebs", "1"}};
+    normalize_option_entries(f);
+    CHECK(f == (OptionEntries{{"phys.prec_acc_opt", "1"}, {"stoch.skebs", "1"}}));  // no prec_acc_dt: not derived
   }
 
   // --- the gate
@@ -182,6 +222,16 @@ int main() {
   CHECK(!b.keys.count("phys.mp_physics"));  // the selectors are the verified combinations'
   CHECK(!b.rows.empty());
   int cpu_rows = 0, id_rows = 0, killed = 0;
+  // a real case's proven entries (every FP32 real case runs damp_opt 3: its default 0 has nodefault rows) under each
+  // row's value
+  const OptionEntries p4{{"dyn.damp_opt", "3"}, {"dyn.diff_opt", "1"}, {"dyn.km_opt", "4"}};
+  auto with = [&](const std::string& key, const std::string& v) {
+    OptionEntries e = p4;
+    e[key] = v;
+    return e;
+  };
+  CHECK(b.nodefault.count({"cpu_sp", "dyn.damp_opt"}) && b.nodefault.count({"cuda_sp_id", "dyn.km_opt"}));
+  CHECK(misses(b, "cpu_sp", p4) == "" && misses(b, "cpu_sp", {}) == "dyn.damp_opt=0");
   for (std::size_t i = 0; i < b.rows.size(); ++i) {
     const OptionRow& r = b.rows[i];
     cpu_rows += r.build == "cpu_sp";
@@ -189,27 +239,41 @@ int main() {
     // a value the row proves: its own, or for * a value that is not the key's default
     const auto k = b.keys.find(r.key);
     std::string v = r.value;
-    if (v == "*") {
-      CHECK(k != b.keys.end() && k->second.cls == OptionKey::kQuantity && k->second.has_default);
-      v = option_values_equal(k->second.def, "12345") ? "12346" : "12345";
+    if (v == "*" || v == "-*") {
+      CHECK(k != b.keys.end() && k->second.has_default &&
+            (k->second.cls == OptionKey::kQuantity || (k->second.cls == OptionKey::kSigned)));
+      CHECK(v == "*" || k->second.cls == OptionKey::kSigned);
+      v = v == "-*" ? "-12345" : option_values_equal(k->second.def, "12345") ? "12346" : "12345";
     } else if (k != b.keys.end() && k->second.has_default) {
       CHECK(!option_values_equal(k->second.def, v));  // the generator writes no row for a default
     }
-    CHECK(misses(b, r.build, {{r.key, v}}) == "");
+    CHECK(misses(b, r.build, with(r.key, v)) == "");
     // the mutant without this row: refused (the fast build: unless the identity build has the value too)
     OptionTable m = b;
     m.rows.erase(m.rows.begin() + long(i));
-    const bool other = r.build == "cuda_fast" && misses(m, "cuda_sp_id", {{r.key, v}}).empty();
+    const bool other = r.build == "cuda_fast" && misses(m, "cuda_sp_id", with(r.key, v)).empty();
     if (!other) {
-      CHECK(misses(m, r.build, {{r.key, v}}) == r.key + "=" + v);
+      CHECK(misses(m, r.build, with(r.key, v)) == r.key + "=" + v);
       ++killed;
     }
   }
   // every cpu_sp case is a cuda_sp_id case (tests/verify/cases/__init__.py): the two builds have the same rows
   CHECK(cpu_rows > 0 && cpu_rows == id_rows && killed >= cpu_rows + id_rows);
   // a value no FP32 case can have: the FP32 builds refuse it, however the table grows
-  CHECK(misses(b, "cpu_sp", {{"phys.sst_skin", "77"}}) == "phys.sst_skin=77");
-  CHECK(misses(b, "cuda_sp_id", {{"dyn.an_option_of_tomorrow", "1"}}) == "dyn.an_option_of_tomorrow=1");
+  CHECK(misses(b, "cpu_sp", with("phys.sst_skin", "77")) == "phys.sst_skin=77");
+  CHECK(misses(b, "cuda_sp_id", with("dyn.an_option_of_tomorrow", "1")) == "dyn.an_option_of_tomorrow=1");
+  // the review's findings: damp_opt 0, constant K, a ramp before end_h, tracers, the moving nests' and the boundary
+  // widths' other values are refused; the aliases of verified values pass (option_entries normalises them)
+  // (constant K: km_opt 1 and its khdif, whose default 0 no FP32 case runs with constant K either)
+  CHECK(misses(b, "cpu_sp", with("dyn.km_opt", "1")) == "dyn.khdif=0 dyn.km_opt=1");
+  CHECK(misses(b, "cuda_fast", with("dyn.km_opt", "1")) == "dyn.khdif=0 dyn.km_opt=1");
+  CHECK(misses(b, "cpu_sp", with("fdda.dtramp_min", "-30")) == "fdda.dtramp_min=-30");
+  CHECK(misses(b, "cpu_sp", with("tracers.names", "tr1")) == "tracers.names=tr1");
+  CHECK(misses(b, "cpu_sp", with("domains.corral_dist", "28")) == "domains.corral_dist=28");
+  CHECK(misses(b, "cpu_sp", with("domains.spec_bdy_width", "6")) == "domains.spec_bdy_width=6");
+  CHECK(misses(b, "cpu_sp", with("dyn.hypsometric_opt", "2")) == "" && misses(b, "cpu_sp", with("dyn.hypsometric_opt", "1")) == "dyn.hypsometric_opt=1");
+  CHECK(misses(b, "cpu_sp", with("phys.convtrans_avglen_m", "30")) == "");
+  CHECK(!b.keys.count("stoch.hrrr_cycling") || b.keys.at("stoch.hrrr_cycling").cls == OptionKey::kFree);
 
   // --- the test hook: $CPPWRF_VERIFIED_OPTIONS_FILE marks the files
   setenv("CPPWRF_VERIFIED_OPTIONS_FILE", "/nonexistent/table.txt", 1);

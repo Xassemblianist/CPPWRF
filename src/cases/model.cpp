@@ -320,6 +320,7 @@ Model Model::build(const io::Config& cfg) {
   const std::string cname = cfg.get_string("run.case");
   const bool wrf_ideal = is_wrf_ideal_case(cname);
   check_stoch_config(cfg);  // &stoch combinations refused before any input is read
+  discard_input_options();  // (the values of the input files this build reads: checked after the gate below)
   if (cname == "real") init_real_case(cfg, m);
   else if (wrf_ideal) init_wrf_ideal(cfg, m, cname);
   else init_ideal(cfg, m, cname);
@@ -387,6 +388,7 @@ Model Model::build(const io::Config& cfg) {
     throw std::runtime_error("hybrid_opt values must be consistent: input file hybrid_opt = " +
                              std::to_string(m.hybrid_opt) + ", configuration dyn.hybrid_opt = " +
                              std::to_string(cfg.get_int("dyn.hybrid_opt")));
+  if (cname == "real" && !cfg.has("dyn.hybrid_opt")) note_input_option("dyn.hybrid_opt", std::to_string(m.hybrid_opt));
   m.hybrid_opt = int(cfg.get_int("dyn.hybrid_opt", m.hybrid_opt));
   dc.damp_opt = m.ap.damp_opt;
   dc.zdamp = m.ap.zdamp;
@@ -779,6 +781,8 @@ Model Model::build(const io::Config& cfg) {
   // IEVA with an unproven km_opt (above): the run's CPPWRF_UNVERIFIED_OPTIONS entry carries it (once per run)
   // (an ensemble member's thread entry when one is set: the member's files read that one)
   if (!ieva_unverified.empty()) io::append_combination_attribute(ieva_unverified);
+  // the option values of the input files (note_input_option above), as if the configuration set them
+  if (const std::string a = enforce_input_options(cfg); !a.empty()) io::append_combination_attribute(a);
   if constexpr (std::is_same_v<real, float>) {  // do_radar_ref in FP32 with another scheme than WSM6 (above)
     if (const int mpn = fp32_radar_unverified_mp(cfg); m.nsteps > 0 && mpn != 0)
       io::append_combination_attribute("do_radar_ref=1:mp_physics=" + std::to_string(mpn) + ":fp32:unverified");

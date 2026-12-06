@@ -15,6 +15,7 @@
 #include <type_traits>
 
 #include "cases/model.hpp"
+#include "cases/verified_run.hpp"
 #include "core/constants.hpp"
 #include "core/halo.hpp"
 #include "core/tiles.hpp"
@@ -202,6 +203,8 @@ void init_real_case(const io::Config& cfg, Model& m) {
   const auto ha = d.attrs_int.find("HYPSOMETRIC_OPT");
   const bool hypso_attr = ha != d.attrs_int.end() && (ha->second == 1 || ha->second == 2);
   const int hypso = hypso_attr ? int(cfg.get_int("dyn.hypsometric_opt", 2)) : 1;
+  // the FP32 builds' option rule: the value the input file chose (cases/verified_run.hpp)
+  if (!cfg.has("dyn.hypsometric_opt")) note_input_option("dyn.hypsometric_opt", std::to_string(hypso));
   const BaseParams bp = read_base_params(dir + "/" + cfg.get_string("real.wrfinput", "wrfinput_d01"));
   // start_em / input_wrf: the namelist values must agree with the input file (wrf.exe stops otherwise)
   if (cfg.has("real.p_top_requested") && cfg.get_double("real.p_top_requested") != d.p_top)

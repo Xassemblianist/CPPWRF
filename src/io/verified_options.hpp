@@ -5,15 +5,20 @@
 // The verified combinations (io/verified_combos.hpp) look at the ten physics selectors and the composition of a run;
 // this table holds every other option: its class and default (key rows), and per FP32 build the values a suite run
 // of the build has against WRF real*4. A run of an FP32 build is verified in its options when every such key that a
-// domain's configuration sets
-//   - has the key's default, or
-//   - has a value with a row of the build (a quantity with a default: a row "*", the option away from its default).
+// domain's configuration sets (normalised: WRF's aliases and derived values, normalize_option_entries), and every key
+// of a nodefault row of the build (set or not),
+//   - is inert in the domain (option_inert: e.g. km_opt 1 / 4 without diffusion), or
+//   - has the key's default (and the build has no nodefault row of the key: no case of it runs that default), or
+//   - has a value with a row of the build (a quantity with a default: a row "*", the option away from its default;
+//     a signed quantity: "*" above zero, "-*" below).
 // A key of the table's sections without a key row is a switch without a default. Otherwise the run stops at start-up
 // unless cppwrf.allow_unverified = true; with it the run logs a warning and every wrfout / wrfrst file carries
 // "option=<build>:<key>=<value>:unverified" in CPPWRF_UNVERIFIED_OPTIONS. The FP64 builds are not checked against the
 // table. tools/verified_options.py option_misses is the same rule in Python.
 #include <map>
+#include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "io/config.hpp"
@@ -21,14 +26,15 @@
 namespace cppwrf::io {
 
 struct OptionKey {
-  enum Class { kSwitch, kQuantity, kWord, kFree } cls = kSwitch;  // kFree: no option value (a path, a list)
+  // kFree: no option value (a path, a list); kSigned: a quantity whose sign chooses code
+  enum Class { kSwitch, kQuantity, kSigned, kWord, kFree } cls = kSwitch;
   bool has_default = false;
   std::string def;  // the model's value without the key
 };
 struct OptionRow {
   std::string build;  // cpu_sp, cuda_sp_id, cuda_fast
   std::string key;
-  std::string value;  // a number, a word, or * (a quantity away from its default)
+  std::string value;  // a number, a word, or * / -* (a quantity away from its default; -*: a signed one below zero)
   std::string case_name;
   int line = 0;
 };
@@ -36,6 +42,7 @@ struct OptionTable {
   std::vector<std::string> sections;  // every key of these is an option of the rule
   std::map<std::string, OptionKey> keys;
   std::vector<OptionRow> rows;
+  std::set<std::pair<std::string, std::string>> nodefault;  // (build, key): no case of the build runs the default
 };
 
 // the table of a text (data/verified_options.txt's format); throws ConfigError on a malformed line
@@ -51,9 +58,17 @@ bool option_values_equal(const std::string& a, const std::string& b);
 // the builds the rule applies to: the FP32 ones (cpu_sp, cuda_sp_id, cuda_fast, hip_sp)
 bool option_rule_applies(const std::string& build);
 
-// a domain's option entries: the keys of cfg (entries(): marks nothing accessed) that the rule looks at
+// a domain's option entries: the keys of cfg (entries(): marks nothing accessed) that the rule looks at, normalised
 using OptionEntries = std::map<std::string, std::string>;
 OptionEntries option_entries(const OptionTable& t, const Config& cfg);
+// WRF's aliases and derived values as the model reads them (tools/verified_options.py normalize): stoch_force_opt = 1
+// is skebs = 1, stoch_vertstruc_opt = 1 is skebs_vertstruc = 1 (cases/stoch_setup.cpp), prec_acc_opt equal to its
+// derived value (prec_acc_dt > 0) and an empty tracers.names are no entries
+void normalize_option_entries(OptionEntries& e);
+// the key is switched off by the domain's other options (tools/verified_options.py inert): km_opt 0, 1, 4 without
+// diffusion, khdif without diffusion or with km_opt /= 1, kvdif without diffusion (diff_opt's default: 1 when khdif or
+// kvdif > 0, cases/model.cpp)
+bool option_inert(const std::string& key, const std::string& value, const OptionEntries& e);
 
 struct OptionMiss {
   std::string key, value;

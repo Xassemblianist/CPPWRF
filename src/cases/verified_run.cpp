@@ -3,10 +3,13 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <iterator>
 #include <mutex>
 #include <optional>
 #include <string>
 #include <type_traits>
+#include <utility>
+#include <vector>
 
 #include "cases/dfi.hpp"
 #include "cases/nest_driver.hpp"
@@ -40,19 +43,29 @@ RunCombination run_combination(const io::Config& root, bool decomposed, const st
     for (const NestDomainSpec& sp : parse_nest_specs(root)) {
       c.domains.push_back(io::domain_physics(sp.cfg));
       c.options.push_back(io::option_entries(t, sp.cfg));
-      // a nest's feedback and smoother ([d0N] feedback / smooth_option, else [domains]'s; parse_nest_specs keeps no
-      // [domains] key in a domain's configuration): the nest's own values
+      // a nest's feedback, smoother and boundary widths ([d0N] entries, else [domains]'s; parse_nest_specs keeps no
+      // [domains] key in a domain's configuration): the nest's own values; the vortex following's track level (the
+      // run's) and the moving nest's per-domain keys (cases/nest_move.cpp: [d0N] corral_dist, ..., domains.d0N_
+      // over it), as tools/verified_options.py domain_configs has them
       if (sp.dom_id > 1) {
-        c.options.back()["domains.feedback"] = std::to_string(sp.feedback);
-        c.options.back()["domains.smooth_option"] = std::to_string(sp.smooth_option);
+        io::OptionEntries& o = c.options.back();
+        o["domains.feedback"] = std::to_string(sp.feedback);
+        o["domains.smooth_option"] = std::to_string(sp.smooth_option);
+        o["domains.spec_bdy_width"] = std::to_string(sp.spec_bdy_width);
+        o["domains.blend_width"] = std::to_string(sp.blend_width);
+        const auto& e = root.entries();
+        if (const auto it = e.find("domains.track_level"); it != e.end()) o["domains.track_level"] = it->second;
+        for (const char* name : {"corral_dist", "vortex_interval", "max_vortex_speed", "time_to_move"})
+          for (const std::string& k : {sp.tag + "." + name, "domains." + sp.tag + "_" + name})
+            if (const auto it = e.find(k); it != e.end()) o[std::string("domains.") + name] = it->second;
       }
     }
   } else {
     c.domains.push_back(io::domain_physics(root));
     c.options.push_back(io::option_entries(t, root));
-    // one domain: no nest, so no feedback nor smoother
-    c.options.back().erase("domains.feedback");
-    c.options.back().erase("domains.smooth_option");
+    // one domain: no nest, so none of the [domains] keys of the rule (feedback, smoother, widths, vortex following)
+    for (auto it = c.options.back().begin(); it != c.options.back().end();)
+      it = it->first.rfind("domains.", 0) == 0 ? c.options.back().erase(it) : std::next(it);
   }
   return c;
 }
@@ -119,6 +132,34 @@ void arm_run_combination(const io::Config& root, bool decomposed) {
   a.allow = allow_unverified(root);
   std::lock_guard<std::mutex> lk(g_armed_m);
   g_armed = std::move(a);
+}
+
+namespace {
+thread_local std::vector<std::pair<std::string, std::string>> t_input_options;
+}  // namespace
+
+void note_input_option(const std::string& key, const std::string& value) { t_input_options.emplace_back(key, value); }
+
+void discard_input_options() { t_input_options.clear(); }
+
+std::string enforce_input_options(const io::Config& cfg) {
+  std::vector<std::pair<std::string, std::string>> noted;
+  noted.swap(t_input_options);
+  const std::string build = option_rule_build(combo_build());
+  if (noted.empty() || build.empty()) return "";
+  const io::OptionTable& t = io::verified_options();
+  io::OptionEntries e = io::option_entries(t, cfg);
+  for (const auto& [k, v] : noted) e[k] = v;
+  std::vector<io::OptionMiss> misses;
+  for (io::OptionMiss& m : io::option_misses(t, build, {e}))
+    for (const auto& n : noted)
+      if (m.key == n.first) {
+        misses.push_back(std::move(m));
+        break;
+      }
+  return io::enforce_options(misses, allow_unverified(cfg), build, false,
+                             "values read from the input files without a configuration key (wrfinput: hybrid_opt, "
+                             "hypsometric_opt; namelist.input: convtrans_avglen_m): ");
 }
 
 void enforce_armed_combination() {

@@ -44,4 +44,14 @@ std::string check_run_combination(const io::Config& root, bool decomposed, const
 void arm_run_combination(const io::Config& root, bool decomposed);
 void enforce_armed_combination();
 
+// Option values the model takes from its input files when the configuration has no key (dyn.hybrid_opt and
+// dyn.hypsometric_opt from wrfinput, phys.convtrans_avglen_m from namelist.input): Model::build notes them while it
+// reads the inputs (note_input_option, this thread's list) and checks them after the run's gate as if the
+// configuration set them (enforce_input_options: the FP32 builds' rule of data/verified_options.txt; throws without
+// cppwrf.allow_unverified, else returns the CPPWRF_UNVERIFIED_OPTIONS entries; "" when verified or an FP64 build).
+// discard_input_options empties the list (the start of Model::build).
+void note_input_option(const std::string& key, const std::string& value);
+std::string enforce_input_options(const io::Config& cfg);
+void discard_input_options();
+
 }  // namespace cppwrf::cases
