@@ -1014,7 +1014,9 @@ void init_real_physics(const io::Config& cfg, Model& m) {
     // only, so the ones above it keep the file's values
     if (in.has("ZSNSO"))
       put_soil(su.zsnsoxy, in.var("ZSNSO", n2 * std::size_t(phys::noahmp::kMaxSnowLayers + ns)));
-    su.init_noahmp(in.has("SNOWH"));
+    // phy_init passes FNDSNOWH = .true. (module_physics_init.F:318) to NoahmpWRFinit: SNOWH is not set from SNOW
+    // wholesale when the input lacks it (only where SNOW > 0 and SNOWH = 0, NoahmpInitMainMod.F90:64-65)
+    su.init_noahmp(true);
   }
   if (o.sf_surface_physics == 7) {
     // the Pleim-Xiu inputs: LANDUSEF (num_land_cat), SOILCBOT (num_soil_cat), IMPERV and CANFRA (percent; real.exe
@@ -1249,8 +1251,8 @@ void phy_init_after_feedback(const io::Config& cfg, Model& m, bool fed_back) {
     put2(su.snoalb, snoalb);
   }
   // bl_init's NoahmpWRFinit (not a restart) on the fed-back SNOW, SNOWH, CANWAT, ISLTYP, IVGTYP, TSLB, SMOIS, SH2O,
-  // TSK, TMN, XICE: the Noah-MP state of every point again (FNDSNOWH as at the start)
-  if (o.sf_surface_physics == 4) su.init_noahmp(in.has("SNOWH"));
+  // TSK, TMN, XICE: the Noah-MP state of every point again (FNDSNOWH = .true. as at the start: a fed-back SNOWH stays)
+  if (o.sf_surface_physics == 4) su.init_noahmp(true);
   // phy_init's urban_var_init after LSMINIT (not a restart) on the fed-back TSK, TSLB, IVGTYP and FRC_URB2D
   // (copy_fcnm): the UCM state of every point again; HGT_URB2D (Registry i012rh, BUILD_HEIGHT) is the input's
   // (the UCM state is fed back too, from the same nest point, so this gives the fed-back state again: kept as WRF does)
