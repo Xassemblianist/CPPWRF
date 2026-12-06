@@ -151,6 +151,11 @@ def main():
         print(f"ensemble cumulus: {fails} failures")
         return 1 if fails else 0
 
+    # an FP32 build (cpu_sp, cuda_sp_id, cuda_fast) stops on option values no FP32 suite case runs
+    # (data/verified_options.txt), and the analytic squall line is none: there every run passes
+    # cppwrf.allow_unverified (the member's files and its single run's then carry the same CPPWRF_UNVERIFIED_OPTIONS)
+    if "float32" in subprocess.run([binary, "--version"], capture_output=True, text=True).stdout.split():
+        BASE.append("cppwrf.allow_unverified=true")
     ens = ensemble_ini("configs/squall2d.ini", MEMBERS, "ens.ini")
     # NetCDF builds (CMake's): wrfout and restart files too (the members' host work and the output writer thread
     # under the one NetCDF lock)

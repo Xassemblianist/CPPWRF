@@ -24,8 +24,13 @@ run() {
   rm -rf "$W/$n"
   "$BIN" "$c" --set output.dir="$W/$n" "$@" > "$W/$n.log" 2>&1
 }
+# an FP32 build (cpu_sp, cuda_sp_id, cuda_fast) stops on option values no FP32 suite case runs
+# (data/verified_options.txt), and these analytic cases are none: its runs here pass cppwrf.allow_unverified, the
+# faults below are about other things (the rule itself: tests/verify/option_guard_test.py, combo_cases_test.py)
+FP32=()
+"$BIN" --version 2> /dev/null | grep -qw float32 && FP32=(--set cppwrf.allow_unverified=true)
 SQ=(configs/squall2d.ini --set domain.nx=20 --set domain.nz=20 --set run.run_time=12 --set output.diag_interval=1
-    --set output.out_interval=1)
+    --set output.out_interval=1 "${FP32[@]}")
 expect_ok() {
   local n=$1; shift
   if run "$n" "$@"; then note "ok   $n"; else note "FAIL $n: exit $? ($(tail -1 "$W/$n.log"))"; fi
@@ -87,7 +92,7 @@ fi
 
 # an unstable dry bubble (dt far beyond the acoustic limit): the step of the first non-finite value
 WB=(configs/warm_bubble.ini --set domain.nx=40 --set domain.nz=20 --set time.dt=100 --set run.run_time=5000
-    --set output.out_interval=1000)
+    --set output.out_interval=1000 "${FP32[@]}")
 run nan_diag "${WB[@]}" --set output.diag_interval=1
 k1=$(grep -o "non-finite values at step [0-9]*" "$W/nan_diag.log" | head -1 | grep -o "[0-9]*$")
 run nan_every "${WB[@]}" --set output.diag_interval=1000 --set run.check_nonfinite_every_step=true
@@ -103,7 +108,7 @@ else note "ok   nan_every: $(grep -m1 non-finite "$W/nan_every.log")"; fi
 # their halo point n + 3 wraps to) with sixth-order diffusion, every launch against the run without tiles
 TW=(configs/warm_bubble.ini --set domain.nx=7 --set domain.ny=7 --set domain.nz=20 --set domain.bc_x=periodic
     --set domain.bc_y=periodic --set dyn.diff_6th_opt=1 --set dyn.diff_6th_factor=0.12 --set time.dt=2
-    --set run.run_time=6 --set output.out_interval=3 --set output.diag_interval=3)
+    --set run.run_time=6 --set output.out_interval=3 --set output.diag_interval=3 "${FP32[@]}")
 if CPPWRF_TILES=2x2 CPPWRF_TILE_CHECK=1 run tiles_wrap "${TW[@]}"; then note "ok   tiles_wrap"
 elif grep -q "the CPU build only" "$W/tiles_wrap.log"; then echo "skip tiles_wrap: the tile check is for CPU builds"
 else note "FAIL tiles_wrap: $(grep -m1 "tile check" "$W/tiles_wrap.log" | cut -c1-300) $(tail -1 "$W/tiles_wrap.log")"; fi

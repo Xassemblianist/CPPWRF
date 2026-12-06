@@ -27,6 +27,22 @@ BIN = os.environ.get("CPPWRF_BIN", "")
 REAL_BIN = os.environ.get("CPPWRF_REAL_BIN", "")
 WORK = os.environ.get("CPPWRF_TEST_DIR", os.path.join(REPO, "build", "dropin_test"))
 
+
+def _build_of(binary):
+    """the build name of `binary --version` (cpu_sp, cuda_sp_id, cuda_fast) for an FP32 build, else an empty string"""
+    if not binary or not os.path.exists(binary):
+        return ""
+    v = subprocess.run([binary, "--version"], capture_output=True, text=True).stdout.split()
+    return (v[v.index("build") + 1] if "build" in v[:-1] else "float32") if "float32" in v else ""
+
+
+# An FP32 build (cpu_sp, cuda_sp_id, cuda_fast) stops on option values that no FP32 suite case runs
+# (data/verified_options.txt), and the tiny em_quarter_ss is none: the runs whose test is about something else pass
+# &cppwrf allow_unverified there (make_dir(fp32_allow=True)); their files then carry the values in
+# CPPWRF_UNVERIFIED_OPTIONS (option=<build>:KEY=VALUE:unverified)
+FP32_BUILD = _build_of(BIN)
+ALLOW = "&cppwrf\n allow_unverified = .true.,\n/\n"
+
 NAMELIST = """&time_control
  run_minutes = 1, start_year = 0001, start_month = 01, start_day = 01, start_hour = 00, start_minute = 00,
  start_second = 00, end_year = 0001, end_month = 01, end_day = 01, end_hour = 01,
@@ -64,12 +80,13 @@ def sounding() -> str:
     return "\n".join(rows) + "\n"
 
 
-def make_dir(name, restart=".false.", mp=1, extra_tc="", with_sounding=True):
+def make_dir(name, restart=".false.", mp=1, extra_tc="", with_sounding=True, fp32_allow=False):
     d = os.path.join(WORK, name)
     shutil.rmtree(d, ignore_errors=True)
     os.makedirs(d)
     with open(os.path.join(d, "namelist.input"), "w") as f:
-        f.write(NAMELIST.format(restart=restart, mp=mp, extra_tc=extra_tc))
+        f.write(NAMELIST.format(restart=restart, mp=mp, extra_tc=extra_tc) +
+                (ALLOW if fp32_allow and FP32_BUILD else ""))
     if with_sounding:
         with open(os.path.join(d, "input_sounding"), "w") as f:
             f.write(sounding())
@@ -218,7 +235,7 @@ class OneCommand(unittest.TestCase):
 @unittest.skipUnless(BIN and os.path.exists(BIN), "CPPWRF_BIN (a cppwrf binary) not set")
 class OneCommandRun(unittest.TestCase):
     def test_ideal_end_to_end(self):
-        d = make_dir("run_ideal")
+        d = make_dir("run_ideal", fp32_allow=True)
         r = run_env(RUN, d, "--exe", BIN)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("SUCCESS COMPLETE WRF", text(os.path.join(d, "rsl.out.0000")))
@@ -241,7 +258,7 @@ class OneCommandRun(unittest.TestCase):
 @unittest.skipUnless(BIN and os.path.exists(BIN), "CPPWRF_BIN (a cppwrf binary) not set")
 class DropIn(unittest.TestCase):
     def test_run_names_logs(self):
-        d = make_dir("run")
+        d = make_dir("run", fp32_allow=True)
         r = run(WRF, d, "--exe", BIN)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr + text(os.path.join(d, "rsl.error.0000")))
         self.assertIn("d01 0001-01-01_00:01:00 wrf: SUCCESS COMPLETE WRF", r.stdout)
@@ -266,8 +283,7 @@ class DropIn(unittest.TestCase):
         # start date of the file and one more minute
         d2 = make_dir("resumed", restart=".true.")
         # (a resumed Kessler run is no suite case: the verified-combination gate, data/verified_combos.txt, only warns)
-        nl = text(os.path.join(d2, "namelist.input")).replace("start_minute = 00", "start_minute = 01") + \
-            "&cppwrf\n allow_unverified = .true.,\n/\n"
+        nl = text(os.path.join(d2, "namelist.input")).replace("start_minute = 00", "start_minute = 01") + ALLOW
         with open(os.path.join(d2, "namelist.input"), "w") as f:
             f.write(nl)
         os.symlink(os.path.join(d, "wrfrst_d01_0001-01-01_00:01:00"), os.path.join(d2, "wrfrst_d01_0001-01-01_00:01:00"))
@@ -288,7 +304,7 @@ class DropIn(unittest.TestCase):
 
     def test_outnames(self):
         d = make_dir("outnames", extra_tc="history_outname = 'hist_d<domain>_<date>.nc', "
-                                          "rst_outname = 'rst_d<domain>_<date>',")
+                                          "rst_outname = 'rst_d<domain>_<date>',", fp32_allow=True)
         r = run(WRF, d, "--exe", BIN)
         self.assertEqual(r.returncode, 0, text(os.path.join(d, "rsl.error.0000")))
         files = os.listdir(d)

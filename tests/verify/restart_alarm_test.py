@@ -152,17 +152,28 @@ def main():
         check(f"run resumed from {t0} s (CPPWRF's restart file) with restart.interval = {iv2}", got,
               wrf_rings(dt, iv2, t_end, t0, secs))
     # (CPPWRF_UNVERIFIED_OPTIONS: the resumed run, a resumed Kessler run, is no suite case and carries the
-    # combination's mark, the uninterrupted run is verified and has none; checked apart, the rest compared)
+    # combination's mark, the uninterrupted run is verified and has none; checked apart, the rest compared. An FP32
+    # build's runs of em_quarter_ss also carry the option values no FP32 suite case runs (data/verified_options.txt:
+    # option=<build>:KEY=VALUE:unverified), the same entries in both runs; an FP64 build's none)
     mark = "CPPWRF_UNVERIFIED_OPTIONS"
+    fp32 = "float32" in prec.split()
     for f in sorted(glob.glob(os.path.join(dn, "wrfrst_d01_*"))):
         with netCDF4.Dataset(f) as b, netCDF4.Dataset(os.path.join(d, os.path.basename(f))) as a:
             a.set_auto_maskandscale(False)
             b.set_auto_maskandscale(False)
-            marks = [x.getncattr(mark) if mark in x.ncattrs() else None for x in (a, b)]
+            marks, opts = [], []
+            for x in (a, b):
+                parts = str(x.getncattr(mark)).split(";") if mark in x.ncattrs() else []
+                opts.append([p for p in parts if p.startswith("option=")])
+                marks.append(";".join(p for p in parts if not p.startswith("option=")) or None)
             if marks[1] is not None and re.fullmatch(r"combination=\w+:restart:1(\.0){9}:unverified", str(marks[1])):
                 marks[1] = "combination=<build>:restart:1.0.0.0.0.0.0.0.0.0:unverified"
             check(f"{os.path.basename(f)} {mark} (uninterrupted, native resume)", marks,
                   [None, "combination=<build>:restart:1.0.0.0.0.0.0.0.0.0:unverified"])
+            check(f"{os.path.basename(f)} {mark} option entries: the same in both runs, present in FP32 builds only",
+                  (opts[0] == opts[1], bool(opts[0]), all(re.fullmatch(r"option=\w+:[\w.]+=.*:unverified", p)
+                                                          for p in opts[0])),
+                  (True, fp32, True))
             atts = sorted(k for k in set(a.ncattrs()) | set(b.ncattrs()) if k != mark and
                           (k not in a.ncattrs() or k not in b.ncattrs() or str(a.getncattr(k)) != str(b.getncattr(k))))
             vs = sorted(n for n in a.variables if n not in b.variables or

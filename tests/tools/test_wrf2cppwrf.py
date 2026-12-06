@@ -4151,6 +4151,14 @@ class TestWrfNamelistSemantics(unittest.TestCase):
         self.assertTrue(any("domains that are not integrated (grid_allowed)" in e for e in t.errors), t.errors)
 
 
+def fp32_allow(exe):
+    """--set cppwrf.allow_unverified=true for an FP32 build (`exe --version`: float32), else nothing: an FP32 build stops
+    on option values no FP32 suite case runs (data/verified_options.txt; R0's damp_opt = 0, hybrid_opt = 0 are none),
+    and these runs check the translated configuration, not that rule"""
+    v = subprocess.run([exe, "--version"], capture_output=True, text=True).stdout.split()
+    return ["--set", "cppwrf.allow_unverified=true"] if "float32" in v else []
+
+
 class TestExecution2Steps(unittest.TestCase):
     """Verify that generated INI executes for 2 steps (binary: $CPPWRF_BIN, default build/cppwrf)."""
 
@@ -4175,7 +4183,7 @@ class TestExecution2Steps(unittest.TestCase):
 
             # Run 2 steps with heavy.sh
             cmd_run = [os.path.join(REPO_ROOT, "tools", "heavy.sh"), exe, ini_path,
-                       "--set", "run.run_time=120"]
+                       "--set", "run.run_time=120"] + fp32_allow(exe)
             ret_run = subprocess.run(cmd_run, capture_output=True, text=True, cwd=REPO_ROOT)
             self.assertEqual(ret_run.returncode, 0, f"Run failed: {ret_run.stderr}\n{ret_run.stdout}")
             self.assertIn("done, 2 steps", ret_run.stdout)
@@ -4202,7 +4210,7 @@ class TestExecution2Steps(unittest.TestCase):
             self.assertEqual(ret_trans.returncode, 0, f"Translator failed: {ret_trans.stderr}")
 
             cmd_run = [os.path.join(REPO_ROOT, "tools", "heavy.sh"), exe, ini_path,
-                       "--set", "run.run_time=120"]
+                       "--set", "run.run_time=120"] + fp32_allow(exe)
             ret_run = subprocess.run(cmd_run, capture_output=True, text=True, cwd=REPO_ROOT)
             self.assertEqual(ret_run.returncode, 0, f"Nested run failed: {ret_run.stderr}\n{ret_run.stdout}")
         finally:

@@ -57,6 +57,15 @@ def global_att(path, name):
         return nc.getncattr(name) if name in nc.ncattrs() else None
 
 
+def split_marks(att):
+    """CPPWRF_UNVERIFIED_OPTIONS as (its entries other than the FP32 option rule's, joined; the option rule's
+    entries). An FP32 build (test_dropin.FP32_BUILD) marks the tiny em_quarter_ss's option values that no FP32 suite
+    case runs (data/verified_options.txt) as option=<build>:KEY=VALUE:unverified; an FP64 build marks none"""
+    parts = [x for x in (att or "").split(";") if x]
+    return ";".join(x for x in parts if not x.startswith("option=")) or None, \
+        [x for x in parts if x.startswith("option=")]
+
+
 class Table(unittest.TestCase):
     def test_builtin_table(self):
         # the shipped table parses; each row (a port merged before its whole-model proof) names a WRF option (or, for a
@@ -153,14 +162,24 @@ class Model(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr + err)
         self.assertIn("cppwrf: warning: phys.mp_physics = 1 is column_verified", err)
         for f in ("wrfout_d01_0001-01-01_00:00:00", "wrfout_d01_0001-01-01_00:00:48", "wrfrst_d01_0001-01-01_00:01:00"):
-            self.assertEqual(global_att(os.path.join(d, f), "CPPWRF_UNVERIFIED_OPTIONS"),
-                             "mp_physics=1:column_verified", f)
+            tiers, opts = split_marks(global_att(os.path.join(d, f), "CPPWRF_UNVERIFIED_OPTIONS"))
+            self.assertEqual(tiers, "mp_physics=1:column_verified", f)
+            self.assert_option_marks(opts, f)
+
+    def assert_option_marks(self, opts, what):
+        """the option rule's entries: present in an FP32 build only, each naming the build"""
+        if td.FP32_BUILD:
+            self.assertTrue(opts, what)
+            for x in opts:
+                self.assertRegex(x, rf"^option={td.FP32_BUILD}:[\w.]+=.*:unverified$", what)
+        else:
+            self.assertEqual(opts, [], what)
 
     def test_unverified_combination(self):
         # the verified combinations (data/verified_combos.txt): the tiny em_quarter_ss (Kessler) resumed from its own
         # wrfrst file is no suite case (no suite case resumes Kessler): stopped without the switch, naming the
         # combination and the nearest verified one; with it the run goes on and its files carry the combination
-        first = make("combo_first")
+        first = make("combo_first", allow=bool(td.FP32_BUILD))  # (an FP32 build: td.FP32_BUILD)
         r = run(td.WRF, first, False, "--exe", td.BIN)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr + td.text(os.path.join(first, "rsl.error.0000")))
         for name, allow in (("combo_resumed", False), ("combo_resumed_allowed", True)):
@@ -182,11 +201,30 @@ class Model(unittest.TestCase):
                 continue
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr + err)
             self.assertIn("cppwrf: warning: this combination is not verified", err)
-            att = global_att(os.path.join(d, "wrfout_d01_0001-01-01_00:01:12"), "CPPWRF_UNVERIFIED_OPTIONS")
+            att, opts = split_marks(global_att(os.path.join(d, "wrfout_d01_0001-01-01_00:01:12"),
+                                               "CPPWRF_UNVERIFIED_OPTIONS"))
             self.assertRegex(att or "", r"^combination=\w+:restart:1\.0\.0\.0\.0\.0\.0\.0\.0\.0:unverified$")
+            self.assert_option_marks(opts, "wrfout_d01_0001-01-01_00:01:12")
 
     def test_switch_alone_changes_no_byte(self):
         plain, allowed = make("tier_plain"), make("tier_switch_only", allow=True)
+        if td.FP32_BUILD:
+            # an FP32 build: the tiny em_quarter_ss sets option values no FP32 suite case runs, so the plain run stops
+            # (the FP32 option rule) and the switch's run marks them; the switch alone is checked in the FP64 builds
+            r = run(td.WRF, plain, False, "--exe", td.BIN)
+            err = td.text(os.path.join(plain, "rsl.error.0000"))
+            self.assertNotEqual(r.returncode, 0, r.stdout + err)
+            self.assertIn(f"this FP32 run sets option values that no suite case of the {td.FP32_BUILD} build", err)
+            self.assertFalse([f for f in os.listdir(plain) if f.startswith("wrfout")])
+            r = run(td.WRF, allowed, False, "--exe", td.BIN)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr + td.text(os.path.join(allowed, "rsl.error.0000")))
+            outs = sorted(f for f in os.listdir(allowed) if f.startswith(("wrfout", "wrfrst")))
+            self.assertEqual(len(outs), 3)
+            for f in outs:
+                tiers, opts = split_marks(global_att(os.path.join(allowed, f), "CPPWRF_UNVERIFIED_OPTIONS"))
+                self.assertIsNone(tiers, f)
+                self.assert_option_marks(opts, f)
+            return
         for d in (plain, allowed):
             r = run(td.WRF, d, False, "--exe", td.BIN)
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr + td.text(os.path.join(d, "rsl.error.0000")))
