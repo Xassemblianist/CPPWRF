@@ -4,7 +4,7 @@
 # drop-in wrf.exe, and the SHA-256 of its last frame's values (cppwrf.wrfout.values_hash). CPU FP64 and GPU FP64 builds
 # must give expected_fp64.txt exactly (they are bit-identical); FP32 builds have no reference hash and are checked for
 # a successful, finite run.
-#   examples/selftest/run.sh [cpu-fp64|gpu-fp64|gpu-fp32] [WORK]   (WORK: default a new temporary directory)
+#   examples/selftest/run.sh [cpu-fp64|cpu-fp32|gpu-fp64|gpu-fp32] [WORK]   (WORK: default a new temporary directory)
 # cppwrf-wrf from PATH, else the source tree's tools/ or the installation's bin/; the binary as cppwrf-wrf finds it
 # (CPPWRF_EXE, bin/, build*/).
 set -euo pipefail

@@ -89,6 +89,7 @@ for tool in geogrid ungrib metgrid; do
   fi
   install -D -m 755 "$tool.exe" "$prefix/wps/$tool.exe"
 done
+install -m 755 link_grib.csh "$prefix/wps/link_grib.csh"
 install -D -m 644 geogrid/GEOGRID.TBL.ARW "$prefix/wps/geogrid/GEOGRID.TBL"
 install -D -m 644 metgrid/METGRID.TBL.ARW "$prefix/wps/metgrid/METGRID.TBL"
 install -D -m 644 ungrib/Variable_Tables/Vtable.GFS "$prefix/wps/ungrib/Variable_Tables/Vtable.GFS"

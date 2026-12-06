@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Spack recipe for CPPWRF (untested: no Spack installation was at hand when it was written; docs/INSTALL.md).
+# Spack recipe for CPPWRF (docs/INSTALL.md). Written for Spack 1.2; .github/workflows/install_clean.yml builds and
+# self-tests the CPU FP64 form and resolves the CUDA form (spack spec) without building it.
 #   spack repo add packaging/spack   (the repository of this recipe: repo.yaml, namespace cppwrf), then
 #   spack install cppwrf precision=double              # CPU FP64
 #   spack install cppwrf +cuda cuda_arch=89 precision=single
