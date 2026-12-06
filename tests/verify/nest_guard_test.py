@@ -20,7 +20,9 @@ lateral boundary time) is refused. A nested run without [time] dt is refused (WR
 from input stream 2 (d02.fine_input_stream = 2) with the adaptive time step, the Ferrier-Aligo microphysics, the ocean
 mixed layer, a one-way nest, a third domain, MYJ / QNSE surface layers, an LSM other than Noah, cumulus other than
 Kain-Fritsch, km_opt 2 / 3 or number-concentration scalars (WDM6) is refused, as is the Ferrier-Aligo microphysics with
-the ocean mixed layer on nests. A nest of a nest whose time step rounds differently from WRF real*4's
+the ocean mixed layer on nests. A domain's own feedback, smooth_option, spec_bdy_width or blend_width differing from
+[domains] (domain 1's too) is refused, as are Noah-MP on a nest in a decomposed run and the lake model on nests with
+lake ice at a lake point whose LU_INDEX is not ISWATER (the nest's input edited). A nest of a nest whose time step rounds differently from WRF real*4's
 (d01 dt 20 s, ratios 3, 3) passes the nest specification's time step checks in both builds (the FP32 build runs it with
 WRF's grid%dt, time.dt_wrf; suite case N3T20 proves the run), also with d02's dt given as 6.666666667: the run goes on
 to domain 3's input, here a file name no data holds, and stops there. A nest without PBL (bl_pbl_physics = 0) under
@@ -48,11 +50,11 @@ def main():
         return 77
     fails = 0
 
-    def run(name, sets, ini="configs/real_n3_steps.ini"):
+    def run(name, sets, ini="configs/real_n3_steps.ini", inputs=None):
         d = os.path.join(work, name)
         shutil.rmtree(d, ignore_errors=True)
         os.makedirs(d)
-        cmd = [binary, ini, "--set", f"output.dir={d}", "--set", f"real.dir={data}",
+        cmd = [binary, ini, "--set", f"output.dir={d}", "--set", f"real.dir={inputs or data}",
                "--set", f"phys.table_dir={data}", "--set", "run.run_time=60", "--set", "output.diag_interval=1000",
                # the specific refusals of nested runs: the verified-combination gate (data/verified_combos.txt) only warns
                "--set", "cppwrf.allow_unverified=true"]
@@ -65,9 +67,9 @@ def main():
             sys.exit(77)
         return r.returncode, out
 
-    def expect(name, sets, message, ini="configs/real_n3_steps.ini"):
+    def expect(name, sets, message, ini="configs/real_n3_steps.ini", inputs=None):
         nonlocal fails
-        rc, out = run(name, sets, ini)
+        rc, out = run(name, sets, ini, inputs)
         ok = (rc != 0 and message in out) if message else rc == 0
         tail = out.strip().splitlines()[-1:] if out.strip() else []
         print(f"{'ok  ' if ok else 'FAIL'} {name}: exit {rc} {tail}")
@@ -121,6 +123,46 @@ def main():
            "phys.bl_pbl_physics = 0 with sf_sfclay_physics = 2 (MYJSFC) is not supported")
     expect("les_qnsesfc", les + ["phys.bl_pbl_physics=4", "phys.sf_sfclay_physics=4"],
            "phys.bl_pbl_physics = 0 with sf_sfclay_physics = 4 (QNSESFC) is not supported")
+
+    # WRF has one feedback, smooth_option, spec_bdy_width and blend_width for the whole run (one Registry entry each):
+    # a domain's own value ([d0N], domains.d0N_) differing from [domains] is refused, domain 1's too; an equal one runs
+    expect("runwide_d02_feedback", ["d02.feedback=0"], "d02: feedback = 0 differs from [domains] feedback = 1")
+    expect("runwide_d02_blend", ["domains.d02_blend_width=3"], "d02: blend_width = 3 differs from [domains] blend_width = 5")
+    expect("runwide_d01_feedback", ["d01.feedback=0"], "d01: feedback = 0 differs from [domains] feedback = 1")
+    expect("runwide_d01_smooth", ["domains.d01_smooth_option=1"],
+           "d01: smooth_option = 1 differs from [domains] smooth_option = 2")
+    expect("runwide_d01_spec_bdy", ["d01.spec_bdy_width=6"],
+           "d01: spec_bdy_width = 6 differs from [domains] spec_bdy_width = 5")
+    expect("runwide_d01_blend", ["d01.blend_width=3"], "d01: blend_width = 3 differs from [domains] blend_width = 5")
+    expect("runwide_d01_same", ["d01.feedback=1", "d01.smooth_option=2"], None)
+    # Noah-MP on a nest in a decomposed run (the nest's ZSNSO slots above its snow are set from the whole parent)
+    expect("noahmp_nest_tiles", ["phys.sf_surface_physics=4", "run.tiles=2x1"],
+           "d02: Noah-MP on a nest is not supported in a decomposed run")
+    # the lake model on nests with lake ice (SEAICE > 0.5) at a lake point whose LU_INDEX is not ISWATER: the first
+    # lakeini makes the point water (IVGTYP = ISWATER), which the second phy_init's NINT(LU_INDEX) undoes (not proven);
+    # the nest's input edited at one lake point (LU_INDEX 10, SEAICE 0.9)
+    try:
+        import netCDF4
+        import numpy as np
+        lki = os.path.join(work, "lake_ice_inputs")
+        shutil.rmtree(lki, ignore_errors=True)
+        os.makedirs(lki)
+        for f in os.listdir(data):
+            if f == "wrfinput_d02":
+                shutil.copyfile(os.path.join(data, f), os.path.join(lki, f))
+            elif not f.startswith(("wrfout", "wrfrst")):
+                os.symlink(os.path.join(data, f), os.path.join(lki, f))
+        with netCDF4.Dataset(os.path.join(lki, "wrfinput_d02"), "a") as nc:
+            lake = np.argwhere(np.asarray(nc["LAKEMASK"][0]) == 1)
+            j, i = (int(x) for x in lake[len(lake) // 2])
+            for name, val in (("LU_INDEX", 10.0), ("SEAICE", 0.9)):
+                a = np.asarray(nc[name][0]).copy()
+                a[j, i] = val
+                nc[name][0] = a
+        expect("lake_ice_lu", ["phys.sf_lake_physics=1", "phys.use_lakedepth=0"],
+               "at a lake point whose LU_INDEX is not ISWATER is not supported", inputs=lki)
+    except ImportError:
+        print("skip lake_ice_lu: no netCDF4")
 
     # zero length: initialised, no time stepping, exit 0 (as WRF's integrate with the stop time at the start)
     for name, sets in (("zero_length", []), ("zero_length_tiles", ["run.tiles=2x1"])):

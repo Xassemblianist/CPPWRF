@@ -651,6 +651,16 @@ std::vector<NestDomainSpec> parse_nest_specs(const io::Config& root_cfg) {
   const int def_spec_bdy = static_cast<int>(root_cfg.get_int("domains.spec_bdy_width", 5));
   const int def_blend = static_cast<int>(root_cfg.get_int("domains.blend_width", 5));
 
+  // WRF has one feedback, smooth_option, spec_bdy_width and blend_width for the run (one Registry entry each;
+  // share/interp_fcn.F reads domain 1's: nl_get_smooth_option(1, ...), nl_get_spec_zone(1, ...)), and the files'
+  // FEEDBACK / SMOOTH_OPTION attributes hold one value: a domain's own value ([d0N] / domains.d0N_) is no WRF run
+  auto run_wide_check = [&](const std::string& tag, const char* name, int v, int def) {
+    if (v != def)
+      throw std::runtime_error(tag + ": " + name + " = " + std::to_string(v) + " differs from [domains] " + name +
+                               " = " + std::to_string(def) + ": WRF has one value of " + name +
+                               " for the whole run; set it in [domains]");
+  };
+
   std::vector<NestDomainSpec> specs(max_dom);
   // WRF's REAL grid%dt of each domain (set_timekeeping.F: a nest's = its parent's grid%dt / parent_time_step_ratio)
   std::vector<real> wrf_dt(max_dom, real(0));
@@ -677,6 +687,12 @@ std::vector<NestDomainSpec> parse_nest_specs(const io::Config& root_cfg) {
       sp.parent_time_step_ratio = 1;
       sp.feedback = def_feedback;
       sp.smooth_option = def_smooth;
+      // domain 1's own values of the run-wide options (map_key below would drop or forward them): refused as a
+      // nest's are
+      run_wide_check(sp.tag, "feedback", get_int_dom("feedback", def_feedback), def_feedback);
+      run_wide_check(sp.tag, "smooth_option", get_int_dom("smooth_option", def_smooth), def_smooth);
+      run_wide_check(sp.tag, "spec_bdy_width", get_int_dom("spec_bdy_width", def_spec_bdy), def_spec_bdy);
+      run_wide_check(sp.tag, "blend_width", get_int_dom("blend_width", def_blend), def_blend);
     } else {
       sp.parent_id = get_int_dom("parent_id", id - 1);
       if (sp.parent_id < 1 || sp.parent_id >= id)
@@ -689,17 +705,11 @@ std::vector<NestDomainSpec> parse_nest_specs(const io::Config& root_cfg) {
       sp.smooth_option = get_int_dom("smooth_option", def_smooth);
       sp.spec_bdy_width = get_int_dom("spec_bdy_width", def_spec_bdy);
       sp.blend_width = get_int_dom("blend_width", def_blend);
-      // WRF has one feedback, smooth_option, spec_bdy_width and blend_width for the run (one Registry entry each;
-      // share/interp_fcn.F reads domain 1's: nl_get_smooth_option(1, ...), nl_get_spec_zone(1, ...)), and the files'
-      // FEEDBACK / SMOOTH_OPTION attributes hold one value: a nest's own value is no WRF run
-      const std::pair<const char*, std::pair<int, int>> run_wide[] = {
-          {"feedback", {sp.feedback, def_feedback}}, {"smooth_option", {sp.smooth_option, def_smooth}},
-          {"spec_bdy_width", {sp.spec_bdy_width, def_spec_bdy}}, {"blend_width", {sp.blend_width, def_blend}}};
-      for (const auto& [name, v] : run_wide)
-        if (v.first != v.second)
-          throw std::runtime_error(sp.tag + ": " + name + " = " + std::to_string(v.first) + " differs from [domains] " +
-                                   name + " = " + std::to_string(v.second) + ": WRF has one value of " + name +
-                                   " for the whole run; set it in [domains]");
+      // one value for the run (run_wide_check above)
+      run_wide_check(sp.tag, "feedback", sp.feedback, def_feedback);
+      run_wide_check(sp.tag, "smooth_option", sp.smooth_option, def_smooth);
+      run_wide_check(sp.tag, "spec_bdy_width", sp.spec_bdy_width, def_spec_bdy);
+      run_wide_check(sp.tag, "blend_width", sp.blend_width, def_blend);
       // med_initialdata_input (inc/fine_stream_input.inc): input_input for 0, input_auxinput<N> for N; check_a_mundo
       // requires io_form_auxinput2 /= 0 for N /= 0 (the translator checks it)
       sp.fine_input_stream = get_int_dom("fine_input_stream", 0);
