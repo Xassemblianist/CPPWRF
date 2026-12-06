@@ -96,10 +96,10 @@ all versions: [10.5281/zenodo.24442751](https://doi.org/10.5281/zenodo.24442751)
 | Cumulus | Kain-Fritsch, multi-scale Kain-Fritsch, Betts-Miller-Janjic, Grell-Freitas-Li, Grell-3D ensemble, Tiedtke, New Tiedtke |
 | PBL and surface layer | YSU, MYJ, ACM2, MYNN-EDMF with most of its options, BouLac, QNSE with the EDKF mass flux, Shin-Hong (one domain); LES nests without a PBL scheme under a PBL parent; revised MM5, Eta, Pleim-Xiu, MYNN and QNSE surface layers; gravity wave drag (gwd_opt 1) and the NOAA/GSL orographic drag (gwd_opt 3; one domain, YSU) |
 | Land surface | 5-layer slab, Noah, Noah-MP (its options without extra input fields), RUC; Pleim-Xiu LSM (FP64, one domain); single-layer urban canopy model; BEP multi-layer urban canopy model (Noah with YSU or BouLac, one domain, restarts) and BEP+BEM (Noah and YSU, one domain); 1-D ocean mixed layer (revised MM5 surface layer, Noah or Noah-MP); 3-D PWP ocean (one domain, one patch); CLM lake model with Noah or Noah-MP (one domain or two-way nests in FP64 and FP32; FP32 lake on nests: Noah only); the lake model and the UCM not on moving nests; fractional sea ice, SST update |
-| Radiation | RRTMG LW and SW, RRTM LW, Dudhia SW, cumulus clouds in radiation, McICA; with RRTMG on one domain: cloud fractions icloud 2 / 3, the surface shortwave interpolated between radiation steps (swint_opt 1), the Tegen aerosol climatology (aer_opt 1) |
+| Radiation | RRTMG LW and SW, RRTM LW, Dudhia SW, cumulus clouds in radiation, McICA; with RRTMG on one domain: cloud fractions icloud 2 / 3, the surface shortwave interpolated between radiation steps (swint_opt 1), the Tegen aerosol climatology (aer_opt 1), aer_opt 2 and, with `mp_physics = 28` in FP64, aer_opt 3 (fixed time step) |
 | Stochastic physics | SKEBS, SPPT, random perturbations and SPP (`&stoch`) on one real-data domain, FP32 builds only (WRF's `-r8` build has no valid patterns) |
-| Nesting and nudging | one-way and two-way nests with feedback and smoothing (the schemes verified on nests, in FP64 and FP32, are listed in [docs/STATUS.md](docs/STATUS.md)); prescribed moves (also with WRF's CONUS and tropical physics suites, FP64) and vortex following of a nest of domain 1; nests initialised through input stream 2 (`fine_input_stream = 2`); grid (analysis) nudging; spectral nudging in FP32; observation nudging (Lambert conformal grids) |
-| Pre-processing | `cppwrf_real` (real.exe from WPS met_em files, for no LSM, slab, Noah and Noah-MP; RUC, Pleim-Xiu, lake and urban inputs come from WRF's `real.exe`) and WRF's ideal.exe cases |
+| Nesting and nudging | one-way and two-way nests with feedback and smoothing (the schemes verified on nests, in FP64 and FP32, are listed in [docs/STATUS.md](docs/STATUS.md)); prescribed moves (also with WRF's CONUS and tropical physics suites, FP64) and vortex following of a nest of domain 1; nests initialised through input stream 2 (`fine_input_stream = 2`); grid (analysis) nudging; surface analysis nudging (`grid_sfdda = 1`, one patch); spectral nudging in FP32; observation nudging (Lambert conformal grids) |
+| Pre-processing | `cppwrf_real` (real.exe from WPS met_em files, for no LSM, slab, Noah and Noah-MP; RUC, Pleim-Xiu, lake and urban inputs come from WRF's `real.exe`), `cppwrf_ndown` (ndown.exe, offline one-way nesting, in the configuration of its references) and WRF's ideal.exe cases |
 | Diagnostics and I/O | buckets, precipitation windows, output_diagnostics (auxhist3), nwp_diagnostics, lightning diagnostics (`lightning_option` 1, 2, 3, 11; FP64, one domain), pressure and height diagnostics (auxhist23 and auxhist22), tslist time series and profiles, WRF NetCDF wrfout / wrfrst, iofields |
 
 WRF's `namelist.input` works as is: `tools/wrf2cppwrf.py` translates it, including `physics_suite`. An option
@@ -116,9 +116,10 @@ observation nudging). `cppwrf-check namelist.input` checks a given case; the ful
 
 Version 1.8.0 adds the RRTMG aerosol options `aer_opt = 2` and `aer_opt = 3` (the latter with `mp_physics = 28`,
 FP64), the aerosol-aware Thompson on two-way nests from `real.exe`'s inputs (`wif_input_opt = 1`), surface analysis
-nudging (`grid_sfdda = 1`), `cppwrf_ndown` (WRF's `ndown.exe`, offline one-way nesting) and FP32 identity cases on
-93 configurations. Only verified combinations of schemes and features run now (`cppwrf.allow_unverified` runs others
-with marked files), the documentation's claims are checked against the suite cases, and
+nudging (`grid_sfdda = 1`), `cppwrf_ndown` (WRF's `ndown.exe`, offline one-way nesting) and FP32 identity cases
+against WRF real\*4 (243 CPU FP32 cases, 67 of them new). Only combinations of schemes and features that the suite
+covers run now (`cppwrf.allow_unverified` runs others with marked files; the check is not a comparison of the run
+itself with WRF), the documentation's claims are checked against the suite cases, and
 `tools/verify/verify_my_machine.sh` repeats the comparison with WRF on your own machine. The CUDA FP32 identity build
 runs the RRTMG longwave in a faster form (same outputs); the fast CUDA FP32 build is deprecated. See the
 [changelog](CHANGELOG.md#180-2026-12-05).

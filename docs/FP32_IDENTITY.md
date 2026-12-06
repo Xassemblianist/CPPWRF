@@ -105,6 +105,13 @@ references. See [STATUS.md](STATUS.md) for FP64 and [FP32_ACCURACY.md](FP32_ACCU
 | `real_sms1_fp32_cpu{,_1h,_1h_rst}` | SMS1: P4 with SMS-3DTKE (km_opt 5, diff_opt 2, no PBL scheme); restarted at 30 min from its own wrfrst file | WRF real\*4 run_SMS1_r4 (3 steps, 1 h) | history | identical |
 | `real_lkn3m_fp32_cpu` | LKN3M: LKN3 with lake points of one domain only under the nest | WRF real\*4 run_LKN3M_r4/steps | 8 frames x 438 variables | identical |
 | `real_lkn3m_fp32_cpu_1h` | LKN3M | WRF real\*4 run_LKN3M_r4 (1 h) | 14 frames x 438 variables | identical |
+| `real_nmpsn_fp32_cpu` | NMPSN: NMPN3 with snow over the nest (zero to two Noah-MP snow layers; ISNOW fed back) | WRF real\*4 run_NMPSN_r4/steps (3 parent steps, history every parent step) | 8 frames x 556 variables | identical |
+| `real_nmpsn_fp32_cpu_1h` | NMPSN | WRF real\*4 run_NMPSN_r4 (1 h) | 14 frames x 556 variables | identical |
+| `real_nmpsz_fp32_cpu` | NMPSZ: NMPSN with ZSNSO in both wrfinput files (the nest reads it from its input) | WRF real\*4 run_NMPSZ_r4/steps (3 parent steps) | 8 frames x 556 variables | identical |
+| `real_lkin_fp32_cpu` | LKIN: LKN3 with lake ice at lake points of both domains (two-way; the second phy_init of the nest and its parent) | WRF real\*4 run_LKIN_r4/steps (3 parent steps) | 8 frames x 438 variables | identical |
+| `real_lkin_fp32_cpu_10m` | LKIN | WRF real\*4 run_LKIN_r4 (10 min) | 4 frames x 438 variables | identical |
+| `real_lkino_fp32_cpu` | LKINO: LKIN with a one-way nest (feedback 0) | WRF real\*4 run_LKINO_r4/steps (3 parent steps) | 8 frames x 438 variables | identical |
+| `real_lkino_fp32_cpu_10m` | LKINO | WRF real\*4 run_LKINO_r4 (10 min) | 4 frames x 438 variables | identical |
 | `real_ucn3_fp32_cpu` | UCN3: N3 with the UCM on both domains | WRF real\*4 run_UCN3_r4/steps | 8 frames x 394 variables | identical |
 | `real_ucn3_fp32_cpu_1h` | UCN3 | WRF real\*4 run_UCN3_r4 (1 h) | 14 frames x 394 variables | identical |
 | `real_ucn3r_fp32_cpu_1h` | UCN3R: UCN3 restarted at 30 min from its own wrfrst files | WRF real\*4 run_UCN3R_r4 (1 h, resumed from its wrfrst files at 30 min) | 14 frames x 394 variables, and the wrfrst files at 30 min (but FLXHUMVG_URB / FLXHUMT_URB) | identical |
@@ -145,7 +152,7 @@ references. See [STATUS.md](STATUS.md) for FP64 and [FP32_ACCURACY.md](FP32_ACCU
 | SN5A–C (short and 1 h) | Spectral nudging, dmpar water-vapor treatment | WRF real\*4 dmpar with one rank | history | identical |
 | `dropin_au2dt_fp32_cpu` | Adaptive time step via the drop-in launcher | WRF real\*4, 3 min | history | CPU suite case |
 | `real_d0_fp32_cpu{,_1h}` | D0: WRF's CONUS physics suite on P2 | WRF real\*4 run_D0_r4, 3 minutes and 1 h | history | identical |
-| `real_d0r_fp32_cpu_1h` | D0R: D0 restarted at 30 min | WRF real\*4 run_D0R_r4 (resumed from its wrfrst files at 30 min) | history | identical |
+| `real_d0r_fp32_cpu_1h` | D0R: D0 restarted at 30 min | WRF real\*4 run_D0R_r4 (1 h without a break, wrfrst at 30 min) | history | identical |
 | `real_su1_fp32_cpu, real_su1_fp32_cpu_7h` | SU1: sst_update | WRF real\*4 run_SU1_r4, 3 minutes and 7 h | history | identical |
 | `real_skv_fp32_cpu{,_1h}` | SKV: sst_skin 1 and tmn_update 1 on V1 | WRF real\*4 run_SKV_r4, 3 steps and 1 h | history | identical |
 | `real_sku_fp32_cpu, real_sku_fp32_cpu_7h` | SKU: sst_skin 1 and tmn_update 1 on SU1 | WRF real\*4 run_SKU_r4, 3 steps and 7 h | history | identical |
@@ -169,9 +176,9 @@ references. See [STATUS.md](STATUS.md) for FP64 and [FP32_ACCURACY.md](FP32_ACCU
 | `real_ndc_fp32_cpu_1h` | NDC: the coarse run of the ndown workflow | WRF real\*4 base_NDC_r4 (1 h) | history | identical |
 | `real_{p1,p4,n3,d0,tn3}_fp32_cpu_1h_{t2x2,t3x1}, real_{tn3r,d0r}_fp32_cpu_1h_t2x2` | P1, P4, N3, D0, TN3 as 2 x 2 and 3 x 1 tiles; TN3R and D0R as 2 x 2 tiles | the same WRF real\*4 runs (1 h) | history | identical |
 
-The suite defines 236 `cpu_sp` cases, each with its `cuda_sp_id` twin; `cuda_sp_id` adds 5 cases that run P4, ICL3
+The suite defines 243 `cpu_sp` cases, each with its `cuda_sp_id` twin; `cuda_sp_id` adds 5 cases that run P4, ICL3
 and AER1 with another form of the RRTMG kernels selected by a run-time switch (tests/verify/cases/87_gpu_switches.py),
-241 in all. The 1.8.0 release proof: [GPU PROOF PENDING]. The [1.7.4 release proof](RELEASE_NOTES.md#174-verification):
+248 in all. The 1.8.0 release proof: [GPU PROOF PENDING]. The [1.7.4 release proof](RELEASE_NOTES.md#174-verification):
 the Colab G4 run at `027eeb3b` (RTX PRO 6000 Blackwell, sm_120, nvcc 13.1.115) passed all 176 CUDA FP32 identity
 checks of that version. The 1.7.3 proof (the Colab G4 run at `a0b976b5`, RTX PRO 6000 Blackwell, sm_120, nvcc 13.1.115)
 passed all 151 CUDA FP32 identity checks of that version. The 1.7.2 proof passed all 136 CUDA FP32 identity checks of that version.
@@ -233,7 +240,8 @@ reproduces the references (made on Intel) on either vendor's CPUs.
 glibc's float functions differ between versions: 2.40 and 2.41 replaced several with CORE-MATH's correctly rounded
 ones, and a CPU FP32 build on Ubuntu 24.04 (glibc 2.39) calling its own libm differed from WRF real\*4 from t = 0 (P1:
 W at 204905 of 476595 points, 1 ulp). The FP32 builds therefore do not call libm's float functions: the executables
-`cppwrf` of an FP32 build (CPU, and the host code of the CUDA builds) and `cppwrf_real` of every x86-64 build define them
+`cppwrf` of an FP32 build (CPU, and the host code of the CUDA builds) and `cppwrf_real` and `cppwrf_ndown` (its
+`--precision float`) of every x86-64 build define them
 (src/core/glibc_mathf_host.cpp), so every call in the program, `std::exp(float)`, `libm::exp(float)`, the scalar
 iterations of the vectorised loops, the `sincosf` g++ makes of a sinf and a cosf of one argument, table and
 initialisation code, computes glibc 2.41's result (src/core/glibc_mathf.hpp):
@@ -246,8 +254,8 @@ initialisation code, computes glibc 2.41's result (src/core/glibc_mathf.hpp):
 
 tools/glibc_mathf_proof.cpp makes the comparison (also built without `-march`, where `fma()` is libm's exact fma: the
 same results); the libm compared is Debian's 2.41-12, whose sinhf takes the CORE-MATH exceptional case
-x = 0x1.250bfep-11 that the 2.41 tarball's code misses (the port follows the libm). The ctest `fp32_host_libm` checks
-that `cppwrf` imports none of these functions and no libmvec vector variant of them (`nm -D --undefined-only`). Calls with constant arguments are folded by
+x = 0x1.250bfep-11 that the 2.41 tarball's code misses (the port follows the libm). The ctests `fp32_host_libm`, `fp32_host_libm_real`
+and `fp32_host_libm_ndown` check that `cppwrf`, `cppwrf_real` and `cppwrf_ndown` import none of these functions and no libmvec vector variant of them (`nm -D --undefined-only`). Calls with constant arguments are folded by
 g++ (correctly rounded) as before. Still libm's: sqrtf, fmodf, roundf, lroundf, llroundf, fminf, fmaxf, strtof
 (exact or correctly rounded by definition, the same in every version), and the double functions (exp, log, pow, sin,
 cos, atan, tanh, log10, tgamma, the complex cabs / clog / csqrt of the radar reflectivity, libmvec's 2-lane exp and
@@ -362,11 +370,12 @@ C3 1.61 / 1.71, C4 3.32 / 3.80. The identity build is the default from 1.3.0.
   (mp_physics 28) with aerosol input fields or wif_input_opt 2, the MYNN options other than the defaults
   (MYNNX1 / MYNNX2, SPP), WDM6 with hail_opt 1, the other microphysics, cumulus, PBL, surface and radiation schemes,
   nests other than N1 / N3 / MON3 / MV1 / VX1, the N3 physics variants above and N3T20 (other three-domain
-  configurations, vertical refinement), restarts other than those of LINN3R / D6N3R / TAN3R / TAN3WR / NMPN3R / RUCN3R / NSN3R /
-  P3N3R / LKN3R / FEN3R / N3T20R / PLK2N3R / RUC4 / N18 / P3MP / LK1 / FER1 / OML1 / PWP1 / SMS1 / BP4R / U4R / UCN3R / STAR and U4, BP4 and BM4 resumed from their native restart files; P3 with mp_physics 51 and NSSL with mp_physics 17 (column tests only). Each needs
+  configurations, vertical refinement), restarts other than those of LINN3R / D6N3R / TAN3R / TAN3WR / TN3R / NMPN3R / RUCN3R / NSN3R /
+  P3N3R / LKN3R / FEN3R / N3T20R / PLK2N3R / RUC4 / N18 / P3MP / LK1 / FER1 / OML1 / PWP1 / SMS1 / D0R / SKN / BP4R / U4R / UCN3R / STAR (TN3R and D0R also as 2 x 2 tiles) and U4, BP4 and BM4 resumed from their native restart files; P3 with mp_physics 51 and NSSL with mp_physics 17 (column tests only). Each needs
   the same work: its WRF real\*4 reference, the dumps, its vectorised loops, its REAL constants.
 - The lake model and the UCM in FP32: the cases above run at night (00-01 UTC, no shortwave on any lake or urban
-  point) over unfrozen lakes without snow, with the Noah LSM and the UCM's URBPARM.TBL. The UCM's daytime shortwave
+  point) over lakes without snow (in LKIN / LKINO the input's sea ice at lake points, which the lake model turns into
+  open water at its start), with the Noah LSM and the UCM's URBPARM.TBL. The UCM's daytime shortwave
   and shadow branches, the LCZ tables (use_wudapt_lcz = 1), frozen or snow-covered lakes (phase change, the snow
   layers) and the lake model with Noah-MP are not checked against WRF real\*4 (the FP64 build checks them: U4L, LK2,
   LK3, LKV, LKN and the column tests). On nests the FP32 build refuses the lake model over an LSM other than Noah.

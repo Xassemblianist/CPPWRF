@@ -39,7 +39,7 @@ yourself and comparing its output with CPPWRF's is done with `cppwrf-compare` ([
 | `ideal_quarter_ss_k2_fp64_cpu` (quick) | CPU FP64 | 3-D supercell (`em_quarter_ss`) with Kessler microphysics and the TKE closure, 10 min |
 | `real_p1_fp32_cpu_1h` (quick) | CPU FP32 | FP32 against WRF real\*4: a real-data forecast with the revised MM5 surface layer, Noah and YSU; the 13 variables of WRF's final frame after 1 h |
 | `real_p4_r8_fp64_cpu_1h` | CPU FP64 | a real-data forecast with a full physics suite (WSM6, Kain-Fritsch, RRTMG, YSU, Noah), 219 variables every 10 min for 1 h |
-| `real_n3_r8_fp64_cpu` | CPU FP64 | a two-way nest with physics on both domains, every step of both domains for 3 parent steps |
+| `real_n3_r8_fp64_cpu` | CPU FP64 | a two-way nest with physics on both domains, both domains' history every parent step (every minute) for 3 parent steps |
 | `dropin_rsm_p1_r8_fp64_cpu` | CPU FP64 | restart: `cppwrf-wrf` in a WRF run directory resumes from WRF's own `wrfrst` file and is compared with WRF's resumed run |
 | `real_p4_fp32_cpu_1h` | CPU FP32 | FP32 against WRF real\*4: the full physics suite, 219 variables every 10 min for 1 h |
 
@@ -71,7 +71,8 @@ Bit identity is stated under these conditions; the report prints them and says w
 
 ## Requirements
 
-- Linux on x86-64, about 6 GB of free disk, network access to github.com. The tool starts one compile job per 2 GB
+- Linux on x86-64, about 8 GB of free disk (the tool checks before it starts: about 7 GB for the default cases, 4 GB
+  with `--quick`, 10 GB with `--gpu`), network access to github.com. The tool starts one compile job per 2 GB
   of memory (`--jobs N` sets it); the measured runs below had 16 GB.
 - A C and a C++20 compiler (GNU, g++ 11 or later), CMake 3.24 or later, make or ninja.
 - The NetCDF-C, HDF5 and zlib development files.
@@ -142,7 +143,7 @@ a wider claim.
    is asked what it is (`cppwrf --version`: backend, precision, build and commit). A binary that is another build than
    the one it is given as (a CPU binary as `--cuda-dp`, the fast CUDA FP32 build as `--cuda-sp-id`, FP64 as FP32) or
    that was built from another commit than the source tree's is refused: the cases, references and comparison come
-   from the source tree. Given binaries are checked before the data is downloaded.
+   from the source tree. In a source archive (no git checkout) there is no commit to compare; the report says so. Given binaries are checked before the data is downloaded.
 5. **Cases.** `tests/verify/wrf_suite.py --only <the cases> --exact` runs them one after another and compares.
    `CPPWRF_*` environment variables (for example `CPPWRF_TILES`, `CPPWRF_LW_BANDSWEEP`) select other code paths of
    the model: the tool clears them for the builds and the cases and names them in the report.
@@ -172,8 +173,8 @@ The third line of each case is the comparison's own line: the WRF output times a
 (compared / present in WRF's file), the number of file pairs, what it was compared with (`[vs WRF tol 0]`) and the
 time of the run and the comparison. Above the cases the report gives the source commit (with the number of modified
 and untracked files), the data release, the `CPPWRF_*` variables it cleared, the stated conditions and your machine;
-then each build: the binary's own `cppwrf --version` line, the compilers, flags and `CPPWRF_*` options read from the
-build's `CMakeCache.txt`, and whether the builds are inside the conditions (judged on the build's compiler, not on
+then each build: the binary's own `cppwrf --version` line, the compilers and `CPPWRF_*` options read from the build's
+`CMakeCache.txt`, the model's C++ flags read from the build files (`flags.make` or `build.ninja`), and whether the builds are inside the conditions (judged on the build's compiler, not on
 the one first on the `PATH`). A given binary without a `CMakeCache.txt` beside it is marked outside the conditions:
 its compiler and options are not established. Below the cases come the time of each step and, with given binaries,
 a result line that says they were checked but not built by this run.
@@ -191,7 +192,9 @@ have no GPU).
 We would like to hear the result, whichever it is. Send `build-verify/cppwrf_verify_report.txt` to
 <omer@cppwrf.org>, or open an issue at <https://github.com/Xassemblianist/CPPWRF/issues>. For a `MISMATCH` or a
 refusal you did not expect, please add the directory `build-verify/logs`. The report holds the machine's operating
-system, CPU model and tool chain versions, and no host name, user name or path.
+system, CPU model and tool chain versions, and no host name, user name or path: the tool writes the work directory
+as `<work>`, the source tree as `<source>`, the home directory as `~` and any other path as its file name. The
+logs keep the full paths; read them before you post them in a public issue, or send them by mail instead.
 
 ## For maintainers
 

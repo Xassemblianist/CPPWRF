@@ -34,20 +34,22 @@ resumes across versions from WRF's wrfrst files.
   the one-pass smoother); with it the upper-air nudging stays above the PBL, as in WRF. Options guv_sfc, gt_sfc, gq_sfc,
   rinblw, sgfdda_* per domain, if_ramping / dtramp_min (WRF's rampdown toward the old analyses), restarts (the analyses
   and AUXINPUT9_ALARM in wrfrst) and nests, on one patch (run.tiles / run.ranks are refused by the model and named by
-  the translator; ctest sfdda_decomp_guard). Suite cases SF1 (3 steps, 1 h, restarted at 30 min; the files test sf1),
-  SF2 (rampdown), SF3 (without upper-air nudging, if_zfac_*, fgdt 2), SF9 (MYJ surface layer) and SFN (N3, both domains)
-  in CPU and CUDA FP64 against WRF -r8, SF1 in CPU FP32 against WRF real\*4 with its CUDA FP32 identity twin (data
-  sfdda_data.tar); the surface analyses of the tests come from tools/fdda/make_wrfsfdda.py (a WRF-readable wrfsfdda_d0N
+  the translator; ctest sfdda_decomp_guard). Suite cases SF1 (3 steps, 1 h, restarted at 30 min against WRF's run
+  resumed there; the restart check restart_sf1, the files test sf1), SF2 (rampdown), SF3 (without upper-air nudging,
+  if_zfac_*, fgdt 2), SF9 (MYJ surface layer) and SFN (N3, both domains) in CPU and CUDA FP64 against WRF -r8, SF1
+  (3 steps, 1 h) in CPU FP32 against WRF real\*4 with its CUDA FP32 identity twin (data sfdda_data.tar; the restarted
+  SF1, sfdda2_data.tar); the surface analyses of the tests come from tools/fdda/make_wrfsfdda.py (a WRF-readable wrfsfdda_d0N
   built from real.exe's wrffdda_d0N and wrfinput_d0N). Refused: FASDAS (grid_sfdda = 2).
 - `cppwrf_ndown` (src/init_real/main_ndown.cpp): WRF 4.8.0's ndown.exe, offline one-way nesting. From the coarse run's
-  wrfout_d01 files and the nest's wrfndi_d02 it writes wrfinput_d02 and wrfbdy_d02 identical to WRF's in every
-  variable, frame and attribute, real\*8 and real\*4 (`--precision double|float`): input_history of the coarse grid,
+  wrfout_d01 files and the nest's wrfndi_d02 it writes wrfinput_d02 and wrfbdy_d02 identical to WRF's at tolerance 0
+  in every variable's stored values, every frame, the variables' order, dimensions and types and every attribute but
+  the global TITLE (which names the program), real\*8 and real\*4 (`--precision double|float`): input_history of the coarse grid,
   vert_cor, init_domain_constants, med_interp_domain (every Registry "d" field, the moving nests' interpolation
   kernels, now templated on the precision), vertical_interp (monotone cubic; with the coarse run's levels it keeps
   the values), input_auxinput2, blend_terrain, land use and check_consistency / check_consistency2, rebalance,
   couple / stuff_bdy / stuff_bdytend of U, V, T, PH, MU and every moist and scalar array (ndown couples T and the
   scalars with c1f / c2f). WRF's run_1way.csh workflow on N3's domains with the P4 physics (wrfref tag ndown3,
-  data ndown_data.tar): ctest ndown_vs_wrf (both files byte for byte, r8 and r4), ctest ndown_guard (the refusals),
+  data ndown_data.tar): ctest ndown_vs_wrf (both files' NetCDF contents as above, r8 and r4), ctest ndown_guard (the refusals),
   suite cases NDC (the coarse run: 3 steps and 1 h in FP64, 1 h in FP32) and NDF (the fine run on ndown's files:
   3 steps and 1 h) in CPU FP64 and FP32 (CUDA twins defined). Only the references' configuration runs:
   parent_grid_ratio = 3, hypsometric_opt = 2, use_theta_m = 1, hybrid_opt = 2, sf_surface_physics = 2 (Noah) and
@@ -57,7 +59,9 @@ resumes across versions from WRF's wrfrst files.
   use from the category fractions only (land_percentages), the fields WRF interpolates with interp_mask_land_field
   (urban canopy, Noah mosaic, Noah-MP), use_baseparam_fr_nml, max_dom other than 2. WRF 4.8.0's -r8
   ndown.exe stops at its first time (the debug message 'CFV' overflows a 256-character buffer): the real\*8
-  references use that build with the buffer at 512 characters, every other routine's object code unchanged.
+  references use that build with the buffer at 512 characters (ndown_em.F recompiled with the build's own command;
+  the object code of its other routines, vert_cor, vertical_interp, inter, coeff_mon, land_percentages,
+  check_consistency / check_consistency2 and init_domain_constants_em_ptr, compared and unchanged).
 - FP32 identity cases against WRF real\*4: D0 (WRF's CONUS suite on P2), SU1 (sst_update, 7 h), TN3 / TN3R (Thompson
   on N3, restarted at 30 min), P4 with Grell-Freitas (GFP4), Betts-Miller-Janjic (BMJP4), multi-scale Kain-Fritsch
   (M4), Grell-3D (G3P4), WSM3 (P4W3), WSM5 (P4W5), BouLac (BL4), the RRTM longwave (RRTMP4), observation nudging (OB1)
@@ -78,7 +82,7 @@ resumes across versions from WRF's wrfrst files.
   checked against its sha256 in tools/verify/verify_data.tsv (made by tools/verify/verify_manifest.py), and compares
   CPPWRF's output with WRF's at tolerance 0 through wrf_suite.py. It ends with VERIFIED, MISMATCH or NOT VERIFIED;
   missing or altered data, a skipped case or less compared than the case list expects is never VERIFIED (ctest
-  verify_tool). The workflow verify_clean.yml runs it in clean Debian 13 and Ubuntu 24.04 containers.
+  verify_tool). The report holds no host name, user name or path. The workflow verify_clean.yml runs it in clean Debian 13 and Ubuntu 24.04 containers.
 
 ### Fixed
 - FP32 radar reflectivity with WSM6 (do_radar_ref = 1, and nwp_diagnostics = 1 which sets it): REFL_10CM / REFD_MAX
@@ -105,7 +109,12 @@ resumes across versions from WRF's wrfrst files.
   report's compilers, C++ flags and CPPWRF_* options come from each build's directory (the conditions are judged on
   the build's compiler, a given binary without its CMakeCache.txt is marked outside them), the source line counts
   untracked files, and the caller's CPPWRF_* environment variables are cleared for the builds and the cases and
-  named in the report. ctest verify_tool covers each refusal.
+  named in the report. In a source archive (no git checkout) the binary's commit is noted, not compared. The report
+  file writes the work directory as <work>, the source tree as <source>, the home directory as ~, other paths as
+  their last component and the user name as <user> (the console and the logs keep the paths; it held the compilers'
+  paths and, in a refusal or a mismatch, the work, log and binary paths). `--cmake-arg -DNAME=VALUE`, the documented
+  form, stopped with an argument error (argparse took the value for an option): the tool now joins it to
+  --cmake-arg=VALUE. ctest verify_tool covers each refusal, the report's paths and --cmake-arg.
 - Native restart: the options record of restart_<step>.nc skips the `cppwrf.` section (`cppwrf.allow_unverified`
   changes no value), so a run resumed with allow_unverified reads a restart file written without it.
 - A nest's QNWFA2D with mp_physics 28 when its wrfinput holds QNWFA / QNWFA2D: the file's zeros replaced the emission
@@ -194,7 +203,8 @@ resumes across versions from WRF's wrfrst files.
 - A nest's own `feedback`, `smooth_option`, `spec_bdy_width` or `blend_width` ([d0N] or domains.d0N_*) different from
   the [domains] value is refused: WRF has one value of each for the run (domain 1's), and the files' attributes hold
   one value. Domain 1's own value ([d01], domains.d01_*) is refused the same way (it was dropped, or forwarded to
-  domain 1 only for spec_bdy_width).
+  domain 1 only for spec_bdy_width). ctest nest_guard (also Noah-MP on a nest in a tiled run and a lake point with
+  lake ice outside the water category).
 - Noah-MP: ZSNSO is on WRF's input stream (real.exe and cppwrf-real write it, zero, with sf_surface_physics = 4).
   WRF reads it from the wrfinput when the file has it, so the slots above the top snow layer, which NoahmpSnowInit
   leaves, keep the file's values; on a nest the file's ZSNSO replaces med_interp_domain's (input_input after the
@@ -216,16 +226,20 @@ resumes across versions from WRF's wrfrst files.
   NUDAPT morphology at an urban point (HEIGHT_HISTOGRAMS, BUILD_AREA_FRACTION, BUILD_SURF_RATIO or BUILD_HEIGHT > 0;
   BEP's NUDAPT branch is not ported) or with the urban classes 1 / 3; the 1-D ocean mixed layer with
   fractional_seaice = 1; IEVA (zadvect_implicit = 1) with the adaptive time step, WENO advection, moist_adv_opt /
-  scalar_adv_opt 0, km_opt 2 / 3 or passive tracers (model and translator), and km_opt other than 4 unless
-  allow_unverified (its files then marked); hrrr_cycling = .false. on a restart with
-  skebs, sppt or rand_perturb (translator; it is no longer listed as an option without effect). ctest combo_guard.
+  scalar_adv_opt 0, km_opt 2 / 3 or passive tracers (model and translator); IEVA with any other km_opt than 2, 3 or
+  4 runs only with allow_unverified (its files then marked), km_opt 4 being the suite's (IEV, IEVK);
+  hrrr_cycling = .false. on a restart with skebs, sppt or rand_perturb (the translator for a namelist with
+  restart = .true., the model for a run resumed from a restart file, see Fixed; it is no longer listed as an option
+  without effect). ctest combo_guard.
 - Only verified combinations run: data/verified_combos.txt (generated by tools/verified_combos.py from the suite
   cases; ctest verified_combos_current) lists each suite run's build, composition (nest, moving, restart, decomposed,
   adaptive, dfi) and every domain's physics selectors; a run whose schemes have not run together, or not in this
   build with its composition, stops at start-up with the reasons and the nearest verified combination
   (USER_GUIDE.md, "Verified combinations"). `cppwrf.allow_unverified = true` (`&cppwrf allow_unverified = .true. /`)
   runs it with a warning and marks every wrfout / wrfrst file in CPPWRF_UNVERIFIED_OPTIONS; `cppwrf
-  --check-combination` prints the verdict without running. HIP builds have no verified combination.
+  --check-combination` prints the verdict without running. HIP builds have no verified combination. The check is not
+  a comparison of the run itself with WRF: it accepts a run whose schemes and features the suite's cases have covered,
+  together and per scheme (USER_GUIDE.md's rules); tolerance 0 is the result of the suite's named comparisons.
 - Refused by the model and the translator: the adaptive time step on a nested run that reaches a lateral boundary
   time; fine_input_stream = 2 with more than two domains, a one-way nest, the MYJ / QNSE surface layers, a land
   surface model other than Noah, cumulus other than Kain-Fritsch, km_opt 2 / 3 or a microphysics with number
@@ -244,11 +258,13 @@ resumes across versions from WRF's wrfrst files.
 - CUDA FP32 identity build: RRTMG longwave's rtrnmc per (column, band) with the levels outer and the band's
   g-points in registers (rrtmg_lw_bandsweep2) is the default (CPPWRF_LW_BANDSWEEP default 2 in this build only;
   src/phys/ra_rrtmg_lw/rrtmg_lw_batch.cpp). The CUDA FP64, fast CUDA FP32 and CPU builds keep the per-g-point form
-  (default 0). CPPWRF_LW_BANDSWEEP = 0 / 1 / 2 still selects a form in every build. The outputs are byte-identical in
+  (default 0). CPPWRF_LW_BANDSWEEP = 0 / 1 / 2 still selects a form in every CUDA build; the CPU builds run the
+  RRTMG longwave's column form and do not read it (only the unit test test_lw_bandsweep runs the batch forms there). The outputs are byte-identical in
   every form (ctest test_lw_bandsweep; suite cases of tests/verify/cases/87_gpu_switches.py run the other forms
   against the same WRF references at tolerance 0). Measured on the Colab G4 (RTX PRO 6000 Blackwell, sm_120, CUDA
   13.1.115), d01 steady time per step (mean after step 10, diagnostics off, median of 3 runs), form 2 against form
-  0: P4 -14.4 %, C4 (6 h, nest) -7.5 %, M15 -3.1 %, C1p -1.7 %; the output files' sha256 identical in all forms.
+  0: P4 -14.4 %, C4 (6 h, nest) -7.5 %, M15 -3.1 %, C1p -1.7 %; the output files' sha256 of these runs identical in
+  all forms.
 - CPPWRF_SW_GATHER = 1 (opt-in, default 0 in every build): RRTMG shortwave's g-point kernel with layer-chunk
   gathers (rrtmg_sw_gpoint_gather; byte-identical, ctest test_sw_gather). On the Colab G4 it gives -2.3 % on C4 in
   the FP32 identity build (-4.6 % together with CPPWRF_SW_GPOINT_PAD = 16) and +2.9 % on C4 in the FP64 build, so it

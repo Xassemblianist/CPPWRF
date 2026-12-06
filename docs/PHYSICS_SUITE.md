@@ -306,7 +306,8 @@ regression over bands 8-11), aod_profiler's exponential profile (scale height 25
 loop, as calc_relative_humidity's), SSA and asymmetry constant (1) or per layer from the relative humidity (3);
 rrtmg_sw iaer = 10 (the layer above the top 0, 1, 0). AOD5502D, ANGEXP2D, AERSSA2D, AERASY2D, AOD5503D are restart
 fields. aer_opt = 3 (mp_physics = 28): gt_aod (TAOD5503D, TAOD5502D) as the layer AODs, then the same with aer_type 1
-and the three options 3. Suite cases AER2, AER2S. Not yet: aer_aod550_opt = 2 and the *_opt = 2 (auxinput15),
+and the three options 3. Suite cases AER2, AER2S (aer_opt = 2), M28 (mp_physics 28, aer_opt 0) and AER3
+(aer_opt = 3, FP64 only: the FP32 builds refuse aer_opt = 3). Not yet: aer_aod550_opt = 2 and the *_opt = 2 (auxinput15),
 aer_opt on nests or with the adaptive time step, swint_opt = 2 (FARMS).
 Acceptance (wrf_suite.py): real_p3_r8_fp64_cpu bit-identical (steps 1-3); real_p3_fp32_1h U 1.9e-4,
 THM 7.4e-7.

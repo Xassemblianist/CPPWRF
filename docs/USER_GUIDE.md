@@ -700,6 +700,10 @@ The rule (`src/io/verified_combos.cpp`; `tools/verified_combos.py` is the same i
    the run (for example Thompson nested and restarted on the GPU);
 3. the run's features have run together in this build (for example a nested, decomposed, restarted run).
 
+A run the gate accepts is not itself compared with WRF and need not be one of the suite's runs: the gate accepts a
+combination whose parts the suite's cases have covered by these rules. Bit identity at tolerance 0 is the result of
+the suite's named comparisons (the cases in [STATUS.md](STATUS.md) and [FP32_IDENTITY.md](FP32_IDENTITY.md)).
+
 Why this granularity. The coupling of the schemes (which fields one writes and the next reads, in what order) is the
 same code in every build, so the exact set of schemes is checked once, across builds (rule 1). What a build changes is
 each scheme's arithmetic (FP32 must match WRF real\*4 scheme by scheme) and its kernels (CPU or CUDA), and what a
@@ -744,6 +748,7 @@ an error, never silently:
 |---|---|
 | vortex following without `--vortex-following` (the translator cannot tell the build), `time_to_move` with prescribed moves, vortex following with more than one nest, moves of a nest of a nest, of a nest with nests or siblings, or in a decomposed run (prescribed moves are ported, section 6), vertical nest refinement, nests with their own start or end time (a missing `start_*` / `end_*` entry of a nest is WRF's Registry default, not domain 1's value; with `run_*` a nest whose `end_*` is before domain 1's stop time stops early in WRF) | not ported |
 | nests in ideal cases; Noah-MP with nests in the FP32 build with `opt_crop` or `opt_irr` other than 0 | not ported; Noah-MP nests run in FP64 against WRF 4.8.0 -r8 with the Registry fix of the Noah-MP integer fields' nest interpolation (stock -r8 aborts at the nest's start) and in FP32 against stock WRF real\*4 (which passes the INTEGER cropcat, pgsxy and IRNUM\* through the same REAL arguments without an overrun); with crops or irrigation real\*4 interpolates those integers' bits as REAL (no reference) |
+| Noah-MP (`sf_surface_physics = 4`) on a nest in a decomposed run (`run.tiles` or MPI ranks) | not verified (no suite case; the model stops) |
 | `io_form_*` other than 2, `nocolons`, auxiliary history / input streams other than auxhist3 (output_diagnostics), auxhist22 / auxhist23 (z_lev_diags / p_lev_diags), wrflowinp (sst_update), wrffdda (grid_fdda), wrfsfdda (auxinput9, grid_sfdda) and auxinput2 (fine_input_stream = 2) | CPPWRF reads and writes NetCDF; WRF writes no other stream by default |
 | `restart = .true.` in a direct `wrf2cppwrf.py` translation | Use `cppwrf-wrf` or `cppwrf-run` to resume from WRF's NetCDF restart files. See [Restart Files](#restart-files--resuming-simulations) for the INI interface. |
 | `non_hydrostatic = .false.`, `rk_ord` 2, `use_theta_m = 0`, `h_sca_adv_order` / `v_sca_adv_order` different from `h_mom_adv_order` / `v_mom_adv_order` on any domain, `spec_exp` != 0 | not ported |
@@ -1143,8 +1148,9 @@ domain 1).
 
     cppwrf_ndown --dir RUN_DIR --out-dir OUT_DIR --precision double|float
 
-`--precision` is WRF's REAL (double for the -r8 build). Both files are identical byte for byte to WRF 4.8.0's, real\*8
-and real\*4 (ctest `ndown_vs_wrf` on WRF's run_1way workflow on N3's domains; the fine run on them is suite case
+`--precision` is WRF's REAL (double for the -r8 build). Both files are identical to WRF 4.8.0's at tolerance 0 in
+every variable's stored values, the variables, dimensions, types and attributes (all but the global TITLE, which
+names the program), real\*8 and real\*4 (the NetCDF contents are compared, not the files' bytes; ctest `ndown_vs_wrf` on WRF's run_1way workflow on N3's domains; the fine run on them is suite case
 NDF). The verified configuration is that of those references: `parent_grid_ratio = 3`, `hypsometric_opt = 2`,
 `use_theta_m = 1`, `hybrid_opt = 2`, `sf_surface_physics = 2` (Noah) and MODIS land use with lakes
 (`MMINLU = "MODIFIED_IGBP_MODIS_NOAH"`, 21 categories) in both the coarse history and `wrfndi_d02`; cppwrf_ndown
@@ -1153,7 +1159,8 @@ refinement), `vert_refine_method`, chemistry and tracers, a nest whose levels di
 within two coarse cells of the coarse grid's edge, land use from LANDUSEF / SOILCTOP only (land_percentages), the
 fields WRF interpolates with interp_mask_land_field (urban canopy, Noah mosaic and Noah-MP state and accumulations)
 and `use_baseparam_fr_nml`. WRF 4.8.0's -r8 ndown.exe itself stops at its first time (a debug message overflows its
-256-character buffer); the real\*8 references use that build with the buffer enlarged.
+256-character buffer); the real\*8 references use that build with the buffer enlarged (ndown_em.F recompiled; the
+object code of its other routines compared and unchanged).
 
 ### Output Streams
 

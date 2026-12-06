@@ -52,7 +52,7 @@ The historical [release notes](RELEASE_NOTES.md) give the other runs and their s
 | PBL | BouLac (8, Bougeault-Lacarrere TKE scheme, over the surface layer 1 or 2; with the BEP urban terms under sf_urban_physics = 2, not with BEP+BEM): module_bl_boulac.F bit for bit in the column driver tests/phys/bl_boulac (without and with the BEP terms); suite cases BL1, BL4, BL9, BPL4 (BEP) | verified | BouLac (8): D G F, restarted D<br>BouLac over the surface layer 1, 2: D G<br>BouLac with BEP: D G |
 | PBL | Shin-Hong scale-aware PBL (11, over the surface layer 1; shinhong_nonlocal_flux, shinhong_scu_mixing (not with the nonlocal flux), shinhong_ke_dissipation; one domain; FP64 and FP32 on one patch, tiles (2 x 2, 3 x 1) in CPU and CUDA FP64 only (MPI ranks share the patch code, not run in the suite)): Shin-Hong follows WRF's fix of the uninitialised input TKE (wrf-model/WRF PR #2376, in v4.8.1); stock WRF 4.8.0 output of TKE_PBL and EL_PBL is not reproducible there, the verification references are WRF 4.8.0 with that one patch. bl_shinhong_run bit for bit in the column driver tests/phys/bl_shinhong (WRF -r8 and real\*4; dx 250 m to 30 km, every option, the TKE diagnostic from a given input TKE); suite cases SH, SHO (3 steps and 1 h, CPU and CUDA FP64, CPU FP32 against WRF real\*4 and the CUDA FP32 identity build), SHR (restarted at 30 min), SH as 2 x 2 and SHO as 3 x 1 tiles in CPU and CUDA FP64; every wrfout variable at tolerance 0 | verified | Shin-Hong (11): D G S I, restarted D, tiles D G<br>Shin-Hong options (SHO): D G S I, tiles D G |
 | PBL and surface layer | QNSE PBL (4) with the QNSE surface layer (sf_sfclay_physics 4), mfshconv = 0 or 1 (the EDKF mass-flux shallow convection, WRF's default), fractional_seaice 0: module_bl_qnsepbl.F and module_sf_qnsesfc.F (with QNSESFCINIT's tables) bit for bit in the column driver tests/phys/bl_qnse, module_bl_mfshconvpbl.F's MFSHCONVPBL in tests/phys/bl_mfshconv; suite cases Q1, Q4 (mfshconv 0) and Q1M, Q4M (mfshconv 1) | verified | QNSE (4) with mfshconv 0, 1: D G F, restarted D |
-| Radiation | RRTMG LW and SW (4), RRTM LW (1, with RRTMG or Dudhia SW; FP32 against WRF real\*4 with RRTMG SW: RRTMP4), Dudhia SW (1, with RRTMG or RRTM LW; swrad_scat), CAM ozone and greenhouse gases, cal_cldfra1, McICA (cldovrlp 1-5) and clear sky only (cldovrlp 0), cumulus clouds in the radiation (cu_rad_feedback: Kain-Fritsch, Grell-Freitas; no effect with Tiedtke / New Tiedtke as in WRF); with RRTMG on one domain: the cloud fractions icloud 2 (cal_cldfra2) and 3 (cal_cldfra3; not with cu_rad_feedback, bmj_rad_feedback, icloud_bl 1 or mp_physics 5; suite cases ICL2, ICL3), swint_opt 1 (the surface shortwave interpolated between the radiation steps, fixed time step; SWI1) aer_opt 1 (the Tegen aerosol climatology in the RRTMG shortwave; AER1) and 2 (calc_aerosol_rrtmg_sw with aer_aod550_opt 1 and aer_angexp_opt / aer_ssa_opt / aer_asy_opt 1 or 3, aer_type 1-3; AER2, AER2S), FP64 and FP32, and aer_opt 3 (gt_aod of the aerosol-aware Thompson's QNWFA / QNIFA; AER3), FP64 only | verified | RRTMG LW and SW (4): D G S I F, restarted D G S I, nests D G S I, tiles D G, restarted nests D G S I<br>RRTM LW (1) with RRTMG SW: D G<br>RRTM LW (1) with Dudhia SW: D G<br>Dudhia SW (1) with RRTMG LW: D G S I F<br>swrad_scat: D G<br>cldovrlp 0, 1, 3, 4, 5: D G<br>cu_rad_feedback with Kain-Fritsch, Grell-Freitas: D G, restarted D G<br>icloud 2, 3: D G S I<br>swint_opt 1: D G S I, restarted D<br>aer_opt 1: D G S I, restarted D<br>aer_opt 2: D G S I, restarted D<br>aer_opt 2 with aer_type 3 and the options 3 (AER2S): D G S I, restarted D<br>aer_opt 3 with mp_physics 28: D G, restarted D<br>RRTM LW (1) with RRTMG SW in FP32 (RRTMP4): S I |
+| Radiation | RRTMG LW and SW (4), RRTM LW (1, with RRTMG or Dudhia SW; FP32 against WRF real\*4 with RRTMG SW: RRTMP4), Dudhia SW (1, with RRTMG or RRTM LW; swrad_scat), CAM ozone and greenhouse gases, cal_cldfra1, McICA (cldovrlp 1-5) and clear sky only (cldovrlp 0), cumulus clouds in the radiation (cu_rad_feedback: Kain-Fritsch, Grell-Freitas; no effect with Tiedtke / New Tiedtke as in WRF); with RRTMG on one domain: the cloud fractions icloud 2 (cal_cldfra2) and 3 (cal_cldfra3; not with cu_rad_feedback, bmj_rad_feedback, icloud_bl 1 or mp_physics 5; suite cases ICL2, ICL3), swint_opt 1 (the surface shortwave interpolated between the radiation steps, fixed time step; SWI1), aer_opt 1 (the Tegen aerosol climatology in the RRTMG shortwave; AER1) and 2 (calc_aerosol_rrtmg_sw with aer_aod550_opt 1 and aer_angexp_opt / aer_ssa_opt / aer_asy_opt 1 or 3, aer_type 1-3; AER2, AER2S), FP64 and FP32, and aer_opt 3 (gt_aod of the aerosol-aware Thompson's QNWFA / QNIFA; AER3), FP64 only | verified | RRTMG LW and SW (4): D G S I F, restarted D G S I, nests D G S I, tiles D G, restarted nests D G S I<br>RRTM LW (1) with RRTMG SW: D G<br>RRTM LW (1) with Dudhia SW: D G<br>Dudhia SW (1) with RRTMG LW: D G S I F<br>swrad_scat: D G<br>cldovrlp 0, 1, 3, 4, 5: D G<br>cu_rad_feedback with Kain-Fritsch, Grell-Freitas: D G, restarted D G<br>icloud 2, 3: D G S I<br>swint_opt 1: D G S I, restarted D<br>aer_opt 1: D G S I, restarted D<br>aer_opt 2: D G S I, restarted D<br>aer_opt 2 with aer_type 3 and the options 3 (AER2S): D G S I, restarted D<br>aer_opt 3 with mp_physics 28: D G, restarted D<br>RRTM LW (1) with RRTMG SW in FP32 (RRTMP4): S I |
 | Terrain options | YSU topographic wind correction (topo_wind 1: start_em's CTOPO / CTOPO2 from VAR_SSO and the terrain Laplacian, stops without VAR_SSO as WRF; 2: from VAR), slope-dependent surface shortwave (slope_rad 1, TOPO_RAD_ADJ_DRVR) and terrain shadows (topo_shading 1 with shadlen, toposhad); real data, one domain or two-way nests (FP64, the same terrain options and shadlen on every domain: start_em's CTOPO / CTOPO2, SLOPE and SLP_AZI on the nest's blended and the parent's fed-back terrain, fed back after every parent step; the nest's HGT_SHAD boundary rows from its own values, toposhad_init's nested branch), fixed time step; topo_shading not with tiles or MPI ranks: column test tests/phys/topo (radconst, toposhad, TOPO_RAD_ADJ_DRVR bit for bit with WRF's objects); suite cases TW1, TW2, TW4 (1 h), SR1-SR4 (5 h through sunrise), restarted at 30 / 150 min, tiles, and on nests TWN3, TWN3R, TW2N3, SRN3, SRN3R, TSN3, TSN3R | verified | topo_wind 1, 2: D G, restarted D, nests D G<br>slope_rad 1: D G F, restarted D G, nests D G, tiles D G, restarted nests D G<br>topo_shading 1: D G F, restarted D G, nests D G, restarted nests D G |
 | Urban canopy | single-layer urban canopy model (sf_urban_physics = 1, module_sf_urban.F) with the Noah LSM: URBPARM.TBL (use_wudapt_lcz = 0) and URBPARM_LCZ.TBL (use_wudapt_lcz = 1) with their default options; restarts with URBPARM.TBL from WRF's wrfrst files (urban_var_init's restart path: QC_URB2D 0.01, SH / LH / G / RN_URB2D 0; suite cases U4R and UCN3R against WRF's runs restarted at 30 min, FP64 and FP32) and from CPPWRF's own restart file; on two-way nests with URBPARM.TBL (urban_var_init on the parent after the feedback, suite case UCN3); FP32 against WRF real\*4 (U4, UCN3); column test tests/phys/sf_urban (urban_param_init and SUBROUTINE urban bit-identical to WRF); the multi-layer BEP (sf_urban_physics = 2, module_sf_bep.F) with the Noah LSM and the YSU or BouLac PBL on one domain with URBPARM.TBL, a fixed time step (lsm's BEP block, YSU's and BouLac's BEP source terms, the 2 m and 10 m values of the urban points), FP64 and FP32 (suite case BP4 against WRF real\*8 and real\*4; BPL4, BEP with BouLac, against WRF real\*8), restarts from WRF's wrfrst files and CPPWRF's own (BP4R, FP64 and FP32); BEP with the building energy model, BEP+BEM (sf_urban_physics = 3, module_sf_bep_bem.F and module_sf_bem.F: the building types, indoor air, floors, windows and air conditioning) with Noah and YSU on one domain, without green roofs and roof photovoltaic panels, FP64 and FP32 (BM4 against WRF real\*8 and real\*4), restarts (BM4R against WRF real\*8); column test tests/phys/sf_bep (urban_param_init, SUBROUTINE BEP and SUBROUTINE BEP_BEM bit-identical to WRF -r8 and real\*4) and the BEP and BEP+BEM variants of the physics-suite test tests/phys/suite (SUITE_URBAN=2, 3: first_rk_step_part1 with lsm's BEP / BEP_BEM block and YSU, three calls) | verified | single-layer UCM (1): D G S I F, restarted D G S I, nests D G S I, restarted nests D G S I<br>UCM use_wudapt_lcz 1: D G<br>UCM restarts from WRF's wrfrst (U4R, UCN3R): D G S I, restarted D G S I, nests D G S I, restarted nests D G S I<br>BEP (2) with YSU: D G S I, restarted D G S I<br>BEP+BEM (3): D G S I, restarted D G S I |
 | Lake model | CLM lake model (sf_lake_physics = 1, module_sf_lake.F: lakeini and Lake) with Noah or Noah-MP, use_lakedepth 0 / 1, lakedepth_default, lake_min_elev; a real-data domain or two-way nests (the same lake options on every domain; the nest's lake state from the parent, lakeini on the parent after the feedback), fixed time step, inputs from WRF's real.exe with LAKEFLAG = 1 and no lake depth in use (use_lakedepth = 0 or LAKE_DEPTH_FLAG = 0); restart fields; not with sst_update, sst_skin or fractional_seaice: column test tests/phys/sf_lake (lakeini and Lake bit for bit with WRF's object, snow layers, lake ice); suite cases LK1, LK2, LK3, LKV, LKN (3 steps and 1 h), restart_lk1 and on nests LKN3, LKN3R (restarted), and LKN3M, at tolerance 0 on CPU and NVIDIA CUDA FP64 in the v1.6.2 suite; CPU FP32 against WRF real\*4: LK1 (also restarted), LKN3, LKN3R, LKN3M | verified | CLM lake (1): D G S I F, restarted D G S I, nests D G S I, restarted nests D G S I<br>lake with Noah-MP: D G<br>use_lakedepth 0, lakedepth_default: D G |
@@ -183,7 +183,7 @@ CPU, FP64 against WRF real\*8 (tolerance 0: every compared value identical):
 | PLZ | P4 with p_lev_diags = 1 and z_lev_diags = 1 every 10 min (the auxhist23 / auxhist22 files); restarted at 30 min (PLZR) | 1 h |
 | DGN3 / DGN3Z | N3 with nwp_diagnostics = 1 and p_lev_diags = 1 on both domains / also z_lev_diags | 1 h |
 | A05 / A05C / A05G | P4 with cu_rad_feedback (Kain-Fritsch cloud fraction and water in RRTMG) / P4 with cldovrlp 0 (RRTMG without clouds) / P8 + WSM6 + RRTMG with cu_rad_feedback (Grell-Freitas QC_CU / QI_CU) | 1 h |
-| A08 | P4 with bucket_mm 0.05, bucket_J 1e4 and prec_acc_dt 2 min (RAINC / RAINNC and the LW accumulations tip at the first step: I_RAINC, I_ACLW\*; PREC_ACC_C, PREC_ACC_NC, SNOW_ACC_NC) | 3 min, 1 h |
+| A08 | P4 with bucket_mm 0.05, bucket_J 1e4 and prec_acc_dt 2 min (RAINC / RAINNC and the LW accumulations tip at the first step: I_RAINC, I_ACLW*; PREC_ACC_C, PREC_ACC_NC, SNOW_ACC_NC) | 3 min, 1 h |
 | A09 | P4 with output_diagnostics = 1, auxhist3_interval 3 min (the auxhist3 files T2MIN ... RAINNCVSTD compared as wrfout) | 3 min, 1 h, 1 h restarted at 30 min |
 | PL1 / PL2 | P4 with p_lev_diags = 1 (the auxhist23 files U_PL ... Q_PL compared as wrfout): 7 levels every 10 min (hydrostatic pressure, missing below the ground) / 6 levels every 20 min (total pressure, extrap_below_grnd 2, p_lev_missing -888, 2 frames per file, T2, PSFC, U10 added by iofields_filename) | 1 h |
 | ZL1 / ZL2 | P4 with z_lev_diags = 1 (the auxhist22 files U_ZL ... P_ZL): 6 heights above sea level every 10 min / 4 above the ground and 2 above sea level every 30 min (z_lev_missing -777, 1 frame per file, auxhist22_outname) | 1 h |
@@ -204,7 +204,7 @@ CPU, FP64 against WRF real\*8 (tolerance 0: every compared value identical):
 | FD7 | FD1 nudging until 12 h (the 6 h analyses read during the run) | 7 h |
 | FD9 | P9 (MYJ surface layer, REGIME from PBLH) with grid nudging | 1 h |
 | FDN | N3 with grid nudging on both domains (wrffdda_d02) | 1 h |
-| SF1 | FD1 with surface analysis nudging (grid_sfdda 1, wrfsfdda every 30 min; restarted at 30 min) | 1 h |
+| SF1 | FD1 with surface analysis nudging (grid_sfdda 1, wrfsfdda every 30 min; restarted at 30 min against WRF's resumed run) | 1 h |
 | SF2 | SF1 ending at 1 h with if_ramping 1, dtramp_min 30 (the upper-air nudging on) | 100 min |
 | SF3 | SF1 without upper-air nudging, if_zfac_*, fgdt 2, both ending at 1 h (dtramp_min -30) | 100 min |
 | SF9 | FD9 (MYJ surface layer, REGIME from PBLH) with surface analysis nudging | 1 h |
@@ -254,18 +254,13 @@ CPU, FP64 against WRF real\*8 (tolerance 0: every compared value identical):
 | BP4 | P4 with the multi-layer urban canopy model BEP (sf_urban_physics 2, URBPARM.TBL) | 1 h |
 | BM4 | P4 with BEP+BEM (sf_urban_physics 3, URBPARM.TBL) | 1 h |
 | BPL4 | BP4 with the BouLac PBL (bl_pbl_physics 8) | 1 h |
+| BP4R / BM4R | BP4 / BM4 restarted at 30 min from their wrfrst files (WRF restarted there); BP4 and BM4 also resumed from CPPWRF's own restart file | 1 h |
 | M4 | P4 with the multi-scale Kain-Fritsch (cu_physics 11) instead of KF; restarted at 30 min | 1 h |
 | M4C5 | M4 with cudt = 5 | 1 h |
 | M9 | P9 (MYJ, no microphysics) with the multi-scale Kain-Fritsch | 1 h |
 | M3N | N3 two-way nest with the multi-scale Kain-Fritsch on both domains | 1 h |
 | T6 | P2 with Tiedtke (cu_physics 6) | 3 h |
 | G2 | P2 with gravity wave drag (gwd_opt 1; ELVMAX = HGT + 3 VAR, WPS 4.6 writes none) | 3 h |
-| GS | P2 with the NOAA/GSL drag (gwd_opt 3, gwd_diags 1; synthetic GSL statistics) | 3 h |
-| GS0 | GS with gwd_diags 0 | 10 min |
-| GSR | GS restarted at 30 min against WRF's run restarted at 30 min | 1 h |
-| SH | P4 with the Shin-Hong scale-aware PBL (bl_pbl_physics 11) | 1 h |
-| SHO | SH with the YSU-type nonlocal flux, the Scu top-down mixing and the dissipative heating | 1 h |
-| SHR | SH restarted at 30 min against WRF's run restarted at 30 min | 1 h |
 | F1 / F2 | V2 with fractional sea ice (real.exe with fractional_seaice 1), sfclayrev + YSU / Eta + MYJ | 3 h |
 | D0 / D0V | WRF's default em_real namelist (physics_suite CONUS, fractional sea ice, gwd_opt 1, diff_opt 2 / km_opt 4, w_damping 0) on the P2 / V2 domains, configuration from tools/wrf2cppwrf.py | 6 h |
 | SU1 / SU2 | D0V with sst_update 1 (wrflowinp from real.exe, read every 6 h); SU2: changed sea ice at the start (water/ice transitions) | 7 h / 20 min |
@@ -298,6 +293,14 @@ CPU, FP64 against WRF real\*8 (tolerance 0: every compared value identical):
 | LK2 / LK3 | LK1 with lakedepth_default 10 m / 0 (spval column) | 1 h |
 | LKV | V2 (Svalbard, polar night) with the CLM lake model | 1 h |
 | LKN | NMP1 (Noah-MP) with the CLM lake model | 1 h |
+| ICL3 | P4 at 06 UTC with icloud 3 (cal_cldfra3, Thompson's cloud fraction; restarted at 30 min) | 1 h |
+| ICL2 | P4 at 06 UTC with icloud 2 (cal_cldfra2) | 1 h |
+| SWI1 | P4 at 06 UTC with swint_opt 1 and radt 7 (surface shortwave interpolated between the radiation steps; restarted at 30 min) | 1 h |
+| AER1 | P4 at 06 UTC with aer_opt 1 (Tegen aerosol climatology in the RRTMG shortwave; restarted at 30 min) | 1 h |
+| AER2 | P4 at 06 UTC with aer_opt 2 (the namelist's constant AOD, Angstrom exponent, SSA and asymmetry in the RRTMG shortwave; restarted at 30 min) | 1 h |
+| M28 | P4 at 06 UTC with the aerosol-aware Thompson (mp_physics 28; WRF r8d8; restarted at 30 min) | 1 h |
+| AER3 | M28 with aer_opt 3 (gt_aod of QNWFA / QNIFA, spectral properties from the relative humidity; restarted at 30 min) | 1 h |
+| AER2S | P4 at 06 UTC with aer_opt 2, aer_type 3 and aer_angexp_opt / aer_ssa_opt / aer_asy_opt 3 (spectral properties from the relative humidity; restarted at 30 min) | 1 h |
 | LTN1 / LTN2 | RADT (P6, Thompson, do_radar_ref 1) with lightning_option 1 / 2 (CRM Price and Rind 1992 from w_max / the reflectivity cloud top; IC_FLASHCOUNT, CG_FLASHCOUNT; LTN2 restarted at 30 min) | 3 steps, 1 h |
 | LTN1B | LTN1 with iccg_method 2 (IC:CG 2 / 3), flashrate_factor 0.5, lightning_dt 120 s from 300 s | 1 h |
 | LTN3 | P6 with lightning_option 3 (lightning potential index LPI) | 3 steps, 1 h |
@@ -309,26 +312,18 @@ CPU, FP64 against WRF real\*8 (tolerance 0: every compared value identical):
 | OMLV | V1 (Bay of Bengal) with the ocean mixed layer and isftcflx 1 | 1 h |
 | OMLNM | NMP1 (Noah-MP) with the ocean mixed layer | 1 h |
 | OMLN3 | N3 (two-way nest) with the ocean mixed layer on both domains | 1 h |
-| ICL3 | P4 at 06 UTC with icloud 3 (cal_cldfra3, Thompson's cloud fraction; restarted at 30 min) | 1 h |
-| ICL2 | P4 at 06 UTC with icloud 2 (cal_cldfra2) | 1 h |
-| SWI1 | P4 at 06 UTC with swint_opt 1 and radt 7 (surface shortwave interpolated between the radiation steps; restarted at 30 min) | 1 h |
-| AER1 | P4 at 06 UTC with aer_opt 1 (Tegen aerosol climatology in the RRTMG shortwave; restarted at 30 min) | 1 h |
 | PWP1 | P4 with the 3-D PWP ocean (sf_ocean_physics 2, omdt 1 min, the 30-level warm ocean profile of WRF's examples.namelist) | 1 h |
 | PWP2 | PWP1 with omdt 3 min, 20 ocean levels, isftcflx 1 | 1 h |
 | PWPV | V1 (Bay of Bengal) with the 3-D PWP ocean and isftcflx 1 | 1 h |
-| AER2 | P4 at 06 UTC with aer_opt 2 (the namelist's constant AOD, Angstrom exponent, SSA and asymmetry in the RRTMG shortwave; restarted at 30 min) | 1 h |
-| M28 | P4 at 06 UTC with the aerosol-aware Thompson (mp_physics 28; WRF r8d8; restarted at 30 min) | 1 h |
-| AER3 | M28 with aer_opt 3 (gt_aod of QNWFA / QNIFA, spectral properties from the relative humidity; restarted at 30 min) | 1 h |
-| AER2S | P4 at 06 UTC with aer_opt 2, aer_type 3 and aer_angexp_opt / aer_ssa_opt / aer_asy_opt 3 (spectral properties from the relative humidity; restarted at 30 min) | 1 h |
 | SLAB1 / SLAB4 | P1 / P4 with the 5-layer thermal diffusion land surface (sf_surface_physics 1; inputs from real.exe) | 1 h |
 | NMP1 | P1 with Noah-MP | 1 h |
 | RUC4 | P4 with the RUC LSM (sf_surface_physics 3, 9 levels) instead of Noah; restarted at 30 min | 1 h |
 | RUC4J | RUC4 with MYJSFC + MYJ PBL and 6 soil levels; restarted at 30 min | 1 h |
-| N\* (37 runs) | NMP1 with one Noah-MP option changed (dveg 1-3/5-9, opt_crs 2, opt_btr 2/3, opt_runsrf/sub 1/2/4/6/7 and 1/2, opt_sfc 2, opt_frz 2, opt_inf 2, opt_rad 1/2, opt_alb 1, opt_tbot 1, opt_stc 2/3, opt_rsf 2-4, opt_tksno 2-5, opt_compact 1, opt_scf 2, opt_wetland 1, soiltstep 180; 5 restarted at 30 min) | 1 h |
+| N* (37 runs) | NMP1 with one Noah-MP option changed (dveg 1-3/5-9, opt_crs 2, opt_btr 2/3, opt_runsrf/sub 1/2/4/6/7 and 1/2, opt_sfc 2, opt_frz 2, opt_inf 2, opt_rad 1/2, opt_alb 1, opt_tbot 1, opt_stc 2/3, opt_rsf 2-4, opt_tksno 2-5, opt_compact 1, opt_scf 2, opt_wetland 1, soiltstep 180; 5 restarted at 30 min) | 1 h |
 | X4 | NMP1 inputs with P4 physics (WSM6, KF, RRTMG radt 10) and Noah-MP; restarted at 30 min | 1 h |
-| X4L, X4\* (23 runs) | X4 with dveg 1-3/5-9, opt_crs 2, opt_btr 2/3, opt_rad 1/2, opt_rsf 2/3, opt_sfc 2, opt_runsrf/sub 1/2/4/6/7, opt_wetland 1 (X4WET1 also restarted at 3 h) | 6 h |
-| X4SNF\* (4 runs) | X4 with opt_snf 2-5 | 1 h |
-| VB, V\* (20 runs) | V3 (Alps snow and glacier) with opt_tksno 2-5, opt_compact 1, opt_scf 2, opt_gla 2, opt_alb 1, opt_stc 2/3, opt_frz 2, opt_inf 2, opt_tbot 1, opt_rsf 4, dveg 2, opt_snf 2-5; VB restarted at 15 min | 30 min |
+| X4L, X4* (23 runs) | X4 with dveg 1-3/5-9, opt_crs 2, opt_btr 2/3, opt_rad 1/2, opt_rsf 2/3, opt_sfc 2, opt_runsrf/sub 1/2/4/6/7, opt_wetland 1 (X4WET1 also restarted at 3 h) | 6 h |
+| X4SNF* (4 runs) | X4 with opt_snf 2-5 | 1 h |
+| VB, V* (20 runs) | V3 (Alps snow and glacier) with opt_tksno 2-5, opt_compact 1, opt_scf 2, opt_gla 2, opt_alb 1, opt_stc 2/3, opt_frz 2, opt_inf 2, opt_tbot 1, opt_rsf 4, dveg 2, opt_snf 2-5; VB restarted at 15 min | 30 min |
 | PX1 | P4 with the Pleim-Xiu LSM under the Pleim-Xiu surface layer and ACM2 (sf_surface_physics 7, 2 soil layers; restarted at 30 min) | 1 h |
 | PX1M | PX1 with pxlsm_modis_veg 1 (restarted at 30 min) | 1 h |
 | FER1 | P4 with the Ferrier-Aligo microphysics (mp_physics 5) instead of WSM6 (restarted at 30 min) | 1 h |
@@ -350,13 +345,16 @@ CPU, FP64 against WRF real\*8 (tolerance 0: every compared value identical):
 | UCN3 / UCN3R | N3 with the single-layer UCM (sf_urban_physics 1) on both domains (urban_var_init on the parent after the feedback); UCN3R restarted at 30 min (WRF restarted there) | 3 parent steps, 1 h |
 | LKN3 / LKN3R | N3 with the CLM lake model (sf_lake_physics 1) on both domains (lakeini on the parent after the feedback); LKN3R restarted at 30 min | 3 parent steps, 1 h |
 | LKN3M | LKN3 with lake points of one domain only under the nest (the nest LAKEMASK changed at three points) | 3 parent steps, 1 h |
+| NMPSN | NMPN3 with snow over the nest (zero to two Noah-MP snow layers, melting: ISNOW fed back) | 3 parent steps, 1 h |
+| NMPSZ | NMPSN with ZSNSO in both wrfinput files (the nest reads it from its input, not from the parent) | 3 parent steps |
+| LKIN / LKINO | LKN3 with lake ice at lake points of both domains, two-way / one-way (the second phy_init of the nest and of the parent) | 3 parent steps, 10 min |
 | NSN3 / NSN3R | N3 with the NSSL 2-moment microphysics (mp_physics 18) on both domains; NSN3R restarted at 30 min | 3 parent steps, 1 h |
 | D6N3 / D6N3R / D5N3 | N3 with WDM6 / WDM5 (mp_physics 16 / 14) on both domains; D6N3R restarted at 30 min | 3 parent steps, 1 h |
 | D6HN3 / D6CN3 | D6N3 with hail_opt 1 / ccn_conc 3e8 | 3 parent steps |
 | TWN3 / TWN3R / TW2N3 | N3 with topo_wind 1 (VAR_SSO = VAR**2) / 2 on both domains; TWN3R restarted at 30 min | 3 parent steps, 1 h |
 | SRN3 / SRN3R / TSN3 / TSN3R | N3 with slope_rad 1 / slope_rad 1 + topo_shading 1 on both domains through sunrise; *R restarted at 150 min | 3 parent steps, 5 h |
 | N3T | three domains, d03 (1.67 km) inside d02 (5 km) inside d01 (15 km), two-way feedback, smooth_option 2, P4 physics on every domain: every domain bit-identical with WRF (3 steps and 1 h) | 1 h |
-| N3T20 | N3T with d01 dt 20 s (d03 20 / 9 s); restarted at 15 min (N3T20R): every domain bit-identical with WRF (3 steps and 30 min), in FP32 with WRF real\*4 (d03 runs with real\*4's iterated grid%dt) | 30 min |
+| N3T20 | N3T with d01 dt 20 s (d03 20 / 9 s); restarted at 15 min (N3T20R): every domain bit-identical with WRF (3 steps and 30 min), in FP32 with WRF real*4 (d03 runs with real*4's iterated grid%dt) | 30 min |
 | MV1 | N3 with d02 moved by one parent cell at 1, 2, 20 and 40 min ((+1, 0), (0, +1), (-1, -1), (+1, -1); num_moves, WRF dmpar with one MPI rank built with preset moves): both domains (3 parent steps and 1 h) | 1 h |
 | MV2 | N3 with two moves cancelled by the corral (corral_dist 39 on d02: the x part of the move at 1 min, the whole move at 2 min) | 3 parent steps |
 | ADN3 / ADN3B / ADN3R | the two-way nest N3 with the adaptive time step (adaptation_domain 1: the nest's step divides its parent's), default and per-domain target_cfl, target_hcfl, max_step_increase_pct, starting / max / min_time_step; ADN3R restarted at 30 min against WRF's resumed run | 3 min, 1 h |
@@ -464,12 +462,18 @@ CPU, FP64 against WRF real\*8 (tolerance 0: every compared value identical):
 | DFI3 | P4 + TDFI (dfi_opt 3, Dolph filter; backward 20 min, forward 20 min); restarted at 30 min (DFI3R) | 1 h |
 | DFI2 | P4 + DDFI (dfi_opt 2, Dolph filter; backward 10 min, forward 20 min) | 1 h |
 | MP6N / DFI3MP | P4's WSM6 alone (no cumulus, PBL, surface layer, LSM, radiation); DFI3MP with DFI3's TDFI | 1 h |
+| GS | P2 with the NOAA/GSL drag (gwd_opt 3, gwd_diags 1; synthetic GSL statistics) | 3 h |
+| GS0 | GS with gwd_diags 0 | 10 min |
+| GSR | GS restarted at 30 min against WRF's run restarted at 30 min | 1 h |
 | IEV | implicit-explicit vertical advection (zadvect_implicit 1, w_crit_cfl 2) with the physics of WRF's namelist.input.IEVA.4km (Thompson, RRTMG, YSU, Noah; monotonic advection), dt 180 s on 15 km; restarted at 30 min (IEVR) | 1 h |
 | IEVK | IEVA with the P4 physics (WSM6, Kain-Fritsch, RRTMG, YSU, Noah; positive-definite advection), dt 180 s | 1 h |
-| SMS1 | P4 with SMS-3DTKE (km_opt 5, diff_opt 2, no PBL scheme) over the revised MM5 surface layer | 1 h |
-| SMS5 | P4 with SMS-3DTKE over the MYNN surface layer (sf_sfclay_physics 5) | 1 h |
+| SH | P4 with the Shin-Hong scale-aware PBL (bl_pbl_physics 11) | 1 h |
+| SHO | SH with the YSU-type nonlocal flux, the Scu top-down mixing and the dissipative heating | 1 h |
+| SHR | SH restarted at 30 min against WRF's run restarted at 30 min | 1 h |
 | NDF | WRF's offline one-way nesting (run_1way.csh): the fine run (N3's d02 grid as domain 1, 30 s) on ndown.exe's wrfinput / wrfbdy (boundaries every 20 min) | 3 steps, 1 h |
 | NDC | its coarse run (N3's d01 alone, history every 20 min: the input of ndown) | 3 steps, 1 h |
+| SMS1 | P4 with SMS-3DTKE (km_opt 5, diff_opt 2, no PBL scheme) over the revised MM5 surface layer | 1 h |
+| SMS5 | P4 with SMS-3DTKE over the MYNN surface layer (sf_sfclay_physics 5) | 1 h |
 
 V1-V3, T6, G2, F1, F2, D0, D0V, SU1 and SU2 are compared in every wrfout variable over the whole run; V1-V3 start from the
 global GFS of 2026-10-12 00 UTC through WPS, so the domains, projections and surface types differ from the P
@@ -702,18 +706,18 @@ the same tables, the same code path and the same unit-test hashes. What was chec
 ### FP32 against WRF real\*4
 
 The CPU FP32 build (`-DCPPWRF_ENABLE_CUDA=OFF -DCPPWRF_DOUBLE=OFF`) is bit-identical to stock WRF v4.8.0 real\*4 (gfortran 14.2, glibc 2.41,
-the default real\*4 build) on 93 configurations: P1, P2, P3, P4, P9, NMP1 (Noah-MP), P6 (Thompson), MYNN, C01
+the default real\*4 build) in the cases of these configurations: P1, P2, P3, P4, P9, NMP1 (Noah-MP), P6 (Thompson), MYNN, C01
 (aerosol-aware Thompson), D6 (WDM6), D5 (WDM5), L4 (Lin), MORR and MORG (Morrison with hail / graupel), G2 (GWDO), the nests N1
 (one-way) and N3 (two-way, P4 physics), MON3 (monotonic advection on N3), KESSKF (Kessler), ACM7 (ACM2 + Pleim-Xiu),
 Q4 (QNSE), T6 (Tiedtke), P7 (New Tiedtke), DUD4 (Dudhia shortwave), SLAB1 (5-layer slab LSM), D0 (WRF's CONUS suite on
 P2), SU1 (sst_update, 7 h), SKV, SKU and SKN (the skin SST and the deep soil temperature update, sst_skin 1 and
 tmn_update 1, on V1, SU1 and N3), P4 with one scheme changed: GFP4 (Grell-Freitas), BMJP4 (Betts-Miller-Janjic), M4
 (multi-scale Kain-Fritsch), G3P4 (Grell-3D), P4W3 / P4W5 (WSM3 / WSM5), BL4 (BouLac), RRTMP4 (RRTM longwave), OB1
-(observation nudging), FD1 (grid nudging), NDF and NDC (offline one-way nesting on ndown.exe's files and its coarse
+(observation nudging), FD1 (grid nudging), NWP1 (WSM6's radar reflectivity and nwp_diagnostics), NDF and NDC (offline one-way nesting on ndown.exe's files and its coarse
 run) and the moving nests MV1
 (prescribed moves), VX1 (vortex following) and the two-way nests with Lin (LINN3), WDM6 (D6N3), WDM5 (D5N3), the
-aerosol-aware Thompson (TAN3, and TAN3W on real.exe's mp_physics 28 inputs), Thompson (TN3), Noah-MP (NMPN3), P3 (P3N3), NSSL (NSN3), RUC (RUCN3), the lake model (LKN3, and LKN3M with lake points of one
-domain only under the nest) and the UCM (UCN3), the three domains of N3T20 (d01 dt 20 s: d03 runs with WRF real\*4's
+aerosol-aware Thompson (TAN3, and TAN3W on real.exe's mp_physics 28 inputs), Thompson (TN3), Noah-MP (NMPN3, and NMPSN / NMPSZ with snow over the nest, NMPSZ with ZSNSO in the inputs), P3 (P3N3), NSSL (NSN3), RUC (RUCN3), the lake model (LKN3, LKN3M with lake points of one
+domain only under the nest, and LKIN / LKINO with lake ice, two-way and one-way) and the UCM (UCN3), the three domains of N3T20 (d01 dt 20 s: d03 runs with WRF real\*4's
 REAL grid%dt, its parent's REAL grid%dt / 3, one ulp from 20 / 9 s), and on one domain RUC4 (RUC LSM), N18 (NSSL 2-moment), P3MP (P3), LK1
 (the lake model), U4 (the UCM), PLZ (P4 with p_lev_diags and z_lev_diags), IEV and IEVK (implicit-explicit vertical
 advection, zadvect_implicit 1) and the stochastic physics cases STK, STKV (SKEBS), STP (SPPT), STR (rand_perturb), SPP
@@ -728,13 +732,13 @@ UCN3R, TAN3WR; wrfrst FLXHUMVG_URB / FLXHUMT_URB not compared:
 uninitialised locals in WRF), STA (STAR), PLK2N3 (PLK2N3R), FER1, OML1, PWP1, SMS1, D0 (D0R) and FEN3 (FEN3R, against WRF real\*4's run
 resumed from its wrfrst files) restarted at 30 min, BP4 (BP4R) restarted at 30 min against WRF real\*4 restarted
 there, and U4, BP4 and BM4 resumed from CPPWRF's own restart files; P1, P4, N3, D0 and TN3 run as 2 x 2 and 3 x 1 tiles, TN3R and
-D0R as 2 x 2 tiles, against the same WRF real\*4 runs. With the spectral nudging cases SN4A-C / SN5A-C and two drop-in cases, the 236 `cpu_sp` cases run each
-configuration for 1 h (137 cases; N3T20: 30 min, 2 cases; SU1 and SKU: 7 h; PLN3: 3 parent steps only) and most of them also for
-3 minutes, 3 steps or 3 parent steps (95 cases) with history every step (every minute on the nests of N3 and MON3), every variable of the WRF
+D0R as 2 x 2 tiles, against the same WRF real\*4 runs. With the spectral nudging cases SN4A-C / SN5A-C and two drop-in cases, the 243 `cpu_sp` cases run each
+configuration for 1 h (138 cases; N3T20: 30 min, 2 cases; SU1 and SKU: 7 h, 2 cases; LKIN and LKINO: 10 min, 2 cases; NMPSZ and PLN3: 3 parent steps only) and most of them also for
+3 minutes, 3 steps or 3 parent steps (99 cases) with history every step (every minute on the nests of N3 and MON3), every variable of the WRF
 real\*4 history at tolerance 0. The default CUDA FP32 build (`-DCPPWRF_ENABLE_CUDA=ON -DCPPWRF_DOUBLE=OFF`,
 `CPPWRF_CUDA_FP32_IDENTITY=ON` by default: no FMA contraction, glibc 2.41's float functions on the device) gives the
 same bits on the GPU: the `cuda_sp_id` cases passed on an RTX 2060 (sm_75) and on a Colab G4 (sm_120) (44 cases
-for v1.5.0), all 48 on two Tesla T4 on Kaggle (sm_75) for v1.6.0, and all 136 on a GCP G4 (sm_120) for v1.7.2; and all 151 on a Colab G4 (sm_120) for v1.7.3; and all 176 on a Colab G4 (sm_120) for v1.7.4; the 241 of v1.8.0: [GPU PROOF PENDING]. The FP32
+for v1.5.0), all 48 on two Tesla T4 on Kaggle (sm_75) for v1.6.0, and all 136 on a GCP G4 (sm_120) for v1.7.2; and all 151 on a Colab G4 (sm_120) for v1.7.3; and all 176 on a Colab G4 (sm_120) for v1.7.4; the 248 of v1.8.0: [GPU PROOF PENDING]. The FP32
 executables define glibc 2.41's float functions themselves (src/core/glibc_mathf_host.cpp), so binaries built on Ubuntu
 24.04 (glibc 2.39) pass these cases too. The opt-in fast CUDA FP32 build (`-DCPPWRF_CUDA_FP32_IDENTITY=OFF`) is compared
 by relative L2 (above and docs/FP32_ACCURACY.md). In the [v1.3.0 paper benchmark](#performance), the identity build
@@ -825,6 +829,7 @@ error; [USER_GUIDE.md](USER_GUIDE.md), "Rejected Options and Why", lists each wi
 the Registry fix of the Noah-MP integer fields' nest interpolation (stock -r8 aborts at the nest's start with heap
 corruption); the FP32 build matches stock WRF real\*4, which passes those integer fields through the same REAL arguments
 without an overrun (with opt_crop = opt_irr = 0; with crops or irrigation the FP32 build refuses Noah-MP nests).
+Noah-MP on a nest in a decomposed run (tiles, MPI ranks) is refused (no case).
 
 Restart and input limits that remain (each refused with an error):
 - the single-layer urban model resumed with `use_wudapt_lcz = 1` (URBPARM_LCZ.TBL: not verified);

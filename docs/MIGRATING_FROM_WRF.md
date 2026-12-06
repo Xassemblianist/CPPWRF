@@ -55,8 +55,8 @@ Apptainer images) does both steps in one command:
   `sf_surface_physics` 0, 1, 2 and 4 and `surface_input_source = 3`. For RUC, Pleim-Xiu, lake or urban inputs,
   and other surface input sources, prepare the inputs with WRF's `real.exe`. See [REAL.md](REAL.md#not-covered).
 - **Build.** The launcher prefers an available GPU build and prints its choice. Use `--mode` for precision-specific
-  options. Spectral nudging needs FP32. Goddard 4-ice, Pleim-Xiu LSM, NWP diagnostics and
-  `tslist` need FP64 (the lake model on FP32 nests needs Noah). If switching precision, use `--real always` to remake
+  options. Spectral nudging needs FP32. Goddard 4-ice, Pleim-Xiu LSM, NWP diagnostics with a
+  microphysics other than WSM6 and `tslist` need FP64 (the lake model on FP32 nests needs Noah). If switching precision, use `--real always` to remake
   CPPWRF-generated inputs. The real step writes `cppwrf_work/real.rsl.*` logs after a successful initialization.
 - **Errors.** Unsupported namelist settings stop the launch. Missing inputs give a message of the form
   `no model input in <dir>: wrfinput_d01 and wrfbdy_d01 missing and met_em.d01.<date>.nc (metgrid.exe's output) not there`.
