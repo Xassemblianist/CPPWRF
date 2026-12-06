@@ -14,13 +14,27 @@
 # tests it must break) is applied after these, built, its tests run, and taken back: OUT/faults.log gets
 # "FAULT NAME DETECTED" when one of them failed and "FAULT NAME MISSED" when all passed. DIFF_TESTS (a ctest -R
 # regex) limits both runs to those tests.
+#
+# CPPWRF_CTEST_FP32=1: the ctest tests of a CPU FP32 build instead (-DCPPWRF_DOUBLE=OFF, no differential tests, the
+# same flags and data): `ctest -LE diff` except wrf_files_vs_wrf, the translator's tests included (their model runs on
+# the FP32 binary), into OUT/ctest_sp.log ("exit N"; a skipped test is a failure). The FP32 builds' option rule
+# (data/verified_options.txt) refuses runs the FP64 build makes, so the tests that run the model must handle it there;
+# no fault patches in this mode. cppwrf-data's ci/job.sh (diff job "sp") runs it.
 set -uo pipefail
 SRC=$(readlink -f "$1") BUILD=$2 DATA=$(readlink -f "$3") OUT=$(readlink -f "$4"); shift 4
+FP32=${CPPWRF_CTEST_FP32:-0}
 mkdir -p "$BUILD" "$OUT"
-cmake -S "$SRC" -B "$BUILD" -DCMAKE_BUILD_TYPE=Release -DCPPWRF_DOUBLE=ON -DCPPWRF_ENABLE_CUDA=OFF -DCPPWRF_NATIVE=OFF \
-  -DCPPWRF_DIFF_TESTS=ON -DCMAKE_CXX_FLAGS="-march=skylake -mtune=skylake" > "$OUT/diff_cmake.log" 2>&1 &&
-  cmake --build "$BUILD" -j"$(nproc)" >> "$OUT/diff_cmake.log" 2>&1 ||
-  { echo "BUILD_FAILED (diff_cmake.log)"; echo "exit 1" > "$OUT/diff.log"; exit 1; }
+if [ "$FP32" = 1 ]; then
+  cmake -S "$SRC" -B "$BUILD" -DCMAKE_BUILD_TYPE=Release -DCPPWRF_DOUBLE=OFF -DCPPWRF_ENABLE_CUDA=OFF \
+    -DCPPWRF_NATIVE=OFF -DCPPWRF_DIFF_TESTS=OFF -DCMAKE_CXX_FLAGS="-march=skylake -mtune=skylake" \
+    > "$OUT/ctest_sp_cmake.log" 2>&1 && cmake --build "$BUILD" -j"$(nproc)" >> "$OUT/ctest_sp_cmake.log" 2>&1 ||
+    { echo "BUILD_FAILED fp32 (ctest_sp_cmake.log)"; echo "exit 1" > "$OUT/ctest_sp.log"; exit 1; }
+else
+  cmake -S "$SRC" -B "$BUILD" -DCMAKE_BUILD_TYPE=Release -DCPPWRF_DOUBLE=ON -DCPPWRF_ENABLE_CUDA=OFF -DCPPWRF_NATIVE=OFF \
+    -DCPPWRF_DIFF_TESTS=ON -DCMAKE_CXX_FLAGS="-march=skylake -mtune=skylake" > "$OUT/diff_cmake.log" 2>&1 &&
+    cmake --build "$BUILD" -j"$(nproc)" >> "$OUT/diff_cmake.log" 2>&1 ||
+    { echo "BUILD_FAILED (diff_cmake.log)"; echo "exit 1" > "$OUT/diff.log"; exit 1; }
+fi
 
 # the WRF runs the tests read, file by file: the diff tar's files (those the tests read), then the suite's others
 # (a suite run directory need not hold them, or holds reduced references: run_R0_r8, run_P4_r8 wrfout)
@@ -50,6 +64,10 @@ ctest_log() {  # LOG ctest-args...: the run, the skipped tests as SKIPPED lines,
   echo "exit $s" >> "$log"
   return $s
 }
+if [ "$FP32" = 1 ]; then
+  ctest_log "$OUT/ctest_sp.log" -LE diff -E '^wrf_files_vs_wrf$' -j"$(nproc)"
+  exit $?
+fi
 # serial: the column tests of one directory share its work files
 sel=(); [ -n "${DIFF_TESTS:-}" ] && sel=(-R "$DIFF_TESTS")
 ctest_log "$OUT/diff.log" -L diff "${sel[@]}"; st=$?

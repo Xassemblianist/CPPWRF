@@ -4,7 +4,8 @@
 # the SPLIT line (the PASSes by what they compared with: WRF at tolerance 0, WRF by relative L2, CPPWRF itself only)
 # and lines of OUT's logs and exits with 0 only for a complete suite without FAIL or SKIP (wrf_suite.py's SUITE line and
 # exit 0), passing translator tests and comparator self-test, an empty setup.out and, for the full suite (CASES empty),
-# files, ideal files, differential and ctest tests without FAIL or SKIP.
+# files, ideal files, differential and ctest tests without FAIL or SKIP; the CPU FP32 build's ctest tests
+# (ctest_sp.log) whenever the run had them.
 #
 #   suite_status.sh OUT CASES [FILES]   (FILES=1: a targeted suite with the output files tests, colab_suite.sh --files)
 set -euo pipefail
@@ -87,5 +88,12 @@ if [ -z "$CASES" ]; then
     grep -E '^\s*[0-9]+ - .*\((Failed|Timeout|SEGFAULT|Subprocess|Skipped|Not Run)|^SKIPPED ' "$OUT/$f.log" || true
     grep -qx "exit 0" "$OUT/$f.log" || bad=1
   done
+fi
+# the ctest tests of the CPU FP32 build (cppwrf-data's diff job "sp", tools/gcp/run_diff_tests.sh CPPWRF_CTEST_FP32=1):
+# judged whenever the run had that job (its gate writes ctest_sp.log, empty when the job left no log)
+if [ -f "$OUT/ctest_sp.log" ]; then
+  echo "ctest_sp: $(grep -E 'tests passed' "$OUT/ctest_sp.log" || echo 'no ctest summary')"
+  grep -E '^\s*[0-9]+ - .*\((Failed|Timeout|SEGFAULT|Subprocess|Skipped|Not Run)|^SKIPPED ' "$OUT/ctest_sp.log" || true
+  grep -qx "exit 0" "$OUT/ctest_sp.log" || bad=1
 fi
 exit $bad
