@@ -1,0 +1,3 @@
+# CTests that may skip (exit 77) or not run in the Kaggle proof without failing it: one "name reason" per line.
+# A skipped or not-run test that is not listed here fails its shard. Keep this list empty unless the reason is
+# understood (for example a test whose external input the public data release does not provide).

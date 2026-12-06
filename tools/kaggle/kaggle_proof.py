@@ -11,6 +11,7 @@ import math
 import os
 from pathlib import Path
 import re
+import secrets
 import shutil
 import subprocess
 import sys
@@ -30,6 +31,14 @@ ASSET_LIMIT = 2 * GIB
 SESSION_DISK_GIB = 86
 BUILD_GIB = 20
 BUILDS = {"dp": "cuda_dp", "id": "cuda_sp_id"}
+# Every CUDA build of the release suite, for the NOT RUN lines of the summary. The fast FP32 build is deprecated and
+# outside the proof: its absence is stated but does not make the run partial.
+DESCRIPTIONS = {"dp": "FP64 CUDA build", "id": "FP32 identity CUDA build", "fast": "fast FP32 CUDA build"}
+DEPRECATED = {"fast"}
+MIN_LIMIT = 600  # seconds; `timeout 0` would disable the worker deadline
+# Receipt exit codes of the kernel wrapper: timeout(1) and the kill after its grace period.
+EXITS = {124: "worker deadline (--limit-hours) reached", 137: "killed after the worker deadline",
+         2: "kernel setup failed", 1: "proof failures"}
 KINDS = ("vs WRF tol 0", "vs WRF rel L2", "self only")
 OVERLAY = "v05_files_data.tar"
 BODY = "kg_proof_body.py"
@@ -38,7 +47,11 @@ NAME = re.compile(r"[A-Za-z0-9_.-]+")
 SHA = re.compile(r"[0-9a-fA-F]{64}")
 CASE_RESULT = re.compile(r"^(PASS|FAIL|SKIP)\s+(\S+)(?:\s|$)")
 PASS_KIND = re.compile(r"\[(vs WRF tol 0|vs WRF rel L2|self only)\]  \(\d+ s\)$")
-CTEST_TOTAL = re.compile(r"^\d+% tests passed, \d+ tests failed out of [1-9]\d*.*$", re.M)
+CTEST_TOTAL = re.compile(r"^\d+% tests passed, (\d+) tests failed out of ([1-9]\d*).*$", re.M)
+# A test that did not run its checks: the per-test row ("***Skipped", "***Not Run ...") or the closing list
+# ("The following tests did not run:  34 - name (Skipped)").
+CTEST_NOT_RUN = re.compile(r"^\s*\d+/\d+ Test\s+#\d+: (\S+) \.*\s*\*\*\*(Skipped|Not Run\b.*?)\s+[\d.]+ sec\s*$"
+                           r"|^\s*\d+ - (\S+) \(([^)]*)\)\s*$", re.M)
 
 
 def run(*args, **kw):
@@ -279,33 +292,60 @@ import tempfile
 
 proof_id = {proof_id!r}
 shard_name = {shard_name!r}
+manifest_sha = {manifest_sha!r}  # the shard manifest this push was planned with: it pins the sources and the data
+nonce = {nonce!r}  # this push only: an artifact of an earlier push of the same plan is not this run's evidence
 working = Path("/kaggle/working")
 with tempfile.TemporaryDirectory(dir=working) as tmp:
     logs = Path(tmp)
     rc = 2
     try:
         for marker in Path("/kaggle/input").rglob(shard_name):
-            job = json.loads(marker.read_text())
-            if job["id"] == proof_id:
-                break
+            with marker.open("rb") as stream:
+                if hashlib.file_digest(stream, "sha256").hexdigest() == manifest_sha:
+                    break
         else:
-            raise RuntimeError("private proof dataset or expected manifest not mounted")
+            raise RuntimeError("private proof dataset or the planned shard manifest not mounted")
+        job = json.loads(marker.read_text())
+        if job["id"] != proof_id or int(job["limit"]) < {min_limit}:
+            raise RuntimeError("shard manifest of another plan or without a worker deadline")
         for name, digest in job["bundle"].items():
             with (marker.parent / name).open("rb") as stream:
                 if hashlib.file_digest(stream, "sha256").hexdigest() != digest:
                     raise RuntimeError(f"wrong SHA256 for {{name}}")
-        rc = subprocess.call(["timeout", "--kill-after=30", str(job["limit"]),
+        rc = subprocess.call(["timeout", "--kill-after=30", str(int(job["limit"])),
                               "python3", "-u", str(marker.parent / {body!r}), str(marker), tmp])
     except Exception as error:  # any setup error still gets an exit receipt and an artifact
         print(f"SETUP_FAILED {{error!r}}", flush=True)
         (logs / "setup.log").write_text(repr(error) + "\\n")
     print(f"proof shard exit {{rc}}", flush=True)
-    (logs / "done.json").write_text(json.dumps({{"id": proof_id, "shard": {number}, "exit": rc}}) + "\\n")
-    # Kaggle publishes one artifact even for a known proof failure. The collector uses the exit receipt.
+    (logs / "done.json").write_text(json.dumps({{"id": proof_id, "shard": {number}, "exit": rc,
+                                                "manifest": manifest_sha, "nonce": nonce}}) + "\\n")
+    # Kaggle publishes one artifact even for a known proof failure. The collector uses the exit receipt. Each log
+    # leaves /kaggle/working once it is in the archive, so packaging needs no room for a second copy of the logs.
     with tarfile.open(working / {results!r}, "w:gz") as archive:
-        for path in sorted(logs.iterdir()):
-            archive.add(path, arcname=path.name)
+        for path in sorted(logs.rglob("*")):
+            if path != logs / "done.json":
+                archive.add(path, arcname=str(path.relative_to(logs)), recursive=False)
+                if path.is_file():
+                    path.unlink()
+        archive.add(logs / "done.json", arcname="done.json")
 '''
+
+
+def shard_manifest(plan, shard):
+    """The exact bytes of shard-NN.json: their SHA256 is in the kernel and its receipt."""
+    tars = {name for b in shard["batches"] for name in b["tars"]}
+    job = {**{key: plan[key] for key in ("id", "commit", "reserve", "limit", "bundle", "session_disk", "build_disk")},
+           "data_url": DATA_URL, "asset_limit": ASSET_LIMIT,
+           "shard": shard, "tars": {name: plan["tars"][name] for name in sorted(tars)}}
+    return (json.dumps(job, indent=2) + "\n").encode()
+
+
+def kernel_program(plan, number, nonce):
+    shard = next(s for s in plan["shards"] if s["number"] == number)
+    return KERNEL.format(proof_id=plan["id"], shard_name=f"shard-{number:02d}.json", min_limit=MIN_LIMIT,
+                         manifest_sha=hashlib.sha256(shard_manifest(plan, shard)).hexdigest(), nonce=nonce,
+                         body=BODY, number=number, results=RESULTS)
 
 
 def prepare(plan, src_archive, out, owner, selected):
@@ -318,12 +358,7 @@ def prepare(plan, src_archive, out, owner, selected):
     write_json(ds / "dataset-metadata.json", {"title": slug, "id": dataset, "licenses": [{"name": "other"}]})
     for shard in plan["shards"]:
         n = shard["number"]
-        shard_name = f"shard-{n:02d}.json"
-        tars = {name for b in shard["batches"] for name in b["tars"]}
-        write_json(ds / shard_name, {**{key: plan[key] for key in ("id", "commit", "reserve", "limit", "bundle",
-                                                                             "session_disk")},
-                                     "data_url": DATA_URL, "asset_limit": ASSET_LIMIT,
-                                     "shard": shard, "tars": {name: plan["tars"][name] for name in sorted(tars)}})
+        (ds / f"shard-{n:02d}.json").write_bytes(shard_manifest(plan, shard))
         if n not in selected:
             continue
         kernel = out / f"kernel-{n:02d}"
@@ -333,8 +368,8 @@ def prepare(plan, src_archive, out, owner, selected):
                    "language": "python", "kernel_type": "script", "is_private": True, "enable_gpu": True,
                    "enable_internet": True, "machine_shape": "NvidiaTeslaT4", "dataset_sources": [dataset],
                    "competition_sources": [], "kernel_sources": []})
-        (kernel / "run.py").write_text(KERNEL.format(proof_id=plan["id"], shard_name=shard_name,
-                                                    body=BODY, number=n, results=RESULTS))
+        # upload() writes the program again with the nonce of each push.
+        (kernel / "run.py").write_text(kernel_program(plan, n, "dry-run"))
     return dataset
 
 
@@ -390,15 +425,23 @@ def upload(out, plan, owner, dataset, selected):
         raise ValueError(f"dataset {dataset} did not become ready")
     submitted = set()
     for n in sorted(selected):
-        version_path = out / f"submitted-{n:02d}"
+        version_path = out / f"submitted-{n:02d}.json"
         version_path.unlink(missing_ok=True)
+        # The previous push's artifact is not evidence for this one.
+        root = out / f"shard-{n:02d}"
+        (root / RESULTS).unlink(missing_ok=True)
+        if (root / "logs").exists():
+            shutil.rmtree(root / "logs")
+        nonce = secrets.token_hex(16)
+        (out / f"kernel-{n:02d}" / "run.py").write_text(kernel_program(plan, n, nonce))
         result = kaggle("kernels", "push", "-p", str(out / f"kernel-{n:02d}"),
                         "--timeout", str(plan["limit"] + 300), timeout=300)
         (out / f"push-{n:02d}.log").write_text(result.stdout)
         print(f"{owner}/{kernel_slug(plan, n)}\n{result.stdout.strip()}", flush=True)
         version = re.search(r"Kernel version (\d+) successfully pushed", result.stdout, re.I)
         if result.returncode == 0 and version:
-            version_path.write_text(version[1] + "\n")
+            write_json(version_path, {"version": int(version[1]), "nonce": nonce,
+                                      "pushed": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
             submitted.add(n)
     return submitted
 
@@ -410,9 +453,9 @@ def collect_download(out, plan, owner, selected, wait):
     while pending:
         for n in sorted(pending):
             slug = f"{owner}/{kernel_slug(plan, n)}"
-            version_path = out / f"submitted-{n:02d}"
+            version_path = out / f"submitted-{n:02d}.json"
             if version_path.is_file():
-                slug += "/" + version_path.read_text().strip()
+                slug += f"/{json.loads(version_path.read_text())['version']}"
             status = kaggle("kernels", "status", slug)
             match = re.search(r'has status "(?:KernelWorkerStatus\.)?(\w+)"', status.stdout, re.I)
             state = match[1].lower() if match else "unknown"
@@ -456,6 +499,66 @@ def read_case(text, case):
     return state, line
 
 
+def read_receipt(out, plan, shard, temp):
+    """The shard's exit code from an artifact of this plan's latest push, else (None, why not)."""
+    n = shard["number"]
+    receipt = json.loads((Path(temp) / "done.json").read_text())
+    pushed = out / f"submitted-{n:02d}.json"
+    if not pushed.is_file():
+        return None, "no push record (submitted-NN.json) for this plan"
+    nonce = json.loads(pushed.read_text())["nonce"]
+    manifest = hashlib.sha256(shard_manifest(plan, shard)).hexdigest()
+    if receipt.get("id") != plan["id"] or receipt.get("shard") != n:
+        return None, "receipt of another plan or shard"
+    if receipt.get("nonce") != nonce:
+        return None, "receipt of an earlier push, not the latest submission"
+    if receipt.get("manifest") != manifest:
+        return None, "receipt for a shard manifest other than the planned one"
+    if type(receipt.get("exit")) is not int:
+        return None, "receipt without an exit code"
+    return receipt["exit"], None
+
+
+def read_ctest(text, expected, allowed):
+    """(ok, lines) for one CTest log: exit 0, no failures, exactly `expected` tests, skips only when allowed."""
+    total = CTEST_TOTAL.search(text)
+    if not total or not text.endswith("\nexit 0\n") or total[1] != "0":
+        detail = text.splitlines()[-1] if text else "MISSING"
+        return False, [f"{detail}: {total[0] if total else 'no CTest summary'}"]
+    ok = True
+    lines = [f"exit 0: {total[0]}"]
+    if expected is None or int(total[2]) != expected:
+        ok = False
+        lines.append(f"FAIL {total[2]} tests registered, the plan expects {expected}")
+    not_run = {}
+    for match in CTEST_NOT_RUN.finditer(text):
+        not_run[match[1] or match[3]] = match[2] or match[4]
+    for name, why in sorted(not_run.items()):
+        if name in allowed:
+            lines.append(f"allowed {why} {name}: {allowed[name]}")
+        else:
+            ok = False
+            lines.append(f"FAIL {why} {name} (not on the CTest skip allowlist)")
+    return ok, lines
+
+
+def not_run_lines(plan):
+    """What this plan does not cover, and whether that makes the run a partial proof."""
+    lines = []
+    partial = False
+    modes = plan.get("modes", list(BUILDS))
+    for mode, what in DESCRIPTIONS.items():
+        if mode in DEPRECATED:
+            lines.append(f"NOT RUN suite_{mode} and ctest b-{mode}: {what} (deprecated, outside the proof)")
+        elif mode not in modes:
+            partial = True
+            lines.append(f"NOT RUN suite_{mode}: {what} (left out by --modes)")
+    if not plan.get("ctest", True):
+        partial = True
+        lines.append(f"NOT RUN ctest {', '.join(f'b-{m}' for m in BUILDS)} and the glibc math proof (--no-ctest)")
+    return lines, partial
+
+
 def merge(out, plan, available):
     summaries = []
     outcomes = defaultdict(Counter)
@@ -468,18 +571,20 @@ def merge(out, plan, available):
         root = out / f"shard-{n:02d}"
         logs = root / "logs"
         state = "MISSING"
+        code = None
         if n in available and (root / RESULTS).is_file():
             try:
                 with tempfile.TemporaryDirectory(dir=root) as temp:
                     with tarfile.open(root / RESULTS, "r:gz") as archive:
                         archive.extractall(temp, filter="data")
-                    receipt = json.loads((Path(temp) / "done.json").read_text())
-                    if (receipt["id"] == plan["id"] and receipt["shard"] == n and
-                            type(receipt["exit"]) is int):
+                    code, why = read_receipt(out, plan, shard, temp)
+                    if why:
+                        diagnostics.append(f"shard {n:02d} artifact rejected: {why}")
+                    else:
                         if logs.exists():
                             shutil.rmtree(logs)
                         shutil.move(temp, logs)
-                        state = "PASS" if receipt["exit"] == 0 else "FAIL"
+                        state = "PASS" if code == 0 else "FAIL"
             except (OSError, ValueError, KeyError, tarfile.TarError) as error:
                 diagnostics.append(f"shard {n:02d} artifact: {error}")
         trusted = state != "MISSING"
@@ -496,19 +601,16 @@ def merge(out, plan, available):
                         if state == "PASS":
                             state = "FAIL"
                         diagnostics.append(f"shard {n:02d} suite_{mode} {line or f'MISSING {name}'}")
-        if n == 1 and plan.get("ctest", True):
+        if any(b["ctest"] for b in shard["batches"]):
+            expected = plan.get("ctest_tests", {})
+            allowed = plan.get("ctest_skip_allow", {})
             for mode in BUILDS:
                 log = logs / f"ctest-b-{mode}.log"
-                ctest_fn = log.read_text(errors="replace") if trusted and log.is_file() else ""
-                total = CTEST_TOTAL.search(ctest_fn)
-                if total and ctest_fn.endswith("\nexit 0\n") and " 0 tests failed " in total[0]:
-                    ctests.append(f"ctest b-{mode}: exit 0: {total[0]}")
-                    ctests.extend(l.strip() for l in ctest_fn.splitlines() if re.search(r"\*\*\*Skipped|\(Skipped\)", l))
-                else:
-                    if state == "PASS":
-                        state = "FAIL"
-                    detail = ctest_fn.splitlines()[-1] if ctest_fn else "MISSING"
-                    ctests.append(f"ctest b-{mode}: {detail}: {total[0] if total else 'no CTest summary'}")
+                ok, lines = read_ctest(log.read_text(errors="replace") if trusted and log.is_file() else "",
+                                       expected.get(mode), allowed)
+                ctests.extend(f"ctest b-{mode}: {line}" for line in lines)
+                if not ok and state == "PASS":
+                    state = "FAIL"
             proof = logs / "glibc-math.log"
             math = proof.read_text(errors="replace") if trusted and proof.is_file() else ""
             if math.endswith("\nexit 0\n") and "glibc_math_proof_cuda: identical" in math:
@@ -523,7 +625,8 @@ def merge(out, plan, available):
             text = status.read_text(errors="replace").strip() if status.is_file() else ""
             if text:
                 diagnostics.append(f"shard {n:02d} Kaggle status: {text.splitlines()[-1]}")
-        summaries.append(f"SHARD {n:02d} {state} ({kernel_slug(plan, n)})")
+        exit_note = f" exit {code}" + (f": {EXITS[code]}" if code in EXITS else "") if code else ""
+        summaries.append(f"SHARD {n:02d} {state}{exit_note} ({kernel_slug(plan, n)})")
         if trusted:
             setup = logs / "setup.log"
             if setup.is_file():
@@ -535,13 +638,44 @@ def merge(out, plan, available):
         count = outcomes[mode]
         summaries.extend([f"suite_{mode} exit {int(bool(count['FAIL'] or count['SKIP'] or count['MISSING']))} (expected {sum(count.values())})",
                           split_line(splits[mode]), suite_line(count), f"MISSING {count['MISSING']}"])
-    summaries.extend(ctests + diagnostics + [f"KAGGLE PROOF {'FAIL' if failed else 'PASS'}"])
+    skipped, partial = not_run_lines(plan)
+    verdict = "FAIL" if failed else "PARTIAL (a reduced run, not a release proof)" if partial else "PASS"
+    summaries.extend(ctests + diagnostics + skipped + [f"KAGGLE PROOF {verdict}"])
     summary = "\n".join([f"candidate {plan['commit']}", *summaries]) + "\n"
     temporary = out / "summary.txt.tmp"
     temporary.write_text(summary)
     temporary.replace(out / "summary.txt")
     print(summary, end="")
-    return int(failed)
+    return 1 if failed else 3 if partial else 0
+
+
+def read_ctest_tests(value, default):
+    """{build: exact CTest count}: a partly registered test set must not pass."""
+    if value is None:
+        if not default.is_file():
+            raise ValueError(f"the CTest batch needs the exact test count of each build: --ctest-tests dp=N,id=M "
+                             f"or {default}")
+        value = ",".join("=".join(line.split()) for line in lines(default))
+    counts = {}
+    for item in value.split(","):
+        mode, _, count = item.partition("=")
+        if mode not in BUILDS or mode in counts or not count.isdigit() or int(count) < 1:
+            raise ValueError(f"invalid CTest count {item!r}: give dp=N,id=M")
+        counts[mode] = int(count)
+    if set(counts) != set(BUILDS):
+        raise ValueError(f"CTest counts for {','.join(BUILDS)} are required")
+    return counts
+
+
+def read_skip_allow(path):
+    """{test: reason}: a CTest that skips or does not run fails the shard unless it is listed with a reason."""
+    allowed = {}
+    for line in lines(path) if path.is_file() else ():
+        name, _, reason = line.partition(" ")
+        if not reason.strip() or name in allowed:
+            raise ValueError(f"{path}: '{line}' needs one 'name reason' line per test")
+        allowed[name] = reason.strip()
+    return allowed
 
 
 def main():
@@ -566,6 +700,10 @@ def main():
     parser.add_argument("--modes", default=",".join(BUILDS), help="builds whose suite cases run (default dp,id)")
     parser.add_argument("--no-ctest", dest="ctest", action="store_false",
                         help="no CTest batch (smoke tests of the tool; not a release proof)")
+    parser.add_argument("--ctest-tests", help="exact CTest count of each build, as dp=N,id=M (default: the 'dp N' and "
+                        "'id M' lines of CASES_DIR/ctest_tests.txt); from ctest -N of the candidate's CUDA builds")
+    parser.add_argument("--ctest-skip-allow", type=Path, default=HERE / "ctest_skip_allow.txt",
+                        help="CTests that may skip or not run, one 'name reason' per line (default %(default)s)")
     parser.add_argument("--reserve-gib", type=float, default=12, help="free scratch reserve beyond reference data (default 12)")
     parser.add_argument("--session-hours", type=float, default=10.5, help="max estimated hours per shard (default 10.5)")
     parser.add_argument("--build-hours", type=float, default=1.10, help="estimated setup and three builds per shard (default 1.10)")
@@ -588,14 +726,24 @@ def main():
                                                      args.build_hours, args.mbps, args.dp_scale, args.limit_hours)) or args.session_hours > 11 \
             or args.limit_hours > 11:
         parser.error("estimate and disk parameters must be positive, with --session-hours and --limit-hours at most 11")
+    if round(args.limit_hours * 3600) < MIN_LIMIT:
+        parser.error(f"--limit-hours must be at least {MIN_LIMIT / 3600:g} ({MIN_LIMIT} s): timeout 0 has no deadline")
     if args.metadata_dir is None:
         parser.error("--metadata-dir is required to plan or submit")
     args.modes = tuple(dict.fromkeys(args.modes.split(",")))
     if not args.modes or not set(args.modes) <= set(BUILDS):
         parser.error(f"--modes takes a comma-separated subset of {','.join(BUILDS)}")
-    if args.disk_gib + args.reserve_gib + BUILD_GIB > args.session_disk_gib:
+    part_gib = ASSET_LIMIT / GIB
+    if args.disk_gib + args.reserve_gib + BUILD_GIB + part_gib > args.session_disk_gib:
         parser.error(f"--disk-gib {args.disk_gib:g} + --reserve-gib {args.reserve_gib:g} + {BUILD_GIB:g} GiB of builds "
-                     f"exceed --session-disk-gib {args.session_disk_gib:g}")
+                     f"+ a {part_gib:g} GiB download part exceed --session-disk-gib {args.session_disk_gib:g}")
+    ctest_tests, skip_allow = {}, {}
+    if args.ctest:
+        try:
+            ctest_tests = read_ctest_tests(args.ctest_tests, args.cases_dir / "ctest_tests.txt")
+            skip_allow = read_skip_allow(args.ctest_skip_allow)
+        except (OSError, ValueError) as error:
+            parser.error(str(error))
     out.mkdir(parents=True, exist_ok=True)
     commit = capture("git", "-C", str(REPO), "rev-parse", "--verify", "--end-of-options", args.rev + "^{commit}")
     with tempfile.TemporaryDirectory(dir=out) as temp:
@@ -608,7 +756,9 @@ def main():
         release = ReleaseData(args.metadata_dir, args.cases_dir)
         shards = plan_shards(src, args, release)
         plan = {"commit": commit, "reserve": int(args.reserve_gib * GIB), "limit": round(args.limit_hours * 3600),
-                "session_disk": int(args.session_disk_gib * GIB), "modes": list(args.modes), "ctest": args.ctest,
+                "session_disk": int(args.session_disk_gib * GIB), "build_disk": BUILD_GIB * GIB,
+                "modes": list(args.modes), "ctest": args.ctest,
+                "ctest_tests": ctest_tests, "ctest_skip_allow": skip_allow,
                 "bundle": {"src.tgz.dat": file_digest(archive), BODY: file_digest(HERE / BODY)},
                 "shards": shards, "tars": release.specs}
         identity = json.dumps(plan, sort_keys=True).encode() + Path(__file__).read_bytes()

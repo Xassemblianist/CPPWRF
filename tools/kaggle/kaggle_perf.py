@@ -337,8 +337,10 @@ def stage(job, archive, out, owner):
                      "language": "python", "kernel_type": "script", "is_private": True, "enable_gpu": True,
                      "enable_internet": True, "machine_shape": "NvidiaTeslaT4", "dataset_sources": [dataset],
                      "competition_sources": [], "kernel_sources": []})
+    # The kernel runs only the job file staged here (its SHA256), with a deadline of at least proof.MIN_LIMIT.
     (kd / "run.py").write_text(proof.KERNEL.format(proof_id=job["id"], shard_name=JOB, body="kg_perf_body.py",
-                                                   number=1, results=RESULTS))
+                                                   manifest_sha=proof.file_digest(ds / JOB), nonce=job["id"],
+                                                   min_limit=proof.MIN_LIMIT, number=1, results=RESULTS))
     return dataset, f"{owner}/{slug}"
 
 
