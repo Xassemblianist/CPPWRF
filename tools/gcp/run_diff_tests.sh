@@ -48,6 +48,9 @@ for d in "$DATA"/wrf_runs_diff/*; do
     [ -d "$s" ] || continue
     ( cd "$s" && find -L . -type d ) | while read -r p; do mkdir -p "$RUNS/$(basename "$d")/$p"; done
     ( cd "$s" && find -L . ! -type d ) | while read -r p; do
+      # a link that does not resolve here is left to the next source: the diff tar's steps/*.TBL point into
+      # DATA/wrf_build/r8/run, which the FP32 mode's job does not fetch (the suite tar's copies are used then)
+      [ -e "$s/$p" ] || continue
       [ -e "$RUNS/$(basename "$d")/$p" ] || ln -s "$s/$p" "$RUNS/$(basename "$d")/$p"
     done
   done
