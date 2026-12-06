@@ -565,6 +565,12 @@ if(TARGET cppwrf)
            $<TARGET_FILE:cppwrf> ${CMAKE_BINARY_DIR}/nest_guard WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
   set_tests_properties(nest_guard PROPERTIES LABELS unit SKIP_RETURN_CODE 77
                        ENVIRONMENT "OMP_NUM_THREADS=2;OMP_WAIT_POLICY=passive")
+  # UTYPE_URB fed back by a two-way nest, also in a run resumed with feedback 0 -> 1 (tests/verify/nest_urban_feedback_test.py;
+  # N3s with the UCM, skipped without ${CPPWRF_WRF_RUNS}/run_N3s_r8)
+  add_test(NAME nest_urban_feedback COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/verify/nest_urban_feedback_test.py
+           $<TARGET_FILE:cppwrf> ${CMAKE_BINARY_DIR}/nest_urban_feedback WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+  set_tests_properties(nest_urban_feedback PROPERTIES LABELS unit SKIP_RETURN_CODE 77
+                       ENVIRONMENT "OMP_NUM_THREADS=2;OMP_WAIT_POLICY=passive")
   # the tiles of a nested run started many times, several at once: every run ends without a crash or a hang
   # (tests/verify/tile_nest_stress_test.py; N3s 2 x 2 tiles, skipped without ${CPPWRF_WRF_RUNS}/run_N3s_r8). It starts
   # four runs at once itself, so ctest -j runs it alone (RUN_SERIAL), not beside the other tests on a 4-core,
