@@ -7,7 +7,7 @@ A fresh two-way run hides a missing feedback of UTYPE_URB: the parent's second u
 first feedback) recomputes it from the fed-back IVGTYP. A resumed run has no such call, so the parent's UTYPE_URB stays
 its own until the feedback copies the nest's. Here (N3s inputs with SF_URBAN_PHYSICS = 1, the single-layer UCM on both
 domains) the nest's land use is made urban (LU_INDEX = IVGTYP = ISURBAN) at the r x r points of a few coarse cells in
-the nest's interior where the parent's is land and not urban; the run with feedback = 0 writes wrfrst files at 1 min
+the nest's interior where the parent's is land and not urban; the run with feedback = 0 writes wrfrst files at 1 (and 2) min
 (the parent's UTYPE_URB there is 0, the nest's centre points are not), and the run resumed from them with feedback = 1
 writes wrfrst files at 2 and 3 min, in which the parent's IVGTYP and UTYPE_URB at those cells must be the nest's
 centre point's (without the feedback UTYPE_URB stayed 0 while IVGTYP became urban: urban_point read the tables at
@@ -86,13 +86,24 @@ def main():
             sys.exit(1)
         return d
 
-    a = run("feedback0", ["run.run_time=60", "domains.feedback=0"])
+    # each domain writes into its own directory (<output.dir>/d01, <output.dir>/d02), and a nested run resumes from the
+    # wrfrst_d0N files beside run.restart_file's wrfrst_d01 (nest_driver): both 1 min files linked into one directory,
+    # as wrf_suite's restart variants stage them. The first run goes on to 2 min, so the seed is not its last step.
+    a = run("feedback0", ["run.run_time=120", "domains.feedback=0"])
+    rst = os.path.join(work, "rst")
+    os.makedirs(rst)
+    for dom in ("d01", "d02"):
+        f = os.path.join(a, dom, f"wrfrst_{dom}_2026-10-12_00:01:00")
+        if not os.path.isfile(f):
+            print(f"FAIL feedback0: no {f}")
+            return 1
+        os.symlink(f, os.path.join(rst, os.path.basename(f)))
     b = run("resumed_feedback1", ["run.run_time=180", "domains.feedback=1",
-                                  f"run.restart_file={a}/wrfrst_d01_2026-10-12_00:01:00"])
+                                  f"run.restart_file={rst}/wrfrst_d01_2026-10-12_00:01:00"])
     fails = 0
 
     def fields(d, dom, t):
-        with netCDF4.Dataset(os.path.join(d, f"wrfrst_{dom}_2026-10-12_00:0{t}:00")) as f:
+        with netCDF4.Dataset(os.path.join(d, dom, f"wrfrst_{dom}_2026-10-12_00:0{t}:00")) as f:
             return (np.asarray(f["UTYPE_URB"][0]).astype(int), np.rint(np.asarray(f["IVGTYP"][0])).astype(int))
 
     def check(what, ok, detail):
