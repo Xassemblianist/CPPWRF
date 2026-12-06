@@ -84,7 +84,7 @@ the same in an installed CPPWRF.
   on your machine, downloads WRF's own output for a small set of cases from the public data release and compares
   at tolerance 0. Turkish: [docs/tr/DOGRULA.md](docs/tr/DOGRULA.md).
 
-Version 1.8.0 ([release notes](docs/RELEASE_NOTES.md), [changelog](CHANGELOG.md#180-2026-12-05)). Concept DOI for
+Version 1.8.1 ([release notes](docs/RELEASE_NOTES.md), [changelog](CHANGELOG.md#181-2026-12-06)). Concept DOI for
 all versions: [10.5281/zenodo.24442751](https://doi.org/10.5281/zenodo.24442751). Version 1.8.0:
 [10.5281/zenodo.24886360](https://doi.org/10.5281/zenodo.24886360).
 
@@ -115,6 +115,10 @@ multilayer urban models (BEP, BEP+BEM) and the 3-D PWP ocean on nests, vertical 
 ported options are limited to certain combinations (for example moving nests, the adaptive time step and spectral or
 observation nudging). `cppwrf-check namelist.input` checks a given case; the full lists are in
 [docs/STATUS.md](docs/STATUS.md#not-yet-implemented) and [docs/USER_GUIDE.md](docs/USER_GUIDE.md#rejected-options-and-why).
+
+Version 1.8.1 is a fix release: the FP32 builds refuse option values that no FP32 suite case compares with WRF
+real\*4 (`data/verified_options.txt`; `cppwrf.allow_unverified` runs them with marked files), and 18 new CPU FP32
+cases cover the option values users set most; see the [changelog](CHANGELOG.md#181-2026-12-06).
 
 Version 1.8.0 adds the RRTMG aerosol options `aer_opt = 2` and `aer_opt = 3` (the latter with `mp_physics = 28`,
 FP64), the aerosol-aware Thompson on two-way nests from `real.exe`'s inputs (`wif_input_opt = 1`), surface analysis

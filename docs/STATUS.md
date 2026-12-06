@@ -1,7 +1,10 @@
 # CPPWRF: status and verification
 
-Version 1.8.0. See [RELEASE_NOTES.md](RELEASE_NOTES.md) for released results and the
-[changelog](../CHANGELOG.md#180-2026-12-05) for the changes in 1.8.0.
+Version 1.8.1. See [RELEASE_NOTES.md](RELEASE_NOTES.md) for released results and the
+[changelog](../CHANGELOG.md#181-2026-12-06) for the changes in 1.8.1.
+
+For v1.8.1, the CPU CI and GPU results are given in [RELEASE_NOTES.md](RELEASE_NOTES.md#181-verification) when they
+have run; the 1.8.0 results below hold for the code 1.8.1 did not change.
 
 For v1.8.0, the full CPU CI of the release commit passed (its run is linked in the GitHub release notes). CUDA
 verification on a Colab A100 80 GB (sm_80, nvcc 13.1.115) at `de4a62d6`, `fd22ab86` (the nest, Noah-MP and lake changes

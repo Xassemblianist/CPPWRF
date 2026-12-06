@@ -16,6 +16,7 @@ class Cppwrf(CMakePackage, CudaPackage):
     license("GPL-3.0-or-later")  # See NOTICE.md for third-party terms and the section 7 permission.
 
     version("main", branch="main")
+    version("1.8.1", tag="v1.8.1")
     version("1.8.0", tag="v1.8.0")
     version("1.7.4", tag="v1.7.4")
     version("1.7.3", tag="v1.7.3")
