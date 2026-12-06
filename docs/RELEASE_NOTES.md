@@ -31,6 +31,11 @@ configuration are unchanged.
   ([FP32_IDENTITY.md](FP32_IDENTITY.md)).
 - Tar releases after `data-v1` (full at GitHub's 1000 assets): the CI planner, cppwrf-data's fetcher and the verify
   tool take each tar from the first release that lists it.
+- **Install routes tested on clean machines**: the GitHub Actions workflow `install_clean.yml` runs the commands of
+  [INSTALL.md](INSTALL.md), [QUICKSTART.md](QUICKSTART.md) and [VERIFY.md](VERIFY.md) as written (a command not in
+  the documents fails the job) from source on Debian 13 and Ubuntu 24.04, with the Docker images, with Spack and as
+  CUDA builds; results in [1.8.1 verification](#181-verification).
+- The CPU CI also runs the ctest tests on a CPU FP32 build, where the FP32 option rule applies.
 
 ## Fixed
 
@@ -40,14 +45,25 @@ configuration are unchanged.
 - glibc's `atan2` on the device (CUDA FP64, used by the GWDO and GSL drag): its range tests stay two comparisons on
   `sm_120` (nvcc 13.0 merged them into `min.f64` / `max.f64`). Same comparisons on host and device.
 - The Kaggle GPU proof tool and `tools/release/close_release.sh` (see the changelog).
+- Install documents: `apt update` before `apt install`; the CPU FP32 build's commands; the Python package in a
+  virtual environment (Debian 13 and Ubuntu 24.04 refuse a system-wide `pip install`); releases attach no prebuilt
+  tarballs at present (how to make one is described); the quick start names its packages, how to build WPS and the
+  static geography data; `build-wps.sh` installs `link_grib.csh`; the Spack recipe's CPU form and prerequisites.
+- Tests that run the model on an FP32 build (`robustness`, `ensemble`, `restart_alarm`, `option_tiers`,
+  `wrf2cppwrf_translator`, `dropin_tools`) handle the new FP32 option rule.
 
 ## 1.8.1 verification
 
-The results are written here once they have run: the full CPU CI of the release commit, and on a GPU the CUDA cases
-whose device code or configuration is new in 1.8.1 (the 18 `cuda_sp_id` twins of the new FP32 cases; the CUDA FP64
-GWDO and GSL drag cases for `atan2`, on `sm_120` and another architecture; CUDA FP32 identity cases through the RRTMG
-longwave band sweep). The 1.8.0 GPU results ([1.8.0 verification](#180-verification)) hold for the device code 1.8.1
-did not change.
+| Where | Result |
+|---|---|
+| CPU CI at the release commit | The full GitLab CI of the release commit passed (its pipeline is linked in the GitHub release notes): the CPU FP64 and FP32 suite cases, files, ideal files, differential and ctest tests, and, new in this release's CI, the ctest tests of a CPU FP32 build. |
+| Colab T4 (NVIDIA T4, sm_75, nvcc 13.1.115) at `db0d1a39` | The 18 new `cuda_sp_id` twins (OPA, OPB, GFSH, ADS, MYO1, MYO2, X4L, X4OA, X4OB) and 4 CUDA FP32 identity cases through the RRTMG longwave band sweep's table check (P4 3 steps and 1 h, NWP1 1 h, N3) at tolerance 0; the 18 CUDA FP64 GWDO and GSL drag cases of the device `atan2` change at tolerance 0. ctest of the CUDA FP64 build without failures (92 of 94 ran; skipped: `test_libm_special` on the host's glibc 2.39, `test_wrf_readers` without its input data); the 13 unit test programs of each build passed (26/26); the model binaries have no min/max instruction with a zero operand. |
+| CUDA FP32 identity ctest | At `db0d1a39` 6 tests failed (`robustness`, `ensemble`, `restart_alarm`, `option_tiers`, `wrf2cppwrf_translator`, `dropin_tools`): they run analytic or `R0` configurations that the new FP32 option rule refuses, or compare `CPPWRF_UNVERIFIED_OPTIONS` without its FP32 option entries. The tests were wrong, not the rule: fixed in the tests in `99814a7e` and re-checked by the CUDA FP32 identity ctest of the release commit. The CPU CI now runs the ctest tests on a CPU FP32 build too, so this is seen without a GPU. |
+| Clean-machine install (GitHub Actions `install_clean.yml`, at `f6992f4c`) | All 5 jobs passed, each in a fresh container with the documented commands: source build on Debian 13 and on Ubuntu 24.04 (CPU FP64 and FP32 builds, unit tests, install, self-tests, the Python package in a virtual environment, `verify_my_machine --quick`; on Debian also the tarball self-tested in a container without a compiler and the quick start's real-data forecast with WPS), the GHCR Docker images (quick start, `cppwrf-check`, the CUDA image's version and CPU self-test), Spack 1.2.2 (CPU FP64 install and self-test, the CUDA form resolved only) and the CUDA 13.0 FP64 and FP32 builds (compile and install only). No job has a GPU. |
+
+The `atan2` change has not run on an `sm_120` GPU at release time (the T4 run above checks its cases on `sm_75`).
+The 1.8.0 GPU
+results ([1.8.0 verification](#180-verification)) hold for the device code 1.8.1 did not change.
 
 ## Known issues and limitations
 

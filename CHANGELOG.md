@@ -69,6 +69,16 @@ resumes across versions from WRF's wrfrst files.
   next tar release (`data-v3`; `data-v2` is the packs re-layout). The CI planner (`tools/ci/circleci_gen.py`, also
   for GitLab), cppwrf-data's `ci/fetch_data.sh` and `suite.yml`, and `tools/verify/verify_manifest.py` /
   `verify_my_machine.py` take each tar from the first release that lists it.
+- `.github/workflows/install_clean.yml` (with `tools/ci/install_clean.sh`): the documented install routes on clean
+  machines, each command run as INSTALL.md, QUICKSTART.md and VERIFY.md write it (a command not in the documents fails
+  the job): source on Debian 13 (CPU FP64 and FP32 builds, unit tests, install, self-tests, the Python package, the
+  tarball self-tested without a compiler, the quick start's real-data forecast with WPS, `verify_my_machine --quick`)
+  and on Ubuntu 24.04 with GCC 14, the GHCR Docker images, Spack 1.2.2 (CPU FP64 built and self-tested, the CUDA
+  form resolved) and the CUDA 13.0 builds (compile only). Run before every release (`gh workflow run
+  install_clean.yml`).
+- CPU CI: the ctest tests of a CPU FP32 build (`tools/gcp/run_diff_tests.sh` with `CPPWRF_CTEST_FP32=1`, one more
+  job of cppwrf-data's suite workflows; `tools/gcp/suite_status.sh` judges its `ctest_sp.log`). The FP32 option rule
+  refuses runs that the FP64 build makes, and until now no CPU CI job ran the ctest tests on an FP32 binary.
 
 ### Fixed
 - RRTMG longwave: the band-sweep forms of the GPU batch (`CPPWRF_LW_BANDSWEEP=1` / `2`, `2` the CUDA FP32 identity
@@ -83,11 +93,25 @@ resumes across versions from WRF's wrfrst files.
   an earlier push or another manifest is refused, scratch and log budgets are enforced.
 - `tools/release/close_release.sh --delete-merged` never deletes the CI configuration branches (`tools/GITLABCI`,
   `tools/CIRCLECI`); the site ledger accepts the deprecated fast CUDA FP32 row without a figure.
+- Tests on FP32 builds (they failed in the CUDA FP32 identity build's ctest at the first 1.8.1 candidate; the rule was
+  right, the tests were not): `robustness`, `ensemble`, `dropin_tools` and the translator's 2-step runs pass
+  `cppwrf.allow_unverified` on an FP32 build where their analytic or R0 runs set option values no FP32 case runs
+  (what they check is something else); `restart_alarm` and `option_tiers` expect the rule's
+  `option=<build>:...:unverified` entries in `CPPWRF_UNVERIFIED_OPTIONS` (in FP32 builds only, the same in the runs
+  they compare); `option_tiers`' check that the switch alone changes no byte checks the FP32 refusal and marks in an
+  FP32 build instead (an FP64 build still checks the bytes).
 
 ### Documentation
 - FP32_IDENTITY / STATUS: WSM6's radar reflectivity in FP32 is compared with WRF real\*4 on 44 levels only (no FP32
   case has the scalar remainder levels of real\*4's 4-level log10 loop).
 - README / CITATION.cff: the DOI of version 1.8.0 (10.5281/zenodo.24886360).
+- INSTALL / KURULUM, QUICKSTART / HIZLI_BASLANGIC (found by the clean-machine install workflow): `sudo apt update`
+  before `apt install`; the CPU FP32 build's build and install commands and its self-test; `git clone ... && cd
+  CPPWRF`; the Python package in a virtual environment (`--system-site-packages`; Debian 13 and Ubuntu 24.04 refuse a
+  system-wide `pip install`); the releases attach no prebuilt tarballs at present, and how to make one; the quick
+  start's packages, `packaging/docker/build-wps.sh` for WPS and the static geography download;
+  `packaging/docker/build-wps.sh` installs `link_grib.csh`; the Spack recipe's CPU form, Spack 1.2 and its
+  prerequisites (`package.py` no longer says untested).
 
 ## 1.8.0 (2026-12-05)
 

@@ -3,8 +3,15 @@
 Version 1.8.1. See [RELEASE_NOTES.md](RELEASE_NOTES.md) for released results and the
 [changelog](../CHANGELOG.md#181-2026-12-06) for the changes in 1.8.1.
 
-For v1.8.1, the CPU CI and GPU results are given in [RELEASE_NOTES.md](RELEASE_NOTES.md#181-verification) when they
-have run; the 1.8.0 results below hold for the code 1.8.1 did not change.
+For v1.8.1, the full GitLab CI of the release commit passed (its pipeline is linked in the GitHub release notes), with
+the ctest tests of a CPU FP32 build added to the CPU CI. On a Colab T4 (sm_75, nvcc 13.1.115) at `db0d1a39`, the 18 new
+CUDA FP32 identity twins, 4 CUDA FP32 identity cases through the RRTMG longwave band sweep's table check and the 18
+CUDA FP64 GWDO and GSL drag cases of the device `atan2` change passed at tolerance 0; ctest of the CUDA FP64 build ran
+without failures (92 of 94; 2 skipped), and the CUDA FP32 identity ctest's 6 failures there (tests that did not handle
+the new FP32 option rule) were fixed in the tests in `99814a7e` and re-checked by the CUDA FP32 identity ctest of the
+release commit. The `atan2` change has not run on `sm_120` at release time. The documented install routes passed on
+clean machines (5 of 5; `install_clean.yml` at `f6992f4c`). Details: [RELEASE_NOTES.md](RELEASE_NOTES.md#181-verification);
+the 1.8.0 results below hold for the code 1.8.1 did not change.
 
 For v1.8.0, the full CPU CI of the release commit passed (its run is linked in the GitHub release notes). CUDA
 verification on a Colab A100 80 GB (sm_80, nvcc 13.1.115) at `de4a62d6`, `fd22ab86` (the nest, Noah-MP and lake changes
