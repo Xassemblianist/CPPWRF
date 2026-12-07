@@ -116,9 +116,10 @@ ported options are limited to certain combinations (for example moving nests, th
 observation nudging). `cppwrf-check namelist.input` checks a given case; the full lists are in
 [docs/STATUS.md](docs/STATUS.md#not-yet-implemented) and [docs/USER_GUIDE.md](docs/USER_GUIDE.md#rejected-options-and-why).
 
-Version 1.8.2 makes the acoustic small steps faster with the same results (CUDA FP32 identity up to 5.5 % less time
-per step on an RTX PRO 6000 Blackwell, CUDA FP64 up to 3.5 %) and lets the FP32 builds run epssm away from 0.1 (a
-three-domain nest against WRF real\*4); see the [changelog](CHANGELOG.md#182-2026-12-07).
+Version 1.8.2 makes the acoustic small steps and the Kain-Fritsch scheme faster with the same results (on an RTX
+PRO 6000 Blackwell, the acoustic steps up to 5.5 % less time per step in CUDA FP32 identity and up to 3.5 % in CUDA
+FP64; the Kain-Fritsch kernel 13-27 % less time) and lets the FP32 builds run epssm away from 0.1 (a three-domain
+nest against WRF real\*4); see the [changelog](CHANGELOG.md#182-2026-12-07).
 
 Version 1.8.1 is a fix release: the FP32 builds refuse option values that no suite case of the build runs (against
 WRF real\*4 in CPU FP32 and CUDA FP32 identity; `data/verified_options.txt`; `cppwrf.allow_unverified` runs them with

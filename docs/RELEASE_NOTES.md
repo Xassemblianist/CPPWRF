@@ -1,9 +1,10 @@
 # CPPWRF 1.8.2 release notes
 
-CPPWRF 1.8.2 makes the acoustic small steps of the dynamics faster with the same results, and adds a three-domain
-nest with epssm set per domain (N3E5) against WRF real\*4 and real\*8, so the FP32 builds accept epssm away from its
-default 0.1. The acoustic step change is device and host code that every verified configuration runs; the GPU cases
-listed in [1.8.2 verification](#182-verification) are those that check it.
+CPPWRF 1.8.2 makes the acoustic small steps of the dynamics and the Kain-Fritsch cumulus scheme faster with the
+same results, and adds a three-domain nest with epssm set per domain (N3E5) against WRF real\*4 and real\*8, so the
+FP32 builds accept epssm away from its default 0.1. The acoustic step change is device and host code that every
+verified configuration runs, and the Kain-Fritsch change runs in every configuration with `cu_physics = 1`; the GPU
+cases listed in [1.8.2 verification](#182-verification) are those that check them.
 
 ## Performance
 
@@ -23,6 +24,14 @@ listed in [1.8.2 verification](#182-verification) are those that check it.
 
   M15 and L15 are P4's physics with `radt = 15` on larger 15 km domains. The output files of both forms were
   byte-identical in these runs.
+- **Kain-Fritsch** (`src/phys/cu_kf/kf.hpp`): the closure's omega and sub-step sweeps, the adjusted ABE loop and
+  the column setup work in chunks of levels with their loads first and keep intermediate values in registers or
+  compute them once per column, with the same operations on the same operands. `CPPWRF_KF_SWEEP` (0 the previous
+  code, 1 / 3 / 7; default 7 in the CPU builds, CUDA FP64 and CUDA FP32 identity, 0 in the fast CUDA FP32 build).
+  On the same GPU: the KF kernel 13-27 % less time (`CPPWRF_KTIME`, side-stream overlap off, 10 steps of P4 and
+  M15); with the overlap on, steady d01 time per step (median of 5 runs per form) 0 to -1.7 % (CUDA FP32 identity
+  P4 -1.6 %, C4 -1.7 %; CUDA FP64 C4 -1.0 %, P4 0.0 %), no measurable change on M15 and L15. The output files of
+  both forms were byte-identical in these runs.
 
 ## Added
 

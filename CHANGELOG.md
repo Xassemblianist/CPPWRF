@@ -29,6 +29,18 @@ resumes across versions from WRF's wrfrst files.
   L15 -3.5 %, P4 -0.9 %, C4 -1.4 %. The output files of both forms were byte-identical (M15, L15, P4, C4, 5 runs
   each, both builds).
 
+- Kain-Fritsch (`src/phys/cu_kf/kf.hpp`), the same results with fewer loads and stores: the closure's omega and
+  sub-step sweeps keep the fluxes in registers and work in chunks of levels with all loads first; thetee and p00/p0
+  are computed once per column and the adjusted ABE loop computes its terms ahead of the recurrence; the column
+  setup is one chunked sweep. `CPPWRF_KF_SWEEP` = 0 / 1 / 3 / 7 selects a form (0 the previous code); the default is
+  7 in the CPU builds, CUDA FP64 and CUDA FP32 identity, 0 in the fast CUDA FP32 build. `test_kf_sweep` compares
+  forms 1, 3 and 7 with 0 byte for byte. On an RTX PRO 6000 Blackwell (sm_120, nvcc 13.1.115, Modal): the KF kernel
+  takes 13-27 % less time (`CPPWRF_KTIME`, its side-stream overlap off, sum over 10 steps of P4 and M15: CUDA FP32
+  identity -27 % / -25 %, CUDA FP64 -15 % / -13 %); with the overlap on (the default) the steady d01 time per step
+  (after step 10, median of 5 runs per form, form 0 against 7) changed by 0 to -1.7 % (CUDA FP32 identity P4 -1.6 %,
+  C4 -1.7 %; CUDA FP64 C4 -1.0 %, P4 0.0 %), and M15 / L15 showed no measurable change (the ranges of the runs
+  overlap). The output files of both forms were byte-identical (M15, L15, P4, C4, 5 runs each, both builds).
+
 ## 1.8.1 (2026-12-06)
 
 ### Changed
