@@ -1,0 +1,7 @@
+# WRF v4.8.0 reference runs of N3E5 (tests/verify/cases/61_nest3.py: N3T20 with epssm 0.1 / 0.1 / 0.5), for the
+# cppwrf-data wrfref workflow (lines NAME BASE_RUN FLAVOR section.key=value ...; tools/gcp/wrf_ref_run.py). Each
+# reference: run_NAME (1 h, history every 10 min on every domain) and run_NAME/steps (3 steps, history every step).
+# One dispatch: flavors r4 r8, data nest3_data.tar,fp32nb_data.tar, restart_refs none, portable. base_N3T20R4 is
+# run_N3T_r8 with its inputs rounded to float and the r4 build's RRTMG tables (fp32nb_data.tar). Data: epssm32_data.tar.
+N3E5_r4 base_N3T20R4 r4 domains.time_step=20 dynamics.epssm=0.1,0.1,0.5 time_control.run_seconds=3600 time_control.history_interval_s=600,600,600
+N3E5_r8 run_N3T_r8 r8 domains.time_step=20 dynamics.epssm=0.1,0.1,0.5 time_control.run_seconds=3600 time_control.history_interval_s=600,600,600

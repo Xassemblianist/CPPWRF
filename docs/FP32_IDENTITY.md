@@ -118,6 +118,8 @@ references. See [STATUS.md](STATUS.md) for FP64 and [FP32_ACCURACY.md](FP32_ACCU
 | `real_n3t20_fp32_cpu` | N3T20: three domains (N3T) with d01 dt 20 s, so d03's REAL grid%dt is real(real(20 / 3) / 3) | WRF real\*4 run_N3T20_r4/steps (3 d01 steps, history every d01 step) | every domain | identical |
 | `real_n3t20_fp32_cpu_30m` | N3T20 | WRF real\*4 run_N3T20_r4 (30 min) | every domain | identical |
 | `real_n3t20r_fp32_cpu_30m` | N3T20R: N3T20 restarted at 15 min from its own wrfrst files | WRF real\*4 run_N3T20_r4 (30 min, wrfrst at 15 min) | every domain, and the wrfrst files at 15 min | identical |
+| `real_n3e5_fp32_cpu` | N3E5: N3T20 with epssm 0.1 / 0.1 / 0.5 (d03's acoustic off-centring away from the default) | WRF real\*4 run_N3E5_r4/steps (3 d01 steps, history every d01 step) | every domain | identical |
+| `real_n3e5_fp32_cpu_1h` | N3E5 | WRF real\*4 run_N3E5_r4 (1 h, history every 10 min) | every domain | identical |
 | `real_plz_fp32_cpu_1h` | PLZ: P4 with p_lev_diags = 1 and z_lev_diags = 1 every 10 min | WRF real\*4 run_PLZ_r4 (1 h) | history and the auxhist23 / auxhist22 files | identical |
 | `real_nwp1_fp32_cpu_1h` | NWP1: P4 (WSM6) with nwp_diagnostics = 1 (do_radar_ref 1: REFL_10CM, REFD_MAX and the NWP maxima) | WRF real\*4 run_NWP1_r4 (1 h, history every 20 min) | history | identical |
 | `real_iev_fp32_cpu{,_1h}` | IEV: implicit-explicit vertical advection (zadvect_implicit 1, w_crit_cfl 2) with the physics of WRF's namelist.input.IEVA.4km, dt 180 s | WRF real\*4 run_IEV_r4/steps (3 steps) and run_IEVH_r4 (1 h, history every 15 min) | history | identical |
@@ -217,6 +219,7 @@ double rounded to float (the same input files for both models). WRF divides a ne
 REAL grid%dt (set_timekeeping.F:368) while its clock steps by the exact fraction: with d01 dt 20 s and ratios 3, 3,
 d03's grid%dt is real(real(20 / 3) / 3), one ulp from real(20 / 9). The FP32 build runs such a nest's model with
 WRF's grid%dt and keeps the exact step for the clock, alarms and step counts (it refused these nests before).
+The N3E5 reference (epssm32_data.tar, release data-v3) is the same WRF real\*4 setup with epssm 0.1 / 0.1 / 0.5 (1 h).
 Rounded real\*8 inputs also showed that a nest's start must take its base state (mub, phb, pb, alb, and adjust_tempqv's
 mub_save) from start_domain's recomputation from the terrain, as WRF's med_initialdata_input does, not from the
 wrfinput file's MUB / PHB / PB / ALB (equal only for inputs of a real.exe of the same precision).
@@ -375,7 +378,7 @@ C3 1.61 / 1.71, C4 3.32 / 3.80. The identity build is the default from 1.3.0.
 - Schemes and options other than those of the cases above are not checked against WRF real\*4: aerosol-aware Thompson
   (mp_physics 28) with aerosol input fields or wif_input_opt 2, the MYNN options other than the defaults
   (MYNNX1 / MYNNX2, SPP), WDM6 with hail_opt 1, the other microphysics, cumulus, PBL, surface and radiation schemes,
-  nests other than N1 / N3 / MON3 / MV1 / VX1, the N3 physics variants above and N3T20 (other three-domain
+  nests other than N1 / N3 / MON3 / MV1 / VX1, the N3 physics variants above, N3T20 and N3E5 (other three-domain
   configurations, vertical refinement), restarts other than those of LINN3R / D6N3R / TAN3R / TAN3WR / TN3R / NMPN3R / RUCN3R / NSN3R /
   P3N3R / LKN3R / FEN3R / N3T20R / PLK2N3R / RUC4 / N18 / P3MP / LK1 / FER1 / OML1 / PWP1 / SMS1 / D0R / SKN / BP4R / U4R / UCN3R / STAR (TN3R and D0R also as 2 x 2 tiles) and U4, BP4 and BM4 resumed from their native restart files; P3 with mp_physics 51 and NSSL with mp_physics 17 (column tests only). Each needs
   the same work: its WRF real\*4 reference, the dumps, its vectorised loops, its REAL constants.

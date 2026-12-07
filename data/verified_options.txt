@@ -629,7 +629,7 @@ acts time.starting_time_step_den   time.adaptive=0 1
 acts time.target_cfl               time.adaptive=0 1
 acts time.target_hcfl              time.adaptive=0 1
 
-# cpu_sp: 181 rows
+# cpu_sp: 182 rows
 cpu_sp     diags.p_lev_diags             1            real_plz_fp32_cpu_1h
 cpu_sp     diags.z_lev_diags             1            real_plz_fp32_cpu_1h
 cpu_sp     diags.z_lev_missing           *            real_plz_fp32_cpu_1h
@@ -643,6 +643,7 @@ cpu_sp     dyn.diff_6th_opt              2            real_opa_fp32_cpu
 cpu_sp     dyn.diff_opt                  0            real_n1_fp32_cpu
 cpu_sp     dyn.diff_opt                  1            real_p4_fp32_cpu
 cpu_sp     dyn.diff_opt                  2            real_sku_fp32_cpu
+cpu_sp     dyn.epssm                     *            real_n3e5_fp32_cpu
 cpu_sp     dyn.gwd_diags                 1            real_gs_fp32_cpu
 cpu_sp     dyn.gwd_opt                   1            real_g2_fp32_cpu
 cpu_sp     dyn.gwd_opt                   3            real_gs_fp32_cpu
@@ -812,7 +813,7 @@ cpu_sp     time.target_cfl               *            real_ads_fp32_cpu
 cpu_sp     time.target_hcfl              *            real_ads_fp32_cpu
 cpu_sp     time.time_step_sound          *            real_opa_fp32_cpu
 
-# cuda_sp_id: 181 rows
+# cuda_sp_id: 182 rows
 cuda_sp_id diags.p_lev_diags             1            real_plz_fp32_cuda_id_1h
 cuda_sp_id diags.z_lev_diags             1            real_plz_fp32_cuda_id_1h
 cuda_sp_id diags.z_lev_missing           *            real_plz_fp32_cuda_id_1h
@@ -826,6 +827,7 @@ cuda_sp_id dyn.diff_6th_opt              2            real_opa_fp32_cuda_id
 cuda_sp_id dyn.diff_opt                  0            real_n1_fp32_cuda_id
 cuda_sp_id dyn.diff_opt                  1            real_p4_fp32_cuda_id_1h_lwbs1
 cuda_sp_id dyn.diff_opt                  2            real_sku_fp32_cuda_id
+cuda_sp_id dyn.epssm                     *            real_n3e5_fp32_cuda_id
 cuda_sp_id dyn.gwd_diags                 1            real_gs_fp32_cuda_id
 cuda_sp_id dyn.gwd_opt                   1            real_g2_fp32_cuda_id
 cuda_sp_id dyn.gwd_opt                   3            real_gs_fp32_cuda_id

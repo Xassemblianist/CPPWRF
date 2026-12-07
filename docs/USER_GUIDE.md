@@ -491,6 +491,7 @@ non-default value is an error unless it only concerns WPS / real.exe or I/O quil
 | Dynamics | open lateral boundaries | `domain.bc_x=open` | D G F | - | - | D G |
 | Dynamics | symmetric lateral boundaries | `domain.bc_x=symmetric` | D G | - | - | - |
 | Dynamics | w_damping 1 | `dyn.w_damping=1` | D G S I F | D G S I | D G S I F | D G |
+| Dynamics | epssm per domain (N3E5: d03 epssm 0.5) | `d03.epssm=0.5` | - | - | D G S I | - |
 | Dynamics | damp_opt 1, 2, 3 | `dyn.damp_opt=1,2,3` | D G | - | - | - |
 | Dynamics | h_adv_order 6 | `dyn.h_adv_order=6` | D G | - | - | - |
 | Dynamics | v_adv_order 4 | `dyn.v_adv_order=4` | D G | - | - | - |
