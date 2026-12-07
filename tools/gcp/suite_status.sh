@@ -4,8 +4,8 @@
 # the SPLIT line (the PASSes by what they compared with: WRF at tolerance 0, WRF by relative L2, CPPWRF itself only)
 # and lines of OUT's logs and exits with 0 only for a complete suite without FAIL or SKIP (wrf_suite.py's SUITE line and
 # exit 0), passing translator tests and comparator self-test, an empty setup.out and, for the full suite (CASES empty),
-# files, ideal files, differential and ctest tests without FAIL or SKIP; the CPU FP32 build's ctest tests
-# (ctest_sp.log) whenever the run had them.
+# files, ideal files, differential and ctest tests without FAIL or SKIP; the differential and ctest tests (diff.log,
+# ctest.log) and the CPU FP32 build's ctest tests (ctest_sp.log) also in a targeted run whenever it had them.
 #
 #   suite_status.sh OUT CASES [FILES]   (FILES=1: a targeted suite with the output files tests, colab_suite.sh --files)
 set -euo pipefail
@@ -96,12 +96,14 @@ ctest_ok() {
     echo "[gcp_run] $name: not every test passed, or no test ran"; return 1; }
   ! grep -Eq '^SKIPPED |No tests were found' "$log" || { echo "[gcp_run] $name: skipped tests or no tests"; return 1; }
 }
-if [ -z "$CASES" ]; then
-  for f in diff ctest; do
-    if [ ! -f "$OUT/$f.log" ]; then echo "[gcp_run] INCOMPLETE: no $f.log"; bad=1; continue; fi
-    ctest_ok "$f" "$OUT/$f.log" || bad=1
-  done
-fi
+# the differential and ctest tests: required in the full suite; in a targeted run (CASES) judged whenever the run had
+# them (cppwrf-data's gate.py writes diff.log and ctest.log when the plan had diff jobs, empty when a job left no log;
+# suite_body.sh makes none with CASES)
+for f in diff ctest; do
+  if [ -f "$OUT/$f.log" ]; then ctest_ok "$f" "$OUT/$f.log" || bad=1
+  elif [ -z "$CASES" ]; then echo "[gcp_run] INCOMPLETE: no $f.log"; bad=1
+  fi
+done
 # the ctest tests of the CPU FP32 build (cppwrf-data's diff job "sp", tools/gcp/run_diff_tests.sh CPPWRF_CTEST_FP32=1):
 # judged whenever the run had that job (its gate writes ctest_sp.log, empty when the job left no log); NEED_SP=1 in the
 # environment: a run without ctest_sp.log fails (a pipeline whose plan has the job)

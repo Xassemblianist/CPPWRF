@@ -518,6 +518,20 @@ class HarnessMutations(ScratchMutationCase):
             self.assertEqual(self._ctest_status({})[0], 1)
         self.assertEqual(self._ctest_status({})[0], 0)
 
+    def test_reporter_judges_diff_and_ctest_logs_of_a_targeted_run(self):
+        """A --cases run (CASES set) with diff jobs: diff.log / ctest.log are judged like ctest_sp.log; without them the
+        targeted run still passes (no diff job), the full suite still needs both."""
+        good = "100% tests passed, 0 tests failed out of 58\nexit 0\n"
+        failing = "99% tests passed, 1 tests failed out of 94\nThe following tests FAILED:\n\t 7 - t (Failed)\nexit 8\n"
+        self.assertEqual(self._ctest_status({"diff.log": good, "ctest.log": good})[0], 0)
+        for name in ("diff.log", "ctest.log"):
+            other = "ctest.log" if name == "diff.log" else "diff.log"
+            for text in (failing, "", "No tests were found!!!\nexit 0\n"):  # failing, the job left no log, no test
+                rc, out = self._ctest_status({name: text, other: good})
+                self.assertEqual(rc, 1, name + ": " + text + out)
+            self.assertEqual(self._ctest_status({name: good})[0], 0)  # one log alone, passing
+        self.assertEqual(self._ctest_status({})[0], 0)
+
     def test_ctest_log_fails_without_tests(self):  # REV181 H5: run_diff_tests.sh's ctest_log
         bin_dir, build = self.root / "bin", self.root / "build"
         bin_dir.mkdir()
