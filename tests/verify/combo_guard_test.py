@@ -15,7 +15,8 @@ ported), each on P4's inputs (${CPPWRF_WRF_RUNS}/run_P4_r8/steps, one minute):
  - BEP (configs/real_bp4_r8.ini) on a copy of the wrfinput with the attribute SF_URBAN_PHYSICS = 2 and NUDAPT
    morphology at the urban points (IVGTYP = ISURBAN) in one variable only: HEIGHT_HISTOGRAMS (HI_URB2D, 15 levels),
    BUILD_AREA_FRACTION (LP_URB2D), BUILD_SURF_RATIO (LB_URB2D) or BUILD_HEIGHT (HGT_URB2D): the run stops (BEP's
-   NUDAPT branch, module_sf_bep.F icBEPHI_XY, is not ported); HEIGHT_HISTOGRAMS = 0 everywhere runs (exit 0);
+   NUDAPT branch, module_sf_bep.F icBEPHI_XY, is not ported); HEIGHT_HISTOGRAMS = 0 everywhere runs (exit 0); an
+   URBPARM.TBL whose class 2 has other building heights or street widths than WRF 4.8.0's stops the run;
  - BEP in a decomposed run (run.tiles = 2x1), with fractional_seaice = 1 and with BouLac on the Eta surface layer
    (sf_sfclay_physics = 2; BP4, BPL4 and BM4 run sf_sfclay_physics = 1): refused;
  - the 1-D ocean mixed layer (sf_ocean_physics = 1) with fractional_seaice = 1: refused;
@@ -63,13 +64,23 @@ def main():
     fails = 0
     fp32 = "float32" in subprocess.run([binary, "--version"], capture_output=True, text=True).stdout
 
-    def stage(d, var, value):
+    def stage(d, var, value, urbparm=None):
         """d/in: P4's inputs by link, the wrfinput as a copy with SF_URBAN_PHYSICS = 2 and var = value at the urban
-        points (var None: the attribute only). Returns the number of urban points."""
+        points (var None: the attribute only); urbparm: (old, new) text replaced once in a copy of URBPARM.TBL.
+        Returns the number of urban points."""
         os.makedirs(os.path.join(d, "in"))
         for f in os.listdir(data):
             if f != "wrfinput_d01":
                 os.symlink(os.path.realpath(os.path.join(data, f)), os.path.join(d, "in", f))
+        if urbparm:
+            tbl = os.path.join(d, "in", "URBPARM.TBL")
+            with open(os.path.realpath(tbl)) as f:
+                text = f.read()
+            if text.count(urbparm[0]) != 1:
+                raise SystemExit(f"URBPARM.TBL: {urbparm[0]!r} not found once")
+            os.remove(tbl)
+            with open(tbl, "w") as f:
+                f.write(text.replace(urbparm[0], urbparm[1]))
         wi = os.path.join(d, "in", "wrfinput_d01")
         shutil.copyfile(os.path.join(data, "wrfinput_d01"), wi)
         with netCDF4.Dataset(wi, "a") as nc:
@@ -88,7 +99,7 @@ def main():
                 v[:] = urb * value
             return int(urb.sum())
 
-    def expect(name, ini, sets, message, var=None, value=0.0, staged=False, allow=True, env=None):
+    def expect(name, ini, sets, message, var=None, value=0.0, staged=False, allow=True, env=None, urbparm=None):
         """message: the run must stop with it (a list: with any of them); None: the run must end with exit 0.
         staged: on a copy of P4's inputs whose wrfinput carries SF_URBAN_PHYSICS = 2 and var = value (stage). allow:
         with cppwrf.allow_unverified = true. env: added to the environment. Returns (run directory, log)."""
@@ -96,7 +107,7 @@ def main():
         d = os.path.join(work, name)
         shutil.rmtree(d, ignore_errors=True)
         os.makedirs(os.path.join(d, "out"))
-        nurb = stage(d, var, value) if staged else 1
+        nurb = stage(d, var, value, urbparm) if staged else 1
         cmd = [binary, ini, "--set", f"output.dir={os.path.join(d, 'out')}",
                "--set", f"real.dir={os.path.join(d, 'in') if staged else data}",
                "--set", "run.run_time=60", "--set", "output.diag_interval=1000"]
@@ -162,6 +173,14 @@ def main():
     expect("bep_build_surf_ratio", BP4, [], NUDAPT, "BUILD_SURF_RATIO", 1.2, staged=True)
     expect("bep_build_height", BP4, [], NUDAPT, "BUILD_HEIGHT", 10.0, staged=True)
     expect("bep_zero_histograms", BP4, [], None, "HEIGHT_HISTOGRAMS", 0.0, staged=True)
+    # URBPARM.TBL's class 2 (the urban points' class) other than WRF 4.8.0's: its building heights or street
+    # directions set BEP's loop lengths (not proven): refused (BEP+BEM by the same check); WRF's table runs (above)
+    tall = ("      20.0       20.0\nEND BUILDING HEIGHTS\n\nBUILDING HEIGHTS: 3",
+            "      25.0       20.0\nEND BUILDING HEIGHTS\n\nBUILDING HEIGHTS: 3")
+    expect("bep_class2_heights", BP4, [], "class 2 differs from WRF 4.8.0's (building height 25 m at 20 %",
+           staged=True, urbparm=tall)
+    expect("bep_class2_street", BP4, [], "class 2 differs from WRF 4.8.0's (street width 30 (verified: 25)",
+           staged=True, urbparm=("    2         0.0          25.       17.", "    2         0.0          30.       17."))
     # BEP's unproven combinations (refused before the input is read)
     expect("bep_tiles", BP4, ["run.tiles=2x1"], "(BEP) with run.tiles or run.ranks is not supported", staged=True)
     expect("bep_seaice", BP4, ["phys.fractional_seaice=1"], "(BEP) with fractional_seaice = 1 is not supported",

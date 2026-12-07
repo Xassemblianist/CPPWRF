@@ -464,6 +464,7 @@ class PhysicsSuite : public dyn::ColumnPhysics {
   };
   std::unique_ptr<BepFields> bep_;
   std::vector<bep::BepClass> bep_classes_;    // init_para / icBEP / param / icBEP_XY per urban class (host)
+  std::string bep_class2_diff_;               // bep::verified_class2_difference of URBPARM.TBL ("": WRF 4.8.0's)
   bep::BepClass* d_bep_classes_ = nullptr;     // device copy
   std::vector<bepbem::BemClass> bem_classes_;  // sf_urban_physics = 3: BEP's and BEM's class parameters (host)
   bepbem::BemClass* d_bem_classes_ = nullptr;  // device copy

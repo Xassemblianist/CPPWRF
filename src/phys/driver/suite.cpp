@@ -804,6 +804,7 @@ PhysicsSuite::PhysicsSuite(const Grid& g, const SuiteOptions& o)
       if (uo.iri_scheme == 1)
         throw std::runtime_error("Urban irrigation option is for SF_URBAN_PHYSICS == 1 only (" + path +
                                  ": IRI_SCHEME = 1; WRF stops)");
+      bep_class2_diff_ = bep::verified_class2_difference(bt);  // check_bep_input refuses it at a class-2 point
       if (o.sf_urban_physics == 2) {
         bep_classes_ = bep::bep_classes(urban_tables_, bt, 3);  // nurbm = 3 (use_wudapt_lcz = 0)
         d_bep_classes_ = static_cast<bep::BepClass*>(dev_alloc(sizeof(bep::BepClass) * bep_classes_.size()));
@@ -1635,7 +1636,7 @@ void PhysicsSuite::check_bep_input(const std::vector<unsigned char>& morph, int 
   std::vector<int> iv;
   ivgtyp.download(iv);
   const Layout& L = ivgtyp.layout();
-  int bad_morph = 0, bad_class = 0;
+  int bad_morph = 0, bad_class = 0, bad_table = 0;
   for (int j = L.j0(); j < L.j1(); ++j)
     for (int i = L.i0(); i < L.i1(); ++i) {
       const int v = iv[L.index(i, j, 0)];
@@ -1649,6 +1650,7 @@ void PhysicsSuite::check_bep_input(const std::vector<unsigned char>& morph, int 
       if (ut == 0) continue;
       if (morph[std::size_t(i) + std::size_t(nx_in) * std::size_t(j)] != 0) bad_morph = 1;
       if (ut == 1 || ut == 3) bad_class = 1;  // above 3: phy_init's own stop (urban_var_init)
+      if (ut == 2 && !bep_class2_diff_.empty()) bad_table = 1;
     }
   if (tile::max(double(bad_morph)) > 0.)
     throw std::runtime_error(so + ": urban morphology input (NUDAPT: HEIGHT_HISTOGRAMS, BUILD_AREA_FRACTION, "
@@ -1657,6 +1659,10 @@ void PhysicsSuite::check_bep_input(const std::vector<unsigned char>& morph, int 
   if (tile::max(double(bad_class)) > 0.)
     throw std::runtime_error(so + " with the urban classes 1 or 3 (low-intensity residential, commercial) is not "
                              "supported (not proven: the verified cases run class 2 only)");
+  if (tile::max(double(bad_table)) > 0.)
+    throw std::runtime_error(so + " with an URBPARM.TBL whose class 2 differs from WRF 4.8.0's (" + bep_class2_diff_ +
+                             ") is not supported (not proven: the verified cases run that table; its street "
+                             "directions and building heights set BEP's loop lengths)");
 }
 
 void PhysicsSuite::init_noahmp(bool fndsnowh) {
