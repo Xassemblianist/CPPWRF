@@ -301,6 +301,13 @@ def rst_waived(sets):
     return tuple(filter(None, v.split(",")))
 
 
+def ignored_atts(sets):
+    """suite.ignore_atts=ATT,...: global attributes of the history not compared with WRF's, for attributes that tell
+    how the reference's WRF was built rather than what it computed (the case's comment gives the reason)."""
+    v = next((x.split("=", 1)[1] for x in sets if x.startswith("suite.ignore_atts=")), "")
+    return tuple(filter(None, v.split(",")))
+
+
 def slow(sets):
     """A slow case (suite.slow in its --set list): run only with --slow or when --only --exact names it."""
     return "suite.slow" in sets
@@ -413,7 +420,7 @@ def _exact_case(refs, out, t, sets, after, ignore_atts, cfg, required_times, spl
         for f in wstream:
             with netCDF4.Dataset(f) as ds:
                 xt = [float(x) * 60.0 for x in ds["XTIME"][:]]
-                final += [exact.text(ds["Times"], i).decode() for i, x in enumerate(xt) if abs(x - t) < 1e-6]
+                final += [exact.text(ds["Times"], i).decode() for i, x in enumerate(xt) if xtime_matches(x / 60.0, t)]
                 if f == w:
                     origin = getattr(ds, "SIMULATION_START_DATE", None)
         if not final:
@@ -624,6 +631,7 @@ def simulation_start(path):
 
 
 def xtime_matches(minutes, seconds):
+    """XTIME (minutes, REAL in WRF real*4: 0.6 min is 0.60000002, i.e. 36.0000014 s) matches seconds."""
     return math.isclose(float(minutes) * 60, seconds, rel_tol=1e-7, abs_tol=1e-6)
 
 
@@ -1143,7 +1151,7 @@ def restart_chain(b, cfg, sets, refs, t, mid, iv, out, native_only=False, wrf=No
                     xt += [float(x) * 60.0 for x in ds["XTIME"][:]]
                     if f == w:
                         reference_start = ds.getncattr("SIMULATION_START_DATE")
-        within = [x for x in xt if x <= t + 1e-6]
+        within = [x for x in xt if x <= t + 1e-6 or xtime_matches(x / 60.0, t)]
         if not within:
             return bad + [f"{d}: no WRF history through {t:g}s"], what
         tw[d] = max(within)
@@ -1915,6 +1923,10 @@ def main():
         chain = chain_at(sets)
         lrst = layout_restart_at(sets)
         tile_env = case_env(sets)
+        skip_atts = ignored_atts(sets)
+        if skip_atts and (mid or chain or lrst):
+            return False, (f"FAIL  {name:22s} suite.ignore_atts is for straight runs (no restart, chain or "
+                           "layout_restart)")
         if tile_env and (mid or chain or lrst):
             return False, (f"FAIL  {name:22s} suite.tile_check / suite.env are for straight runs (no restart, chain or "
                            "layout_restart)")
@@ -1948,7 +1960,7 @@ def main():
         if rc != 0:
             return False, f"FAIL  {name:22s} run failed: {log[-200:]}"
         if exact:
-            bad, what = exact_case(refs, out, t, sets, cfg=cfg)
+            bad, what = exact_case(refs, out, t, sets, ignore_atts=skip_atts, cfg=cfg)
             if rst_check:
                 b2, w2 = wrfrst_case(refs, out, cfg, sets)
                 bad, what = bad + b2, f"{what}, {w2}"

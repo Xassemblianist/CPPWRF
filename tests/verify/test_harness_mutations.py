@@ -1008,5 +1008,19 @@ if [[ -n "$FAKE_GENERATED" ]]; then cp "$FAKE_GENERATED"/wrf* "$2"; fi
         self.assertIn("missing WRF reference wrfbdy_d01", result.stdout)
 
 
+class ReferenceClockAndAttributes(unittest.TestCase):
+    def test_real4_xtime_finds_a_frame_off_whole_seconds(self):
+        # WRF real*4 writes XTIME in REAL minutes: 0.6 min is 0.60000002, 36.0000014 s (QSS's 3-step reference)
+        x = float(np.float32(0.6))
+        self.assertTrue(wrf_suite.xtime_matches(x, 36))
+        self.assertFalse(wrf_suite.xtime_matches(float(np.float32(0.4)), 36))
+        self.assertFalse(wrf_suite.xtime_matches(x, 48))
+
+    def test_ignore_atts_reads_the_set_list(self):
+        self.assertEqual(wrf_suite.ignored_atts(["run.run_time=36", "suite.ignore_atts=NTASKS_X,NTASKS_Y"]),
+                         ("NTASKS_X", "NTASKS_Y"))
+        self.assertEqual(wrf_suite.ignored_atts(["run.run_time=36"]), ())
+
+
 if __name__ == "__main__":
     unittest.main()

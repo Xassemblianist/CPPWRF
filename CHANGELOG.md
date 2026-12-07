@@ -26,6 +26,17 @@ resumes across versions from WRF's wrfrst files.
 - The idealized initialisation (`src/cases/wrf_ideal.cpp`) has an FP32 path that computes as WRF real\*4's ideal.exe
   does (REAL constants, the vectorised exp of the eta levels, powf in the sounding, the base state in REAL); the FP64
   path is unchanged (its object file is byte-identical).
+- `tests/verify/wrf_suite.py`: `suite.ignore_atts=ATT,...` in a case's --set list leaves those global attributes out
+  of the comparison with WRF's history (attributes of the reference's WRF build, as the QSS cases' NTASKS_X /
+  NTASKS_Y: WRF real\*4's dmpar build writes 1, CPPWRF's ideal history the serial ideal build's -1).
+
+### Fixed
+- damp_opt 1 in the FP32 builds: cal_dampkm's cos now takes WRF real\*4's vectorised `_ZGVbN4v_cosf` in the first
+  4\*(n/4) iterations of its i loops and the scalar cosf in the rest (it took the scalar cosf everywhere, which differs
+  in the last bit for about 5% of the arguments); FP64 is unchanged (its object file is byte-identical).
+- `tests/verify/wrf_suite.py`: a WRF reference frame is found by XTIME within the rounding of WRF real\*4's REAL
+  minutes (0.6 min is 36.0000014 s), so a case that ends at a time that is not a whole number of REAL minutes finds
+  its last frame.
 
 ### Changed
 - `examples/selftest/run.sh`: the FP32 self-tests no longer add `&cppwrf allow_unverified = .true.`; their

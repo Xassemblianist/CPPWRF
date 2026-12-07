@@ -58,17 +58,20 @@ for _tag, _ref, _sets, _var, _long in (
         ("ope", "OPE", _OPE, _V + _MP + ("TSK", "HFX", "PBLH", "RAINC", "RAINNC", "CLDFRA"), _1H)):
     CASES += _one(_tag, _ref, _P4, _sets, _var, _long, 21600 if _long is _6H else 3600, "6h" if _long is _6H else "1h")
 
-# QSS: the ideal supercell (the FP64 case's configuration; the sounding is the one WRF real*4's ideal.exe read)
+# QSS: the ideal supercell (the FP64 case's configuration; the sounding is the one WRF real*4's ideal.exe read).
+# NTASKS_X / NTASKS_Y: the r4 reference is from WRF's dmpar build (1 x 1 tasks), CPPWRF's ideal history writes the
+# serial ideal build's -1 that the FP64 ideal references (r8, serial) carry; they describe the build, not the run.
 _QR = f"{WR}/run_QSS_r4"
+_QA = "suite.ignore_atts=NTASKS_X,NTASKS_Y"
 _QV = {v: 0.0 for v in ("U", "V", "W", "PH", "MU", "P", "THM", "QV", "QCLOUD", "QRAIN", "RAINNC")}
 CASES += [
     ("ideal_quarter_ss_fp32_cpu", "cpu_sp", "configs/wrf_quarter_ss.ini",
      [f"case.sounding_file={_QR}/steps/input_sounding", "run.run_time=36", "output.out_interval=1",
-      "output.diag_interval=1"],
+      "output.diag_interval=1", _QA],
      f"{_QR}/steps/wrfout_d01_0001-01-01_00:00:00", 36, _QV),
     ("ideal_quarter_ss_fp32_cpu_2h", "cpu_sp", "configs/wrf_quarter_ss.ini",
      [f"case.sounding_file={_QR}/input_sounding", "run.run_time=7200", "output.out_interval=50",
-      "output.diag_interval=50"],
+      "output.diag_interval=50", _QA],
      f"{_QR}/wrfout_d01_0001-01-01_00:00:00", 7200, _QV),
 ]
 
