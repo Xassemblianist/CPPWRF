@@ -179,6 +179,18 @@ The default `gpu-fp32` build uses identity mode. Fast FP32 requires a build with
 An option that CPPWRF does not port stops `cppwrf-wrf` at start-up. The message names the option, its value and the
 supported values or a suggestion, and the exit status is nonzero. CPPWRF never ignores such an option silently.
 
+A namelist whose combination of schemes no suite case verifies for your build stops the model too, unless
+`&cppwrf allow_unverified = .true.` is set. To find the nearest verified configuration:
+
+```bash
+cppwrf-check namelist.input --suggest --build cpu_sp        # cpu_dp, cuda_dp, cpu_sp or cuda_sp_id
+cppwrf-check namelist.input --suggest --build cpu_sp --write namelist.input.verified
+```
+
+It lists the smallest sets of namelist edits that reach a verified configuration and the suite cases that verify
+each one ([TOOLS.md](TOOLS.md)). The edited namelist runs different physics from yours, so check that it fits your
+case before you use it.
+
 ## 4. A map
 
 ```bash

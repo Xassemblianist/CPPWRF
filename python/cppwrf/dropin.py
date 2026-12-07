@@ -633,10 +633,27 @@ def check_main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("namelist", nargs="?", default="namelist.input")
     ap.add_argument("-v", "--verbose", action="store_true", help="also list the ported options")
     ap.add_argument("--json", action="store_true", help="the result as JSON")
+    ap.add_argument("--suggest", action="store_true",
+                    help="list the smallest sets of namelist edits that reach a configuration the build verifies "
+                         "(data/verified_combos.txt; FP32 builds also data/verified_options.txt), with the suite "
+                         "cases that verify each")
+    ap.add_argument("--build", default="cpu_dp", choices=["cpu_dp", "cuda_dp", "cpu_sp", "cuda_sp_id", "cuda_fast"],
+                    help="with --suggest: the build to verify for (default cpu_dp)")
+    ap.add_argument("--count", type=int, default=3, help="with --suggest: the number of suggestions (default 3)")
+    ap.add_argument("--decomposed", action="store_true",
+                    help="with --suggest: the run is decomposed (run.tiles or MPI ranks), as cppwrf --check-combination "
+                         "--decomposed")
+    ap.add_argument("--write", metavar="OUT", help="with --suggest: write the namelist with suggestion --pick's edits")
+    ap.add_argument("--pick", type=int, default=1, help="with --write: the suggestion to write (default 1)")
     ap.add_argument("--version", action="version", version=f"cppwrf-check {__version__}")
     a = ap.parse_args(argv)
     if not os.path.isfile(a.namelist):
         sys.stderr.write(f"cppwrf-check: {a.namelist}: no such file\n")
+        return 2
+    if a.suggest:
+        return _suggest_main(a)
+    if a.write:
+        sys.stderr.write("cppwrf-check: --write needs --suggest\n")
         return 2
     try:
         res = nlm.check(a.namelist)
@@ -653,3 +670,40 @@ def check_main(argv: Optional[Sequence[str]] = None) -> int:
     else:
         print(nlm.format_check(res, a.verbose))
     return 0 if res.ok and not res.stopped_by_gate else 1
+
+
+def _suggest_main(a) -> int:
+    """cppwrf-check --suggest: exit 0 when the namelist is verified in the build or a suggestion was found (and
+    written with --write), 1 when none, 2 on a namelist that cannot be read."""
+    from . import suggest as sg
+    try:
+        res = sg.suggest(a.namelist, a.build, count=max(1, a.count, a.pick), decomposed=a.decomposed)
+    except Exception as e:  # noqa: BLE001 - a namelist the parser rejects, no tables
+        sys.stderr.write(f"cppwrf-check: {a.namelist}: {e}\n")
+        return 2
+    shown = res.suggestions[:max(1, a.count)]
+    if a.json:
+        import json
+        print(json.dumps({"build": res.build, "verified": res.original.verified, "errors": res.original.errors,
+                          "reasons": sg.why_not(res.original), "message": res.message,
+                          "suggestions": [{"cost": s.cost, "edits": [e.as_dict() for e in s.edits],
+                                           "evidence": s.evidence} for s in shown]}, indent=1, default=str))
+    else:
+        res_shown = sg.Result(res.build, res.original, shown, res.message)
+        print(sg.format_result(res_shown, a.namelist))
+    if res.original.verified:
+        return 0
+    if not res.suggestions:
+        return 1
+    if a.write:
+        if not 1 <= a.pick <= len(res.suggestions):
+            sys.stderr.write(f"cppwrf-check: --pick {a.pick}: {len(res.suggestions)} suggestion(s)\n")
+            return 2
+        s = res.suggestions[a.pick - 1]
+        with open(a.namelist, encoding="utf-8", errors="replace") as f:
+            text = f.read()
+        with open(a.write, "w", encoding="utf-8") as f:
+            f.write(sg.edited_text(text, nlm.parse(text), s.namelist))
+        if not a.json:
+            print(f"wrote {a.write} (suggestion {a.pick})")
+    return 0
