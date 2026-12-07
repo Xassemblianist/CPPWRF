@@ -56,11 +56,35 @@ CASES += [(c[0].replace("_r8_fp64_cpu", "_fp32_cpu"), "cpu_sp", c[2], [x.replace
 # CUDA FP64 twins (tolerance 0) of the CPU FP64 cases
 CASES += [(c[0].replace("_fp64_cpu", "_fp64_cuda"), "cuda_dp") + tuple(c[2:]) for c in _N3T20]
 
+# N3E5: N3T20 with WRF's off-centring of the acoustic steps per domain, epssm 0.1 / 0.1 / 0.5 (d03 off the default,
+# as in a daily 9 / 3 / 1 km configuration): WRF 4.8.0 real*4 (run_N3E5_r4, on base_N3T20R4: N3T's inputs rounded to
+# float) and real*8 (run_N3E5_r8, on run_N3T_r8's inputs) runs of 1 h with history every 10 min, and their 3-step runs
+# (wrfref flavors r4 / r8, tag epssm32; data epssm32_data.tar). 3 d01 steps and 1 h, FP32 (each also a cuda_sp_id case)
+# and FP64 (and its CUDA FP64 twin), every domain at tolerance 0
+_RE4, _RE8 = f"{WR}/run_N3E5_r4", f"{WR}/run_N3E5_r8"
+_EPS = ["d03.epssm=0.5"]
+_N3E5 = [
+    ("real_n3e5_r8_fp64_cpu", "cpu_dp", "configs/real_n3t_r8.ini",
+     ["real.dir=" + f"{_RE8}/steps", "phys.table_dir=" + f"{_RE8}/steps", "run.run_time=60", *_DT20, *_EPS,
+      "output.out_interval=1", "output.diag_interval=1", "d02.out_interval=3", "d02.diag_interval=3",
+      "d03.out_interval=9", "d03.diag_interval=9"],
+     {d: f"{_RE8}/steps/wrfout_{d}_{_D}" for d in _DOMS}, 60, _T20),
+    ("real_n3e5_r8_fp64_cpu_1h", "cpu_dp", "configs/real_n3t_r8.ini",
+     ["real.dir=" + _RE8, "phys.table_dir=" + _RE8, "run.run_time=3600", *_DT20, *_EPS, *_IV20],
+     {d: f"{_RE8}/wrfout_{d}_{_D}" for d in _DOMS}, 3600, _T20),
+]
+CASES += _N3E5
+CASES += [(c[0].replace("_r8_fp64_cpu", "_fp32_cpu"), "cpu_sp", c[2], [x.replace(_RE8, _RE4) for x in c[3]],
+           {d: f.replace(_RE8, _RE4) for d, f in c[4].items()}) + tuple(c[5:]) for c in _N3E5]
+CASES += [(c[0].replace("_fp64_cpu", "_fp64_cuda"), "cuda_dp") + tuple(c[2:]) for c in _N3E5]
+
 STATUS = [
     ('N3T', 'three domains, d03 (1.67 km) inside d02 (5 km) inside d01 (15 km), two-way feedback, smooth_option 2, '
      'P4 physics on every domain: every domain bit-identical with WRF (3 steps and 1 h)', '1 h'),
     ('N3T20', 'N3T with d01 dt 20 s (d03 20 / 9 s); restarted at 15 min (N3T20R): every domain bit-identical with WRF '
      '(3 steps and 30 min), in FP32 with WRF real*4 (d03 runs with real*4\'s iterated grid%dt)', '30 min'),
+    ('N3E5', 'N3T20 with epssm 0.1 / 0.1 / 0.5 (the acoustic off-centring per domain, d03 off the default): every '
+     'domain bit-identical with WRF (3 steps and 1 h), in FP32 with WRF real*4', '1 h'),
 ]
 
 DATA = {
@@ -69,3 +93,4 @@ DATA = {
     'real_n3t_r8_fp64_cuda_1h': 'nest3_data.tar',
 }
 DATA.update({c[0]: 'fp32nb_data.tar' for c in CASES if c[0].startswith(("real_n3t20_", "real_n3t20r_"))})
+DATA.update({c[0]: 'epssm32_data.tar' for c in CASES if c[0].startswith("real_n3e5_")})

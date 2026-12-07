@@ -7,7 +7,7 @@
 # row	ID	COMPONENT	TIER	TEXT
 # claim	ID	LABEL	OPTIONS	CASES	CHECKS
 
-row	dyn	Dynamics	verified	RK3 split-explicit, adaptive time step (use_adaptive_time_step, real-data runs on one domain or on a two-way nest with adaptation_domain 1 (ADN3, ADN3B, ADN3R): target_cfl, target_hcfl, max_step_increase_pct, starting / max / min_time_step per domain, step_to_output_time (WRF's default .true.; .false. has no suite case), restarts), hybrid_opt 0/2, hypsometric_opt 1/2, map factors, Coriolis and curvature, terrain, specified (spec_zone 1, relax_zone 4), open, periodic and symmetric lateral boundaries (symmetric: no wind across the walls), w_damping, damp_opt 1, 2 and 3, h_adv_order 5/6, v_adv_order 3/4, positive-definite moisture, scalar and TKE advection (h_adv_order 5 and 6), monotonic (2) and WENO (3, 4) moist / scalar advection (moist_adv_opt, scalar_adv_opt), monotonic (2) and positive-definite WENO (4) TKE advection (tke_adv_opt; tke_adv_opt 3 has no suite case), WENO momentum advection (momentum_adv_opt 3)
+row	dyn	Dynamics	verified	RK3 split-explicit, adaptive time step (use_adaptive_time_step, real-data runs on one domain or on a two-way nest with adaptation_domain 1 (ADN3, ADN3B, ADN3R): target_cfl, target_hcfl, max_step_increase_pct, starting / max / min_time_step per domain, step_to_output_time (WRF's default .true.; .false. has no suite case), restarts), hybrid_opt 0/2, hypsometric_opt 1/2, map factors, Coriolis and curvature, terrain, specified (spec_zone 1, relax_zone 4), open, periodic and symmetric lateral boundaries (symmetric: no wind across the walls), w_damping, damp_opt 1, 2 and 3, epssm per domain (the acoustic steps' off-centring; N3E5: 0.1 / 0.1 / 0.5 on a three-domain nest), h_adv_order 5/6, v_adv_order 3/4, positive-definite moisture, scalar and TKE advection (h_adv_order 5 and 6), monotonic (2) and WENO (3, 4) moist / scalar advection (moist_adv_opt, scalar_adv_opt), monotonic (2) and positive-definite WENO (4) TKE advection (tke_adv_opt; tke_adv_opt 3 has no suite case), WENO momentum advection (momentum_adv_opt 3)
 claim	dyn	adaptive time step	time.adaptive=true	-	DGSI R:DG N:DGSI RN:DG
 claim	dyn	adaptive time step on a two-way nest (ADN3, ADN3B, ADN3R)	time.adaptive=true	adn3,adn3b,adn3r	DGSI R:DG N:DGSI RN:DG
 claim	dyn	hybrid_opt 0	dyn.hybrid_opt=0	-	DGF T:DG
@@ -17,6 +17,7 @@ claim	dyn	periodic lateral boundaries	domain.bc_x=periodic	-	DG T:DG
 claim	dyn	open lateral boundaries	domain.bc_x=open	-	DGF T:DG
 claim	dyn	symmetric lateral boundaries	domain.bc_x=symmetric	-	DG
 claim	dyn	w_damping 1	dyn.w_damping=1	-	DGSIF R:DGSI N:DGSIF T:DG RN:DGSI
+claim	dyn	epssm per domain (N3E5: d03 epssm 0.5)	d03.epssm=0.5	n3e5	N:DGSI
 claim	dyn	damp_opt 1, 2, 3	dyn.damp_opt=1,2,3	-	DG
 claim	dyn	h_adv_order 6	dyn.h_adv_order=6	-	DG
 claim	dyn	v_adv_order 4	dyn.v_adv_order=4	-	DG

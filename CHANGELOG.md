@@ -19,7 +19,7 @@ resumes across versions from WRF's wrfrst files.
   `[diags]`, `run.case`, `tracers.names`, a nest's feedback, smooth_option, spec_bdy_width and blend_width, the
   moving nests' track_level, corral_dist, vortex_interval, max_vortex_speed and time_to_move, the adaptive time
   step's limits, adaptation_domain, step_to_output_time and time_step_sound) with its default, and per FP32 build the values its suite runs have: 356 options,
-  414 value rows, 133 nodefault rows and 98 acts rows. Other keys (`time.dt`, the run length, output, paths, lists
+  416 value rows, 133 nodefault rows and 98 acts rows. Other keys (`time.dt`, the run length, output, paths, lists
   and the 10 free keys of the sections such as table_dir) are not in the table. A run of an FP32 build stops at
   start-up when a domain sets a listed option to a value that is neither its default nor a row of the build (integer
   and logical options value by value; real-valued options and integer magnitudes as a whole, away from their default;
@@ -96,6 +96,10 @@ resumes across versions from WRF's wrfrst files.
 - CPU CI: the ctest tests of a CPU FP32 build (`tools/gcp/run_diff_tests.sh` with `CPPWRF_CTEST_FP32=1`, one more
   job of cppwrf-data's suite workflows; `tools/gcp/suite_status.sh` judges its `ctest_sp.log`). The FP32 option rule
   refuses runs that the FP64 build makes, and until now no CPU CI job ran the ctest tests on an FP32 binary.
+- N3E5: the three-domain nest N3T20 with epssm 0.1 / 0.1 / 0.5 (d03's acoustic off-centring away from its default)
+  against WRF real\*4 (CPU FP32, CUDA FP32 identity) and real\*8 (CPU and CUDA FP64), 3 steps and 1 h, every domain at
+  tolerance 0 (data epssm32_data.tar in the second tar release data-v3). The FP32 builds accept epssm away from 0.1
+  (`dyn.epssm *` rows of `data/verified_options.txt`); before, they refused it.
 
 ### Fixed
 - RRTMG longwave: the band-sweep forms of the GPU batch (`CPPWRF_LW_BANDSWEEP=1` / `2`, `2` the CUDA FP32 identity
