@@ -8,6 +8,7 @@
 #include "phys/cu_kf/kf_tables.hpp"
 #include <cmath>
 #include <cassert>
+#include <cstdint>
 
 namespace cppwrf::phys::cu_kf {
 
@@ -58,6 +59,41 @@ inline constexpr int kMaxLevels = 128;
 template <typename T, int MaxLevels>
 inline constexpr std::size_t kColumnBytes =
     0 CPPWRF_KF_COLUMN_IN(CPPWRF_COLUMN_BYTES) CPPWRF_KF_COLUMN(CPPWRF_COLUMN_BYTES);
+
+// KF's sweep forms (KFKernel::compute<MaxLevels, Opt>): the same operations on the same operands in the same order
+// as the plain form (Opt = 0), with fewer loads and stores of the column arrays and the loads of several levels
+// issued before their first use. Bits of Opt (each form needs the ones below it):
+//   kKfSweepClosure (1): the closure iteration's omega, flux and update loops as one sweep per pass and sub-step,
+//     the fluxes in registers (assigned at their own interface, one addition at the next, as the plain loops do),
+//     the scalings of the closure's mass fluxes applied in the next omega sweep (udr, uer, der, ddr) or once after
+//     the iteration with the last applied factor (umf, detlq, detic; dmf is not read after its scaling), the
+//     negative-moisture scan only when a qg < 0 was stored, the hydrometeor advection as the same sweep;
+//   kKfSweepMemo (2): thetee(k) computed once per column (envirtht of the column's unchanged p0, t0, q0), p00 / p0(k)
+//     computed once per column, the adjusted-ABE loop with its environment terms loaded and computed ahead of the
+//     theteu recurrence (theteu, tvqu, tgu, qgu, thteeg, tvg kept in registers: no reader outside the loop);
+//   kKfSweepPrologue (4): the W0AVG update, the zeroing of the outputs and the column setup as chunked sweeps
+//     (u, v read where they are used; qv0, dzq and the zero hydrometeor columns ql0 .. qs0 not stored).
+// Builds: the CPU builds and the CUDA FP64 and FP32 identity builds (every operation rounded on its own:
+// CPPWRF_LOCAL_ROUNDING), default all forms (CPPWRF_KF_SWEEP=0 / 1 / 3 / 7 selects one, kf.cpp); the fast CUDA FP32
+// build and the HIP builds keep the plain form.
+inline constexpr int kKfSweepClosure = 1;
+inline constexpr int kKfSweepMemo = 2;
+inline constexpr int kKfSweepPrologue = 4;
+inline constexpr int kKfSweepAll = 7;
+#if defined(CPPWRF_LOCAL_ROUNDING) && !defined(CPPWRF_USE_HIP) && !defined(__HIP__)
+#define CPPWRF_KF_SWEEP_FORMS 1
+#endif
+// the selected form (CPPWRF_KF_SWEEP, read once; set_kf_sweep: tests); 0 where the sweep forms are not built
+int kf_sweep();
+void set_kf_sweep(int opt);
+// levels per chunk of the sweeps (their values in registers): FP32 4, FP64 2
+template <typename T>
+inline constexpr int kKfChunk = sizeof(T) == 4 ? 4 : 2;
+#if defined(__CUDACC__) || defined(__HIPCC__)
+#define CPPWRF_KF_UNROLL _Pragma("unroll")
+#else
+#define CPPWRF_KF_UNROLL _Pragma("GCC unroll 8")
+#endif
 
 template <typename T>
 CPPWRF_HD inline void envirtht(const KFTables<T>& tables, T p1, T t1, T q1, T& tht1,
@@ -158,6 +194,39 @@ CPPWRF_HD inline void tpmix2dd(const KFTables<T>& tables, T p, T thes, T& ts, T&
     T qq = tp - static_cast<T>(static_cast<int>(tp));
 
     T bth = (tables.the0k[ip + 1] - tables.the0k[ip]) * qq + tables.the0k[ip];
+    T tth = (thes - bth) * tables.rdthk;
+    int it = static_cast<int>(tth);
+    if (it < 0) it = 0;
+    if (it > KFNT - 2) it = KFNT - 2;
+    T pp = tth - static_cast<T>(static_cast<int>(tth));
+
+    T t00 = tables.ttab[ip][it];
+    T t10 = tables.ttab[ip][it + 1];
+    T t01 = tables.ttab[ip + 1][it];
+    T t11 = tables.ttab[ip + 1][it + 1];
+
+    T q00 = tables.qstab[ip][it];
+    T q10 = tables.qstab[ip][it + 1];
+    T q01 = tables.qstab[ip + 1][it];
+    T q11 = tables.qstab[ip + 1][it + 1];
+
+    ts = (t00 + (t10 - t00) * pp + (t01 - t00) * qq + (t00 - t10 - t01 + t11) * pp * qq);
+    qs = (q00 + (q10 - q00) * pp + (q01 - q00) * qq + (q00 - q10 - q01 + q11) * pp * qq);
+}
+
+// tpmix2dd in two parts (the sweep forms): its pressure terms, then the rest; the same statements
+template <typename T>
+CPPWRF_HD inline void tpmix2dd_p(const KFTables<T>& tables, T p, int& ip, T& qq, T& bth) {
+    T tp = (p - tables.plutop) * tables.rdpr;
+    ip = static_cast<int>(tp);
+    if (ip < 0) ip = 0;
+    if (ip > KFNP - 2) ip = KFNP - 2;
+    qq = tp - static_cast<T>(static_cast<int>(tp));
+    bth = (tables.the0k[ip + 1] - tables.the0k[ip]) * qq + tables.the0k[ip];
+}
+
+template <typename T>
+CPPWRF_HD inline void tpmix2dd_t(const KFTables<T>& tables, int ip, T qq, T bth, T thes, T& ts, T& qs) {
     T tth = (thes - bth) * tables.rdthk;
     int it = static_cast<int>(tth);
     if (it < 0) it = 0;
@@ -359,13 +428,19 @@ struct KFKernel {
 
     CPPWRF_HD void operator()(int i, int j) const { compute<kMaxLevels>(i, j); }
 
-    template <int MaxLevels = kMaxLevels>
+    template <int MaxLevels = kMaxLevels, int Opt = 0>
     CPPWRF_HD void compute(int i, int j) const {
         using std::sqrt;
         using std::exp;
         using std::log;
         using std::pow;
         using std::abs;
+        constexpr bool kClosure = (Opt & kKfSweepClosure) != 0;
+        constexpr bool kMemo = (Opt & kKfSweepMemo) != 0;
+        constexpr bool kPrologue = (Opt & kKfSweepPrologue) != 0;
+        static_assert(!kMemo || kClosure, "kKfSweepMemo keeps p00 / p0 in a slot of the closure form");
+        static_assert(!kPrologue || kClosure, "kKfSweepPrologue's zero hydrometeor columns are read by the plain form");
+        constexpr int CH = kKfChunk<T>;
 
         const int kx = nz;
         const int kl = nz;
@@ -386,9 +461,32 @@ struct KFKernel {
             w0den = tst;
         }
 
-        for (int k = 0; k < kx; ++k) {
-            T w0 = static_cast<T>(0.5) * (w(i, j, k) + w(i, j, k + 1));
-            w0avg(i, j, k) = (w0avg(i, j, k) * w0avgfctr + w0 * w0fctr) / w0den;
+        if constexpr (kPrologue) {
+            // chunks of 8 levels: the loads first, then the same statements, then the stores
+            int k = 0;
+            for (; k + 8 <= kx; k += 8) {
+                T wv[9], wa[8];
+                CPPWRF_KF_UNROLL
+                for (int c = 0; c < 9; ++c) wv[c] = w(i, j, k + c);
+                CPPWRF_KF_UNROLL
+                for (int c = 0; c < 8; ++c) wa[c] = w0avg(i, j, k + c);
+                CPPWRF_KF_UNROLL
+                for (int c = 0; c < 8; ++c) {
+                    T w0 = static_cast<T>(0.5) * (wv[c] + wv[c + 1]);
+                    wa[c] = (wa[c] * w0avgfctr + w0 * w0fctr) / w0den;
+                }
+                CPPWRF_KF_UNROLL
+                for (int c = 0; c < 8; ++c) w0avg(i, j, k + c) = wa[c];
+            }
+            for (; k < kx; ++k) {
+                T w0 = static_cast<T>(0.5) * (w(i, j, k) + w(i, j, k + 1));
+                w0avg(i, j, k) = (w0avg(i, j, k) * w0avgfctr + w0 * w0fctr) / w0den;
+            }
+        } else {
+            for (int k = 0; k < kx; ++k) {
+                T w0 = static_cast<T>(0.5) * (w(i, j, k) + w(i, j, k + 1));
+                w0avg(i, j, k) = (w0avg(i, j, k) * w0avgfctr + w0 * w0fctr) / w0den;
+            }
         }
 
         // 2. Check NCA relaxation condition
@@ -397,8 +495,8 @@ struct KFKernel {
             return;
         }
 
-        // Initialize tendencies and outputs
-        for (int k = 0; k < kx; ++k) {
+        // Initialize tendencies and outputs (kPrologue: in the column setup sweep below)
+        auto zero_outputs = [&](int k) {
             rthcuten(i, j, k) = static_cast<T>(0.0);
             rqvcuten(i, j, k) = static_cast<T>(0.0);
             rqccuten(i, j, k) = static_cast<T>(0.0);
@@ -409,6 +507,9 @@ struct KFKernel {
             cldfra_sh_kf(i, j, k) = static_cast<T>(0.0);
             qc_kf(i, j, k) = static_cast<T>(0.0);
             qi_kf(i, j, k) = static_cast<T>(0.0);
+        };
+        if constexpr (!kPrologue) {
+            for (int k = 0; k < kx; ++k) zero_outputs(k);
         }
         raincv(i, j) = static_cast<T>(0.0);
         pratec(i, j) = static_cast<T>(0.0);
@@ -419,13 +520,15 @@ struct KFKernel {
         CPPWRF_KF_SLOTS(work, i, j)
         CPPWRF_KF_COLUMN_IN(CPPWRF_KF_ARRAY)
 
-        for (int k = 0; k < kx; ++k) {
-            u0[k] = u(i, j, k);
-            v0[k] = v(i, j, k);
-            t0[k] = t(i, j, k);
-            qv0[k] = qv(i, j, k);
-            p0[k] = pcps(i, j, k);
-            dzq[k] = dz8w(i, j, k);
+        if constexpr (!kPrologue) {
+            for (int k = 0; k < kx; ++k) {
+                u0[k] = u(i, j, k);
+                v0[k] = v(i, j, k);
+                t0[k] = t(i, j, k);
+                qv0[k] = qv(i, j, k);
+                p0[k] = pcps(i, j, k);
+                dzq[k] = dz8w(i, j, k);
+            }
         }
 
         // --- Call KF_eta_PARA logic ---
@@ -453,12 +556,66 @@ struct KFKernel {
             CPPWRF_HD ~ShallOut() { if (v.p) v(i, j) = static_cast<T>(ish); }
         } shall_out{shall, ishall, i, j};
         const T dpmin = static_cast<T>(5.0e3);
-        const T p300 = p0[0] - static_cast<T>(30000.0);
+        const T p0s = kPrologue ? pcps(i, j, 0) : p0[0];  // p0[0]
+        const T p300 = p0s - static_cast<T>(30000.0);
 
         CPPWRF_KF_COLUMN(CPPWRF_KF_ARRAY)
 
         int l5 = 0;
         int llfc = 0;
+        if constexpr (kPrologue) {
+            // the zeroing, the copies and the setup loops below as one sweep in chunks of 4 levels (the loads of a
+            // chunk first); qv0 and dzq stay in registers, z0 and dza by the same recurrence
+            constexpr int CP = 4;
+            T z0m = static_cast<T>(0.0), dzqm = static_cast<T>(0.0);
+            for (int k0 = 0; k0 < kx; k0 += CP) {
+                T tc[CP], qvc[CP], pc[CP], dzc[CP], rhoc[CP];
+                CPPWRF_KF_UNROLL
+                for (int c = 0; c < CP; ++c) {
+                    const int k = k0 + c;
+                    if (k < kx) {
+                        tc[c] = t(i, j, k);
+                        qvc[c] = qv(i, j, k);
+                        pc[c] = pcps(i, j, k);
+                        dzc[c] = dz8w(i, j, k);
+                        rhoc[c] = rho(i, j, k);
+                    }
+                }
+                CPPWRF_KF_UNROLL
+                for (int c = 0; c < CP; ++c) {
+                    const int k = k0 + c;
+                    if (k < kx) {
+                        zero_outputs(k);
+                        t0[k] = tc[c];
+                        p0[k] = pc[c];
+                        T es = aliq * vm::exp((bliq * tc[c] - cliq) / (tc[c] - dliq), k, kx);  // vectorised in WRF (libmvec)
+                        const T qes_k = static_cast<T>(0.622) * es / (pc[c] - es);
+                        qes[k] = qes_k;
+                        T q0_k = (qes_k < qvc[c]) ? qes_k : qvc[c];
+                        if (q0_k < static_cast<T>(0.000001)) q0_k = static_cast<T>(0.000001);
+                        q0[k] = q0_k;
+                        rh[k] = q0_k / qes_k;
+                        dilfrc[k] = static_cast<T>(1.0);
+                        tv0[k] = tc[c] * (static_cast<T>(1.0) + static_cast<T>(0.608) * q0_k);
+                        dp[k] = rhoc[c] * g * dzc[c];
+                        cldhgt[k] = static_cast<T>(0.0);
+                        if (pc[c] >= static_cast<T>(0.5) * p0s) l5 = k;
+                        if (pc[c] >= p300) llfc = k;
+                        T z0_k;
+                        if (k == 0) {
+                            z0_k = static_cast<T>(0.5) * dzc[c];
+                        } else {
+                            z0_k = z0m + static_cast<T>(0.5) * (dzc[c] + dzqm);
+                            dza[k - 1] = z0_k - z0m;
+                        }
+                        z0[k] = z0_k;
+                        z0m = z0_k;
+                        dzqm = dzc[c];
+                    }
+                }
+            }
+            dza[kl - 1] = static_cast<T>(0.0);
+        } else {
         for (int k = 0; k < kx; ++k) {
             T es = aliq * vm::exp((bliq * t0[k] - cliq) / (t0[k] - dliq), k, kx);  // vectorised in WRF (libmvec)
             qes[k] = static_cast<T>(0.622) * es / (p0[k] - es);
@@ -483,6 +640,7 @@ struct KFKernel {
             dza[k - 1] = z0[k] - z0[k - 1];
         }
         dza[kl - 1] = static_cast<T>(0.0);
+        }
 
         int ncheck = 1;
         kcheck[0] = 0;
@@ -520,6 +678,16 @@ struct KFKernel {
         T zmix = static_cast<T>(0.0);
         T pmix = static_cast<T>(0.0);
         T abe = static_cast<T>(0.0);
+        // kMemo: the levels whose thetee (envirtht of p0, t0, q0: unchanged after the setup) is stored
+        std::uint64_t thetee_m0 = 0, thetee_m1 = 0;
+        auto thetee_env = [&](int k) {
+            if constexpr (kMemo) {
+                const bool have = (k < 64) ? ((thetee_m0 >> k) & 1u) != 0 : ((thetee_m1 >> (k - 64)) & 1u) != 0;
+                if (have) return;
+                if (k < 64) thetee_m0 |= std::uint64_t(1) << k; else thetee_m1 |= std::uint64_t(1) << (k - 64);
+            }
+            envirtht(*tables, p0[k], t0[k], q0[k], thetee[k], aliq, bliq, cliq, dliq);
+        };
 
         // USL search loop
         while (true) {
@@ -548,6 +716,47 @@ struct KFKernel {
 
             int nlayrs = 0;
             dpthmx = static_cast<T>(0.0);
+            if constexpr (kPrologue) {
+                // the depth loop and the mixing sums as one loop (both visit nk = lc .. kpbl in order), the levels
+                // loaded 4 at a time
+                T st = static_cast<T>(0.0), sq = static_cast<T>(0.0), sz = static_cast<T>(0.0),
+                  sp = static_cast<T>(0.0);
+                bool deep = false;
+                for (int nk0 = lc; nk0 < kx && !deep; nk0 += 4) {
+                    T dpc[4], tc[4], qc[4], zc[4], pc[4];
+                    CPPWRF_KF_UNROLL
+                    for (int c = 0; c < 4; ++c) {
+                        if (nk0 + c < kx) {
+                            dpc[c] = dp[nk0 + c];
+                            tc[c] = t0[nk0 + c];
+                            qc[c] = q0[nk0 + c];
+                            zc[c] = z0[nk0 + c];
+                            pc[c] = p0[nk0 + c];
+                        }
+                    }
+                    CPPWRF_KF_UNROLL
+                    for (int c = 0; c < 4; ++c) {
+                        if (nk0 + c < kx && !deep) {
+                            dpthmx += dpc[c];
+                            nlayrs++;
+                            st += dpc[c] * tc[c];
+                            sq += dpc[c] * qc[c];
+                            sz += dpc[c] * zc[c];
+                            sp += dpc[c] * pc[c];
+                            if (dpthmx > dpmin) deep = true;
+                        }
+                    }
+                }
+                if (dpthmx < dpmin) {
+                    ishall = 2;  // KF_eta_PARA: no convection (WRFCuP accounting)
+                    return;
+                }
+                kpbl = lc + nlayrs - 1;
+                tmix = st;
+                qmix = sq;
+                zmix = sz;
+                pmix = sp;
+            } else {
             for (int nk = lc; nk < kx; ++nk) {
                 dpthmx += dp[nk];
                 nlayrs++;
@@ -568,6 +777,7 @@ struct KFKernel {
                 qmix += dp[nk] * q0[nk];
                 zmix += dp[nk] * z0[nk];
                 pmix += dp[nk] * p0[nk];
+            }
             }
             tmix /= dpthmx;
             qmix /= dpthmx;
@@ -593,9 +803,27 @@ struct KFKernel {
             zlcl = zmix + (tlcl - tmix) / gdry;
 
             klcl = lc;
-            for (int nk = lc; nk < kl; ++nk) {
-                klcl = nk;
-                if (zlcl <= z0[nk]) break;
+            if constexpr (kPrologue) {  // z0 loaded 4 levels at a time, compared in order
+                bool found = false;
+                for (int nk0 = lc; nk0 < kl && !found; nk0 += 4) {
+                    T zc[4];
+                    CPPWRF_KF_UNROLL
+                    for (int c = 0; c < 4; ++c) {
+                        if (nk0 + c < kl) zc[c] = z0[nk0 + c];
+                    }
+                    CPPWRF_KF_UNROLL
+                    for (int c = 0; c < 4; ++c) {
+                        if (nk0 + c < kl && !found) {
+                            klcl = nk0 + c;
+                            if (zlcl <= zc[c]) found = true;
+                        }
+                    }
+                }
+            } else {
+                for (int nk = lc; nk < kl; ++nk) {
+                    klcl = nk;
+                    if (zlcl <= z0[nk]) break;
+                }
             }
             // klcl = 0 (an LCL at or below the lowest level: a one-layer source at k = 1 that is saturated): WRF's
             // K = KLCL-1 = 0 is outside its 1:KX arrays and W0AVG; the lowest two levels are used instead
@@ -740,7 +968,11 @@ struct KFKernel {
                     wu[nk1] = sqrt(wtw);
                 }
 
-                envirtht(*tables, p0[nk1], t0[nk1], q0[nk1], thetee[nk1], aliq, bliq, cliq, dliq);
+                if constexpr (kMemo) {
+                    thetee_env(nk1);
+                } else {
+                    envirtht(*tables, p0[nk1], t0[nk1], q0[nk1], thetee[nk1], aliq, bliq, cliq, dliq);
+                }
                 rei = vmflcl * dp[nk1] * static_cast<T>(0.03) / rad;
                 tvqu[nk1] = tu[nk1] * (static_cast<T>(1.0) + static_cast<T>(0.608) * qu[nk1] - qliq[nk1] - qice[nk1]);
                 if (nk == k_lcl) {
@@ -978,7 +1210,11 @@ struct KFKernel {
             detlq[nk] = static_cast<T>(0.0);
             detic[nk] = static_cast<T>(0.0);
             ratio2[nk] = static_cast<T>(0.0);
-            envirtht(*tables, p0[nk], t0[nk], q0[nk], thetee[nk], aliq, bliq, cliq, dliq);
+            if constexpr (kMemo) {
+                thetee_env(nk);
+            } else {
+                envirtht(*tables, p0[nk], t0[nk], q0[nk], thetee[nk], aliq, bliq, cliq, dliq);
+            }
             eqfrc[nk] = static_cast<T>(1.0);
         }
 
@@ -1020,21 +1256,34 @@ struct KFKernel {
         }
         omg[kx] = static_cast<T>(0.0);
 
+        // kMemo: p00 / p0(k) once per column (in domgdp's slot: the closure sweep does not store domgdp)
+        auto rpk = domgdp;
         for (int nk = 0; nk <= ltop; ++nk) {
             ems[nk] = dp[nk] * dxsq / g;
             emsd[nk] = static_cast<T>(1.0) / ems[nk];
+            if constexpr (kMemo) {
+                const T rp_nk = p00 / p0[nk];
+                rpk[nk] = rp_nk;
+                T exn_nk = vm::pow(rp_nk, static_cast<T>(0.2854) * (static_cast<T>(1.0) - static_cast<T>(0.28) * qdt[nk]), nk, ltop + 1);
+                thtau[nk] = tu[nk] * exn_nk;
+                exn_nk = vm::pow(rp_nk, static_cast<T>(0.2854) * (static_cast<T>(1.0) - static_cast<T>(0.28) * q0[nk]), nk, ltop + 1);
+                thta0[nk] = t0[nk] * exn_nk;
+            } else {
             T exn_nk = vm::pow(p00 / p0[nk], static_cast<T>(0.2854) * (static_cast<T>(1.0) - static_cast<T>(0.28) * qdt[nk]), nk, ltop + 1);
             thtau[nk] = tu[nk] * exn_nk;
             exn_nk = vm::pow(p00 / p0[nk], static_cast<T>(0.2854) * (static_cast<T>(1.0) - static_cast<T>(0.28) * q0[nk]), nk, ltop + 1);
             thta0[nk] = t0[nk] * exn_nk;
+            }
             ddilfrc[nk] = static_cast<T>(1.0) / dilfrc[nk];
             omg[nk] = static_cast<T>(0.0);
         }
 
-        // Convective timescale
-        wspd[klcl] = sqrt(u0[klcl] * u0[klcl] + v0[klcl] * v0[klcl]);
-        wspd[l5] = sqrt(u0[l5] * u0[l5] + v0[l5] * v0[l5]);
-        wspd[ltop] = sqrt(u0[ltop] * u0[ltop] + v0[ltop] * v0[ltop]);
+        // Convective timescale (kPrologue: u, v read here; KF does not write them)
+        auto U = [&](int k) -> T { if constexpr (kPrologue) return u(i, j, k); else return u0[k]; };
+        auto V = [&](int k) -> T { if constexpr (kPrologue) return v(i, j, k); else return v0[k]; };
+        wspd[klcl] = sqrt(U(klcl) * U(klcl) + V(klcl) * V(klcl));
+        wspd[l5] = sqrt(U(l5) * U(l5) + V(l5) * V(l5));
+        wspd[ltop] = sqrt(U(ltop) * U(ltop) + V(ltop) * V(ltop));
         T vconv = static_cast<T>(0.5) * (wspd[klcl] + wspd[l5]);
         T timec = dx / vconv;
         T tadvec = timec;
@@ -1045,7 +1294,7 @@ struct KFKernel {
         timec = static_cast<T>(nic) * dt;
 
         T shsign = (wspd[ltop] > wspd[klcl]) ? static_cast<T>(1.0) : static_cast<T>(-1.0);
-        T vws = (u0[ltop] - u0[klcl]) * (u0[ltop] - u0[klcl]) + (v0[ltop] - v0[klcl]) * (v0[ltop] - v0[klcl]);
+        T vws = (U(ltop) - U(klcl)) * (U(ltop) - U(klcl)) + (V(ltop) - V(klcl)) * (V(ltop) - V(klcl));
         vws = static_cast<T>(1.0e3) * shsign * sqrt(vws) / (z0[ltop] - z0[lcl]);
         T pef = static_cast<T>(1.591) + vws * (static_cast<T>(-0.639) + vws * (static_cast<T>(9.53e-2) - vws * static_cast<T>(4.96e-3)));
         if (pef < static_cast<T>(0.2)) pef = static_cast<T>(0.2);
@@ -1091,7 +1340,7 @@ struct KFKernel {
                 qd[lfs] = q0[lfs];
                 T qss;
                 tpmix2dd(*tables, p0[lfs], theted[lfs], tz[lfs], qss);
-                thtad[lfs] = tz[lfs] * libm::pow(p00 / p0[lfs], static_cast<T>(0.2854) * (static_cast<T>(1.0) - static_cast<T>(0.28) * qss));
+                thtad[lfs] = tz[lfs] * libm::pow(kMemo ? rpk[lfs] : p00 / p0[lfs], static_cast<T>(0.2854) * (static_cast<T>(1.0) - static_cast<T>(0.28) * qss));
                 tvd[lfs] = tz[lfs] * (static_cast<T>(1.0) + static_cast<T>(0.608) * qss);
                 T rdd = p0[lfs] / (r * tvd[lfs]);
                 T a1 = (static_cast<T>(1.0) - peff) * au0;
@@ -1167,7 +1416,7 @@ struct KFKernel {
                         dmf[nd] = dmf[nd1] + ddr[nd];
                         tder += (qsd[nd] - qd[nd]) * ddr[nd];
                         qd[nd] = qsd[nd];
-                        thtad[nd] = tz[nd] * libm::pow(p00 / p0[nd], static_cast<T>(0.2854) * (static_cast<T>(1.0) - static_cast<T>(0.28) * qd[nd]));
+                        thtad[nd] = tz[nd] * libm::pow(kMemo ? rpk[nd] : p00 / p0[nd], static_cast<T>(0.2854) * (static_cast<T>(1.0) - static_cast<T>(0.28) * qd[nd]));
                     }
                 }
             }
@@ -1242,6 +1491,681 @@ struct KFKernel {
         T ainc = static_cast<T>(1.0);
         if (aincmx < ainc) ainc = aincmx;
 
+        if constexpr (kClosure) {
+        T tder2 = tder;
+        T pptfl2 = pptflx;
+        for (int nk = 0; nk <= ltop; ++nk) {  // dmf2: dmf is not read after its scalings (not done here)
+            detlq2[nk] = detlq[nk];
+            detic2[nk] = detic[nk];
+            udr2[nk] = udr[nk];
+            uer2[nk] = uer[nk];
+            ddr2[nk] = ddr[nk];
+            der2[nk] = der[nk];
+            umf2[nk] = umf[nk];
+        }
+        T fabe = static_cast<T>(1.0);
+        const T stab = static_cast<T>(0.95);
+        int noitr = 0;
+        // WRF scales the mass fluxes in place (X = X2 * AINC). Here udr, uer, der, ddr are scaled in the next omega
+        // sweep (scale_pending) and umf, detlq, detic once after the iteration, each by the same multiply with the
+        // factor of the last scaling done (ainc_s: the noitr exits reset ainc without scaling)
+        bool scale_pending = false;
+        bool scaled = false;
+        T ainc_s = static_cast<T>(0.0);
+
+        if (ishall == 1) {
+            T tkemax = static_cast<T>(5.0);
+            T evac = static_cast<T>(0.5) * tkemax * static_cast<T>(0.1);
+            ainc = evac * dpthmx * dxsq / (vmflcl * g * timec);
+            tder = tder2 * ainc;
+            pptflx = pptfl2 * ainc;
+            scale_pending = true;
+            scaled = true;
+            ainc_s = ainc;
+        }
+
+        // Iterative closure loop
+        T aincold = static_cast<T>(0.0);
+        T fabeold = static_cast<T>(0.0);
+        int nstep = 0;
+        T dtime = static_cast<T>(0.0);
+
+        // the flux at interface k + 1 (WRF's THFXIN(K+1) if OMG(K+1) <= 0, else THFXOUT(K+1)) from the old values
+        auto flux_next = [](bool down, T fxm_n, T pa_k, T pa_n) -> T { return down ? -fxm_n * pa_k : fxm_n * pa_n; };
+        // FXIN(K), FXOUT(K): assigned at interface k (k >= 1), then one addition from interface k + 1 (zero-initialised
+        // as in WRF: the addition to a zero is kept)
+        auto fin_fout = [](bool has_k, bool down_k, T f_k, bool has_n, bool down_n, T f_n, T& fin, T& fout) {
+            fin = static_cast<T>(0.0);
+            fout = static_cast<T>(0.0);
+            if (has_k) {
+                if (down_k) fin = f_k; else fout = f_k;
+            }
+            if (has_n) {
+                if (down_n) fout = fout + f_n; else fin = fin + f_n;
+            }
+        };
+
+        for (int ncount = 1; ncount <= 10; ++ncount) {
+            T dtt = timec;
+            {  // omega sweep: the pending scaling, domgdp, omg, the dtt minimum and fxm, CH levels at a time
+                T omg_m = omg[0], dom_m = static_cast<T>(0.0), dp_m = static_cast<T>(0.0);
+                for (int k0 = 0; k0 <= ltop; k0 += CH) {
+                    T a_udr[CH], a_uer[CH], a_der[CH], a_ddr[CH], a_emsd[CH], a_dp[CH], a_omg[CH];
+                    CPPWRF_KF_UNROLL
+                    for (int c = 0; c < CH; ++c) {
+                        const int k = k0 + c;
+                        if (k <= ltop) {
+                            if (scale_pending) {
+                                a_udr[c] = udr2[k];
+                                a_uer[c] = uer2[k];
+                                a_der[c] = der2[k];
+                                a_ddr[c] = ddr2[k];
+                            } else {
+                                a_udr[c] = udr[k];
+                                a_uer[c] = uer[k];
+                                a_der[c] = der[k];
+                                a_ddr[c] = ddr[k];
+                            }
+                            a_emsd[c] = emsd[k];
+                            a_dp[c] = dp[k];
+                        }
+                    }
+                    CPPWRF_KF_UNROLL
+                    for (int c = 0; c < CH; ++c) {
+                        const int k = k0 + c;
+                        if (k <= ltop) {
+                            if (scale_pending) {
+                                a_udr[c] = a_udr[c] * ainc_s;
+                                a_uer[c] = a_uer[c] * ainc_s;
+                                a_der[c] = a_der[c] * ainc_s;
+                                a_ddr[c] = a_ddr[c] * ainc_s;
+                            }
+                            const T dom = -(a_uer[c] - a_der[c] - a_udr[c] - a_ddr[c]) * a_emsd[c];
+                            T omg_k = omg_m;
+                            if (k > 0) {
+                                omg_k = omg_m - dp_m * dom_m;
+                                T absomg = abs(omg_k);
+                                T absomgtc = absomg * timec;
+                                T frdp = static_cast<T>(0.75) * dp_m;
+                                if (absomgtc > frdp) {
+                                    T dtt1 = frdp / absomg;
+                                    if (dtt1 < dtt) dtt = dtt1;
+                                }
+                            }
+                            a_omg[c] = omg_k;
+                            omg_m = omg_k;
+                            dom_m = dom;
+                            dp_m = a_dp[c];
+                        }
+                    }
+                    CPPWRF_KF_UNROLL
+                    for (int c = 0; c < CH; ++c) {
+                        const int k = k0 + c;
+                        if (k <= ltop) {
+                            if (scale_pending) {
+                                udr[k] = a_udr[c];
+                                uer[k] = a_uer[c];
+                                der[k] = a_der[c];
+                                ddr[k] = a_ddr[c];
+                            }
+                            if (k > 0) omg[k] = a_omg[c];
+                            fxm[k] = a_omg[c] * dxsq / g;
+                        }
+                    }
+                }
+                scale_pending = false;
+            }
+            nstep = static_cast<int>(std::round(timec / dtt + static_cast<T>(1.0)));
+            dtime = timec / static_cast<T>(nstep);
+
+            // sub-steps: fluxes and update as one sweep (sub-step 1 starts from thta0, q0: WRF's THPA, QPA copies)
+            bool neg = false;
+            for (int ntc = 1; ntc <= nstep; ++ntc) {
+                const bool first = ntc == 1;
+                const bool last = ntc == nstep;
+                T th_k = first ? thta0[0] : thpa[0];
+                T q_k = first ? q0[0] : qpa[0];
+                T fth_k = static_cast<T>(0.0), fq_k = static_cast<T>(0.0), omg_k = static_cast<T>(0.0);
+                for (int k0 = 0; k0 <= ltop; k0 += CH) {
+                    T a_udr[CH], a_thtau[CH], a_ddr[CH], a_thtad[CH], a_uer[CH], a_der[CH], a_thta0[CH], a_qdt[CH],
+                      a_qd[CH], a_q0[CH], a_emsd[CH], n_fxm[CH], n_omg[CH], n_th[CH], n_q[CH], o_th[CH], o_q[CH];
+                    CPPWRF_KF_UNROLL
+                    for (int c = 0; c < CH; ++c) {
+                        const int k = k0 + c;
+                        if (k <= ltop) {
+                            a_udr[c] = udr[k];
+                            a_thtau[c] = thtau[k];
+                            a_ddr[c] = ddr[k];
+                            a_thtad[c] = thtad[k];
+                            a_uer[c] = uer[k];
+                            a_der[c] = der[k];
+                            a_thta0[c] = thta0[k];
+                            a_qdt[c] = qdt[k];
+                            a_qd[c] = qd[k];
+                            a_q0[c] = q0[k];
+                            a_emsd[c] = emsd[k];
+                            if (k + 1 <= ltop) {
+                                n_fxm[c] = fxm[k + 1];
+                                n_omg[c] = omg[k + 1];
+                                n_th[c] = first ? thta0[k + 1] : thpa[k + 1];
+                                n_q[c] = first ? q0[k + 1] : qpa[k + 1];
+                            }
+                        }
+                    }
+                    CPPWRF_KF_UNROLL
+                    for (int c = 0; c < CH; ++c) {
+                        const int k = k0 + c;
+                        if (k <= ltop) {
+                            const bool has_n = k + 1 <= ltop;
+                            bool down_n = false;
+                            T fth_n = static_cast<T>(0.0), fq_n = static_cast<T>(0.0);
+                            if (has_n) {
+                                down_n = n_omg[c] <= static_cast<T>(0.0);
+                                fth_n = flux_next(down_n, n_fxm[c], th_k, n_th[c]);
+                                fq_n = flux_next(down_n, n_fxm[c], q_k, n_q[c]);
+                            }
+                            const bool down_k = omg_k <= static_cast<T>(0.0);
+                            T thfxin, thfxout, qfxin, qfxout;
+                            fin_fout(k >= 1, down_k, fth_k, has_n, down_n, fth_n, thfxin, thfxout);
+                            fin_fout(k >= 1, down_k, fq_k, has_n, down_n, fq_n, qfxin, qfxout);
+                            o_th[c] = th_k + (thfxin + a_udr[c] * a_thtau[c] + a_ddr[c] * a_thtad[c] -
+                                              thfxout - (a_uer[c] - a_der[c]) * a_thta0[c]) * dtime * a_emsd[c];
+                            o_q[c] = q_k + (qfxin + a_udr[c] * a_qdt[c] + a_ddr[c] * a_qd[c] -
+                                            qfxout - (a_uer[c] - a_der[c]) * a_q0[c]) * dtime * a_emsd[c];
+                            if (has_n) {
+                                th_k = n_th[c];
+                                q_k = n_q[c];
+                                fth_k = fth_n;
+                                fq_k = fq_n;
+                                omg_k = n_omg[c];
+                            }
+                        }
+                    }
+                    CPPWRF_KF_UNROLL
+                    for (int c = 0; c < CH; ++c) {
+                        const int k = k0 + c;
+                        if (k <= ltop) {
+                            thpa[k] = o_th[c];
+                            qpa[k] = o_q[c];
+                            if (last) {
+                                qg[k] = o_q[c];
+                                if (o_q[c] < static_cast<T>(0.0)) neg = true;
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (neg) {  // the scan's body runs only where a qg < 0 was stored
+                for (int nk = 0; nk <= ltop; ++nk) {
+                    if (qg[nk] < static_cast<T>(0.0)) {
+                        if (nk == 0) {  // WRF: wrf_error_fatal('QG, QG(NK).LT.0')
+                            raise_fatal(kFatalKfQgSurface);
+                            return;
+                        }
+                        int nk1 = (nk == ltop) ? klcl : (nk + 1);
+                        T tma = qg[nk1] * ems[nk1];
+                        T tmb = qg[nk - 1] * ems[nk - 1];
+                        T tmm = (qg[nk] - static_cast<T>(1.0e-9)) * ems[nk];
+                        T bcoeff = -tmm / ((tma * tma) / tmb + tmb);
+                        T acoeff = bcoeff * tma / tmb;
+                        tmb *= (static_cast<T>(1.0) - bcoeff);
+                        tma *= (static_cast<T>(1.0) - acoeff);
+                        qg[nk] = static_cast<T>(1.0e-9);
+                        qg[nk1] = tma * emsd[nk1];
+                        qg[nk - 1] = tmb * emsd[nk - 1];
+                    }
+                }
+
+            }
+
+            T topomg = (udr[ltop] - uer[ltop]) * dp[ltop] * emsd[ltop];
+            if (abs(topomg - omg[ltop]) > static_cast<T>(1.0e-3)) {
+                // WRF: ISTOP = 1, EXIT iter, then wrf_error_fatal('KAIN-FRITSCH, istop=1, diags')
+                raise_fatal(kFatalKfIstop);
+                return;
+            }
+
+            {  // tg from thpa (WRF's THTAG copy), CH levels at a time
+                for (int k0 = 0; k0 <= ltop; k0 += CH) {
+                    T a_rp[CH], a_qg[CH], a_th[CH], o_tg[CH];
+                    CPPWRF_KF_UNROLL
+                    for (int c = 0; c < CH; ++c) {
+                        const int nk = k0 + c;
+                        if (nk <= ltop) {
+                            if constexpr (kMemo) a_rp[c] = rpk[nk]; else a_rp[c] = p0[nk];
+                            a_qg[c] = qg[nk];
+                            a_th[c] = thpa[nk];
+                        }
+                    }
+                    CPPWRF_KF_UNROLL
+                    for (int c = 0; c < CH; ++c) {
+                        const int nk = k0 + c;
+                        if (nk <= ltop) {
+                            const T rp = kMemo ? a_rp[c] : p00 / a_rp[c];
+                            T exn_nk = vm::pow(rp, static_cast<T>(0.2854) * (static_cast<T>(1.0) - static_cast<T>(0.28) * a_qg[c]), nk, ltop + 1);
+                            o_tg[c] = a_th[c] / exn_nk;
+                        }
+                    }
+                    CPPWRF_KF_UNROLL
+                    for (int c = 0; c < CH; ++c) {
+                        const int nk = k0 + c;
+                        if (nk <= ltop) {
+                            tg[nk] = o_tg[c];
+                            if constexpr (!kMemo) tvg[nk] = o_tg[c] * (static_cast<T>(1.0) + static_cast<T>(0.608) * a_qg[c]);
+                        }
+                    }
+                }
+            }
+            if (ishall == 1) {
+                break;
+            }
+
+            if constexpr (kMemo) {
+                // Adjusted ABE
+                tmix = static_cast<T>(0.0);
+                qmix = static_cast<T>(0.0);
+                for (int nk = lc; nk <= kpbl; ++nk) {
+                    tmix += dp[nk] * tg[nk];
+                    qmix += dp[nk] * qg[nk];
+                }
+                tmix /= dpthmx;
+                qmix /= dpthmx;
+                T es = aliq * libm::exp((tmix * bliq - cliq) / (tmix - dliq));
+                T qss = static_cast<T>(0.622) * es / (pmix - es);
+                if (qmix > qss) {
+                    T rl = xlv0 - xlv1 * tmix;
+                    T cpm = cp * (static_cast<T>(1.0) + static_cast<T>(0.887) * qmix);
+                    T dssdt = qss * (cliq - bliq * dliq) / ((tmix - dliq) * (tmix - dliq));
+                    T dq = (qmix - qss) / (static_cast<T>(1.0) + rl * dssdt / cpm);
+                    tmix += rl / cp * dq;
+                    qmix -= dq;
+                    tlcl = tmix;
+                } else {
+                    if (qmix < static_cast<T>(0.0)) qmix = static_cast<T>(0.0);
+                    T emix = qmix * pmix / (static_cast<T>(0.622) + qmix);
+                    const T astrt = static_cast<T>(1.0e-3);
+                    const T binc = static_cast<T>(0.075);
+                    T a1 = emix / aliq;
+                    T tp = (a1 - astrt) / binc;
+                    int indlu = static_cast<int>(tp) + 1;
+                    if (indlu < 1) indlu = 1;
+                    if (indlu > 199) indlu = 199;
+                    T value = static_cast<T>(indlu - 1) * binc + astrt;
+                    T aintrp = (a1 - value) / binc;
+                    T tlog = aintrp * tables->alu[indlu] + (static_cast<T>(1.0) - aintrp) * tables->alu[indlu - 1];
+                    T tdpt = (cliq - dliq * tlog) / (bliq - tlog);
+                    tlcl = tdpt - (static_cast<T>(0.212) + static_cast<T>(1.571e-3) * (tdpt - t00) -
+                                   static_cast<T>(4.36e-4) * (tmix - t00)) * (tmix - tdpt);
+                    if (tlcl > tmix) tlcl = tmix;
+                }
+                tvlcl = tlcl * (static_cast<T>(1.0) + static_cast<T>(0.608) * qmix);
+                zlcl = zmix + (tlcl - tmix) / gdry;
+                for (int nk = lc; nk < kl; ++nk) {
+                    klcl = nk;
+                    if (zlcl <= z0[nk]) break;
+                }
+                if (klcl < 1) klcl = 1;
+                int k_lcl_adj = klcl - 1;
+                T dlp = (zlcl - z0[k_lcl_adj]) / (z0[klcl] - z0[k_lcl_adj]);
+                T tenv = tg[k_lcl_adj] + (tg[klcl] - tg[k_lcl_adj]) * dlp;
+                T qenv = qg[k_lcl_adj] + (qg[klcl] - qg[k_lcl_adj]) * dlp;
+                T tven = tenv * (static_cast<T>(1.0) + static_cast<T>(0.608) * qenv);
+                const T theteu_adj = tmix * libm::pow(static_cast<T>(1.0e5) / pmix, static_cast<T>(0.2854) * (static_cast<T>(1.0) - static_cast<T>(0.28) * qmix)) *
+                                   libm::exp((static_cast<T>(3374.6525) / tlcl - static_cast<T>(2.5403)) * qmix * (static_cast<T>(1.0) + static_cast<T>(0.81) * qmix));
+
+                // the environment terms of CH levels (envirtht of tg, qg; tpmix2dd's pressure terms; tvg) ahead of
+                // the theteu recurrence; theteu, tvqu, tgu, qgu, thteeg, tvg in registers (no reader after the loop)
+                T abeg = static_cast<T>(0.0);
+                T thu = theteu_adj;
+                T tvqu_m = static_cast<T>(0.0), tvg_m = static_cast<T>(0.0);
+                for (int k0 = k_lcl_adj; k0 <= ltopm1; k0 += CH) {
+                    T a_p0[CH], a_tg[CH], a_qg[CH], a_ql[CH], a_qi[CH], a_ddil[CH], a_dza[CH], a_thteeg[CH], a_qq[CH],
+                      a_bth[CH], a_tvg[CH];
+                    int a_ip[CH];
+                    CPPWRF_KF_UNROLL
+                    for (int c = 0; c < CH; ++c) {
+                        const int nk = k0 + c;
+                        if (nk <= ltopm1) {
+                            a_p0[c] = p0[nk + 1];
+                            a_tg[c] = tg[nk + 1];
+                            a_qg[c] = qg[nk + 1];
+                            a_ql[c] = qliq[nk + 1];
+                            a_qi[c] = qice[nk + 1];
+                            a_ddil[c] = ddilfrc[nk + 1];
+                            a_dza[c] = dza[nk];
+                        }
+                    }
+                    CPPWRF_KF_UNROLL
+                    for (int c = 0; c < CH; ++c) {
+                        const int nk = k0 + c;
+                        if (nk <= ltopm1) {
+                            envirtht(*tables, a_p0[c], a_tg[c], a_qg[c], a_thteeg[c], aliq, bliq, cliq, dliq);
+                            tpmix2dd_p(*tables, a_p0[c], a_ip[c], a_qq[c], a_bth[c]);
+                            a_tvg[c] = a_tg[c] * (static_cast<T>(1.0) + static_cast<T>(0.608) * a_qg[c]);
+                        }
+                    }
+                    CPPWRF_KF_UNROLL
+                    for (int c = 0; c < CH; ++c) {
+                        const int nk = k0 + c;
+                        if (nk <= ltopm1) {
+                            T tgu, qgu;
+                            tpmix2dd_t(*tables, a_ip[c], a_qq[c], a_bth[c], thu, tgu, qgu);
+                            const T tvqu_n = tgu * (static_cast<T>(1.0) + static_cast<T>(0.608) * qgu - a_ql[c] - a_qi[c]);
+                            T dzz = (nk == k_lcl_adj) ? (z0[klcl] - zlcl) : a_dza[c];
+                            T dilbe = ((nk == k_lcl_adj) ? ((tvlcl + tvqu_n) / (tven + a_tvg[c]) - static_cast<T>(1.0))
+                                                         : ((tvqu_m + tvqu_n) / (tvg_m + a_tvg[c]) - static_cast<T>(1.0))) * dzz;
+                            if (dilbe > static_cast<T>(0.0)) abeg += dilbe * g;
+                            thu = thu * a_ddil[c] + a_thteeg[c] * (static_cast<T>(1.0) - a_ddil[c]);
+                            tvqu_m = tvqu_n;
+                            tvg_m = a_tvg[c];
+                        }
+                    }
+                }
+
+                if (noitr == 1) {
+                    break;
+                }
+                T dabe = (abe - abeg > static_cast<T>(0.1) * abe) ? (abe - abeg) : (static_cast<T>(0.1) * abe);
+                fabe = abeg / abe;
+                if (fabe > static_cast<T>(1.0) && ishall == 0) {
+                    ishall = 2;  // KF_eta_PARA: no convection (WRFCuP accounting)
+                    return;
+                }
+                if (ncount != 1) {
+                    if (abs(ainc - aincold) < static_cast<T>(0.0001)) {
+                        noitr = 1;
+                        ainc = aincold;
+                        continue;
+                    }
+                    T dfda = (fabe - fabeold) / (ainc - aincold);
+                    if (dfda > static_cast<T>(0.0)) {
+                        noitr = 1;
+                        ainc = aincold;
+                        continue;
+                    }
+                }
+                aincold = ainc;
+                fabeold = fabe;
+                if (ainc / aincmx > static_cast<T>(0.999) && fabe > static_cast<T>(1.05) - stab) {
+                    break;
+                }
+                if ((fabe <= static_cast<T>(1.05) - stab && fabe >= static_cast<T>(0.95) - stab) || ncount == 10) {
+                    break;
+                } else {
+                    if (fabe == static_cast<T>(0.0)) {
+                        ainc *= static_cast<T>(0.5);
+                    } else {
+                        if (dabe < static_cast<T>(1.0e-4)) {
+                            noitr = 1;
+                            ainc = aincold;
+                            continue;
+                        } else {
+                            ainc = ainc * stab * abe / dabe;
+                        }
+                    }
+                    if (ainc > aincmx) ainc = aincmx;
+                    if (ainc < static_cast<T>(0.05)) {
+                        ishall = 2;  // KF_eta_PARA: no convection (WRFCuP accounting)
+                        return;
+                    }
+                    tder = tder2 * ainc;
+                    pptflx = pptfl2 * ainc;
+                    scale_pending = true;
+                    scaled = true;
+                    ainc_s = ainc;
+                }
+            } else {
+                // Adjusted ABE
+                tmix = static_cast<T>(0.0);
+                qmix = static_cast<T>(0.0);
+                for (int nk = lc; nk <= kpbl; ++nk) {
+                    tmix += dp[nk] * tg[nk];
+                    qmix += dp[nk] * qg[nk];
+                }
+                tmix /= dpthmx;
+                qmix /= dpthmx;
+                T es = aliq * libm::exp((tmix * bliq - cliq) / (tmix - dliq));
+                T qss = static_cast<T>(0.622) * es / (pmix - es);
+                if (qmix > qss) {
+                    T rl = xlv0 - xlv1 * tmix;
+                    T cpm = cp * (static_cast<T>(1.0) + static_cast<T>(0.887) * qmix);
+                    T dssdt = qss * (cliq - bliq * dliq) / ((tmix - dliq) * (tmix - dliq));
+                    T dq = (qmix - qss) / (static_cast<T>(1.0) + rl * dssdt / cpm);
+                    tmix += rl / cp * dq;
+                    qmix -= dq;
+                    tlcl = tmix;
+                } else {
+                    if (qmix < static_cast<T>(0.0)) qmix = static_cast<T>(0.0);
+                    T emix = qmix * pmix / (static_cast<T>(0.622) + qmix);
+                    const T astrt = static_cast<T>(1.0e-3);
+                    const T binc = static_cast<T>(0.075);
+                    T a1 = emix / aliq;
+                    T tp = (a1 - astrt) / binc;
+                    int indlu = static_cast<int>(tp) + 1;
+                    if (indlu < 1) indlu = 1;
+                    if (indlu > 199) indlu = 199;
+                    T value = static_cast<T>(indlu - 1) * binc + astrt;
+                    T aintrp = (a1 - value) / binc;
+                    T tlog = aintrp * tables->alu[indlu] + (static_cast<T>(1.0) - aintrp) * tables->alu[indlu - 1];
+                    T tdpt = (cliq - dliq * tlog) / (bliq - tlog);
+                    tlcl = tdpt - (static_cast<T>(0.212) + static_cast<T>(1.571e-3) * (tdpt - t00) -
+                                   static_cast<T>(4.36e-4) * (tmix - t00)) * (tmix - tdpt);
+                    if (tlcl > tmix) tlcl = tmix;
+                }
+                tvlcl = tlcl * (static_cast<T>(1.0) + static_cast<T>(0.608) * qmix);
+                zlcl = zmix + (tlcl - tmix) / gdry;
+                for (int nk = lc; nk < kl; ++nk) {
+                    klcl = nk;
+                    if (zlcl <= z0[nk]) break;
+                }
+                if (klcl < 1) klcl = 1;
+                int k_lcl_adj = klcl - 1;
+                T dlp = (zlcl - z0[k_lcl_adj]) / (z0[klcl] - z0[k_lcl_adj]);
+                T tenv = tg[k_lcl_adj] + (tg[klcl] - tg[k_lcl_adj]) * dlp;
+                T qenv = qg[k_lcl_adj] + (qg[klcl] - qg[k_lcl_adj]) * dlp;
+                T tven = tenv * (static_cast<T>(1.0) + static_cast<T>(0.608) * qenv);
+                theteu[k_lcl_adj] = tmix * libm::pow(static_cast<T>(1.0e5) / pmix, static_cast<T>(0.2854) * (static_cast<T>(1.0) - static_cast<T>(0.28) * qmix)) *
+                                   libm::exp((static_cast<T>(3374.6525) / tlcl - static_cast<T>(2.5403)) * qmix * (static_cast<T>(1.0) + static_cast<T>(0.81) * qmix));
+
+                T abeg = static_cast<T>(0.0);
+                for (int nk = k_lcl_adj; nk <= ltopm1; ++nk) {
+                    int nk1 = nk + 1;
+                    theteu[nk1] = theteu[nk];
+                    tpmix2dd(*tables, p0[nk1], theteu[nk1], tgu[nk1], qgu[nk1]);
+                    tvqu[nk1] = tgu[nk1] * (static_cast<T>(1.0) + static_cast<T>(0.608) * qgu[nk1] - qliq[nk1] - qice[nk1]);
+                    T dzz = (nk == k_lcl_adj) ? (z0[klcl] - zlcl) : dza[nk];
+                    T dilbe = ((nk == k_lcl_adj) ? ((tvlcl + tvqu[nk1]) / (tven + tvg[nk1]) - static_cast<T>(1.0))
+                                                 : ((tvqu[nk] + tvqu[nk1]) / (tvg[nk] + tvg[nk1]) - static_cast<T>(1.0))) * dzz;
+                    if (dilbe > static_cast<T>(0.0)) abeg += dilbe * g;
+                    envirtht(*tables, p0[nk1], tg[nk1], qg[nk1], thteeg[nk1], aliq, bliq, cliq, dliq);
+                    theteu[nk1] = theteu[nk1] * ddilfrc[nk1] + thteeg[nk1] * (static_cast<T>(1.0) - ddilfrc[nk1]);
+                }
+
+                if (noitr == 1) {
+                    break;
+                }
+                T dabe = (abe - abeg > static_cast<T>(0.1) * abe) ? (abe - abeg) : (static_cast<T>(0.1) * abe);
+                fabe = abeg / abe;
+                if (fabe > static_cast<T>(1.0) && ishall == 0) {
+                    ishall = 2;  // KF_eta_PARA: no convection (WRFCuP accounting)
+                    return;
+                }
+                if (ncount != 1) {
+                    if (abs(ainc - aincold) < static_cast<T>(0.0001)) {
+                        noitr = 1;
+                        ainc = aincold;
+                        continue;
+                    }
+                    T dfda = (fabe - fabeold) / (ainc - aincold);
+                    if (dfda > static_cast<T>(0.0)) {
+                        noitr = 1;
+                        ainc = aincold;
+                        continue;
+                    }
+                }
+                aincold = ainc;
+                fabeold = fabe;
+                if (ainc / aincmx > static_cast<T>(0.999) && fabe > static_cast<T>(1.05) - stab) {
+                    break;
+                }
+                if ((fabe <= static_cast<T>(1.05) - stab && fabe >= static_cast<T>(0.95) - stab) || ncount == 10) {
+                    break;
+                } else {
+                    if (fabe == static_cast<T>(0.0)) {
+                        ainc *= static_cast<T>(0.5);
+                    } else {
+                        if (dabe < static_cast<T>(1.0e-4)) {
+                            noitr = 1;
+                            ainc = aincold;
+                            continue;
+                        } else {
+                            ainc = ainc * stab * abe / dabe;
+                        }
+                    }
+                    if (ainc > aincmx) ainc = aincmx;
+                    if (ainc < static_cast<T>(0.05)) {
+                        ishall = 2;  // KF_eta_PARA: no convection (WRFCuP accounting)
+                        return;
+                    }
+                    tder = tder2 * ainc;
+                    pptflx = pptfl2 * ainc;
+                    scale_pending = true;
+                    scaled = true;
+                    ainc_s = ainc;
+                }
+            }
+        } // iteration loop
+        if (scaled) {  // umf, detlq, detic as WRF's last scaling left them
+            for (int nk = 0; nk <= ltop; ++nk) {
+                umf[nk] = umf2[nk] * ainc_s;
+                detlq[nk] = detlq2[nk] * ainc_s;
+                detic[nk] = detic2[nk] * ainc_s;
+            }
+        }
+
+        // Cloud fractions
+        int k_start = (klcl - 1 < 0) ? 0 : (klcl - 1);
+        int k_end = (ltop1 >= kl) ? (kl - 1) : ltop1;
+        const int n_lanes = ltop1 - k_start + 1;  // WRF's trip count NK = KLCL-1..LTOP1 (libmvec pairs)
+        if (ishall == 1) {
+            for (int nk = k_start; nk <= k_end; ++nk) {
+                T umf_new = umf[nk] / dxsq;
+                T xcldfra = static_cast<T>(0.07) * vm::log(static_cast<T>(1.0) + (static_cast<T>(500.0) * umf_new), nk - k_start, n_lanes);
+                if (xcldfra < static_cast<T>(0.01)) xcldfra = static_cast<T>(0.01);
+                if (xcldfra > static_cast<T>(0.2)) xcldfra = static_cast<T>(0.2);
+                cldfra_sh_kf(i, j, nk) = xcldfra;
+            }
+        } else {
+            for (int nk = k_start; nk <= k_end; ++nk) {
+                T umf_new = umf[nk] / dxsq;
+                T xcldfra = static_cast<T>(0.14) * vm::log(static_cast<T>(1.0) + (static_cast<T>(500.0) * umf_new), nk - k_start, n_lanes);
+                if (xcldfra < static_cast<T>(0.01)) xcldfra = static_cast<T>(0.01);
+                if (xcldfra > static_cast<T>(0.6)) xcldfra = static_cast<T>(0.6);
+                cldfra_dp_kf(i, j, nk) = xcldfra;
+            }
+        }
+
+        // Hydrometeor tendencies: the advection as the closure's sweep (q*pa in dead closure scratch arrays)
+        auto qlpa = umf2;
+        auto qipa = dmf2;
+        auto qrpa = detlq2;
+        auto qspa = detic2;
+
+        T frc2 = (cpr > static_cast<T>(0.0)) ? (pptflx / (cpr * ainc)) : static_cast<T>(0.0);
+        for (int nk = 0; nk <= ltop; ++nk) {
+            qlpa[nk] = kPrologue ? static_cast<T>(0.0) : ql0[nk];
+            qipa[nk] = kPrologue ? static_cast<T>(0.0) : qi0[nk];
+            qrpa[nk] = kPrologue ? static_cast<T>(0.0) : qr0[nk];
+            qspa[nk] = kPrologue ? static_cast<T>(0.0) : qs0[nk];
+            rainfb[nk] = pptliq[nk] * ainc * fbfrc * frc2;
+            snowfb[nk] = pptice[nk] * ainc * fbfrc * frc2;
+        }
+
+        for (int ntc = 1; ntc <= nstep; ++ntc) {
+            const bool last = ntc == nstep;
+            T l_k = qlpa[0], i_k = qipa[0], r_k = qrpa[0], s_k = qspa[0];
+            T fl_k = static_cast<T>(0.0), fi_k = static_cast<T>(0.0), fr_k = static_cast<T>(0.0), fs_k = static_cast<T>(0.0);
+            T omg_k = static_cast<T>(0.0);
+            for (int k0 = 0; k0 <= ltop; k0 += CH) {
+                T a_dl[CH], a_di[CH], a_rfb[CH], a_sfb[CH], a_emsd[CH], n_fxm[CH], n_omg[CH], n_l[CH], n_i[CH], n_r[CH],
+                  n_s[CH], o_l[CH], o_i[CH], o_r[CH], o_s[CH];
+                CPPWRF_KF_UNROLL
+                for (int c = 0; c < CH; ++c) {
+                    const int k = k0 + c;
+                    if (k <= ltop) {
+                        a_dl[c] = detlq[k];
+                        a_di[c] = detic[k];
+                        a_rfb[c] = rainfb[k];
+                        a_sfb[c] = snowfb[k];
+                        a_emsd[c] = emsd[k];
+                        if (k + 1 <= ltop) {
+                            n_fxm[c] = fxm[k + 1];
+                            n_omg[c] = omg[k + 1];
+                            n_l[c] = qlpa[k + 1];
+                            n_i[c] = qipa[k + 1];
+                            n_r[c] = qrpa[k + 1];
+                            n_s[c] = qspa[k + 1];
+                        }
+                    }
+                }
+                CPPWRF_KF_UNROLL
+                for (int c = 0; c < CH; ++c) {
+                    const int k = k0 + c;
+                    if (k <= ltop) {
+                        const bool has_n = k + 1 <= ltop;
+                        bool down_n = false;
+                        T fl_n = static_cast<T>(0.0), fi_n = static_cast<T>(0.0), fr_n = static_cast<T>(0.0),
+                          fs_n = static_cast<T>(0.0);
+                        if (has_n) {
+                            down_n = n_omg[c] <= static_cast<T>(0.0);
+                            fl_n = flux_next(down_n, n_fxm[c], l_k, n_l[c]);
+                            fi_n = flux_next(down_n, n_fxm[c], i_k, n_i[c]);
+                            fr_n = flux_next(down_n, n_fxm[c], r_k, n_r[c]);
+                            fs_n = flux_next(down_n, n_fxm[c], s_k, n_s[c]);
+                        }
+                        const bool down_k = omg_k <= static_cast<T>(0.0);
+                        T qlfxin, qlfxout, qifxin, qifxout, qrfxin, qrfxout, qsfxin, qsfxout;
+                        fin_fout(k >= 1, down_k, fl_k, has_n, down_n, fl_n, qlfxin, qlfxout);
+                        fin_fout(k >= 1, down_k, fi_k, has_n, down_n, fi_n, qifxin, qifxout);
+                        fin_fout(k >= 1, down_k, fr_k, has_n, down_n, fr_n, qrfxin, qrfxout);
+                        fin_fout(k >= 1, down_k, fs_k, has_n, down_n, fs_n, qsfxin, qsfxout);
+                        o_l[c] = l_k + (qlfxin + a_dl[c] - qlfxout) * dtime * a_emsd[c];
+                        o_i[c] = i_k + (qifxin + a_di[c] - qifxout) * dtime * a_emsd[c];
+                        o_r[c] = r_k + (qrfxin - qrfxout + a_rfb[c]) * dtime * a_emsd[c];
+                        o_s[c] = s_k + (qsfxin - qsfxout + a_sfb[c]) * dtime * a_emsd[c];
+                        if (has_n) {
+                            l_k = n_l[c];
+                            i_k = n_i[c];
+                            r_k = n_r[c];
+                            s_k = n_s[c];
+                            fl_k = fl_n;
+                            fi_k = fi_n;
+                            fr_k = fr_n;
+                            fs_k = fs_n;
+                            omg_k = n_omg[c];
+                        }
+                    }
+                }
+                CPPWRF_KF_UNROLL
+                for (int c = 0; c < CH; ++c) {
+                    const int k = k0 + c;
+                    if (k <= ltop) {
+                        qlpa[k] = o_l[c];
+                        qipa[k] = o_i[c];
+                        qrpa[k] = o_r[c];
+                        qspa[k] = o_s[c];
+                        if (last) {
+                            qlg[k] = o_l[c];
+                            qig[k] = o_i[c];
+                            qrg[k] = o_r[c];
+                            qsg[k] = o_s[c];
+                        }
+                    }
+                }
+            }
+        }
+        } else {
         T tder2 = tder;
         T pptfl2 = pptflx;
         for (int nk = 0; nk <= ltop; ++nk) {
@@ -1592,6 +2516,7 @@ struct KFKernel {
             qrg[nk] = qrpa[nk];
             qsg[nk] = qspa[nk];
         }
+        }
 
         // Convective timescale & NCA
         if (tadvec < timec) {
@@ -1611,12 +2536,17 @@ struct KFKernel {
 
         for (int k_idx = 0; k_idx < kx; ++k_idx) {
             T dqcdt_k, dqidt_k, dqrdt_k, dqsdt_k;
+            // kPrologue: the zero hydrometeor columns as the literal zero (x - (+0) is x for every x)
+            const T ql0_k = kPrologue ? static_cast<T>(0.0) : ql0[k_idx];
+            const T qi0_k = kPrologue ? static_cast<T>(0.0) : qi0[k_idx];
+            const T qr0_k = kPrologue ? static_cast<T>(0.0) : qr0[k_idx];
+            const T qs0_k = kPrologue ? static_cast<T>(0.0) : qs0[k_idx];
             if (warm_rain) {
                 T cpm = cp * (static_cast<T>(1.0) + static_cast<T>(0.887) * qg[k_idx]);
                 tg[k_idx] -= (qig[k_idx] + qsg[k_idx]) * rlf / cpm;
-                dqcdt_k = (qlg[k_idx] + qig[k_idx] - ql0[k_idx] - qi0[k_idx]) / timec;
+                dqcdt_k = (qlg[k_idx] + qig[k_idx] - ql0_k - qi0_k) / timec;
                 dqidt_k = static_cast<T>(0.0);
-                dqrdt_k = (qrg[k_idx] + qsg[k_idx] - qr0[k_idx] - qs0[k_idx]) / timec;
+                dqrdt_k = (qrg[k_idx] + qsg[k_idx] - qr0_k - qs0_k) / timec;
                 dqsdt_k = static_cast<T>(0.0);
             } else if (!flag_qs) {
                 T cpm = cp * (static_cast<T>(1.0) + static_cast<T>(0.887) * qg[k_idx]);
@@ -1625,18 +2555,18 @@ struct KFKernel {
                 } else {
                     tg[k_idx] += (qlg[k_idx] + qrg[k_idx]) * rlf / cpm;
                 }
-                dqcdt_k = (qlg[k_idx] + qig[k_idx] - ql0[k_idx] - qi0[k_idx]) / timec;
+                dqcdt_k = (qlg[k_idx] + qig[k_idx] - ql0_k - qi0_k) / timec;
                 dqidt_k = static_cast<T>(0.0);
-                dqrdt_k = (qrg[k_idx] + qsg[k_idx] - qr0[k_idx] - qs0[k_idx]) / timec;
+                dqrdt_k = (qrg[k_idx] + qsg[k_idx] - qr0_k - qs0_k) / timec;
                 dqsdt_k = static_cast<T>(0.0);
             } else {
-                dqcdt_k = (qlg[k_idx] - ql0[k_idx]) / timec;
-                dqsdt_k = (qsg[k_idx] - qs0[k_idx]) / timec;
-                dqrdt_k = (qrg[k_idx] - qr0[k_idx]) / timec;
+                dqcdt_k = (qlg[k_idx] - ql0_k) / timec;
+                dqsdt_k = (qsg[k_idx] - qs0_k) / timec;
+                dqrdt_k = (qrg[k_idx] - qr0_k) / timec;
                 if (flag_qi) {
-                    dqidt_k = (qig[k_idx] - qi0[k_idx]) / timec;
+                    dqidt_k = (qig[k_idx] - qi0_k) / timec;
                 } else {
-                    dqsdt_k += (qig[k_idx] - qi0[k_idx]) / timec;
+                    dqsdt_k += (qig[k_idx] - qi0_k) / timec;
                 }
             }
             T dtdt_k = (tg[k_idx] - t0[k_idx]) / timec;
@@ -1657,11 +2587,11 @@ struct KFKernel {
     }
 };
 
-template <typename T, int MaxLevels>
+template <typename T, int MaxLevels, int Opt = 0>
 struct KFRunner {
     KFKernel<T> k;
     static constexpr std::size_t kWorkBytes = kColumnBytes<T, MaxLevels>;
-    CPPWRF_HD void operator()(int i, int j) const { k.template compute<MaxLevels>(i, j); }
+    CPPWRF_HD void operator()(int i, int j) const { k.template compute<MaxLevels, Opt>(i, j); }
 #if defined(CPPWRF_SPLIT_PATHS)
     void set_work(const ColumnWork& w) { k.work = w; }
 #endif
