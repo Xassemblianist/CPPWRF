@@ -73,7 +73,7 @@ CPPWRF_GM std::uint64_t addk(std::uint64_t a, std::uint64_t k) {
   return a + k;
 #endif
 }
-// x < y kept a comparison of its own on the device: nvcc 13.0 for sm_120 merges `ax < c || ay < c` into
+// x < y kept a comparison of its own on the device: nvcc 13.1.115 for sm_120 merges `ax < c || ay < c` into
 // min.f64(ax, ay) < c (and > into max.f64); setp + selp gives the C++ comparison's result (false on NaN) without the
 // merge. Host: the plain comparison. (The same result either way: the bits do not change.)
 CPPWRF_GM bool cmp_lt(double x, double y) {
@@ -1260,7 +1260,7 @@ CPPWRF_GM double atan2(double y, double x) {
     if (x > 0) return copysign(ay / ax, y);
     return y > 0 ? opi : -opi;
   }
-  // nvcc 13.0 for sm_120 compiles each pair to min.f64 / max.f64 and one comparison: cmp_lt keeps the comparisons
+  // nvcc 13.1.115 for sm_120 compiles each pair to min.f64 / max.f64 and one comparison: cmp_lt keeps the comparisons
   if (cmp_lt(ax, twom500) || cmp_lt(ay, twom500)) {
     ax *= two500;
     ay *= two500;
