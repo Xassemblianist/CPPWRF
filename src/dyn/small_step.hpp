@@ -47,6 +47,10 @@ class SmallStep {
   Field2 mu_save, mudf, muave;
   Field3 w_rhs, t2a;  // advance_w phases: explicit phi'' (rhs) and t_2ave
   Field3 dvdxi;       // advance_mu_t phase: mass divergence
+  // small_step_prep's per-stage values (dyn_gather.hpp kSsMsfRatio, kSsCoefRatio): msfux/msfuy, msfvy/msfvx, 1/msfty,
+  // c2a*rdnw/(c1h*mut+c2h)
+  Field2 rmu, rmv, msft_inv;
+  Field3 cr;
 };
 
 }  // namespace cppwrf::dyn

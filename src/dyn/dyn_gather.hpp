@@ -34,4 +34,34 @@ inline std::atomic<int>& dyn_gather_flag() {
 inline bool dyn_gather() { return dyn_gather_flag().load(std::memory_order_relaxed) != 0; }
 inline void set_dyn_gather(bool on) { dyn_gather_flag().store(on ? 1 : 0, std::memory_order_relaxed); }
 
+// The acoustic step's value-neutral forms (dyn/small_step.cpp), one bit each, all on by default; read once from the
+// environment (CPPWRF_SS_<NAME>=0 turns one off), tests set them directly:
+//  kSsSkipLastPRho : RK3 runs no calc_p_rho after a stage's last substep (its p, al, pm1 are overwritten before any
+//                    read: calc_p_rho_phi after the scalars, the next stage's first calc_p_rho); not with a vm dump
+//  kSsPRhoLoadFirst: calc_p_rho loads all its inputs before its first store (builds with CPPWRF_LOCAL_ROUNDING)
+//  kSsMsfRatio     : msfux/msfuy, msfvy/msfvx (advance_uv) and 1/msfty (advance_w) computed once per stage by
+//                    small_step_prep instead of at every point and substep (CPPWRF_LOCAL_ROUNDING)
+//  kSsCoefRatio    : advance_w's c2a*rdnw/(c1h*mut+c2h) computed once per stage by small_step_prep
+//                    (CPPWRF_LOCAL_ROUNDING)
+enum SsOpt : int { kSsSkipLastPRho = 1, kSsPRhoLoadFirst = 2, kSsMsfRatio = 4, kSsCoefRatio = 8 };
+inline constexpr int kSsDefault = kSsSkipLastPRho | kSsPRhoLoadFirst | kSsMsfRatio | kSsCoefRatio;
+inline std::atomic<int>& ss_opt_flags() {
+  static std::atomic<int> f{[] {
+    int v = kSsDefault;
+    const struct { const char* env; int bit; } sw[] = {{"CPPWRF_SS_SKIP_LAST_PRHO", kSsSkipLastPRho},
+                                                       {"CPPWRF_SS_PRHO_LOADFIRST", kSsPRhoLoadFirst},
+                                                       {"CPPWRF_SS_MSF_RATIO", kSsMsfRatio},
+                                                       {"CPPWRF_SS_COEF_RATIO", kSsCoefRatio}};
+    for (const auto& s : sw) {
+      const char* e = std::getenv(s.env);
+      if (e && e[0] == '0') v &= ~s.bit;
+      else if (e && e[0] == '1') v |= s.bit;
+    }
+    return v;
+  }()};
+  return f;
+}
+inline bool ss_opt(int bit) { return (ss_opt_flags().load(std::memory_order_relaxed) & bit) != 0; }
+inline void set_ss_opt(int bits) { ss_opt_flags().store(bits, std::memory_order_relaxed); }
+
 }  // namespace cppwrf::dyn

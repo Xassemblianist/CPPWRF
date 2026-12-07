@@ -65,6 +65,14 @@ struct KPrep {
   int nx, ny, nyv, nz;
   B2 msfuy, msfvx_inv, msfty;
   bool first;  // rk_step == 1: WRF copies MUUS = MUU, MUVS = MUV (else rebuilds them from mub + mu_1)
+  // kSsMsfRatio: the stage's map-factor ratios of advance_uv (rmu at u points, rmv at v points) and advance_w's
+  // 1/msfty, each the operation those kernels did at every point and substep, on the same operands
+  bool msf_ratio = false;
+  B2 msfux{}, msfvx{}, msfvy{};
+  V2 rmu{}, rmv{}, msft_inv{};
+  // kSsCoefRatio: advance_w's c2a*rdnw/(c1h*mut+c2h) at mass points (c2a and mut do not change during the stage)
+  bool coef_ratio = false;
+  V3 cr{};
   CPPWRF_HD void operator()(int i, int j, int k) const {
     const real mts = mub(i, j) + mu1(i, j);
     const real mus_u = first ? muu(i, j) : H * (mts + mub(i - 1, j) + mu1(i - 1, j));
@@ -73,6 +81,11 @@ struct KPrep {
       if (i < nx && j < ny) { muts(i, j) = mts; mus(i, j) = mu(i, j); mu(i, j) = mu1(i, j) - mu(i, j); }
       if (j < ny) muus(i, j) = mus_u;
       if (i < nx && j < nyv) muvs(i, j) = mus_v;
+      if (msf_ratio) {
+        if (j < ny) rmu(i, j) = msfux(i, j) / msfuy(i, j);
+        if (i < nx && j < nyv) rmv(i, j) = msfvy(i, j) / msfvx(i, j);
+        if (i < nx && j < ny) msft_inv(i, j) = real(1) / msfty(i, j);
+      }
     }
     if (j < ny && k < nz) {
       const real ui = u(i, j, k);
@@ -89,7 +102,9 @@ struct KPrep {
         const real ti = t(i, j, k);
         ts(i, j, k) = ti;
         t(i, j, k) = (c.c1h(k) * mts + c.c2h(k)) * t1(i, j, k) - (c.c1h(k) * mut(i, j) + c.c2h(k)) * ti;
-        c2a(i, j, k) = real(cst::cpovcv) * (pb(i, j, k) + p(i, j, k)) / alt(i, j, k);
+        const real c2 = real(cst::cpovcv) * (pb(i, j, k) + p(i, j, k)) / alt(i, j, k);
+        c2a(i, j, k) = c2;
+        if (coef_ratio) cr(i, j, k) = c2 * c.rdnw(k) / (c.c1h(k) * mut(i, j) + c.c2h(k));
       }
       const real wi = w(i, j, k), phi = ph(i, j, k);
       ws(i, j, k) = wi;
@@ -103,8 +118,27 @@ struct KPrep {
 
 // ------------------------------------------------------------------ calc_p_rho
 // Acoustic p'' and al'' from mu'', phi'', Theta''. step > 0 adds the 3D divergence damping.
+// LF (kSsPRhoLoadFirst, builds with CPPWRF_LOCAL_ROUNDING): every input loaded before the first store, then the same
+// expressions on the loaded values (al, p and pm1 are other allocations than the inputs, so the loads read what the
+// loads after the al store read; a value kept in a register has the bits of its reload)
+template <bool LF>
 CPPWRF_HD inline void p_rho_point(int i, int j, int k, V3 al, V3 p, V3 pm1, C3 ph, C3 alt, C3 t, C3 ts, C3 c2a, C2 mu,
                                   C2 muts, const VCoef& c, real smdiv, bool damp) {
+  if constexpr (LF) {
+    const real c1h = c.c1h(k), c2h = c.c2h(k), rdnw = c.rdnw(k);
+    const real mts = muts(i, j), mu0 = mu(i, j), at = alt(i, j, k), ph1 = ph(i, j, k + 1), ph0 = ph(i, j, k);
+    const real tk = t(i, j, k), tsk = ts(i, j, k), c2 = c2a(i, j, k);
+    const real pold = damp ? pm1(i, j, k) : real(0);
+    const real m = c1h * mts + c2h;
+    const real a = -((real(1.) / m) * (at * (c1h * mu0) + rdnw * (ph1 - ph0)));
+    real pp = c2 * (at * (tk - c1h * mu0 * tsk) / (m * (T0 + tsk)) - a);
+    const real ptmp = pp;
+    if (damp) pp = pp + smdiv * (pp - pold);
+    al(i, j, k) = a;
+    pm1(i, j, k) = ptmp;
+    p(i, j, k) = pp;
+    return;
+  }
   const real m = c.c1h(k) * muts(i, j) + c.c2h(k);
   // WRF: al = -1./(c1h*Mut+c2h)*(...): the reciprocal times the sum
   const real a = -((real(1.) / m) * (alt(i, j, k) * (c.c1h(k) * mu(i, j)) + c.rdnw(k) * (ph(i, j, k + 1) - ph(i, j, k))));
@@ -120,10 +154,11 @@ CPPWRF_HD inline void p_rho_point(int i, int j, int k, V3 al, V3 p, V3 pm1, C3 p
   p(i, j, k) = pp;
 }
 
+template <bool LF>
 struct KPRho {
   V3 al, p, pm1; C3 ph, alt, t, ts, c2a; C2 mu, muts; VCoef c;
   CPPWRF_HD void operator()(int i, int j, int k) const {
-    p_rho_point(i, j, k, al, p, pm1, ph, alt, t, ts, c2a, mu, muts, c, real(0), false);
+    p_rho_point<LF>(i, j, k, al, p, pm1, ph, alt, t, ts, c2a, mu, muts, c, real(0), false);
   }
 };
 
@@ -232,10 +267,12 @@ CPPWRF_GATHER_UNROLL
 };
 
 // ------------------------------------------------------------------ advance_uv
-struct KUV {
+// MR (kSsMsfRatio): the map-factor ratio of the face from small_step_prep (rmu, rmv: the same division)
+struct KUVBody {
   V3 u, v; C3 ru_tend, rv_tend, p, al, alt, ph, php; C2 mu, muu, muv, mudf; B3 pb; VCoef c; kern::MoistCoef mc;
   real dts, rdx, rdy, emdx, emdy; int nz, ui0, ui1, vj0, vj1; bool do_y, top_lid;
   B2 msfux, msfuy, msfvx, msfvy, msfvx_inv; Edge ed;
+  C2 rmu{}, rmv{};
   template <int DI, int DJ> CPPWRF_HD real ps(int i, int j, int k) const { return p(i, j, k) + p(i - DI, j - DJ, k); }
   template <int DI, int DJ> CPPWRF_HD real dpn(int i, int j, int k) const {
     if (k == 0) return H * (c.cf1 * ps<DI, DJ>(i, j, 0) + c.cf2 * ps<DI, DJ>(i, j, 1) + c.cf3 * ps<DI, DJ>(i, j, 2));
@@ -255,22 +292,27 @@ struct KUV {
           H * (c.c1h(k) * mu(i - DI, j - DJ) + c.c1h(k) * mu(i, j)));
     return d;
   }
-  CPPWRF_HD void operator()(int i, int j, int k) const {
+  template <bool MR> CPPWRF_HD void run(int i, int j, int k) const {
     if (ed.ox && (i == 0 || i == ed.nx) && j < ed.ny) {  // open x boundary face
       u(i, j, k) = u(i, j, k) + dts * ru_tend(i, j, k);
     } else if (i >= ui0 && i < ui1 && !ed.uface(i, j) && j < ed.ny) {
       const real mudf_x = -emdx * (mudf(i, j) - mudf(i - 1, j)) / msfuy(i, j);
       u(i, j, k) = u(i, j, k) + dts * ru_tend(i, j, k) -
-                   dts * mc.cqu(i, j, k) * dp<1, 0>(i, j, k, muu(i, j), rdx, msfux(i, j) / msfuy(i, j)) + c.c1h(k) * mudf_x;
+                   dts * mc.cqu(i, j, k) * dp<1, 0>(i, j, k, muu(i, j), rdx, MR ? rmu(i, j) : msfux(i, j) / msfuy(i, j)) + c.c1h(k) * mudf_x;
     }
     if (do_y && ed.oy && (j == 0 || j == ed.ny) && i < ed.nx) {  // open y boundary face
       v(i, j, k) = v(i, j, k) + dts * rv_tend(i, j, k);
     } else if (do_y && j >= vj0 && j < vj1 && !ed.vface(i, j) && i < ed.nx) {
       const real mudf_y = -emdy * (mudf(i, j) - mudf(i, j - 1)) * msfvx_inv(i, j);
       v(i, j, k) = v(i, j, k) + dts * rv_tend(i, j, k) -
-                   dts * mc.cqv(i, j, k) * dp<0, 1>(i, j, k, muv(i, j), rdy, msfvy(i, j) / msfvx(i, j)) + c.c1h(k) * mudf_y;
+                   dts * mc.cqv(i, j, k) * dp<0, 1>(i, j, k, muv(i, j), rdy, MR ? rmv(i, j) : msfvy(i, j) / msfvx(i, j)) + c.c1h(k) * mudf_y;
     }
   }
+};
+
+template <bool MR> struct KUV {
+  KUVBody b;
+  CPPWRF_HD void operator()(int i, int j, int k) const { b.run<MR>(i, j, k); }
 };
 
 // ------------------------------------------------------------------ advance_mu_t + sumflux
@@ -520,10 +562,14 @@ struct KWRhs {
 };
 
 // phase 1b (w levels 0..nz): explicit w'' (in place; reads only old ph'' and R)
+// MR (kSsMsfRatio): 1/msfty from small_step_prep; CR (kSsCoefRatio): c2a*rdnw/mh at k and k-1 from small_step_prep
+// (the same operations on the same operands)
+template <bool MR, bool CR>
 struct KWExpl {
   KWCommon q; C3 R, T2;
   C3 us2, vs2; B2 ht, msftx; real rdx, rdy; bool terrain, do_y;  // lower boundary w = u.grad(ht)
   V3 wout; Edge ed;
+  C2 msft_inv_s{}; C3 cr{};
   CPPWRF_HD void operator()(int i, int j, int k) const {
     if (ed.mass(i, j)) return;  // spec zone: zero_grad_bdy
     const VCoef& c = q.c;
@@ -545,15 +591,17 @@ struct KWExpl {
     }
     const real m = q.mut(i, j), mav = q.muave(i, j), dts = q.dts;
     const real ope = real(1) + q.epssm, ome = real(1) - q.epssm;
-    const real msft_inv = real(1) / q.msfty(i, j);
+    const real msft_inv = MR ? msft_inv_s(i, j) : real(1) / q.msfty(i, j);
     const real r_k = R(i, j, k), r_km1 = R(i, j, k - 1), ph_k = q.ph(i, j, k), ph_km1 = q.ph(i, j, k - 1);
     if (k < q.nz) {
       const real r_kp1 = R(i, j, k + 1), ph_kp1 = q.ph(i, j, k + 1);
       wout(i, j, k) = q.w(i, j, k) + dts * q.rw_tend(i, j, k) +
                       msft_inv * q.mc.cq1(i, j, k) *
                           (H * dts * Gr * c.rdn(k) *
-                           (q.c2a(i, j, k) * c.rdnw(k) / q.mh(k, m) * (ope * (r_kp1 - r_k) + ome * (ph_kp1 - ph_k)) -
-                            q.c2a(i, j, k - 1) * c.rdnw(k - 1) / q.mh(k - 1, m) * (ope * (r_k - r_km1) + ome * (ph_k - ph_km1)))) +
+                           ((CR ? cr(i, j, k) : q.c2a(i, j, k) * c.rdnw(k) / q.mh(k, m)) *
+                                (ope * (r_kp1 - r_k) + ome * (ph_kp1 - ph_k)) -
+                            (CR ? cr(i, j, k - 1) : q.c2a(i, j, k - 1) * c.rdnw(k - 1) / q.mh(k - 1, m)) *
+                                (ope * (r_k - r_km1) + ome * (ph_k - ph_km1)))) +
                       dts * Gr * msft_inv *
                           (c.rdn(k) * (q.c2a(i, j, k) * q.alt(i, j, k) * T2(i, j, k) -
                                        q.c2a(i, j, k - 1) * q.alt(i, j, k - 1) * T2(i, j, k - 1)) -
@@ -683,10 +731,11 @@ struct KWPost {
 #endif
 
 // phase 3 (mass points): calc_p_rho with divergence damping
+template <bool LF>
 struct KWPRho {
   V3 al, p, pm1; C3 ph, alt, t, ts, c2a; C2 mu, muts; VCoef c; real smdiv;
   CPPWRF_HD void operator()(int i, int j, int k) const {
-    p_rho_point(i, j, k, al, p, pm1, ph, alt, t, ts, c2a, mu, muts, c, smdiv, true);
+    p_rho_point<LF>(i, j, k, al, p, pm1, ph, alt, t, ts, c2a, mu, muts, c, smdiv, true);
   }
 };
 
@@ -760,7 +809,9 @@ SmallStep::SmallStep(const Grid& g, const SmallStepParams& p)
       c2a(g, Stagger::M, "c2a"), pm1(g, Stagger::M, "pm1"), t_2save(g, Stagger::M, "t_2save"),
       a(g, Stagger::W, "a"), alpha(g, Stagger::W, "alpha"), gamma(g, Stagger::W, "gamma"),
       mu_save(g, Stagger::M, "mu_save"), mudf(g, Stagger::M, "mudf"), muave(g, Stagger::M, "muave"),
-      w_rhs(g, Stagger::W, "w_rhs"), t2a(g, Stagger::M, "t_2ave"), dvdxi(g, Stagger::M, "dvdxi") {}
+      w_rhs(g, Stagger::W, "w_rhs"), t2a(g, Stagger::M, "t_2ave"), dvdxi(g, Stagger::M, "dvdxi"),
+      rmu(g, Stagger::U, "ss_rmu"), rmv(g, Stagger::V, "ss_rmv"), msft_inv(g, Stagger::M, "ss_msft_inv"),
+      cr(g, Stagger::M, "ss_cr") {}
 
 void SmallStep::run_stage(State& s, const Tendencies& tend, const BaseState& b, real dt_stage, real dts, int n_small,
                           int rk_step) {
@@ -772,6 +823,12 @@ void SmallStep::run_stage(State& s, const Tendencies& tend, const BaseState& b, 
   const kern::MoistCoef mc = moist_coef(s);  // calc_cq from the stage state (rk_step_prep)
   const Edge ed{g.bc_x == BC::Specified, g.bc_y == BC::Specified && do_y, nx, ny, g.open_x(), g.open_y()};
   stage_ = rk_step;
+  // the value-neutral forms of dyn_gather.hpp (kSs*); the fast CUDA FP32 build keeps the forms it had
+#if defined(CPPWRF_LOCAL_ROUNDING)
+  const bool lf = ss_opt(kSsPRhoLoadFirst), mr = ss_opt(kSsMsfRatio), cratio = ss_opt(kSsCoefRatio);
+#else
+  const bool lf = false, mr = false, cratio = false;
+#endif
 
   if (stage_ == 1) {  // WRF small_step_prep (rk_step == 1): reset the external-mode filter
     V2 md = mudf.view();
@@ -781,28 +838,55 @@ void SmallStep::run_stage(State& s, const Tendencies& tend, const BaseState& b, 
                  [=] CPPWRF_HD(int i, int j, int) { md(i, j) = 0; });
   }
 
-  parallel_for(Range3D{0, nx + 1, 0, nyv, 0, nz + 1},
-               KPrep{s.u_2.view(), s.v_2.view(), s.w_2.view(), s.t_2.view(), s.ph_2.view(), u_save.view(),
-                     v_save.view(), w_save.view(), t_save.view(), ph_save.view(), ww1.view(), c2a.view(),
-                     s.u_1.cview(), s.v_1.cview(), s.w_1.cview(), s.t_1.cview(), s.ph_1.cview(), s.ww.cview(),
-                     s.p.cview(), s.alt.cview(), s.mu_2.view(), mu_save.view(), s.muts.view(), s.muus.view(),
-                     s.muvs.view(), s.mu_1.cview(), s.mut.cview(), s.muu.cview(), s.muv.cview(), b.mub.view(),
-                     b.pb.view(), c, nx, ny, nyv, nz, b.msfuy.view(), b.msfvx_inv.view(), b.msfty.view(),
-                     stage_ == 1});
+  {
+    KPrep kp{s.u_2.view(), s.v_2.view(), s.w_2.view(), s.t_2.view(), s.ph_2.view(), u_save.view(),
+             v_save.view(), w_save.view(), t_save.view(), ph_save.view(), ww1.view(), c2a.view(),
+             s.u_1.cview(), s.v_1.cview(), s.w_1.cview(), s.t_1.cview(), s.ph_1.cview(), s.ww.cview(),
+             s.p.cview(), s.alt.cview(), s.mu_2.view(), mu_save.view(), s.muts.view(), s.muus.view(),
+             s.muvs.view(), s.mu_1.cview(), s.mut.cview(), s.muu.cview(), s.muv.cview(), b.mub.view(),
+             b.pb.view(), c, nx, ny, nyv, nz, b.msfuy.view(), b.msfvx_inv.view(), b.msfty.view(),
+             stage_ == 1};
+    if (mr) {
+      kp.msf_ratio = true;
+      kp.msfux = b.msfux.view(); kp.msfvx = b.msfvx.view(); kp.msfvy = b.msfvy.view();
+      kp.rmu = rmu.view(); kp.rmv = rmv.view(); kp.msft_inv = msft_inv.view();
+    }
+    if (cratio) {
+      kp.coef_ratio = true;
+      kp.cr = cr.view();
+    }
+    parallel_for(Range3D{0, nx + 1, 0, nyv, 0, nz + 1}, kp);
+  }
   // The halo fills of this stage are merged where no launch between two of them reads the first one's halo or writes
   // its fields (WRF exchanges them one by one; the values are the same, docs/MPI.md section 3.4, OVL1), and the last
   // fill before advance_uv overlaps advance_uv's interior points (FillAsync). The vm dump (one patch only) keeps
   // the fills where they were: it writes the halos between them. vmdump::on() marks the dump's step whether or not a
   // dump was asked for (CPPWRF_VM_DUMP), so only a real dump keeps them.
   const bool merge = !(vmdump::on() && std::getenv("CPPWRF_VM_DUMP"));
+  // kSsSkipLastPRho: no calc_p_rho after the last substep. Its al, p and pm1 are read by nothing before they are
+  // written again: the stage's end (small_step_finish, the last halo fill) and the scalar transport read neither
+  // al nor p (nor pm1, a field of this class); RK3 then runs calc_p_rho_phi, which writes al and p at every mass
+  // point and fills their halos (the points the last calc_p_rho and its fill wrote), and the next stage starts
+  // with calc_p_rho without damping, which writes pm1 before any damped calc_p_rho reads it (WRF's order:
+  // solve_em calls calc_p_rho after every advance_w and calc_p_rho_phi after the scalars). The vm dump (!merge)
+  // writes p and al after the first substep (vm_s3_rk; RK1's only substep is its last): it keeps the call.
+  const bool skip_last = merge && ss_opt(kSsSkipLastPRho);
   FillAsync pending;  // the fill before the next advance_uv
   if (!merge) {
     fill_halos({&s.u_2, &s.v_2, &s.ph_2, &t_save, &u_save, &v_save}, g);
     fill_halos({&s.mu_2, &s.muts}, g);
   }
   // calc_p_rho reads only the point's column: not the halos above
-  parallel_for(g.mass_cells(), KPRho{s.al.view(), s.p.view(), pm1.view(), s.ph_2.cview(), s.alt.cview(),
-                                     s.t_2.cview(), t_save.cview(), c2a.cview(), s.mu_2.cview(), s.muts.cview(), c});
+  {
+    const auto prho = [&](auto k) {
+      k.al = s.al.view(); k.p = s.p.view(); k.pm1 = pm1.view(); k.ph = s.ph_2.cview(); k.alt = s.alt.cview();
+      k.t = s.t_2.cview(); k.ts = t_save.cview(); k.c2a = c2a.cview(); k.mu = s.mu_2.cview(); k.muts = s.muts.cview();
+      k.c = c;
+      parallel_for(g.mass_cells(), k);
+    };
+    if (lf) prho(KPRho<true>{});
+    else prho(KPRho<false>{});
+  }
   // Merged: overlaps calc_coef_w (columns: c2a, mut) and advance_uv's interior points, which write no field of the
   // fill. u_2 and v_2 leave it: advance_uv reads them only at the point and writes them, and the fill after
   // advance_uv refreshes their halos before any other launch reads them.
@@ -826,13 +910,17 @@ void SmallStep::run_stage(State& s, const Tendencies& tend, const BaseState& b, 
                {&s.muu, &s.mu_2}, {&b.pb});
 
   const Range3D uv_range{0, nx + (ed.ox ? 1 : 0), 0, ny + (ed.oy ? 1 : 0), 0, nz};
-  const KUV kuv{s.u_2.view(), s.v_2.view(), tend.ru_tend.cview(), tend.rv_tend.cview(), s.p.cview(),
-                s.al.cview(), s.alt.cview(), s.ph_2.cview(), s.php.cview(), s.mu_2.cview(),
-                s.muu.cview(), s.muv.cview(), mudf.cview(), b.pb.view(), c, mc, dts, real(b.rdx),
-                real(b.rdy), p_.emdiv * (real(1.) / real(b.rdx)), do_y ? p_.emdiv * (real(1.) / real(b.rdy)) : real(0), nz,
-                g.u_i0(), g.u_i1(), g.v_j0(), g.v_j1(), do_y, p_.top_lid, b.msfux.view(),
-                b.msfuy.view(), b.msfvx.view(), b.msfvy.view(), b.msfvx_inv.view(), ed};
-  const auto advance_uv = [&] { parallel_for(uv_range, kuv); };
+  KUVBody kuv{s.u_2.view(), s.v_2.view(), tend.ru_tend.cview(), tend.rv_tend.cview(), s.p.cview(),
+              s.al.cview(), s.alt.cview(), s.ph_2.cview(), s.php.cview(), s.mu_2.cview(),
+              s.muu.cview(), s.muv.cview(), mudf.cview(), b.pb.view(), c, mc, dts, real(b.rdx),
+              real(b.rdy), p_.emdiv * (real(1.) / real(b.rdx)), do_y ? p_.emdiv * (real(1.) / real(b.rdy)) : real(0), nz,
+              g.u_i0(), g.u_i1(), g.v_j0(), g.v_j1(), do_y, p_.top_lid, b.msfux.view(),
+              b.msfuy.view(), b.msfvx.view(), b.msfvy.view(), b.msfvx_inv.view(), ed};
+  if (mr) { kuv.rmu = rmu.cview(); kuv.rmv = rmv.cview(); }
+  const auto advance_uv = [&] {
+    if (mr) parallel_for(uv_range, KUV<true>{kuv});
+    else parallel_for(uv_range, KUV<false>{kuv});
+  };
   const bool gather = dyn_gather();
   for (int it = 1; it <= n_small; ++it) {
     if (pending.open()) {
@@ -889,8 +977,20 @@ void SmallStep::run_stage(State& s, const Tendencies& tend, const BaseState& b, 
                        p_.top_lid, b.msfty.view()};
       const Range3D wr{0, nx, 0, ny, 0, nz + 1};
       parallel_for(wr, KWRhs{q, w_rhs.view(), t2a.view(), ed});
-      parallel_for(wr, KWExpl{q, w_rhs.cview(), t2a.cview(), s.u_2.cview(), s.v_2.cview(), b.ht.view(),
-                              b.msftx.view(), real(b.rdx), real(b.rdy), !b.ht.uniform(), do_y, s.w_2.view(), ed});
+      {
+        const auto expl = [&](auto kw) {
+          kw.q = q; kw.R = w_rhs.cview(); kw.T2 = t2a.cview(); kw.us2 = s.u_2.cview(); kw.vs2 = s.v_2.cview();
+          kw.ht = b.ht.view(); kw.msftx = b.msftx.view(); kw.rdx = real(b.rdx); kw.rdy = real(b.rdy);
+          kw.terrain = !b.ht.uniform(); kw.do_y = do_y; kw.wout = s.w_2.view(); kw.ed = ed;
+          if (mr) kw.msft_inv_s = msft_inv.cview();
+          if (cratio) kw.cr = cr.cview();
+          parallel_for(wr, kw);
+        };
+        if (mr && cratio) expl(KWExpl<true, true>{});
+        else if (mr) expl(KWExpl<true, false>{});
+        else if (cratio) expl(KWExpl<false, true>{});
+        else expl(KWExpl<false, false>{});
+      }
       column_for(g.columns(), KWSolve{s.w_2.view(), s.ph_2.view(), w_rhs.cview(), a.cview(), alpha.cview(),
                                       gamma.cview(), ph_save.cview(), w_save.cview(), s.mut.cview(), s.muts.cview(),
                                       b.phb.view(), b.msfty.view(), c, dts, p_.epssm,
@@ -904,14 +1004,23 @@ void SmallStep::run_stage(State& s, const Tendencies& tend, const BaseState& b, 
                           ed});
 #endif
       if (bc_) bc_->update_ph_w(s, ph_save, tend, b, dts);  // spec_bdyupdate_ph, zero_grad_bdy(w)
-      parallel_for(g.mass_cells(), KWPRho{s.al.view(), s.p.view(), pm1.view(), s.ph_2.cview(), s.alt.cview(),
-                                          s.t_2.cview(), t_save.cview(), c2a.cview(), s.mu_2.cview(), s.muts.cview(),
-                                          c, p_.smdiv});
+      if (!(skip_last && it == n_small)) {
+        const auto wprho = [&](auto k) {
+          k.al = s.al.view(); k.p = s.p.view(); k.pm1 = pm1.view(); k.ph = s.ph_2.cview(); k.alt = s.alt.cview();
+          k.t = s.t_2.cview(); k.ts = t_save.cview(); k.c2a = c2a.cview(); k.mu = s.mu_2.cview();
+          k.muts = s.muts.cview(); k.c = c; k.smdiv = p_.smdiv;
+          parallel_for(g.mass_cells(), k);
+        };
+        if (lf) wprho(KWPRho<true>{});
+        else wprho(KWPRho<false>{});
+      }
     }
     if (!merge) {
       fill_halos({&s.ph_2, &s.p, &s.al}, g);
     } else if (it < n_small) {  // overlaps the next advance_uv's interior points
       pending.begin({s.mu_2, mudf, s.muts, s.ph_2, s.p, s.al}, g);
+    } else if (skip_last) {  // the last iteration without calc_p_rho: p and al are not refreshed (see skip_last)
+      fill_halos({s.mu_2, mudf, s.muts, s.ph_2, s.ru_m, s.rv_m, s.ww_m}, g);
     } else {  // the last iteration: with the stage's end (sumflux's ru_m, rv_m, ww_m are written above)
       fill_halos({s.mu_2, mudf, s.muts, s.ph_2, s.p, s.al, s.ru_m, s.rv_m, s.ww_m}, g);
     }
