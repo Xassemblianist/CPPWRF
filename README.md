@@ -85,8 +85,8 @@ the same in an installed CPPWRF.
   at tolerance 0. Turkish: [docs/tr/DOGRULA.md](docs/tr/DOGRULA.md).
 
 Version 1.8.1 ([release notes](docs/RELEASE_NOTES.md), [changelog](CHANGELOG.md#181-2026-12-06)). Concept DOI for
-all versions: [10.5281/zenodo.24442751](https://doi.org/10.5281/zenodo.24442751). Version 1.8.0:
-[10.5281/zenodo.24886360](https://doi.org/10.5281/zenodo.24886360).
+all versions: [10.5281/zenodo.24442751](https://doi.org/10.5281/zenodo.24442751). Version 1.8.1:
+[10.5281/zenodo.24916016](https://doi.org/10.5281/zenodo.24916016).
 
 ## What is ported
 
