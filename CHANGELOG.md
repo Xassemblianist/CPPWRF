@@ -5,6 +5,30 @@ a verified configuration, of a configuration key or of an output file is a new m
 restart files (`restart_<step>.nc`) are not a stable interface: they are bound to the commit that wrote them; a run
 resumes across versions from WRF's wrfrst files.
 
+## 1.8.2 (2026-12-07)
+
+### Added
+- N3E5: the three-domain nest N3T20 with epssm 0.1 / 0.1 / 0.5 (d03's acoustic off-centring away from its default)
+  against WRF real\*4 (CPU FP32, CUDA FP32 identity) and real\*8 (CPU and CUDA FP64), 3 steps and 1 h, every domain at
+  tolerance 0 (`tests/verify/cases/61_nest3.py`, references `tests/verify/refs/epssm32_refs.txt`, data
+  epssm32_data.tar in the second tar release data-v3). The FP32 builds accept epssm away from 0.1 (`dyn.epssm *` rows
+  of `data/verified_options.txt`, now 416 value rows); before, they refused it.
+
+### Performance
+- Acoustic small steps (`src/dyn/small_step.cpp`), the same results with less work: no calc_p_rho after the last
+  substep of an RK stage (its al, p and pm1 are written again by calc_p_rho_phi before anything reads them; the last
+  substep's halo fill leaves out p and al; kept when a `CPPWRF_VM_DUMP` dump runs); calc_p_rho loads all its inputs
+  before its first store; small_step_prep computes advance_uv's map-factor ratios, advance_w's 1/msfty and
+  c2a\*rdnw/(c1h\*mut+c2h) once per stage (the same operations on the same operands, recomputed every stage so moving
+  nests stay correct). The last three only in the builds that round every operation on its own (CPU, CUDA FP64,
+  CUDA FP32 identity), not in the fast CUDA FP32 build. Each has a switch (`CPPWRF_SS_SKIP_LAST_PRHO`,
+  `CPPWRF_SS_PRHO_LOADFIRST`, `CPPWRF_SS_MSF_RATIO`, `CPPWRF_SS_COEF_RATIO`; `=0` turns it off, all on by default);
+  `test_dyn_gather` compares each, and all four, against none. On an RTX PRO 6000 Blackwell (sm_120, nvcc 13.1.115,
+  Modal), steady d01 time per step (after step 10, median of 5 runs per form, all switches off against the
+  defaults): CUDA FP32 identity M15 -5.5 %, L15 -5.2 %, P4 -0.6 %, C4 (N3 nest, 1 h) -1.0 %; CUDA FP64 M15 -3.1 %,
+  L15 -3.5 %, P4 -0.9 %, C4 -1.4 %. The output files of both forms were byte-identical (M15, L15, P4, C4, 5 runs
+  each, both builds).
+
 ## 1.8.1 (2026-12-06)
 
 ### Changed
@@ -19,7 +43,7 @@ resumes across versions from WRF's wrfrst files.
   `[diags]`, `run.case`, `tracers.names`, a nest's feedback, smooth_option, spec_bdy_width and blend_width, the
   moving nests' track_level, corral_dist, vortex_interval, max_vortex_speed and time_to_move, the adaptive time
   step's limits, adaptation_domain, step_to_output_time and time_step_sound) with its default, and per FP32 build the values its suite runs have: 356 options,
-  416 value rows, 133 nodefault rows and 98 acts rows. Other keys (`time.dt`, the run length, output, paths, lists
+  414 value rows, 133 nodefault rows and 98 acts rows. Other keys (`time.dt`, the run length, output, paths, lists
   and the 10 free keys of the sections such as table_dir) are not in the table. A run of an FP32 build stops at
   start-up when a domain sets a listed option to a value that is neither its default nor a row of the build (integer
   and logical options value by value; real-valued options and integer magnitudes as a whole, away from their default;
@@ -96,10 +120,6 @@ resumes across versions from WRF's wrfrst files.
 - CPU CI: the ctest tests of a CPU FP32 build (`tools/gcp/run_diff_tests.sh` with `CPPWRF_CTEST_FP32=1`, one more
   job of cppwrf-data's suite workflows; `tools/gcp/suite_status.sh` judges its `ctest_sp.log`). The FP32 option rule
   refuses runs that the FP64 build makes, and until now no CPU CI job ran the ctest tests on an FP32 binary.
-- N3E5: the three-domain nest N3T20 with epssm 0.1 / 0.1 / 0.5 (d03's acoustic off-centring away from its default)
-  against WRF real\*4 (CPU FP32, CUDA FP32 identity) and real\*8 (CPU and CUDA FP64), 3 steps and 1 h, every domain at
-  tolerance 0 (data epssm32_data.tar in the second tar release data-v3). The FP32 builds accept epssm away from 0.1
-  (`dyn.epssm *` rows of `data/verified_options.txt`); before, they refused it.
 
 ### Fixed
 - RRTMG longwave: the band-sweep forms of the GPU batch (`CPPWRF_LW_BANDSWEEP=1` / `2`, `2` the CUDA FP32 identity
