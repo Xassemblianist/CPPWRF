@@ -7,7 +7,7 @@ the suite, and agrees with tools/verified_combos.py:
   case by its DROPIN_LIKE suite case) through the model's own reading (cppwrf --check-combination --list: each
   domain's configuration as parse_nest_specs builds it, the features) is verified;
 - runs no suite case makes are refused (Kessler with the P1 physics, Pleim-Xiu in FP32, a resumed Kessler run,
-  Morrison decomposed in FP32, a HIP build), and the model's verdict equals the Python one on each leg with one
+  Morrison decomposed in FP32, a HIP build, BEP with BouLac resumed), by the model and by the Python rule, and the model's verdict equals the Python one on each leg with one
   selector changed.
 The FP32 builds' option values (data/verified_options.txt, src/io/verified_options.cpp, tools/verified_options.py):
 - every suite run of every build passes the model's check (cppwrf --check-combination --options --list; the FP64
@@ -220,10 +220,17 @@ def main():
                ("cpu_sp", p4, ["phys.sf_surface_physics=7", "phys.sf_sfclay_physics=7", "phys.bl_pbl_physics=7"]),
                ("cuda_dp", "configs/wrf_quarter_ss.ini", [vc._RST]),        # Kessler resumed
                ("cpu_sp", p4, ["run.tiles=2x2", "phys.mp_physics=10"]),     # no FP32 decomposed Morrison case
-               ("hip_dp", p1, [])]                                          # no suite case on an AMD GPU
+               ("hip_dp", p1, []),                                          # no suite case on an AMD GPU
+               # BEP with BouLac resumed: BEP and BouLac each ran restarted, the pair did not (rule 4)
+               ("cpu_dp", "configs/real_bp4_r8.ini", ["phys.bl_pbl_physics=8", vc._RST])]
     for (ok, text), run in zip(check(binary, work, refused, "refused"), refused):
         if ok:
             bad.append(f"accepted {run}: {text}")
+        if run[1] == "configs/real_bp4_r8.ini" and "urban=2 with pbl=8 has not run with feature restart" not in text:
+            bad.append(f"{run}: no urban / pbl pair reason: {text}")
+        c = _cfg(run[1], run[2])
+        if vc.combination_verdict(vc.load_table(), run[0], frozenset(vc.run_features(c)), vc.domain_tuples(c)) is None:
+            bad.append(f"tools/verified_combos.py accepts {run}")
 
     # 3. the model's verdict is the Python one, each leg with one selector changed (the first domain's)
     rows = vc.load_table()

@@ -215,6 +215,23 @@ ComboVerdict combination_verdict(const std::vector<ComboRow>& rows, const std::s
                                            build + " build"));
     }
   }
+  // 4. the multi-layer urban schemes (sf_urban_physics 2 BEP, 3 BEP+BEM) are coupled to the PBL scheme (BEP's source
+  // terms and fields in YSU / BouLac, restart fields of both): the pair (urban, pbl) has run in this build with each
+  // feature of the run (rule 2 composed BEP and BouLac each restarted into a restarted BEP + BouLac no case runs)
+  for (int i = 0; i < kComboFeatures; ++i) {
+    const unsigned f = 1u << i;
+    if (!(features & f)) continue;
+    for (const DomainPhysics& t : domains) {
+      if (t[7] < 2) continue;
+      bool ran = false;
+      for (const ComboRow* r : mine)
+        if (r->features & f)
+          for (const DomainPhysics& u : r->domains) ran = ran || (u[7] == t[7] && u[2] == t[2]);
+      if (!ran)
+        v.reasons.push_back("urban=" + std::to_string(t[7]) + " with pbl=" + std::to_string(t[2]) +
+                            " has not run with feature " + kFeatureNames[i] + " in the " + build + " build");
+    }
+  }
   // 3. the features have run together in this build
   bool together = features == 0;
   for (const ComboRow* r : mine) together = together || (features & ~r->features) == 0;

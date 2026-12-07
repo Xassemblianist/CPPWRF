@@ -705,7 +705,10 @@ The rule (`src/io/verified_combos.cpp`; `tools/verified_combos.py` is the same i
 1. each domain's ten selectors are those of a domain of some suite run, in any build (the schemes have run together);
 2. each scheme of the run (a selector's non-zero value) has run in this build, and in this build with each feature of
    the run (for example Thompson nested and restarted on the GPU);
-3. the run's features have run together in this build (for example a nested, decomposed, restarted run).
+3. the run's features have run together in this build (for example a nested, decomposed, restarted run);
+4. a domain with a multi-layer urban scheme (`sf_urban_physics` 2 BEP, 3 BEP+BEM), whose terms and restart fields
+   are coupled to the PBL scheme's, has run with its PBL scheme in this build with each feature of the run (BEP with
+   BouLac resumed from a restart file is not verified by BEP and BouLac each having been resumed).
 
 A run the gate accepts is not itself compared with WRF and need not be one of the suite's runs: the gate accepts a
 combination whose parts the suite's cases have covered by these rules. Bit identity at tolerance 0 is the result of
