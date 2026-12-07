@@ -141,7 +141,8 @@ class WrfSchema {
 // The namelist's iofields_filename of domain c.domain() (a max_domains option: a domain without an entry
 // has none) applied to `s` as WRF's modify_io_masks; a relative name is looked up in `dir` (WRF's run
 // directory). Errors: a warning without ignore_iofields_warning (WRF stops), and a change of the masks of
-// the input streams `input_bits` (25 + n for auxinput n; CPPWRF reads those files whole).
+// the streams `input_bits` (25 + n for auxinput n, n for history stream n; CPPWRF reads or writes those files
+// whole).
 void apply_iofields_option(WrfSchema& s, const WrfConfig& c, const std::string& dir, const std::vector<int>& input_bits);
 
 }  // namespace cppwrf::wrf_io

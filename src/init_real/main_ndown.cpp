@@ -19,12 +19,16 @@
 // T is WRF's REAL: double for the -r8 build (--precision double), float for real*4.
 // Refused: vert_refine_fact other than 1 (vertical refinement), vert_refine_method, chemistry, a nest whose
 // interpolation stencil leaves the coarse grid, a nest whose vertical coordinate differs from the coarse run's, and
-// the paths of ndown_em.F no WRF reference has checked (land_percentages, interp_mask_land_field), and every
-// configuration but the verified one: parent_grid_ratio 3, hypsometric_opt 2, use_theta_m 1, hybrid_opt 2,
-// sf_surface_physics 2 (Noah), MODIS land use with 21 categories (MMINLU MODIFIED_IGBP_MODIS_NOAH).
+// the paths of ndown_em.F no WRF reference has checked (land_percentages, interp_mask_land_field), MMINLU other than
+// MODIS land use with 21 categories (MODIFIED_IGBP_MODIS_NOAH), io_form other than 2, and an iofields_filename that
+// changes the streams ndown reads or writes (h:0 of domain 1, i:0 and i:2 of the nest). Unverified (run only with
+// &cppwrf allow_unverified = .true., one warning each): every value but the verified configuration's
+// (parent_grid_ratio 3, hypsometric_opt 2, use_theta_m 1, hybrid_opt 2, spec_bdy_width 5, blend_width 5,
+// fractional_seaice 0, and on both domains mp 6, cu 1, pbl 1, sfclay 1, Noah 2, RRTMG 4 / 4, no lake, no urban).
 #include <netcdf.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -373,6 +377,13 @@ class Ndown {
   void land_and_consistency();
   void rebalance();
   void write_input(const std::string& date);
+  // the nest's grid%dt (DT of wrfinput_d02 / wrfbdy_d02): set_timekeeping's head grid dt = REAL(time_step) +
+  // REAL(time_step_fract_num) / REAL(time_step_fract_den) (share/set_timekeeping.F:343), divided by the nest's
+  // parent_time_step_ratio, in WRF's REAL
+  double nest_dt() const {
+    const T d1 = T(c1_.num("time_step", 1)) + T(c1_.num("time_step_fract_num", 1)) / T(c1_.num("time_step_fract_den", 1));
+    return double(d1 / T(c2_.num("parent_time_step_ratio", 2)));
+  }
   struct Coupled {
     F3<T> u, v, t, ph, mu;
     std::map<std::string, F3<T>> q;  // moist and scalar members
@@ -1137,8 +1148,7 @@ void Ndown<T>::write_input(const std::string& date) {
   std::vector<OutVar> vars = sc_.input_vars(c2_, N.ide, N.jde, N.kde, int(sizeof(T)));
   NcOut nc(path, !c2_.logical("use_netcdf_classic"));
   wrf_io::define_stream_vars(nc, vars, int(sizeof(T)));
-  // set_timekeeping: the nest's dt = time_step / its parent_time_step_ratio
-  const double dt = double(T(c1_.num("time_step", 1)) / T(c2_.num("parent_time_step_ratio", 2)));
+  const double dt = nest_dt();
   wrf_io::DomainAtts a = nest_atts<T>(c2_, N.ide, N.jde, N.kde, date, o_.i_parent_start, o_.j_parent_start, o_.ratio, dt);
   // the nest's configuration values (input_wrf of wrfndi_d02); ndown_em.F:770-794's wrf_put_dom_ti of the coarse
   // file's MAP_PROJ, CEN_LAT, ... ISWATER, GMT, JULYR, JULDAY after output_input do not change the file (WRF
@@ -1192,19 +1202,61 @@ void Ndown<T>::run() {
   for (int id = 1; id <= 2; ++id)
     for (const char* opt : {"vert_refine_method", "chem_opt", "tracer_opt"})
       if (c1_.integer(opt, id) != 0) fail(std::string(opt) + " is not supported");
+  // the streams ndown reads and writes: NetCDF only (io_form 2), the formats of the files cppwrf_ndown reads and writes
+  for (const char* opt : {"io_form_history", "io_form_input", "io_form_boundary", "io_form_auxinput2"})
+    if (c1_.integer(opt) != 2) fail(std::string(opt) + " " + std::to_string(c1_.integer(opt)) + " is not supported (2, NetCDF)");
+  if (c1_.integer("time_step_fract_den") <= 0) fail("time_step_fract_den must be > 0");
   // the one configuration checked against WRF ndown.exe (base_NDN_r8 / base_NDN_r4): the other values reach paths of
   // ndown_em.F (the mask kernels' even-ratio branch, rebalance's hypsometric_opt 1 and use_theta_m 0 forms, vert_cor
-  // with hybrid_opt 0 / 1, check_consistency2's other land models) no WRF reference has run, so they are refused
-  auto verified = [](const char* opt, int v, int ok) {
+  // with hybrid_opt 0 / 1, check_consistency2's other land models, the lake mask kernel, the state and boundary
+  // fields of other physics packages, other boundary and blending widths) no WRF reference has run: they are
+  // unverified, refused unless &cppwrf allow_unverified = .true. (then one warning each), as the model and cppwrf_real
+  // treat their unverified options
+  std::vector<std::string> unverified;
+  auto verified = [&](const std::string& opt, int v, int ok) {
     if (v != ok)
-      fail(std::string(opt) + " " + std::to_string(v) + " is not supported (verified against WRF: " + opt + " = " +
-           std::to_string(ok) + ")");
+      unverified.push_back(opt + " " + std::to_string(v) + " (verified against WRF: " + opt + " = " +
+                           std::to_string(ok) + ")");
   };
   verified("parent_grid_ratio", o_.ratio, 3);
   verified("hypsometric_opt", o_.hypsometric_opt, 2);
   verified("use_theta_m", o_.use_theta_m, 1);
   verified("hybrid_opt", o_.hybrid_opt, 2);
-  verified("sf_surface_physics", o_.sf_surface_physics, 2);
+  verified("spec_bdy_width", o_.spec_bdy_width, 5);
+  verified("blend_width", o_.blend_width, 5);
+  verified("fractional_seaice", c1_.integer("fractional_seaice"), 0);
+  for (int id = 1; id <= 2; ++id)
+    for (const auto& [opt, ok] : std::vector<std::pair<const char*, int>>{
+             {"sf_surface_physics", 2}, {"sf_lake_physics", 0}, {"sf_urban_physics", 0}, {"mp_physics", 6},
+             {"cu_physics", 1}, {"bl_pbl_physics", 1}, {"sf_sfclay_physics", 1}, {"ra_lw_physics", 4},
+             {"ra_sw_physics", 4}})
+      verified(std::string(opt) + (id == 1 ? "" : "(2)"), c1_.integer(opt, id), ok);
+  if (!unverified.empty()) {
+    std::string a = nl_.raw("cppwrf", "allow_unverified").value_or("");
+    for (char& ch : a) ch = char(std::tolower(static_cast<unsigned char>(ch)));
+    a.erase(0, a.find_first_not_of(" \t"));
+    a.erase(a.find_last_not_of(" \t") + 1);
+    const bool allow = a == ".true." || a == "t" || a == ".t." || a == "true";
+    std::string all;
+    for (const std::string& u : unverified) {
+      if (allow) std::cerr << "cppwrf_ndown: warning: " << u << " is not verified against WRF ndown.exe\n";
+      all += (all.empty() ? "" : "; ") + u;
+    }
+    if (!allow)
+      fail(all + ": not verified against WRF ndown.exe; &cppwrf allow_unverified = .true. in namelist.input runs it");
+  }
+  // iofields_filename (input_wrf / output_wrf: modify_io_masks of each domain's entry, looked up in the run
+  // directory): WRF stops on a warning without ignore_iofields_warning; a file that changes the streams ndown reads or
+  // writes (domain 1's history h:0 of the coarse wrfout, the nest's wrfinput i:0 and wrfndi i:2) is refused, the
+  // other streams' masks do not reach ndown's files
+  {
+    WrfSchema io = sc_;
+    wrf_io::apply_iofields_option(io, c1_, dir_, {0});
+  }
+  {
+    WrfSchema io = sc_;
+    wrf_io::apply_iofields_option(io, c2_, dir_, {25, 27});
+  }
   if (o_.interval <= 0) fail("interval_seconds must be > 0");
   if (o_.end < o_.start) fail("the end date is before the start date");
   const long total = seconds_between(o_.end, o_.start);
@@ -1332,7 +1384,7 @@ void Ndown<T>::run() {
       });
       const std::string this_date = wrf_io::add_seconds(o_.start, long(loop - 2) * o_.interval);
       if (loop == 2) {
-        const double dt = double(T(c1_.num("time_step", 1)) / T(c2_.num("parent_time_step_ratio", 2)));
+        const double dt = nest_dt();
         wrf_io::DomainAtts a =
             nest_atts<T>(c2_, N.ide, N.jde, N.kde, o_.start, o_.i_parent_start, o_.j_parent_start, o_.ratio, dt);
         // config_flags of the nest after input_history of the coarse file at this time: its CEN_LAT ... ISWATER

@@ -1258,9 +1258,18 @@ domain 1).
 every variable's stored values, the variables, dimensions, types and attributes (all but the global TITLE, which
 names the program), real\*8 and real\*4 (the NetCDF contents are compared, not the files' bytes; ctest `ndown_vs_wrf` on WRF's run_1way workflow on N3's domains; the fine run on them is suite case
 NDF). The verified configuration is that of those references: `parent_grid_ratio = 3`, `hypsometric_opt = 2`,
-`use_theta_m = 1`, `hybrid_opt = 2`, `sf_surface_physics = 2` (Noah) and MODIS land use with lakes
-(`MMINLU = "MODIFIED_IGBP_MODIS_NOAH"`, 21 categories) in both the coarse history and `wrfndi_d02`; cppwrf_ndown
-refuses every other value of these (ctest `ndown_guard`). Also refused: `vert_refine_fact` other than 1 (vertical
+`use_theta_m = 1`, `hybrid_opt = 2`, `spec_bdy_width = 5`, `blend_width = 5`, `fractional_seaice = 0` and on both
+domains `mp_physics = 6`, `cu_physics = 1`, `bl_pbl_physics = 1`, `sf_sfclay_physics = 1`, `sf_surface_physics = 2`
+(Noah), `ra_lw_physics = ra_sw_physics = 4`, no lake and no urban model. Any other value of these is unverified:
+cppwrf_ndown stops naming it, and runs with one warning per value when namelist.input has
+`&cppwrf allow_unverified = .true. /` (ctest `ndown_guard`). MODIS land use with lakes
+(`MMINLU = "MODIFIED_IGBP_MODIS_NOAH"`, 21 categories) in both the coarse history and `wrfndi_d02` is required. The
+`DT` attribute of both files is the nest's step as WRF's set_timekeeping computes it
+(`(time_step + time_step_fract_num / time_step_fract_den) / parent_time_step_ratio`). An `iofields_filename` is read
+as WRF's modify_io_masks reads it (WRF's stop on a warning without `ignore_iofields_warning` included); one that
+changes domain 1's history stream `h:0` or the nest's input streams `i:0` / `i:2` is refused, other streams do not
+reach ndown's files. Also refused: `io_form_history`, `io_form_input`, `io_form_boundary` or `io_form_auxinput2`
+other than 2 (NetCDF), `vert_refine_fact` other than 1 (vertical
 refinement), `vert_refine_method`, chemistry and tracers, a nest whose levels differ from the coarse run's, a nest
 within two coarse cells of the coarse grid's edge, land use from LANDUSEF / SOILCTOP only (land_percentages), the
 fields WRF interpolates with interp_mask_land_field (urban canopy, Noah mosaic and Noah-MP state and accumulations)
