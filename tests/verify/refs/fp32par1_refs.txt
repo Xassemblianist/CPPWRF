@@ -1,0 +1,19 @@
+# WRF v4.8.0 real*4 reference runs of the FP32 parity cases (tests/verify/cases/89_fp32_parity.py: option values
+# that had FP64 cases only), for the cppwrf-data wrfref workflow (lines NAME BASE_RUN FLAVOR section.key=value ...;
+# tools/gcp/wrf_ref_run.py) with the prep script tests/verify/refs/fp32par1_prep.sh (BASES=... before it). Each
+# reference: run_NAME (the long run) and run_NAME/steps (3 steps, history every step). Data: fp32par1_data.tar.
+# Dispatch 1 (flavor r4, no data, prep BASES="QSS"): WRF's em_quarter_ss supercell from WRF real*4's ideal.exe
+# (Kessler, diff_opt 1 / km_opt 1 with khdif = kvdif = 500, mix_full_fields, hybrid_opt 0, periodic), 2 h, history
+# every 10 min (the FP64 case ideal_quarter_ss_fp64_cpu's run_qss namelist)
+QSS_r4 base_QSSR4 r4 time_control.run_seconds=7200 time_control.history_interval_s=600
+# Dispatch 2 (flavor r4, data fp32id_data.tar, prep BASES="P4"): P4 (run_P4_cpu_sp's real*4 inputs)
+# OPC: damp_opt 0, moist / scalar_adv_opt 3 (WENO), hypsometric_opt 1, o3input 0, ghg_input 0, use_mp_re 0,
+# isftcflx 2, iz0tlnd 2, kfeta_trigger 3, topo_wind 2, slope_rad / topo_shading with shadlen 50000,
+# output_diagnostics 1 (auxhist3 every hour); radt 10, 6 h (past sunrise at 03:50 UTC), history every hour
+OPC_r4 /w/wrf_runs/base_CP4R4 r4 physics.radt=10 dynamics.damp_opt=0 dynamics.moist_adv_opt=3 dynamics.scalar_adv_opt=3 domains.hypsometric_opt=1 physics.o3input=0 physics.ghg_input=0 physics.use_mp_re=0 physics.isftcflx=2 physics.iz0tlnd=2 physics.kfeta_trigger=3 physics.topo_wind=2 physics.slope_rad=1 physics.topo_shading=1 physics.shadlen=50000. time_control.output_diagnostics=1 time_control.auxhist3_interval=60 time_control.io_form_auxhist3=2 time_control.frames_per_auxhist3=1 time_control.run_seconds=21600 time_control.history_interval_s=3600
+# OPD: damp_opt 1 (dampcoef 0.01), moist / scalar_adv_opt 0, the centered advection orders 6 / 4, cldovrlp 0,
+# p_lev_diags with total pressure, extrapolation below the ground and p_lev_missing -888 (auxhist23 every 10 min);
+# 1 h, history every 10 min
+OPD_r4 /w/wrf_runs/base_CP4R4 r4 dynamics.damp_opt=1 dynamics.dampcoef=0.01 dynamics.moist_adv_opt=0 dynamics.scalar_adv_opt=0 dynamics.h_mom_adv_order=6 dynamics.h_sca_adv_order=6 dynamics.v_mom_adv_order=4 dynamics.v_sca_adv_order=4 physics.cldovrlp=0 diags.p_lev_diags=1 diags.num_press_levels=6 diags.press_levels=101000,95000,85000,60000,40000,10000 diags.use_tot_or_hyd_p=1 diags.extrap_below_grnd=2 diags.p_lev_missing=-888 time_control.auxhist23_interval=10 time_control.io_form_auxhist23=2 time_control.frames_per_auxhist23=1 time_control.run_seconds=3600 time_control.history_interval_s=600
+# OPE: moist / scalar_adv_opt 4 (positive-definite WENO), icloud 0, isfflx 0; 1 h, history every 10 min
+OPE_r4 /w/wrf_runs/base_CP4R4 r4 dynamics.moist_adv_opt=4 dynamics.scalar_adv_opt=4 physics.icloud=0 physics.isfflx=0 time_control.run_seconds=3600 time_control.history_interval_s=600
