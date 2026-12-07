@@ -29,11 +29,14 @@ matched with NaN) in the verified configurations of [docs/STATUS.md](docs/STATUS
 gfortran 14.2 and glibc 2.41 and run as one process. WRF's own last bits change with the compiler, its flags and the
 MPI layout.
 
-| Build | Compared with | v1.8.0 results |
+| Build | Compared with | v1.8.1 results |
 |---|---|---|
-| CPU and CUDA FP64 | WRF real\*8 (`-r8`, or `-r8 -fdefault-double-8` where noted) | bit-identical: the full CPU CI of the release commit passed (its run is linked in the GitHub release notes); CUDA FP64 695/695 checks on a Colab A100 (sm_80) |
-| CPU and CUDA FP32 identity (default FP32) | WRF real\*4 (default build) | bit-identical in the cases of [docs/FP32_IDENTITY.md](docs/FP32_IDENTITY.md): CUDA FP32 identity 248/248 checks on a Colab A100 (sm_80) |
-| CUDA FP32 fast (opt-in, `-DCPPWRF_CUDA_FP32_IDENTITY=OFF`; deprecated in 1.8.0, removed in 1.9.0) | WRF, by relative L2 error | not part of the 1.8.0 GPU proof; 1.7.4: 47/47 checks on a Colab G4 (sm_120) |
+| CPU and CUDA FP64 | WRF real\*8 (`-r8`, or `-r8 -fdefault-double-8` where noted) | bit-identical: the full CPU CI of the v1.8.1 release commit passed (its pipeline is linked in the GitHub release notes); CUDA FP64 695/695 checks, the full suite of v1.8.0 on a Colab A100 (sm_80), and the 33 CUDA FP64 cases that reach 1.8.1's changed device `atan2` again on an RTX PRO 6000 Blackwell (sm_120; 18 of them also on a Colab T4, sm_75) |
+| CPU and CUDA FP32 identity (default FP32) | WRF real\*4 (default build) | bit-identical in the cases of [docs/FP32_IDENTITY.md](docs/FP32_IDENTITY.md): CUDA FP32 identity 266/266 checks, 248 of the v1.8.0 suite on a Colab A100 (sm_80) and 1.8.1's 18 new cases (with 4 existing ones) on a Colab T4 (sm_75) |
+| CUDA FP32 fast (opt-in, `-DCPPWRF_CUDA_FP32_IDENTITY=OFF`; deprecated in 1.8.0, removed in 1.9.0) | WRF, by relative L2 error | not part of the 1.8.0 or 1.8.1 GPU proofs; 1.7.4: 47/47 checks on a Colab G4 (sm_120) |
+
+The A100 results hold for the device code that 1.8.1 did not change; the full GPU suite has not run on sm_120 for
+1.8.0 or 1.8.1 ([docs/RELEASE_NOTES.md](docs/RELEASE_NOTES.md#181-verification)).
 
 Each scheme is also tested alone: its C++ port and WRF's own compiled Fortran object run on the same column inputs
 and must give the same bits (`ctest -L diff`). FP32 identity covers fewer configurations than FP64: only the cases listed
@@ -42,7 +45,10 @@ options (among them Goddard microphysics, the Pleim-Xiu LSM, DFI, lightning, `nw
 nest combinations), and every build stops on a combination of schemes and features that none of its suite cases runs
 (`data/verified_combos.txt`; `cppwrf-check` names the builds, `&cppwrf allow_unverified = .true.` runs it with a mark
 in the output files). An FP32 build also stops, with the same switch, on a value of any other option that none of its
-real\*4 cases runs (`data/verified_options.txt`; an option's default is always accepted). Terms are explained in the [glossary](docs/GLOSSARY.md).
+suite cases runs (`data/verified_options.txt`: cases against WRF real\*4 in CPU FP32 and CUDA FP32 identity; the
+deprecated fast CUDA FP32 build's rows come from its relative-L2 tolerance cases), and on a default that no case of
+the build runs where the option acts (the table's `nodefault` rows, for example constant K diffusion, `km_opt = 1`
+with diffusion). Terms are explained in the [glossary](docs/GLOSSARY.md).
 
 ## Quick start
 
