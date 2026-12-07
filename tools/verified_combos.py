@@ -315,7 +315,7 @@ def describe(t):
 
 def combination_verdict(rows, build, features, domains):
     """None when verified, else (the reasons, a list of sentences; the nearest row of the build)."""
-    mine = [r for r in rows if r[0] in LOOKUP[build]]
+    mine = [r for r in rows if r[0] in LOOKUP.get(build, (build,))]  # another build (hip_dp): its own rows (none)
     if not mine:
         return [f"no suite case runs the {build} build"], None
     reasons = []

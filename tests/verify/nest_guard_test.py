@@ -173,13 +173,30 @@ def main():
 
     # a nest's own auxhist23 interval (WRF's test/em_real/namelist.input.diags: auxhist23_interval = 30, 15):
     # tools/wrf2cppwrf.py writes [d02] auxhist23_interval (the nest driver's output.auxhist23_interval; a dotted
-    # [d02] output.auxhist23_interval was refused by the INI reader); d01 every 3 min, d02 every minute over 3 min
+    # [d02] output.auxhist23_interval was refused by the INI reader); d01 every 3 min, d02 every minute over 3 min.
+    # The run's namelist.input is the one WRF would run with: p_lev_diags / num_press_levels / press_levels are one
+    # value for all domains (Registry registry.diags: &diags, 1 / max_plevs entries), auxhist23_interval per domain;
+    # the model checks its [diags] against the namelist's (the P_PL ... variables and their level dimension)
     try:
         import glob
         import netCDF4
+        pli = os.path.join(work, "plev_inputs")
+        shutil.rmtree(pli, ignore_errors=True)
+        os.makedirs(pli)
+        for f in os.listdir(data):
+            if f != "namelist.input" and not f.startswith(("wrfout", "wrfrst")):
+                os.symlink(os.path.join(data, f), os.path.join(pli, f))
+        with open(os.path.join(data, "namelist.input")) as f:
+            nl = f.read()
+        nl, n = re.subn(r"(&time_control[^/]*?)\n/", r"\1\n io_form_auxhist23 = 2,\n auxhist23_interval = 3, 1,\n/",
+                        nl, count=1)
+        assert n == 1, "no &time_control in the N3s namelist.input"
+        nl += "\n&diags\n p_lev_diags = 1,\n num_press_levels = 2,\n press_levels = 85000, 50000,\n/\n"
+        with open(os.path.join(pli, "namelist.input"), "w") as f:
+            f.write(nl)
         plev = ["run.run_time=180", "output.format=wrfout", "diags.p_lev_diags=1", "diags.press_levels=85000,50000",
                 "output.auxhist23=true", "output.auxhist23_interval=3", "d02.auxhist23_interval=1"]
-        rc, out = run("plev_d02_interval", plev)
+        rc, out = run("plev_d02_interval", plev, inputs=pli)
         frames = {}
         for dom in ("d01", "d02"):
             n = 0
