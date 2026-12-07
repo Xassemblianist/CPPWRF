@@ -4806,7 +4806,9 @@ class WrfTranslator:
                             self.error(f"Domain {tag}: WRF auxhist{stream}_interval of one time step in a nested run "
                                        "is not supported by CPPWRF.")
                         if ivd != sections["output"].get(f"auxhist{stream}_interval"):
-                            sections[tag][f"output.auxhist{stream}_interval"] = ivd
+                            # [d0N] auxhistN_interval (the nest driver's output.auxhistN_interval): an INI key
+                            # has no dot (src/io/config.cpp)
+                            sections[tag][f"auxhist{stream}_interval"] = ivd
                 if sections.get("phys", {}).get("nwp_diagnostics") == 1:
                     hi = self.get_dom_opt("time_control", "history_interval", d, 0) or 0
                     if hi <= 0:

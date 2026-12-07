@@ -2943,20 +2943,52 @@ class TestWrfNamelistSemantics(unittest.TestCase):
         self.assertTrue(any("needs --format wrfout" in e for e in t.errors), t.errors)
         t, _ = run(tc23, p_ok, text=one.replace("sf_sfclay_physics = 1, sf_surface_physics = 2, bl_pbl_physics = 1", ""))
         self.assertTrue(any("needs the column physics" in e for e in t.errors), t.errors)
-        # nests: each domain's interval ([d0N] output.auxhist23_interval when it differs from d01's); one time step of
+        # nests: each domain's interval ([d0N] auxhist23_interval when it differs from d01's); one time step of
         # a nested run and moving nests are refused
         nest = (self.NEST.replace("&time_control input_from_file = .true., .true. /\n", "")
                 + "&physics mp_physics = 2*6, sf_sfclay_physics = 2*1, sf_surface_physics = 2*2, bl_pbl_physics = 2*1 /\n")
         t, sec = run("auxhist23_interval = 2*10, io_form_auxhist23 = 2, input_from_file = 2*.true.", p_ok, text=nest)
         self.assertEqual(t.errors, [])
-        self.assertNotIn("output.auxhist23_interval", sec["d02"])
+        self.assertNotIn("auxhist23_interval", sec["d02"])
         t, sec = run("auxhist23_interval = 10, 20, io_form_auxhist23 = 2, input_from_file = 2*.true.", p_ok, text=nest)
         self.assertEqual(t.errors, [])
-        self.assertEqual(sec["d02"]["output.auxhist23_interval"], 20)
+        self.assertEqual(sec["d02"]["auxhist23_interval"], 20)
+        # every key the translator writes is one the model's INI reader takes (src/io/config.cpp is_valid_ident: no
+        # dot in a key; a dotted [d02] output.auxhist23_interval stopped the run)
+        for name, keys in sec.items():
+            for k in keys:
+                self.assertRegex(k, r"^[a-z0-9_]+$", (name, k))
         t, _ = run("auxhist22_interval = 2*10, io_form_auxhist22 = 2, input_from_file = 2*.true.", z_ok, text=nest)
         self.assertEqual(t.errors, [])
         t, _ = run("auxhist23_interval = 10, io_form_auxhist23 = 2, input_from_file = 2*.true.", p_ok, text=nest)
         self.assertTrue(any("d02" in e and "auxhist23_interval" in e for e in t.errors), t.errors)
+
+    def test_wrf_diags_namelist_ini_keys(self):
+        """WRF's test/em_real/namelist.input.diags (auxhist23_interval = 30, 15): d02's interval goes to [d02]
+        auxhist23_interval, a key the model's INI reader takes (src/io/config.cpp: no dot in a key; the dotted
+        output.auxhist23_interval made cppwrf-check pass a namelist whose run then stopped). With $CPPWRF_BIN the
+        model reads the written INI (--check-combination: a verdict, not a key error)."""
+        path = os.path.join(REPO_ROOT, "tests", "tools", "suggest_namelists", "em_real_diags.input")
+        with open(path) as f:
+            t = WrfTranslator(parse_namelist(f.read()), output_format="wrfout")
+        sec = t.translate()
+        self.assertEqual(t.errors, [])
+        self.assertEqual((sec["output"]["auxhist23_interval"], sec["d02"]["auxhist23_interval"]), (30, 15))
+        for name, keys in sec.items():
+            self.assertRegex(name, r"^[a-z0-9_]+$")
+            for k in keys:
+                self.assertRegex(k, r"^[a-z0-9_]+$", (name, k))
+        exe = os.environ.get("CPPWRF_BIN", os.path.join(REPO_ROOT, "build", "cppwrf"))
+        if not os.path.isfile(exe):
+            return
+        with tempfile.TemporaryDirectory() as d:
+            ini = os.path.join(d, "diags.ini")
+            with open(ini, "w") as f:
+                f.write(t.format_ini(sec))
+            r = subprocess.run([exe, "--check-combination", ini], capture_output=True, text=True)
+            out = r.stdout + r.stderr
+            self.assertIn(r.returncode, (0, 1), out)
+            self.assertRegex(out, r"(^|\n)(not )?verified: ", out)
 
     def test_output_and_nwp_diagnostics(self):
         # output_diagnostics = 1 (clwrf_output_calc): every domain's auxhist3_interval (minutes; a domain without one

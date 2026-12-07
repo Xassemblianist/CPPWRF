@@ -27,6 +27,8 @@ lake ice at a lake point whose LU_INDEX is not ISWATER (the nest's input edited)
 WRF's grid%dt, time.dt_wrf; suite case N3T20 proves the run), also with d02's dt given as 6.666666667: the run goes on
 to domain 3's input, here a file name no data holds, and stops there. A nest without PBL (bl_pbl_physics = 0) under
 MYJSFC or QNSESFC (sf_sfclay_physics = 2 / 4, which read TKE_PBL) is refused.
+A nest's own auxhist23 interval ([d02] auxhist23_interval, as tools/wrf2cppwrf.py writes for WRF's
+namelist.input.diags) reaches the nest: d02 writes the pressure-level frames every minute, d01 every 3 minutes.
 A run of zero length (run.run_time = 0) with the nest, in one patch and decomposed (run.tiles = 2x1), ends cleanly as
 WRF's does (it segfaulted in med_nest_initial: no time integration is built for zero steps).
 With d02 from its own configuration file (d02.config) whose namelist.input has convtrans_avglen_m = 10 (no FP32 case
@@ -168,6 +170,30 @@ def main():
                "at a lake point whose LU_INDEX is not ISWATER is not supported", inputs=lki)
     except ImportError:
         print("skip lake_ice_lu: no netCDF4")
+
+    # a nest's own auxhist23 interval (WRF's test/em_real/namelist.input.diags: auxhist23_interval = 30, 15):
+    # tools/wrf2cppwrf.py writes [d02] auxhist23_interval (the nest driver's output.auxhist23_interval; a dotted
+    # [d02] output.auxhist23_interval was refused by the INI reader); d01 every 3 min, d02 every minute over 3 min
+    try:
+        import glob
+        import netCDF4
+        plev = ["run.run_time=180", "output.format=wrfout", "diags.p_lev_diags=1", "diags.press_levels=85000,50000",
+                "output.auxhist23=true", "output.auxhist23_interval=3", "d02.auxhist23_interval=1"]
+        rc, out = run("plev_d02_interval", plev)
+        frames = {}
+        for dom in ("d01", "d02"):
+            n = 0
+            for f in glob.glob(os.path.join(work, "plev_d02_interval", "**", f"auxhist23_{dom}_*"), recursive=True):
+                with netCDF4.Dataset(f) as nc:
+                    n += len(nc.dimensions["Time"])
+            frames[dom] = n
+        # d01 at 0 and 3 min, d02 at 0, 1, 2 and 3 min (with d01's interval d02 had d01's count)
+        ok = rc == 0 and frames["d01"] >= 1 and frames["d02"] in (3 * frames["d01"] - 2, 3 * frames["d01"])
+        print(f"{'ok  ' if ok else 'FAIL'} plev_d02_interval: exit {rc}, auxhist23 frames {frames} "
+              f"{out.strip().splitlines()[-1:] if rc and out.strip() else ''}")
+        fails += not ok
+    except ImportError:
+        print("skip plev_d02_interval: no netCDF4")
 
     # zero length: initialised, no time stepping, exit 0 (as WRF's integrate with the stop time at the start)
     for name, sets in (("zero_length", []), ("zero_length_tiles", ["run.tiles=2x1"])):
