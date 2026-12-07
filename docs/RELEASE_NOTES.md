@@ -1,3 +1,42 @@
+# CPPWRF 1.8.2 release notes
+
+CPPWRF 1.8.2 makes the acoustic small steps of the dynamics faster with the same results, and adds a three-domain
+nest with epssm set per domain (N3E5) against WRF real\*4 and real\*8, so the FP32 builds accept epssm away from its
+default 0.1. The acoustic step change is device and host code that every verified configuration runs; the GPU cases
+listed in [1.8.2 verification](#182-verification) are those that check it.
+
+## Performance
+
+- **Acoustic small steps** (`src/dyn/small_step.cpp`): calc_p_rho is no longer computed after the last substep of an
+  RK stage (calc_p_rho_phi writes its al, p and pm1 again before anything reads them), calc_p_rho loads all its
+  inputs before its first store, and small_step_prep computes advance_uv's map-factor ratios, advance_w's 1/msfty and
+  c2a\*rdnw/(c1h\*mut+c2h) once per stage, with the same operations on the same operands. The last three are in the
+  builds that round every operation on its own (CPU, CUDA FP64, CUDA FP32 identity). `CPPWRF_SS_SKIP_LAST_PRHO`,
+  `CPPWRF_SS_PRHO_LOADFIRST`, `CPPWRF_SS_MSF_RATIO` and `CPPWRF_SS_COEF_RATIO` (`=0`) turn each off. On an RTX PRO
+  6000 Blackwell (sm_120, nvcc 13.1.115, Modal), steady d01 time per step after step 10, median of 5 runs per form,
+  all four off against the defaults:
+
+  | Build | M15 | L15 | P4 | C4 (N3 nest, 1 h) |
+  |---|---|---|---|---|
+  | CUDA FP32 identity | -5.5 % | -5.2 % | -0.6 % | -1.0 % |
+  | CUDA FP64 | -3.1 % | -3.5 % | -0.9 % | -1.4 % |
+
+  M15 and L15 are P4's physics with `radt = 15` on larger 15 km domains. The output files of both forms were
+  byte-identical in these runs.
+
+## Added
+
+- **N3E5**: the three-domain nest N3T20 with epssm 0.1 / 0.1 / 0.5 (d03's acoustic off-centring away from the
+  default) against WRF real\*4 (CPU FP32, CUDA FP32 identity) and WRF real\*8 (CPU and CUDA FP64), 3 steps and 1 h,
+  every domain at tolerance 0. The FP32 builds now accept epssm away from 0.1 (`dyn.epssm` rows of
+  `data/verified_options.txt`); 1.8.1 refused it. Data: epssm32_data.tar in the tar release `data-v3`.
+
+## 1.8.2 verification
+
+The results are written here once they have run: the full CPU CI of the release commit, and on a GPU the CUDA FP64
+and CUDA FP32 identity suites (the acoustic step runs in every case) with the four N3E5 GPU cases. The 1.8.1 GPU
+results ([1.8.1 verification](#181-verification)) hold for the device code 1.8.2 did not change.
+
 # CPPWRF 1.8.1 release notes
 
 CPPWRF 1.8.1 is a fix release. The FP32 builds now check the options of a run that `data/verified_options.txt` lists,

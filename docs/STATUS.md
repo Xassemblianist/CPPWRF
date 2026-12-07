@@ -1,7 +1,10 @@
 # CPPWRF: status and verification
 
-Version 1.8.1. See [RELEASE_NOTES.md](RELEASE_NOTES.md) for released results and the
-[changelog](../CHANGELOG.md#181-2026-12-06) for the changes in 1.8.1.
+Version 1.8.2. See [RELEASE_NOTES.md](RELEASE_NOTES.md) for released results and the
+[changelog](../CHANGELOG.md#182-2026-12-07) for the changes in 1.8.2.
+
+For v1.8.2, the CPU CI and GPU results are given in [RELEASE_NOTES.md](RELEASE_NOTES.md#182-verification) when they
+have run; the 1.8.1 results below hold for the code 1.8.2 did not change.
 
 For v1.8.1, the full GitLab CI of the release commit passed (its pipeline is linked in the GitHub release notes), with
 the ctest tests of a CPU FP32 build added to the CPU CI; at `bbc1a1eb`, before the option-rule fixes of the review,

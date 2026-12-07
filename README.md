@@ -84,7 +84,7 @@ the same in an installed CPPWRF.
   on your machine, downloads WRF's own output for a small set of cases from the public data release and compares
   at tolerance 0. Turkish: [docs/tr/DOGRULA.md](docs/tr/DOGRULA.md).
 
-Version 1.8.1 ([release notes](docs/RELEASE_NOTES.md), [changelog](CHANGELOG.md#181-2026-12-06)). Concept DOI for
+Version 1.8.2 ([release notes](docs/RELEASE_NOTES.md), [changelog](CHANGELOG.md#182-2026-12-07)). Concept DOI for
 all versions: [10.5281/zenodo.24442751](https://doi.org/10.5281/zenodo.24442751). Version 1.8.1:
 [10.5281/zenodo.24916016](https://doi.org/10.5281/zenodo.24916016).
 
@@ -115,6 +115,10 @@ multilayer urban models (BEP, BEP+BEM) and the 3-D PWP ocean on nests, vertical 
 ported options are limited to certain combinations (for example moving nests, the adaptive time step and spectral or
 observation nudging). `cppwrf-check namelist.input` checks a given case; the full lists are in
 [docs/STATUS.md](docs/STATUS.md#not-yet-implemented) and [docs/USER_GUIDE.md](docs/USER_GUIDE.md#rejected-options-and-why).
+
+Version 1.8.2 makes the acoustic small steps faster with the same results (CUDA FP32 identity up to 5.5 % less time
+per step on an RTX PRO 6000 Blackwell, CUDA FP64 up to 3.5 %) and lets the FP32 builds run epssm away from 0.1 (a
+three-domain nest against WRF real\*4); see the [changelog](CHANGELOG.md#182-2026-12-07).
 
 Version 1.8.1 is a fix release: the FP32 builds refuse option values that no suite case of the build runs (against
 WRF real\*4 in CPU FP32 and CUDA FP32 identity; `data/verified_options.txt`; `cppwrf.allow_unverified` runs them with
