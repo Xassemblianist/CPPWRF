@@ -760,7 +760,8 @@ The table has
   `time.step_to_output_time`, the adaptive step's limits); with its class and the value the model takes without the
   key, both read from the sources' own readers of the configuration;
 - one row per build (`cpu_sp`, `cuda_sp_id`, `cuda_fast`) and option value that a suite run of the build has, with
-  the first case that runs it;
+  the first case that runs it (the CPU FP32 and CUDA FP32 identity cases compare with WRF real\*4 at tolerance 0;
+  the deprecated fast CUDA FP32 build's rows come from its relative-L2 tolerance cases);
 - one `nodefault` row per build and option whose default no case of the build runs where the option acts:
   `dyn.damp_opt` (every FP32 real case runs damp_opt 3, so 0 is refused there, set or not), `dyn.km_opt` with
   diffusion (constant K, km_opt 1, has no FP32 case), and the options of a scheme or feature whose FP32 cases all set
@@ -826,9 +827,9 @@ CPPWRF_UNVERIFIED_OPTIONS
 
 With `cppwrf.allow_unverified = true` the run goes on with a warning and every wrfout / wrfrst file carries
 `option=<build>:<key>=<value>:unverified` for each such value. `wrf2cppwrf.py` and `cppwrf-check` print a notice
-naming the values of a namelist that no FP32 case runs (`Verified option values of the FP32 builds ...`), and
+naming the values of a namelist that no case of an FP32 build runs (`Verified option values of the FP32 builds ...`), and
 `cppwrf --check-combination` prints the options' verdict after the combination's (`--build cpu_sp` from any binary).
-`python3 tools/verified_options.py --unproven` lists the option values that FP64 cases run and no FP32 case does: what
+`python3 tools/verified_options.py --unproven` lists per build the option values that FP64 cases run and no case of the build does: what
 this rule refuses in an FP32 build although the FP64 builds are verified for it. An FP32 suite case with the option
 adds its row when the table is regenerated (`python3 tools/verified_options.py`); a drop-in case counts with its
 `DROPIN_LIKE` case's configuration and the options its group's `DROPIN_SETS` lists for its namelist (the suite fails

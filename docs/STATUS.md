@@ -6,17 +6,20 @@ Version 1.8.1. See [RELEASE_NOTES.md](RELEASE_NOTES.md) for released results and
 For v1.8.1, the full GitLab CI of the release commit passed (its pipeline is linked in the GitHub release notes), with
 the ctest tests of a CPU FP32 build added to the CPU CI; at `bbc1a1eb`, before the option-rule fixes of the review,
 GitLab pipeline 3161251517 passed 1,037 suite checks (1,035 against WRF at tolerance 0), 58 differential tests and
-93 / 95 ctest tests of the CPU FP64 / FP32 builds. On a Colab T4 (sm_75, nvcc 13.1.115) at `db0d1a39`, the 18 new
-CUDA FP32 identity twins, 4 CUDA FP32 identity cases through the RRTMG longwave band sweep's table check and the 18
-CUDA FP64 GWDO and GSL drag cases of the device `atan2` change passed at tolerance 0; ctest of the CUDA FP64 build ran
+93 / 95 ctest tests of the CPU FP64 / FP32 builds. On a Colab T4 (sm_75, nvcc 13.1.115) at `db0d1a39`, after both device changes, the 18 new
+CUDA FP32 identity twins and 4 more CUDA FP32 identity cases (the 22 `cuda_sp_id` cases through the RRTMG longwave
+band sweep's table check that ran on a GPU in 1.8.1) and 18 CUDA FP64 GWDO and GSL drag cases (device `atan2`)
+passed at tolerance 0; ctest of the CUDA FP64 build ran
 without failures (92 of 94; 2 skipped). The CUDA FP32 identity ctest's 6 failures there (tests that did not handle
 the new FP32 option rule) were fixed in the tests in `99814a7e`; at `f683a085` the CUDA FP32 identity ctest on a T4
-had no failure (93 of 95 passed, 2 skipped). On an RTX PRO 6000 Blackwell (sm_120, nvcc 13.1.115) at `f683a085` the
-18 `atan2` cases passed at tolerance 0. The release commit changes `src/` after these GPU runs in the FP32 option rule
-only (host code; its CPU FP32 ctest runs in the CPU CI). The documented install routes passed on clean machines at
-`f6992f4c`, before the FP32 option rule (5 of 5; `install_clean.yml` run 47672849350); at `f683a085` the FP32
-self-test's idealized case was refused by the new rule, and the self-test now sets `allow_unverified` for its FP32
-runs. Details: [RELEASE_NOTES.md](RELEASE_NOTES.md#181-verification); the 1.8.0 results below hold for the code 1.8.1
+had no failure (93 of 95 passed, 2 skipped). On an RTX PRO 6000 Blackwell (sm_120, nvcc 13.1.115) the
+18 GWDO and GSL cases passed at tolerance 0 at `f683a085`, and at `7c574eb9` the other 16 cases that reach the device
+`atan2` (glibc's, used through `glibc::clog` by WSM6's and Thompson's melting-particle radar reflectivity in CUDA
+FP64 and CUDA FP32 identity): 14 CUDA FP64 radar reflectivity, NWP diagnostics and lightning cases, the CUDA FP64
+drop-in case MET_SU1 (GWDO) and the CUDA FP32 identity NWP1 1 h. No device code changed after `db0d1a39`; the
+release's `src/` changes after `f683a085` are the FP32 option rule's host code (its CPU FP32 ctest runs in the CPU
+CI). The documented install routes passed on clean machines, 5 of 5, at `7cceb19c` (`install_clean.yml` run
+47710000431) and at `7c574eb9` (run 47725259269). Details: [RELEASE_NOTES.md](RELEASE_NOTES.md#181-verification); the 1.8.0 results below hold for the code 1.8.1
 did not change.
 
 For v1.8.0, the full CPU CI of the release commit passed (its run is linked in the GitHub release notes). CUDA
@@ -126,7 +129,7 @@ in [USER_GUIDE.md](USER_GUIDE.md#verified-combinations); `cppwrf-check` prints t
 
 **Option values of the FP32 builds.** The combinations look at the ten physics selectors. In the FP32 builds (CPU
 FP32, CUDA FP32 identity, fast CUDA FP32) every other option of a run is checked too, against
-`data/verified_options.txt`: the values that a suite case of the build runs against WRF real\*4, generated from the
+`data/verified_options.txt`: the values that a suite case of the build runs (against WRF real\*4 in CPU FP32 and CUDA FP32 identity; the fast build's from its relative-L2 tolerance cases), generated from the
 cases, with each option's default from the model's sources. A value that is neither the option's default nor a value
 of a case of the build stops the model with the same switch, and a run with the switch carries
 `option=<build>:<key>=<value>:unverified` in `CPPWRF_UNVERIFIED_OPTIONS`. So an option listed in the table above as

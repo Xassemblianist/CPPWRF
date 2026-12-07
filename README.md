@@ -116,9 +116,10 @@ ported options are limited to certain combinations (for example moving nests, th
 observation nudging). `cppwrf-check namelist.input` checks a given case; the full lists are in
 [docs/STATUS.md](docs/STATUS.md#not-yet-implemented) and [docs/USER_GUIDE.md](docs/USER_GUIDE.md#rejected-options-and-why).
 
-Version 1.8.1 is a fix release: the FP32 builds refuse option values that no FP32 suite case compares with WRF
-real\*4 (`data/verified_options.txt`; `cppwrf.allow_unverified` runs them with marked files), and 18 new CPU FP32
-cases cover 71 option values that before had FP64 cases only; see the [changelog](CHANGELOG.md#181-2026-12-06).
+Version 1.8.1 is a fix release: the FP32 builds refuse option values that no suite case of the build runs (against
+WRF real\*4 in CPU FP32 and CUDA FP32 identity; `data/verified_options.txt`; `cppwrf.allow_unverified` runs them with
+marked files), and 18 new CPU FP32 cases cover 71 option values that had no CPU FP32 or CUDA FP32 identity case
+before; see the [changelog](CHANGELOG.md#181-2026-12-06).
 
 Version 1.8.0 adds the RRTMG aerosol options `aer_opt = 2` and `aer_opt = 3` (the latter with `mp_physics = 28`,
 FP64), the aerosol-aware Thompson on two-way nests from `real.exe`'s inputs (`wif_input_opt = 1`), surface analysis
