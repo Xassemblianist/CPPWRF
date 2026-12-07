@@ -1437,7 +1437,9 @@ class WrfTranslator:
         # (src/cases/stoch_setup.cpp load_stoch_wrfrst), so that combination is refused here and, for a run translated
         # with restart = .false. and resumed later (run.restart_file), by the model: [stoch] hrrr_cycling = false
         hrrr = self.get_opt("stoch", "hrrr_cycling", True) if self.has_opt("stoch", "hrrr_cycling") else True
-        seeded = any(on[k][0] != 0 for k in ("skebs", "sppt", "rand_perturb"))
+        # stoch_force_opt = 1 is WRF's alias of skebs = 1 (module_check_a_mundo.F:1221-1222; the model too:
+        # stoch_setup.cpp stoch_options), so it is seeded like SKEBS
+        seeded = any(on[k][0] != 0 for k in ("skebs", "stoch_force_opt", "sppt", "rand_perturb"))
         if hrrr is False:
             if seeded and self.get_opt("time_control", "restart", False) is True:
                 self.error("WRF hrrr_cycling = .false. with restart = .true. and skebs / sppt / rand_perturb is not "

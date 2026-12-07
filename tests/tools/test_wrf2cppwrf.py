@@ -2775,7 +2775,7 @@ class TestWrfNamelistSemantics(unittest.TestCase):
         msg = "hrrr_cycling = .false. with restart = .true."
         rst = single.replace("&time_control ", "&time_control restart = .true., ") + phys
         self.assertIn("restart = .true.", rst)
-        for k in ("skebs = 1", "sppt = 1", "rand_perturb = 1"):
+        for k in ("skebs = 1", "stoch_force_opt = 1", "sppt = 1", "rand_perturb = 1"):
             t, _ = self.translate(rst + f"&stoch {k}, hrrr_cycling = .false. /\n")
             self.assertTrue(any(msg in e for e in t.errors), (k, t.errors))
         for text in (rst + "&stoch sppt = 1, hrrr_cycling = .true. /\n", rst + "&stoch spp = 1, hrrr_cycling = .false. /\n",
@@ -2784,7 +2784,7 @@ class TestWrfNamelistSemantics(unittest.TestCase):
             self.assertFalse(any(msg in e or "hrrr_cycling" in e for e in t.errors), (text, t.errors))
         # a fresh start with hrrr_cycling = .false. and a seeded scheme: written to [stoch] so that the model refuses a
         # later resume of the run (run.restart_file); the default (.true.) and SPP alone write nothing
-        for k in ("skebs = 1", "sppt = 1", "rand_perturb = 1"):
+        for k in ("skebs = 1", "stoch_force_opt = 1", "sppt = 1", "rand_perturb = 1"):
             t, sec = self.translate(single + phys + f"&stoch {k}, hrrr_cycling = .false. /\n")
             self.assertEqual(t.errors, [])
             self.assertIs(sec["stoch"].get("hrrr_cycling"), False, (k, sec["stoch"]))
