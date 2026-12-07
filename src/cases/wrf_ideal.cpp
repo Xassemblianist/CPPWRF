@@ -4,10 +4,12 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <fstream>
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 #include "core/backend.hpp"
@@ -189,6 +191,592 @@ WrfSounding get_sounding(const std::string& path, bool dry) {
   return s;
 }
 
+// ---- FP32 builds: WRF real*4's ideal.exe and the first trip of its wrf.exe (start_em), every statement in REAL
+// (binary32): read_sounding's list-directed reads round each value to REAL, get_sounding / interp_0 / init_domain_rk
+// in REAL with scalar powf / cosf, the stretched levels' exp in a loop gfortran vectorises (_ZGVbN4v_expf for
+// k = 1 ... 4 (kde / 4), expf for the rest: vm::exp), r_v / r_d and the other constants folded in REAL.
+// Instantiated for float only (the FP64 builds' path above is untouched).
+template <class F>
+struct F1f {
+  std::vector<F> d;
+  explicit F1f(int n = 0) : d(std::size_t(n) + 1, F(0)) {}
+  F& operator()(int i) { return d[std::size_t(i)]; }
+  F operator()(int i) const { return d[std::size_t(i)]; }
+};
+
+template <class F>
+F interp_0f(const F1f<F>& v_in, const F1f<F>& z_in, F z_out, int nz_in) {
+  const F one = F(1);
+  F height = z_out, w1, w2, r = F(0);
+  if (z_in(nz_in) > z_in(1)) {
+    if (height > z_in(nz_in)) {
+      w2 = (z_in(nz_in) - height) / (z_in(nz_in) - z_in(nz_in - 1));
+      w1 = one - w2;
+      r = w1 * v_in(nz_in) + w2 * v_in(nz_in - 1);
+    } else if (height < z_in(1)) {
+      w2 = (z_in(2) - height) / (z_in(2) - z_in(1));
+      w1 = one - w2;
+      r = w1 * v_in(2) + w2 * v_in(1);
+    } else {
+      bool interp = false;
+      for (int kp = nz_in; !interp && kp >= 2; --kp)
+        if (z_in(kp) >= height && z_in(kp - 1) <= height) {
+          w2 = (height - z_in(kp)) / (z_in(kp - 1) - z_in(kp));
+          w1 = one - w2;
+          r = w1 * v_in(kp) + w2 * v_in(kp - 1);
+          interp = true;
+        }
+    }
+  } else {
+    if (height < z_in(nz_in)) {
+      w2 = (z_in(nz_in) - height) / (z_in(nz_in) - z_in(nz_in - 1));
+      w1 = one - w2;
+      r = w1 * v_in(nz_in) + w2 * v_in(nz_in - 1);
+    } else if (height > z_in(1)) {
+      w2 = (z_in(2) - height) / (z_in(2) - z_in(1));
+      w1 = one - w2;
+      r = w1 * v_in(2) + w2 * v_in(1);
+    } else {
+      bool interp = false;
+      for (int kp = nz_in; !interp && kp >= 2; --kp)
+        if (z_in(kp) <= height && z_in(kp - 1) >= height) {
+          w2 = (height - z_in(kp)) / (z_in(kp - 1) - z_in(kp));
+          w1 = one - w2;
+          r = w1 * v_in(kp) + w2 * v_in(kp - 1);
+          interp = true;
+        }
+    }
+  }
+  return r;
+}
+
+template <class F>
+struct WrfSoundingF {
+  int nl = 0;
+  F th_surf = F(0);
+  F1f<F> zk, p, p_dry, theta, rho, u, v, qv;
+};
+
+// the REAL physical constants of module_model_constants (PARAMETERs: the expressions fold in REAL)
+template <class F>
+struct CstF {
+  static constexpr F g = F(9.81), r_d = F(287.), r_v = F(461.6), cp = F(7.) * r_d / F(2.), cv = cp - r_d,
+                     cvpm = -cv / cp, rcp = r_d / cp, cpovcv = cp / (cp - r_d), p1000mb = F(100000.), t0 = F(300.),
+                     rvovrd = r_v / r_d;
+};
+
+template <class F>
+WrfSoundingF<F> get_sounding_f(const std::string& path, bool dry) {
+  using C = CstF<F>;
+  std::ifstream f(path);
+  if (!f) throw std::runtime_error("cannot open input_sounding " + path);
+  std::vector<std::string> lines;
+  for (std::string line; std::getline(f, line);) lines.push_back(line);
+  std::size_t next = 0;
+  // as get_sounding's reader, each value read into a REAL (strtof: the decimal value rounded once to binary32)
+  auto read_values = [&](std::size_t n, std::vector<F>& out) {
+    out.clear();
+    while (out.size() < n) {
+      if (next >= lines.size()) return false;
+      std::string line = lines[next++];
+      for (char& ch : line)
+        if (ch == ',' || ch == '\t' || ch == '\r') ch = ' ';
+      std::istringstream ls(line);
+      for (std::string t; out.size() < n && ls >> t;) {
+        for (char& ch : t)
+          if (ch == 'd' || ch == 'D') ch = 'e';
+        char* end = nullptr;
+        const F x = std::strtof(t.c_str(), &end);
+        if (t.empty() || end != t.c_str() + t.size())
+          throw std::runtime_error("bad value '" + t + "' in input_sounding " + path);
+        out.push_back(x);
+      }
+    }
+    return true;
+  };
+  std::vector<F> v5;
+  if (!read_values(3, v5)) throw std::runtime_error("bad input_sounding header " + path);
+  F p_surf = v5[0];
+  const F th_surf = v5[1];
+  std::vector<F> h, th, qvi, ui, vi;
+  while (read_values(5, v5)) {
+    h.push_back(v5[0]); th.push_back(v5[1]); qvi.push_back(v5[2]); ui.push_back(v5[3]); vi.push_back(v5[4]);
+  }
+  const int nl = int(h.size());
+  if (nl < 2) throw std::runtime_error("input_sounding needs >= 2 levels: " + path);
+  F1f<F> h_input(nl), th_input(nl), qv_input(nl), u_input(nl), v_input(nl);
+  for (int k = 1; k <= nl; ++k) {
+    h_input(k) = h[k - 1]; th_input(k) = th[k - 1]; qv_input(k) = qvi[k - 1];
+    u_input(k) = ui[k - 1]; v_input(k) = vi[k - 1];
+  }
+  if (dry)
+    for (int k = 1; k <= nl; ++k) qv_input(k) = F(0);
+  for (int k = 1; k <= nl; ++k) qv_input(k) = F(0.001) * qv_input(k);
+  p_surf = F(100.) * p_surf;
+  const F r = C::r_d, rp = r / C::p1000mb, half = F(0.5), one = F(1);
+  F qvf = one + C::rvovrd * qv_input(1);
+  const F rho_surf = one / (rp * th_surf * qvf * libm::pow(p_surf / C::p1000mb, C::cvpm));
+  F1f<F> rho_input(nl), pm_input(nl), p_input(nl);
+  qvf = one + C::rvovrd * qv_input(1);
+  F qvf1 = one + qv_input(1);
+  rho_input(1) = rho_surf;
+  F dz = h_input(1);
+  for (int it = 1; it <= 10; ++it) {
+    pm_input(1) = p_surf - half * dz * (rho_surf + rho_input(1)) * C::g * qvf1;
+    rho_input(1) = one / (rp * th_input(1) * qvf * libm::pow(pm_input(1) / C::p1000mb, C::cvpm));
+  }
+  for (int k = 2; k <= nl; ++k) {
+    rho_input(k) = rho_input(k - 1);
+    dz = h_input(k) - h_input(k - 1);
+    qvf1 = half * (F(2.) + (qv_input(k - 1) + qv_input(k)));
+    qvf = one + C::rvovrd * qv_input(k);
+    for (int it = 1; it <= 10; ++it) {
+      pm_input(k) = pm_input(k - 1) - half * dz * (rho_input(k) + rho_input(k - 1)) * C::g * qvf1;
+      if (pm_input(k) <= F(0)) throw std::runtime_error("Integrated pressure has gone negative - too cold for chosen height");
+      rho_input(k) = one / (rp * th_input(k) * qvf * libm::pow(pm_input(k) / C::p1000mb, C::cvpm));
+    }
+  }
+  p_input(nl) = pm_input(nl);
+  for (int k = nl - 1; k >= 1; --k) {
+    dz = h_input(k + 1) - h_input(k);
+    p_input(k) = p_input(k + 1) + half * dz * (rho_input(k) + rho_input(k + 1)) * C::g;
+  }
+  WrfSoundingF<F> s;
+  s.nl = nl;
+  s.th_surf = th_surf;
+  s.zk = h_input; s.p = pm_input; s.p_dry = p_input; s.theta = th_input; s.rho = rho_input;
+  s.u = u_input; s.v = v_input; s.qv = qv_input;
+  return s;
+}
+
+template <class F>
+void init_wrf_ideal_f(const io::Config& cfg, Model& m, const std::string& name) {
+  using C = CstF<F>;
+  const F g = C::g, r_d = C::r_d, p1000mb = C::p1000mb, t0 = C::t0, cvpm = C::cvpm, rcp = C::rcp,
+          rvovrd = C::rvovrd, half = F(0.5), one = F(1);
+  const Ideal ic = ideal_of(name);
+  Grid& gr = m.g;
+  gr.nx = int(cfg.get_int("domain.nx"));
+  gr.ny = int(cfg.get_int("domain.ny", 1));
+  gr.nz = int(cfg.get_int("domain.nz"));
+  gr.dx = cfg.get_double("domain.dx");
+  gr.dy = cfg.get_double("domain.dy", gr.dx);
+  gr.ztop = cfg.get_double("domain.ztop");
+  gr.bc_x = parse_bc(cfg.get_string("domain.bc_x", "periodic"));
+  gr.bc_y = parse_bc(cfg.get_string("domain.bc_y", "periodic"));
+  gr.dt = cfg.get_double("time.dt");
+  set_wrf_dt(cfg, gr);
+  check_grid_size(gr);
+  tile::set_domain(gr);
+  m.run_time = cfg.get_double("run.run_time", 0.0);
+  m.nsteps = std::lround(m.run_time / gr.clock_dt());
+  if (std::fabs(m.nsteps * gr.clock_dt() - m.run_time) > 1e-9 * std::max(1.0, m.run_time))
+    throw std::runtime_error("run.run_time must be a multiple of time.dt");
+  const int hybrid_opt = int(cfg.get_int("dyn.hybrid_opt", 2));
+  const F etac = F(cfg.get_double("dyn.etac", 0.2));
+  m.hybrid_opt = hybrid_opt;
+  const int hypsometric_opt = 1;  // input_wrf.F: ideal cases always use hypsometric_opt = 1
+  const std::string sounding = cfg.get_string("case.sounding_file", "input_sounding");
+
+  const int nx = gr.nx, ny = gr.ny, nz = gr.nz;
+  const int ids = 1, ide = nx + 1, jds = 1, jde = (ny == 1 ? 3 : ny + 1), kde = nz + 1, kte = kde;
+  const F dx = F(gr.dx), dy = F(gr.dy);  // config_flags%dx, dy, ztop: REAL
+
+  // ---- ideal_constants
+  F delt = F(0), z_scale = F(8000.) / F(gr.ztop), hm = F(0), xa = F(0);
+  int icm = 0, nxc = (ide - ids) / 2, nyc = (jde - jds) / 2;
+  const F pi = F(2.) * libm::asin(F(1.0));
+  switch (ic) {
+    case Ideal::hill2d_x: hm = F(100.); xa = F(5.0); icm = ide / 2; delt = F(0); break;
+    case Ideal::quarter_ss: case Ideal::squall2d_x: case Ideal::squall2d_y: delt = F(3.); break;
+    case Ideal::grav2d_x: break;
+  }
+  hm = F(cfg.get_double("case.hm", double(hm)));
+  xa = F(cfg.get_double("case.xa", double(xa)));
+
+  // ---- ideal_levels (stretched): exp(-(k-1)/float(kde-1)/z_scale) in the vectorised k loop
+  F1f<F> znw(kde), dnw(kde), rdnw(kde), znu(kde), dn(kde), rdn(kde), fnp(kde), fnm(kde);
+  const F e1 = libm::exp(-(one / z_scale));
+  for (int k = 1; k <= kde; ++k)
+    znw(k) = (vm::exp(-(F(k - 1) / F(kde - 1) / z_scale), k - 1, kde) - e1) / (one - e1);
+  for (int k = 1; k <= kde - 1; ++k) {
+    dnw(k) = znw(k + 1) - znw(k);
+    rdnw(k) = one / dnw(k);
+    znu(k) = half * (znw(k + 1) + znw(k));
+  }
+  for (int k = 2; k <= kde - 1; ++k) {
+    dn(k) = half * (dnw(k) + dnw(k - 1));
+    rdn(k) = one / dn(k);
+    fnp(k) = half * dnw(k) / dn(k);
+    fnm(k) = half * dnw(k - 1) / dn(k);
+  }
+  const F cof1 = (F(2.) * dn(2) + dn(3)) / (dn(2) + dn(3)) * dnw(1) / dn(2);
+  const F cof2 = dn(2) / (dn(2) + dn(3)) * dnw(1) / dn(3);
+  const F cf1 = fnp(2) + cof1, cf2 = fnm(2) - cof1 - cof2, cf3 = cof2;
+  const F cfn = (half * dnw(kde - 1) + dn(kde - 1)) / dn(kde - 1);
+  const F cfn1 = -half * dnw(kde - 1) / dn(kde - 1);
+  const F rdx = one / dx, rdy = one / dy;
+
+  // ---- dry sounding for the base state, p_top
+  WrfSoundingF<F> snd = get_sounding_f<F>(sounding, true);
+  int nl_in = snd.nl;
+  const F p_top = interp_0f(snd.p, snd.zk, F(gr.ztop), nl_in);
+  gr.p_top = p_top;
+
+  // ---- hybrid coordinate coefficients
+  F1f<F> c1f(kde), c2f(kde), c3f(kde), c4f(kde), c1h(kde), c2h(kde), c3h(kde), c4h(kde);
+  for (int k = 1; k <= kde; ++k) {
+    if (hybrid_opt == 0 || hybrid_opt == 1) {
+      c3f(k) = znw(k);
+    } else if (hybrid_opt == 2) {
+      const F B1 = F(2.) * powi(etac, 2) * (one - etac);
+      const F B2 = -etac * (F(4.) - F(3.) * etac - powi(etac, 3));
+      const F B3 = F(2.) * (one - powi(etac, 3));
+      const F B4 = -(one - powi(etac, 2));
+      const F B5 = powi(one - etac, 4);
+      c3f(k) = (B1 + B2 * znw(k) + B3 * powi(znw(k), 2) + B4 * powi(znw(k), 3)) / B5;
+      if (znw(k) < etac) c3f(k) = F(0);
+      if (k == 1) c3f(k) = one;
+      else if (k == kde) c3f(k) = F(0);
+    } else {
+      throw std::runtime_error("dyn.hybrid_opt must be 0, 1 or 2 for the WRF ideal cases");
+    }
+  }
+  for (int k = 1; k <= kde; ++k) c4f(k) = (znw(k) - c3f(k)) * (p1000mb - p_top);
+  for (int k = 1; k <= kde - 1; ++k) {
+    c3h(k) = (c3f(k + 1) + c3f(k)) * half;
+    c4h(k) = (znu(k) - c3h(k)) * (p1000mb - p_top);
+  }
+  for (int k = 2; k <= kde - 1; ++k) c1f(k) = (c3h(k) - c3h(k - 1)) / (znu(k) - znu(k - 1));
+  c1f(1) = one;
+  c1f(kde) = (hybrid_opt == 0 || hybrid_opt == 1) ? one : F(0);
+  for (int k = 1; k <= kde; ++k) c2f(k) = (one - c1f(k)) * (p1000mb - p_top);
+  for (int k = 1; k <= kde - 1; ++k) {
+    c1h(k) = (c3f(k + 1) - c3f(k)) / (znw(k + 1) - znw(k));
+    c2h(k) = (one - c1h(k)) * (p1000mb - p_top);
+  }
+
+  const int jm = (ny == 1 ? 1 : ny);
+  const int im = nx;
+  auto c2 = [&](int i, int j) { return std::size_t(j - 1) * im + (i - 1); };
+  auto c3 = [&](int i, int k, int j) { return (std::size_t(k - 1) * jm + (j - 1)) * im + (i - 1); };
+  std::vector<F> ht(std::size_t(im) * jm), mub(ht.size()), mu_1(ht.size());
+  const std::size_t n3 = std::size_t(im) * jm * kde;
+  std::vector<F> phb(n3), pb(n3), t_init(n3), alb(n3), ph_1(n3), t_1(n3), qv(n3), p(n3), alt(n3), al(n3);
+
+  // ---- ideal_terrain
+  for (int j = 1; j <= jm; ++j)
+    for (int i = 1; i <= im; ++i) {
+      if (ic == Ideal::hill2d_x) {
+        const F r = F(i - icm) / xa;
+        ht[c2(i, j)] = hm / (one + r * r);
+      } else {
+        ht[c2(i, j)] = F(0);
+      }
+      phb[c3(i, 1, j)] = g * ht[c2(i, j)];
+    }
+
+  // ---- base state
+  const F rp = r_d / p1000mb;
+  for (int j = 1; j <= jm; ++j)
+    for (int i = 1; i <= im; ++i) {
+      const F p_surf = interp_0f(snd.p, snd.zk, phb[c3(i, 1, j)] / g, nl_in);
+      mub[c2(i, j)] = p_surf - p_top;
+      for (int k = 1; k <= kte - 1; ++k) {
+        const F p_level = c3h(k) * (p_surf - p_top) + c4h(k) + p_top;
+        pb[c3(i, k, j)] = p_level;
+        t_init[c3(i, k, j)] = interp_0f(snd.theta, snd.p, p_level, nl_in) - t0;
+        alb[c3(i, k, j)] = rp * (t_init[c3(i, k, j)] + t0) * libm::pow(pb[c3(i, k, j)] / p1000mb, cvpm);
+      }
+      for (int kk = 2; kk <= kte; ++kk) {
+        const int k = kk - 1;
+        phb[c3(i, kk, j)] = phb[c3(i, kk - 1, j)] - dnw(kk - 1) * (c1h(k) * mub[c2(i, j)] + c2h(k)) * alb[c3(i, kk - 1, j)];
+      }
+    }
+
+  // ---- moist sounding for the full state
+  snd = get_sounding_f<F>(sounding, false);
+  nl_in = snd.nl;
+  for (int j = 1; j <= jm; ++j)
+    for (int i = 1; i <= im; ++i) {
+      const F pd_surf = interp_0f(snd.p_dry, snd.zk, phb[c3(i, 1, j)] / g, nl_in);
+      mu_1[c2(i, j)] = pd_surf - p_top - mub[c2(i, j)];
+      for (int k = 1; k <= kde - 1; ++k) {
+        const F p_level = c3h(k) * (pd_surf - p_top) + c4h(k) + p_top;
+        qv[c3(i, k, j)] = interp_0f(snd.qv, snd.p_dry, p_level, nl_in);
+        t_1[c3(i, k, j)] = interp_0f(snd.theta, snd.p_dry, p_level, nl_in) - t0;
+      }
+      const F mu1 = mu_1[c2(i, j)], mb = mub[c2(i, j)];
+      int kk = kte - 1;
+      int k = kk + 1;
+      F qvf1 = half * (qv[c3(i, kk, j)] + qv[c3(i, kk, j)]);
+      F qvf2 = one / (one + qvf1);
+      qvf1 = qvf1 * qvf2;
+      p[c3(i, kk, j)] = -half * ((c1f(k) * mu1) + qvf1 * (c1f(k) * mb + c2f(k))) / rdnw(kk) / qvf2;
+      F qvf = one + rvovrd * qv[c3(i, kk, j)];
+      alt[c3(i, kk, j)] = rp * (t_1[c3(i, kk, j)] + t0) * qvf * libm::pow((p[c3(i, kk, j)] + pb[c3(i, kk, j)]) / p1000mb, cvpm);
+      al[c3(i, kk, j)] = alt[c3(i, kk, j)] - alb[c3(i, kk, j)];
+      for (kk = kte - 2; kk >= 1; --kk) {
+        k = kk + 1;
+        qvf1 = half * (qv[c3(i, kk, j)] + qv[c3(i, kk + 1, j)]);
+        qvf2 = one / (one + qvf1);
+        qvf1 = qvf1 * qvf2;
+        p[c3(i, kk, j)] = p[c3(i, kk + 1, j)] - ((c1f(k) * mu1) + qvf1 * (c1f(k) * mb + c2f(k))) / qvf2 / rdn(kk + 1);
+        qvf = one + rvovrd * qv[c3(i, kk, j)];
+        alt[c3(i, kk, j)] = rp * (t_1[c3(i, kk, j)] + t0) * qvf * libm::pow((p[c3(i, kk, j)] + pb[c3(i, kk, j)]) / p1000mb, cvpm);
+        al[c3(i, kk, j)] = alt[c3(i, kk, j)] - alb[c3(i, kk, j)];
+      }
+      ph_1[c3(i, 1, j)] = F(0);
+      for (kk = 2; kk <= kte; ++kk) {
+        k = kk - 1;
+        ph_1[c3(i, kk, j)] = ph_1[c3(i, kk - 1, j)] -
+                             (dnw(kk - 1)) * (((c1h(k) * mb + c2h(k)) + (c1h(k) * mu1)) * al[c3(i, kk - 1, j)] +
+                                              (c1h(k) * mu1) * alb[c3(i, kk - 1, j)]);
+      }
+    }
+
+  // ---- ideal_pert
+  auto rebalance_column = [&](int i, int j) {
+    const F mu1 = mu_1[c2(i, j)], mb = mub[c2(i, j)];
+    for (int k = 2; k <= kte; ++k)
+      ph_1[c3(i, k, j)] = ph_1[c3(i, k - 1, j)] -
+                          (dnw(k - 1)) * (((c1h(k - 1) * mb + c2h(k - 1)) + (c1h(k - 1) * mu1)) * al[c3(i, k - 1, j)] +
+                                          (c1h(k - 1) * mu1) * alb[c3(i, k - 1, j)]);
+  };
+  auto set_alt = [&](int i, int k, int j) {
+    const F qvf = one + rvovrd * qv[c3(i, k, j)];
+    alt[c3(i, k, j)] = rp * (t_1[c3(i, k, j)] + t0) * qvf * libm::pow((p[c3(i, k, j)] + pb[c3(i, k, j)]) / p1000mb, cvpm);
+    al[c3(i, k, j)] = alt[c3(i, k, j)] - alb[c3(i, k, j)];
+  };
+  auto zrad_of = [&](int i, int k, int j) {
+    return half * (ph_1[c3(i, k, j)] + ph_1[c3(i, k + 1, j)] + phb[c3(i, k, j)] + phb[c3(i, k + 1, j)]) / g;
+  };
+  if (ic == Ideal::quarter_ss || ic == Ideal::squall2d_x || ic == Ideal::squall2d_y) {
+    const F zc = F(1500.);
+    for (int j = 1; j <= jm; ++j) {
+      const F yrad = ic == Ideal::quarter_ss   ? dy * F(j - nyc) / F(10000.)
+                     : ic == Ideal::squall2d_y ? dy * F(j - nyc) / F(4000.)
+                                               : F(0);
+      for (int i = 1; i <= im; ++i) {
+        const F xrad = ic == Ideal::quarter_ss   ? dx * F(i - nxc) / F(10000.)
+                       : ic == Ideal::squall2d_x ? dx * F(i - nxc) / F(4000.)
+                                                 : F(0);
+        for (int k = 1; k <= kte - 1; ++k) {
+          F zrad = zrad_of(i, k, j);
+          zrad = (zrad - zc) / zc;
+          const F rad = std::sqrt(xrad * xrad + yrad * yrad + zrad * zrad);
+          if (rad <= one) {
+            const F c = libm::cos(half * pi * rad);
+            t_1[c3(i, k, j)] = t_1[c3(i, k, j)] + delt * (c * c);
+            set_alt(i, k, j);
+          }
+        }
+        rebalance_column(i, j);
+      }
+    }
+  } else if (ic == Ideal::grav2d_x) {
+    const F u_mean = F(0);
+    const F xpos = dx * F(nxc) - u_mean * F(900.);
+    const F xposml = xpos - dx * F(ide - 1);
+    const F xpospl = xpos + dx * F(ide - 1);
+    for (int j = 1; j <= jm; ++j)
+      for (int i = 1; i <= im; ++i) {
+        const F xrad = std::min({std::fabs(dx * F(i) - xpos), std::fabs(dx * F(i) - xposml),
+                                 std::fabs(dx * F(i) - xpospl)}) / F(4000.);
+        for (int k = 1; k <= kte - 1; ++k) {
+          F zrad = zrad_of(i, k, j);
+          zrad = (zrad - F(3000.)) / F(2000.);
+          const F rad = std::sqrt(xrad * xrad + zrad * zrad);
+          if (rad <= one) {
+            const F dlt = F(-15.0) / libm::pow((p[c3(i, k, j)] + pb[c3(i, k, j)]) / p1000mb, rcp);
+            t_1[c3(i, k, j)] = t_1[c3(i, k, j)] + dlt * (libm::cos(pi * rad) + one) / F(2.);
+            set_alt(i, k, j);
+          }
+        }
+        rebalance_column(i, j);
+      }
+  }
+
+  // ---- winds
+  const int nxs = nx + 1, jvm = (ny == 1 ? 1 : ny + 1);
+  std::vector<F> u1(std::size_t(nxs) * jm * nz), v1(std::size_t(nx) * jvm * nz);
+  for (int j = 1; j <= jvm; ++j)
+    for (int i = 1; i <= im; ++i) {
+      F z_at_v;
+      if (ny == 1) z_at_v = phb[c3(i, 1, 1)] / g;
+      else if (j == jds) z_at_v = phb[c3(i, 1, j)] / g;
+      else if (j == ny + 1) z_at_v = phb[c3(i, 1, j - 1)] / g;
+      else z_at_v = half * (phb[c3(i, 1, j)] + phb[c3(i, 1, j - 1)]) / g;
+      const F p_surf = interp_0f(snd.p, snd.zk, z_at_v, nl_in);
+      for (int k = 1; k <= nz; ++k) {
+        const F p_level = c3h(k) * (p_surf - p_top) + c4h(k) + p_top;
+        v1[(std::size_t(k - 1) * jvm + (j - 1)) * nx + (i - 1)] = interp_0f(snd.v, snd.p, p_level, nl_in);
+      }
+    }
+  if (ny == 1)
+    for (F v : v1)
+      if (v != F(0)) throw std::runtime_error("x-z ideal case: the input_sounding v column must be 0 (v is not advanced in 2-D)");
+  for (int j = 1; j <= jm; ++j)
+    for (int i = 1; i <= nxs; ++i) {
+      F z_at_u;
+      if (i == ids) z_at_u = phb[c3(i, 1, j)] / g;
+      else if (i == ide) z_at_u = phb[c3(i - 1, 1, j)] / g;
+      else z_at_u = half * (phb[c3(i, 1, j)] + phb[c3(i - 1, 1, j)]) / g;
+      const F p_surf = interp_0f(snd.p, snd.zk, z_at_u, nl_in);
+      for (int k = 1; k <= nz; ++k) {
+        const F p_level = c3h(k) * (p_surf - p_top) + c4h(k) + p_top;
+        u1[(std::size_t(k - 1) * jm + (j - 1)) * nxs + (i - 1)] = interp_0f(snd.u, snd.p, p_level, nl_in);
+      }
+    }
+
+  // ---- 1D base profiles from column (1, 1)
+  m.base = std::make_unique<dyn::BaseState>(gr, false);
+  dyn::BaseState& b = *m.base;
+  for (int k = 1; k <= kte - 1; ++k) {
+    b.t_base[k - 1] = t_1[c3(1, k, 1)];
+    b.qv_base_1d[k - 1] = qv[c3(1, k, 1)];
+    b.u_base[k - 1] = u1[(std::size_t(k - 1) * jm) * nxs];
+    b.v_base[k - 1] = v1[(std::size_t(k - 1) * jvm) * nx];
+    b.z_base[k - 1] = half * (phb[c3(1, k, 1)] + phb[c3(1, k + 1, 1)] + ph_1[c3(1, k, 1)] + ph_1[c3(1, k + 1, 1)]) / g;
+  }
+
+  // ---- ideal_surfacet: TSK from the lowest three levels, TMN = TSK - 0.5; the dry theta of the first frame
+  {
+    std::vector<double> tsk(std::size_t(im) * jm), tmn(tsk.size()), th(std::size_t(nz) * jm * im);
+    for (int j = 1; j <= jm; ++j)
+      for (int i = 1; i <= im; ++i) {
+        F temp[3];
+        for (int k = 1; k <= 3; ++k)
+          temp[k - 1] = (t_1[c3(i, k, j)] + t0) * libm::pow((p[c3(i, k, j)] + pb[c3(i, k, j)]) / p1000mb, rcp);
+        const std::size_t ij = std::size_t(j - 1) * im + (i - 1);
+        const F ts = cf1 * temp[0] + cf2 * temp[1] + cf3 * temp[2];
+        tsk[ij] = ts;
+        tmn[ij] = F(ts - half);
+        for (int k = 1; k <= nz; ++k) th[(std::size_t(k - 1) * jm + (j - 1)) * im + (i - 1)] = t_1[c3(i, k, j)];
+      }
+    m.init_out["TSK"] = tsk; m.init_out["TMN"] = tmn; m.init_out["T"] = th;
+  }
+
+  // ---- use_theta_m = 1: t_2 = (t_2 + T0) (1 + (R_v / R_d) qv) - T0
+  std::vector<F> t_2(t_1);
+  if (cfg.get_int("dyn.use_theta_m", 1) == 1)
+    for (int j = 1; j <= jm; ++j)
+      for (int k = 1; k <= kte - 1; ++k)
+        for (int i = 1; i <= im; ++i)
+          t_2[c3(i, k, j)] = (t_2[c3(i, k, j)] + t0) * (one + (C::r_v / C::r_d) * qv[c3(i, k, j)]) - t0;
+
+  // ---- start_em (first trip, max_dom = 1) in REAL: pb, alb from MUB and t_init; al (hypsometric_opt 1), p
+  for (int j = 1; j <= jm; ++j)
+    for (int k = 1; k <= kte - 1; ++k)
+      for (int i = 1; i <= im; ++i) {
+        pb[c3(i, k, j)] = c3h(k) * mub[c2(i, j)] + c4h(k) + p_top;
+        alb[c3(i, k, j)] = rp * (t_init[c3(i, k, j)] + t0) * libm::pow(pb[c3(i, k, j)] / p1000mb, cvpm);
+      }
+  for (int j = 1; j <= jm; ++j)
+    for (int k = 1; k <= kte - 1; ++k)
+      for (int i = 1; i <= im; ++i) {
+        const F mu = mu_1[c2(i, j)], mb = mub[c2(i, j)];
+        al[c3(i, k, j)] = -one / ((c1h(k) * mb + c2h(k)) + (c1h(k) * mu)) *
+                          (alb[c3(i, k, j)] * (c1h(k) * mu) + rdnw(k) * (ph_1[c3(i, k + 1, j)] - ph_1[c3(i, k, j)]));
+        p[c3(i, k, j)] = p1000mb * libm::pow((r_d * (t0 + t_2[c3(i, k, j)])) / (p1000mb * (al[c3(i, k, j)] + alb[c3(i, k, j)])),
+                                             C::cpovcv) -
+                         pb[c3(i, k, j)];
+      }
+
+  // ---- CPPWRF base state and state (the REAL values, exact in the build's float fields)
+  for (int k = 0; k <= nz; ++k) {
+    b.znw[k] = znw(k + 1); b.c1f[k] = c1f(k + 1); b.c2f[k] = c2f(k + 1); b.c3f[k] = c3f(k + 1); b.c4f[k] = c4f(k + 1);
+  }
+  for (int k = 0; k < nz; ++k) {
+    b.znu[k] = znu(k + 1); b.dnw[k] = dnw(k + 1); b.rdnw[k] = rdnw(k + 1);
+    b.c1h[k] = c1h(k + 1); b.c2h[k] = c2h(k + 1); b.c3h[k] = c3h(k + 1); b.c4h[k] = c4h(k + 1);
+    b.dn[k] = dn(k + 1); b.rdn[k] = rdn(k + 1); b.fnm[k] = fnm(k + 1); b.fnp[k] = fnp(k + 1);
+  }
+  b.dn[nz] = 0; b.rdn[nz] = 0; b.fnm[nz] = 0; b.fnp[nz] = 0;
+  b.cf1 = cf1; b.cf2 = cf2; b.cf3 = cf3; b.cfn = cfn; b.cfn1 = cfn1;
+  b.p_top = p_top;
+  b.rdx = rdx; b.rdy = rdy;
+  b.upload_levels();
+
+  auto wrap = [](int a, int n, BC bc) {
+    if (bc == BC::Periodic) return ((a % n) + n) % n;
+    if (bc == BC::Symmetric) return a < 0 ? std::min(-a - 1, n - 1) : (a >= n ? std::max(2 * n - 1 - a, 0) : a);
+    return std::clamp(a, 0, n - 1);
+  };
+  auto m2 = [&](const std::vector<F>& v) {
+    return [&v, &gr, nx, jm, wrap](int i, int j, int) {
+      return double(v[std::size_t(jm == 1 ? 0 : wrap(j, jm, gr.bc_y)) * nx + wrap(i, nx, gr.bc_x)]);
+    };
+  };
+  auto m3 = [&](const std::vector<F>& v) {
+    return [&v, &gr, nx, jm, wrap](int i, int j, int k) {
+      return double(v[(std::size_t(k) * jm + (jm == 1 ? 0 : wrap(j, jm, gr.bc_y))) * nx + wrap(i, nx, gr.bc_x)]);
+    };
+  };
+  b.ht.fill_host_halo(m2(ht));
+  b.mub.fill_host_halo(m2(mub));
+  b.pb.fill_host_halo(m3(pb));
+  b.alb.fill_host_halo(m3(alb));
+  b.t_init.fill_host_halo(m3(t_init));
+  b.phb.fill_host_halo(m3(phb));
+  b.qv_base.fill_host_halo([&](int, int, int k) { return double(b.qv_base_1d[std::clamp(k, 0, nz - 1)]); });
+  for (BaseField2* f : {&b.msftx, &b.msfty, &b.msfux, &b.msfuy, &b.msfvx, &b.msfvy, &b.msfvx_inv, &b.cosa})
+    f->fill_host_halo([](int, int, int) { return 1.0; });
+  for (BaseField2* f : {&b.f, &b.e, &b.sina}) f->fill_host_halo([](int, int, int) { return 0.0; });
+
+  m.st = std::make_unique<dyn::State>(gr);
+  m.tend = std::make_unique<dyn::Tendencies>(gr);
+  dyn::State& s = *m.st;
+  for (const std::string& n : split_list(cfg.get_string("moist.species", "qv"))) {
+    s.add_scalar(gr, n, true);
+    m.tend->add_scalar(gr, n);
+  }
+  for (const std::string& n : split_list(cfg.get_string("tracers.names", ""))) {
+    s.add_scalar(gr, n, false);
+    m.tend->add_scalar(gr, n);
+  }
+  if ((cfg.get_int("dyn.km_opt", 1) == 2 || cfg.get_int("dyn.km_opt", 1) == 5) && s.P_TKE < 0) {
+    s.add_scalar(gr, "tke", false);
+    m.tend->add_scalar(gr, "tke");
+  }
+  if (s.P_QV < 0) throw std::runtime_error(name + " needs qv in moist.species (WRF carries qv for every mp_physics)");
+  for (int k = 0; k < nz; ++k) {
+    if (gr.bc_x == BC::Symmetric)
+      for (int j = 0; j < jm; ++j)
+        if (u1[(std::size_t(k) * jm + j) * nxs] != F(0) || u1[(std::size_t(k) * jm + j) * nxs + nx] != F(0))
+          throw std::runtime_error("symmetric_xs/xe: the input_sounding u at the x walls must be 0 (WRF's solution "
+                                   "with a wind across the walls breaks down; not ported)");
+    if (gr.bc_y == BC::Symmetric && ny > 1)
+      for (int i = 0; i < nx; ++i)
+        if (v1[std::size_t(k) * jvm * nx + i] != F(0) || v1[(std::size_t(k) * jvm + ny) * nx + i] != F(0))
+          throw std::runtime_error("symmetric_ys/ye: the input_sounding v at the y walls must be 0 (WRF's solution "
+                                   "with a wind across the walls breaks down; not ported)");
+  }
+  auto mi = [&](int i, int j, int k) { return (std::size_t(k) * jm + (jm == 1 ? 0 : j)) * nx + i; };
+  s.u_2.fill_host([&](int i, int j, int k) { return double(u1[(std::size_t(k) * jm + (jm == 1 ? 0 : j)) * nxs + i]); });
+  s.v_2.fill_host([&](int i, int j, int k) { return double(v1[(std::size_t(k) * jvm + (jvm == 1 ? 0 : j)) * nx + i]); });
+  s.w_2.fill_host([](int, int, int) { return 0.0; });
+  s.t_2.fill_host([&](int i, int j, int k) { return double(t_2[mi(i, j, k)]); });
+  s.ph_2.fill_host([&](int i, int j, int k) { return double(ph_1[mi(i, j, k)]); });
+  s.mu_2.fill_host([&](int i, int j, int) { return double(mu_1[std::size_t(jm == 1 ? 0 : j) * nx + i]); });
+  s.al.fill_host([&](int i, int j, int k) { return double(al[mi(i, j, k)]); });
+  s.p.fill_host([&](int i, int j, int k) { return double(p[mi(i, j, k)]); });
+  for (int q = 0; q < s.n_scalars(); ++q) {
+    if (q == s.P_QV) s.q_2[q].fill_host([&](int i, int j, int k) { return double(qv[mi(i, j, k)]); });
+    else s.q_2[q].fill_host([](int, int, int) { return 0.0; });
+    fill_halo(s.q_2[q], gr);
+    s.q_1[q].copy_from(s.q_2[q]);
+  }
+  fill_halos({&s.u_2, &s.v_2, &s.w_2, &s.t_2, &s.ph_2, &s.al, &s.p}, gr);
+  fill_halo(s.mu_2, gr);
+  s.u_1.copy_from(s.u_2); s.v_1.copy_from(s.v_2); s.t_1.copy_from(s.t_2); s.ph_1.copy_from(s.ph_2);
+  s.mu_1.copy_from(s.mu_2);
+  dyn::set_w_surface(s.w_1, s.u_1, s.v_1, b, gr, true);
+  dyn::set_w_surface(s.w_2, s.u_2, s.v_2, b, gr, true);
+  m.ap.hypsometric_opt = hypsometric_opt;
+  m.start_date = "0001-01-01_00:00:00";
+}
+
 }  // namespace
 
 bool is_wrf_ideal_case(const std::string& name) {
@@ -197,6 +785,7 @@ bool is_wrf_ideal_case(const std::string& name) {
 }
 
 void init_wrf_ideal(const io::Config& cfg, Model& m, const std::string& name) {
+  if constexpr (std::is_same_v<real, float>) return init_wrf_ideal_f<float>(cfg, m, name);
   const Ideal ic = ideal_of(name);
   Grid& gr = m.g;
   gr.nx = int(cfg.get_int("domain.nx"));

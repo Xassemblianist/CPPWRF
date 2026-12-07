@@ -187,8 +187,8 @@ PASS: identical to the reference values (expected_fp64.txt)
 
 `gpu-fp64` de aynı özeti verir, çünkü varsayılan katı ayarlarla `cpu-fp64` ile bit bit özdeştir. FP32 derlemeleri (`cpu-fp32`, `gpu-fp32`) için
 referans özeti yoktur; koşunun başarıyla ve sonlu değerlerle bittiği denetlenir. Bu idealize vaka FP32 derlemelerinin
-doğrulanmış yapılandırmalarından biri olmadığından betik FP32 koşularında `&cppwrf allow_unverified = .true.` ayarını
-kendisi ekler ve bir not yazar: denetlenen, derlemenin çalıştığıdır. Özet dosyanın baytlarını değil değerleri kapsadığı için NetCDF
+doğrulanmış yapılandırmaları içindedir (`ideal_quarter_ss_fp32_cpu` test vakası em_quarter_ss'i WRF real\*4'ün ideal.exe
+ve wrf.exe çıktısıyla karşılaştırır); bu yüzden her kip namelist'i olduğu gibi koşar. Özet dosyanın baytlarını değil değerleri kapsadığı için NetCDF
 sürümünden etkilenmez.
 
 ## Hazır paketler ve kapsayıcılar

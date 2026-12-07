@@ -486,22 +486,25 @@ non-default value is an error unless it only concerns WPS / real.exe or I/O quil
 | Dynamics | adaptive time step on a two-way nest (ADN3, ADN3B, ADN3R) | `time.adaptive=true` | D G S I | D G | D G S I | - |
 | Dynamics | hybrid_opt 0 | `dyn.hybrid_opt=0` | D G F | - | - | D G |
 | Dynamics | hybrid_opt 2 | `dyn.hybrid_opt=2` | D G S I F | D G | D G S I F | D G |
-| Dynamics | hypsometric_opt 1 | `dyn.hypsometric_opt=1` | D G | - | - | - |
+| Dynamics | hypsometric_opt 1 | `dyn.hypsometric_opt=1` | D G S I | - | - | - |
 | Dynamics | periodic lateral boundaries | `domain.bc_x=periodic` | D G | - | - | D G |
 | Dynamics | open lateral boundaries | `domain.bc_x=open` | D G F | - | - | D G |
 | Dynamics | symmetric lateral boundaries | `domain.bc_x=symmetric` | D G | - | - | - |
 | Dynamics | w_damping 1 | `dyn.w_damping=1` | D G S I F | D G S I | D G S I F | D G |
 | Dynamics | epssm per domain (N3E5: d03 epssm 0.5) | `d03.epssm=0.5` | - | - | D G S I | - |
 | Dynamics | damp_opt 1, 2, 3 | `dyn.damp_opt=1,2,3` | D G | - | - | - |
-| Dynamics | h_adv_order 6 | `dyn.h_adv_order=6` | D G | - | - | - |
-| Dynamics | v_adv_order 4 | `dyn.v_adv_order=4` | D G | - | - | - |
+| Dynamics | damp_opt 0, 1, 3 in FP32 | `dyn.damp_opt=0,1,3` | S I | - | - | - |
+| Dynamics | h_adv_order 6 | `dyn.h_adv_order=6` | D G S I | - | - | - |
+| Dynamics | v_adv_order 4 | `dyn.v_adv_order=4` | D G S I | - | - | - |
 | Dynamics | positive-definite moisture and scalar advection | `dyn.moist_adv_opt=1`, `dyn.scalar_adv_opt=1` | D G S I F | D G S I | D G S I F | D G |
 | Dynamics | positive-definite advection with h_adv_order 6 | `dyn.moist_adv_opt=1`, `dyn.h_adv_order=6` | D G | - | - | - |
 | Dynamics | moist_adv_opt 2, 3, 4 | `dyn.moist_adv_opt=2,3,4` | D G | - | - | - |
 | Dynamics | scalar_adv_opt 2, 3, 4 | `dyn.scalar_adv_opt=2,3,4` | D G | - | - | - |
+| Dynamics | moist / scalar_adv_opt 0, 3, 4 in FP32 | `dyn.moist_adv_opt=0,3,4` | S I | - | - | - |
 | Dynamics | tke_adv_opt 2, 4 | `dyn.tke_adv_opt=2,4` | D G | - | - | - |
 | Dynamics | momentum_adv_opt 3 | `dyn.momentum_adv_opt=3` | D G F | - | D G | - |
 | Diffusion | diff_opt 1 with km_opt 1, 3, 4 | `dyn.diff_opt=1`, `dyn.km_opt=1,3,4` | D G | - | - | - |
+| Diffusion | diff_opt 1 with km_opt 1 in FP32 | `dyn.diff_opt=1`, `dyn.km_opt=1` | S I | - | - | - |
 | Diffusion | diff_opt 2 with km_opt 2 | `dyn.diff_opt=2`, `dyn.km_opt=2` | D G F | D G | - | D G |
 | Diffusion | diff_opt 2 with km_opt 5 (SMS-3DTKE) | `dyn.diff_opt=2`, `dyn.km_opt=5` | D G S I | D G S I | - | - |
 | Diffusion | km_opt 5 with sf_sfclay_physics 1, 5 | `dyn.km_opt=5`, `phys.sf_sfclay_physics=1,5` | D G | - | - | - |
@@ -608,8 +611,9 @@ non-default value is an error unless it only concerns WPS / real.exe or I/O quil
 | Radiation | Dudhia SW (1) with RRTMG LW | `phys.ra_sw_physics=1`, `phys.ra_lw_physics=4` | D G S I F | - | - | - |
 | Radiation | swrad_scat | `phys.swrad_scat=1.5` | D G | - | - | - |
 | Radiation | cldovrlp 0, 1, 3, 4, 5 | `phys.cldovrlp=0,1,3,4,5` | D G | - | - | - |
+| Radiation | cldovrlp 0, 4 in FP32 | `phys.cldovrlp=0,4` | S I | - | - | - |
 | Radiation | cu_rad_feedback with Kain-Fritsch, Grell-Freitas | `phys.cu_rad_feedback=true`, `phys.cu_physics=1,3` | D G | D G | - | - |
-| Radiation | icloud 2, 3 | `phys.icloud=2,3` | D G S I | - | - | - |
+| Radiation | icloud 0, 2, 3 | `phys.icloud=0,2,3` | D G S I | - | - | - |
 | Radiation | swint_opt 1 | `phys.swint_opt=1` | D G S I | D | - | - |
 | Radiation | aer_opt 1 | `phys.aer_opt=1` | D G S I | D | - | - |
 | Radiation | aer_opt 2 | `phys.aer_opt=2` | D G S I | D | - | - |
@@ -617,6 +621,7 @@ non-default value is an error unless it only concerns WPS / real.exe or I/O quil
 | Radiation | aer_opt 3 with mp_physics 28 | `phys.aer_opt=3`, `phys.mp_physics=28` | D G | D | - | - |
 | Radiation | RRTM LW (1) with RRTMG SW in FP32 (RRTMP4) | `phys.ra_lw_physics=1`, `phys.ra_sw_physics=4` | S I | - | - | - |
 | Terrain options | topo_wind 1, 2 | `phys.topo_wind=1,2` | D G | D | D G | - |
+| Terrain options | topo_wind 2 in FP32 | `phys.topo_wind=2` | S I | - | - | - |
 | Terrain options | slope_rad 1 | `phys.slope_rad=1` | D G F | D G | D G | D G |
 | Terrain options | topo_shading 1 | `phys.topo_shading=1` | D G F | D G | D G | - |
 | Urban canopy | single-layer UCM (1) | `phys.sf_urban_physics=1` | D G S I F | D G S I | D G S I | - |
@@ -662,7 +667,7 @@ non-default value is an error unless it only concerns WPS / real.exe or I/O quil
 | LES nests | LES nests under a PBL parent | `d02.phys_bl_pbl_physics=0` | D G S I | D G S I | D G S I | - |
 | Diagnostics | buckets bucket_mm, bucket_J | `phys.bucket_mm=0.05` | D G | - | - | - |
 | Diagnostics | prec_acc_dt | `phys.prec_acc_dt=2` | D G | - | - | - |
-| Diagnostics | output_diagnostics 1 | `phys.output_diagnostics=1` | D G | D | - | - |
+| Diagnostics | output_diagnostics 1 | `phys.output_diagnostics=1` | D G S I | D | - | - |
 | Diagnostics | do_radar_ref 1 | `phys.do_radar_ref=1` | D G S I | D G | D G | D G |
 | Diagnostics | nwp_diagnostics 1 | `phys.nwp_diagnostics=1` | D G S I | D G | D G | D G |
 | Diagnostics | p_lev_diags 1 | `diags.p_lev_diags=1` | D G S I | D G | D G | - |
@@ -673,6 +678,7 @@ non-default value is an error unless it only concerns WPS / real.exe or I/O quil
 | I/O | cppwrf_real (cppwrf-run from met_em files) | - | D G | - | - | - |
 | Domain decomposition | tiles (run.tiles) | `run.tiles!=1x1` | D G | D | D G | D G |
 | Ideal cases | WRF ideal.exe cases | - | D G F | - | - | D G |
+| Ideal cases | em_quarter_ss in FP32 (WRF real*4 ideal.exe) | `run.case=em_quarter_ss` | D G S I | - | - | - |
 
 Suite checks: the builds in which suite cases (tests/verify/cases) run the claim, generated from data/claims.tsv and checked by `tools/claims.py --check` in every CI run (a claim without a case fails): D CPU FP64, G CUDA FP64 (against WRF real\*8), S CPU FP32, I CUDA FP32 identity (against WRF real\*4), all at tolerance 0; F fast CUDA FP32 (relative L2 tolerances). Restarted, Nests, Tiles: cases of that build that also restart (from WRF's or CPPWRF's restart files), run more than one domain, or run as several tiles. \* (after a letter): backed by slow suite cases only (`suite.slow`, the long runs that `wrf_suite.py --slow` runs on request), which the per-merge CI leaves out.
 
@@ -764,8 +770,8 @@ The table has
   the first case that runs it (the CPU FP32 and CUDA FP32 identity cases compare with WRF real\*4 at tolerance 0;
   the deprecated fast CUDA FP32 build's rows come from its relative-L2 tolerance cases);
 - one `nodefault` row per build and option whose default no case of the build runs where the option acts:
-  `dyn.damp_opt` (every FP32 real case runs damp_opt 3, so 0 is refused there, set or not), `dyn.km_opt` with
-  diffusion (constant K, km_opt 1, has no FP32 case), and the options of a scheme or feature whose FP32 cases all set
+  `dyn.khdif` with constant K (the FP32 cases with km_opt 1 all set khdif, so its default 0 is refused there, set or
+  not), and the options of a scheme or feature whose FP32 cases all set
   them (for example `phys.mfshconv`: the CPU FP32 and CUDA FP32 identity QNSE cases run `mfshconv = 0`, so QNSE's
   EDKF, the default 1, is refused there; `phys.radt` with radiation: every FP32 radiation case sets `radt`; the
   observation nudging switches and `obs_ionf`);
@@ -820,7 +826,7 @@ A run with another value stops at start-up, after the specific refusals and the 
 
 ```
 cppwrf: error: this FP32 run sets option values that no suite case of the cuda_sp_id build compares with WRF real*4
-(data/verified_options.txt): phys.kfeta_trigger = 3 (the cuda_sp_id cases run 1 (the default)); use a value the build's
+(data/verified_options.txt): dyn.momentum_adv_opt = 3 (the cuda_sp_id cases run 1 (the default)); use a value the build's
 cases run, run the FP64 build (it is not checked against this table), or set cppwrf.allow_unverified = true
 (namelist.input: &cppwrf allow_unverified = .true. /) to run it: the files then carry the values in
 CPPWRF_UNVERIFIED_OPTIONS

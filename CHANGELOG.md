@@ -13,6 +13,25 @@ resumes across versions from WRF's wrfrst files.
   tolerance 0 (`tests/verify/cases/61_nest3.py`, references `tests/verify/refs/epssm32_refs.txt`, data
   epssm32_data.tar in the second tar release data-v3). The FP32 builds accept epssm away from 0.1 (`dyn.epssm *` rows
   of `data/verified_options.txt`, now 416 value rows); before, they refused it.
+- FP32 parity, part 1: eight CPU FP32 cases (each with its CUDA FP32 identity twin) against WRF v4.8.0 real\*4 at
+  tolerance 0, for option values that only FP64 cases ran (`tests/verify/cases/89_fp32_parity.py`, references
+  `tests/verify/refs/fp32par1_refs.txt` with `fp32par1_prep.sh`, data fp32par1_data.tar in data-v3):
+  `ideal_quarter_ss_fp32_cpu{,_2h}` (em_quarter_ss initialised as WRF real\*4's ideal.exe does: Kessler, diff_opt 1 /
+  km_opt 1 with khdif / kvdif, mix_full_fields, hybrid_opt 0, periodic); OPC on P4 (damp_opt 0, moist / scalar_adv_opt
+  3, hypsometric_opt 1, o3input 0, ghg_input 0, use_mp_re 0, isftcflx 2, iz0tlnd 2, kfeta_trigger 3, topo_wind 2,
+  shadlen, output_diagnostics 1), OPD (damp_opt 1, moist / scalar_adv_opt 0, h_adv_order 6, v_adv_order 4, cldovrlp
+  0, p_lev_diags with use_tot_or_hyd_p 1, extrap_below_grnd 2, p_lev_missing) and OPE (moist / scalar_adv_opt 4,
+  icloud 0, isfflx 0). The FP32 builds accept these 33 values; the option values that only FP64 cases prove went from
+  164 to 131 in CPU FP32 and CUDA FP32 identity, and from 154 to 125 in the fast CUDA FP32 build.
+- The idealized initialisation (`src/cases/wrf_ideal.cpp`) has an FP32 path that computes as WRF real\*4's ideal.exe
+  does (REAL constants, the vectorised exp of the eta levels, powf in the sounding, the base state in REAL); the FP64
+  path is unchanged (its object file is byte-identical).
+
+### Changed
+- `examples/selftest/run.sh`: the FP32 self-tests no longer add `&cppwrf allow_unverified = .true.`; their
+  em_quarter_ss namelist is within the FP32 builds' verified configurations.
+- `tools/colab/stage_data.py`: an ideal case's sounding is the one its --set list names (else its configuration's),
+  and its reference files may lie under `${CPPWRF_WRF_RUNS}` too (the wrfref workflow's ideal runs, as run_QSS_r4).
 
 ### Performance
 - Acoustic small steps (`src/dyn/small_step.cpp`), the same results with less work: no calc_p_rho after the last

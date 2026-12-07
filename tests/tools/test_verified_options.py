@@ -38,7 +38,7 @@ cpu_sp     run.case  real case_a
 cuda_sp_id phys.cld  3    case_b
 cuda_fast  phys.cld  4    case_c
 """
-# a real case's proven options (the FP32 real cases all run damp_opt 3: its default 0 is refused there)
+# a real case's proven options (damp_opt 3; OPC (89_fp32_parity.py) runs its default 0 too)
 P4 = {"dyn.damp_opt": "3", "dyn.diff_opt": "1", "dyn.km_opt": "4"}
 
 
@@ -357,18 +357,21 @@ class Table(unittest.TestCase):
         cases; the values the cases run and the defaults are accepted."""
         t = self.table
         for b in ("cpu_sp", "cuda_sp_id"):
-            for k, v in (("phys.kfeta_trigger", "3"), ("phys.opt_thcnd", "2"), ("phys.shadlen", "20000"),
+            for k, v in (("dyn.momentum_adv_opt", "3"), ("phys.opt_thcnd", "2"), ("phys.swrad_scat", "2"),
                          ("phys.topo_wind", "1"), ("phys.opt_runsrf", "7"), ("phys.bl_mynn_closure", "2.7"),
-                         ("run.case", "em_quarter_ss"), ("dyn.diff_6th_opt", "3"), ("phys.sst_skin", "2")):
+                         ("run.case", "em_squall2d_x"), ("dyn.diff_6th_opt", "3"), ("phys.sst_skin", "2")):
                 self.assertEqual(misses(t, b, {**P4, k: v}), [(k, v, [1])], (b, k))
             for k, v in (("phys.sst_skin", "1"), ("phys.tmn_update", "1"), ("phys.do_radar_ref", "1"),
                          ("phys.cldovrlp", "2"), ("phys.radt", "30"), ("run.case", "real"), ("phys.dveg", "4"),
-                         ("dyn.diff_6th_opt", "0"), ("phys.usemonalb", "false"), ("phys.table_dir", "/anywhere")):
+                         ("dyn.diff_6th_opt", "0"), ("phys.usemonalb", "false"), ("phys.table_dir", "/anywhere"),
+                         ("phys.kfeta_trigger", "3"), ("dyn.damp_opt", "0"), ("dyn.moist_adv_opt", "4"),
+                         ("run.case", "em_quarter_ss")):
                 self.assertEqual(misses(t, b, {**P4, k: v}), [], (b, k))
-            # the review's findings: values no FP32 case runs (damp_opt 0, km_opt 1 with diffusion, a ramp before
-            # end_h, the moving nests' and tracers' options, other boundary widths) are refused
-            for extra, want in (({"dyn.damp_opt": "0"}, ("dyn.damp_opt", "0")),
-                                ({"dyn.km_opt": "1"}, ("dyn.km_opt", "1")),
+            # the review's findings: values no FP32 case runs (damp_opt 2, km_opt 1 without khdif: its default 0
+            # where it acts, a ramp before end_h, the moving nests' and tracers' options, other boundary widths) are
+            # refused
+            for extra, want in (({"dyn.damp_opt": "2"}, ("dyn.damp_opt", "2")),
+                                ({"dyn.km_opt": "1"}, ("dyn.khdif", "0")),
                                 ({"fdda.dtramp_min": "-30"}, ("fdda.dtramp_min", "-30")),
                                 ({"tracers.names": "tr1"}, ("tracers.names", "tr1"))):
                 self.assertIn(want + ([1],), misses(t, b, {**P4, **extra}), (b, extra))
@@ -388,8 +391,8 @@ class Table(unittest.TestCase):
                 self.assertEqual(misses(t, b, vo.domain_configs({**P4, **extra})[0]), [], (b, extra))
         # a nest's value counts on its domain
         self.assertEqual(misses(t, "cpu_sp", {**P4, "phys.radt": "30"},
-                                {**P4, "phys.radt": "30", "phys.kfeta_trigger": "3"}),
-                         [("phys.kfeta_trigger", "3", [2])])
+                                {**P4, "phys.radt": "30", "dyn.momentum_adv_opt": "3"}),
+                         [("dyn.momentum_adv_opt", "3", [2])])
 
     def test_scheme_defaults_where_they_act(self):
         """A default credited only by cases where its scheme is off is refused where the scheme runs (REV181 H1), and
@@ -436,8 +439,9 @@ class Table(unittest.TestCase):
         self.assertEqual(set(un), set(vo.BUILDS))
         ids = {(k, v) for k, v, _ in un["cuda_sp_id"]}
         self.assertEqual(ids, {(k, v) for k, v, _ in un["cpu_sp"]})
-        self.assertIn(("phys.kfeta_trigger", "3"), ids)
-        self.assertIn(("run.case", "em_quarter_ss"), ids)
+        self.assertIn(("dyn.momentum_adv_opt", "3"), ids)
+        self.assertIn(("run.case", "em_squall2d_x"), ids)
+        self.assertNotIn(("run.case", "em_quarter_ss"), ids)
         self.assertNotIn(("phys.sst_skin", "1"), ids)
         for k, v, _ in un["cpu_sp"]:
             val = {"*": "12345.5", "-*": "-12345.5"}.get(v, v)
@@ -473,13 +477,13 @@ class Translator(unittest.TestCase):
         self.assertFalse(any("Verified option values" in n for n in t.notices), t.notices)
 
     def test_unproven_value_is_named(self):
-        t = self.translate(physics=", kfeta_trigger = 3", dynamics=", moist_adv_opt = 4")
-        self.assertIn("phys.kfeta_trigger = 3", t.fp32_options)
-        self.assertIn("dyn.moist_adv_opt = 4", t.fp32_options)
+        t = self.translate(physics=", topo_wind = 1", dynamics=", momentum_adv_opt = 3")
+        self.assertIn("phys.topo_wind = 1", t.fp32_options)
+        self.assertIn("dyn.momentum_adv_opt = 3", t.fp32_options)
         self.assertIn("an FP32 build's model stops on them unless &cppwrf allow_unverified = .true.", t.fp32_options)
         self.assertIn("the FP64 builds are not checked against this table", t.fp32_options)
         self.assertIn(t.fp32_options, t.notices)
-        t = self.translate(physics=", kfeta_trigger = 3", more="&cppwrf allow_unverified = .true. /")
+        t = self.translate(physics=", topo_wind = 1", more="&cppwrf allow_unverified = .true. /")
         self.assertIn("runs there because &cppwrf allow_unverified = .true.", t.fp32_options)
 
     def test_review_cases(self):
@@ -488,10 +492,11 @@ class Translator(unittest.TestCase):
         # SKEBS through WRF's alias, with hrrr_cycling = .false. on a fresh run: no notice
         t = self.translate(more="&stoch stoch_force_opt = 1, stoch_vertstruc_opt = 1, hrrr_cycling = .false. /")
         self.assertEqual(t.fp32_options, "")
-        # damp_opt 0 and constant K (km_opt 1 with diffusion) are named
-        self.assertIn("dyn.damp_opt = 0", self.translate(damp_opt=0).fp32_options)
-        self.assertIn("dyn.km_opt = 1", self.translate(km_opt=1, dynamics=", khdif = 100").fp32_options)
-        self.assertIn("dyn.km_opt = 1", self.translate(km_opt=1).fp32_options)
+        # damp_opt 0 and constant K with khdif (km_opt 1: QSS, OPC of 89_fp32_parity.py) pass; km_opt 1 without khdif
+        # (its default 0 where it acts, which no FP32 case runs) is named
+        self.assertEqual(self.translate(damp_opt=0).fp32_options, "")
+        self.assertEqual(self.translate(km_opt=1, dynamics=", khdif = 100").fp32_options, "")
+        self.assertIn("dyn.khdif = 0", self.translate(km_opt=1).fp32_options)
 
 
 if __name__ == "__main__":
