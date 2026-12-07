@@ -162,63 +162,97 @@ void init_stoch(const io::Config& cfg, Model& m) {
   // num_stoch_levels = e_vert (check_a_mundo), the spectral domain the staggered e_we x e_sn
   auto sp = std::make_unique<phys::stoch::StochPhysics>(o, g.nx + 1, g.ny + 1, g.nz + 1, int(g.dt), float(g.dx),
                                                         float(g.dy), start);
+  // SPFORCC2..4 / SPFORCS2..4 are in WRF's input stream (registry.stoch I/O irh): a cold start begins UPDATE_STOCH's
+  // AR(1) recursion from wrfinput's values (real.exe writes zeros; a wrfinput from a wrfout carries the coefficients);
+  // a resumed run reads them from wrfrst (load_stoch_wrfrst)
+  if (o.spp_on() && cfg.get_string("run.restart_file", "").empty() && cfg.get_string("run.case", "") == "real")
+    load_stoch_wrfinput(cfg.get_string("real.dir", ".") + "/" + cfg.get_string("real.wrfinput", "wrfinput_d01"), *sp);
   sp->init(false);
   m.suite->enable_stoch(std::move(sp));
 }
 
 #ifdef CPPWRF_HAVE_NETCDF
-// A run resumed from WRF's restart file: the spectral coefficients (Registry r) and the seeds (ISEEDARR_*, rh) of the
-// schemes on, then INITIALIZE_STOCH's restart path (hrrr_cycling = .true.: amplitudes and vertical structure again,
-// no new seeds, no spin-up)
+namespace {
+// read one stochastic-physics variable of an open file into out (n values after Time); a missing variable throws
+// unless optional (then out keeps its values)
+void read_stoch_var(int id, const std::string& path, const char* name, void* out, bool ints, std::size_t n,
+                    bool optional) {
+  int var;
+  if (nc_inq_varid(id, name, &var) != NC_NOERR) {
+    if (optional) return;
+    nc_close(id);
+    throw std::runtime_error(path + ": no " + std::string(name) + " (stochastic physics state)");
+  }
+  std::size_t len = 1;
+  int nd;
+  nc_inq_varndims(id, var, &nd);
+  std::vector<int> dims(static_cast<std::size_t>(nd));
+  nc_inq_vardimid(id, var, dims.data());
+  for (int d = 1; d < nd; ++d) {  // (Time, ...)
+    std::size_t l;
+    nc_inq_dimlen(id, dims[std::size_t(d)], &l);
+    len *= l;
+  }
+  if (len != n) {
+    nc_close(id);
+    throw std::runtime_error(path + ": " + name + " has " + std::to_string(len) + " values, not " + std::to_string(n));
+  }
+  const int rc = ints ? nc_get_var_int(id, var, static_cast<int*>(out)) : nc_get_var_float(id, var, static_cast<float*>(out));
+  if (rc != NC_NOERR) {
+    nc_close(id);
+    throw std::runtime_error(path + ": cannot read " + name);
+  }
+}
+}  // namespace
+
+// A cold start with SPP (package stoch_param_perturb): SPFORCC2..4 / SPFORCS2..4 of wrfinput (input_wrf of the
+// Registry i fields; a variable the file lacks keeps its initial 0, as input_wrf leaves it)
+void load_stoch_wrfinput(const std::string& path, phys::stoch::StochPhysics& sp) {
+  int id;
+  if (nc_open(path.c_str(), NC_NOWRITE, &id) != NC_NOERR) throw std::runtime_error("cannot open " + path);
+  const std::size_t n2 = std::size_t(sp.ide()) * std::size_t(sp.jde());
+  struct P { const char *c, *s; phys::stoch::Pattern* p; };
+  for (const P& p : {P{"SPFORCC2", "SPFORCS2", &sp.spp_conv}, P{"SPFORCC3", "SPFORCS3", &sp.spp_pbl},
+                     P{"SPFORCC4", "SPFORCS4", &sp.spp_lsm}}) {
+    read_stoch_var(id, path, p.c, p.p->forcc.data(), false, n2, true);
+    read_stoch_var(id, path, p.s, p.p->forcs.data(), false, n2, true);
+  }
+  nc_close(id);
+}
+
+// A run resumed from WRF's restart file: the spectral coefficients (Registry r; the three SPP patterns' whenever SPP is
+// on, package stoch_param_perturb) and the seeds (ISEEDARR_*, rh) of the schemes on, then INITIALIZE_STOCH's restart
+// path (hrrr_cycling = .true.: amplitudes and vertical structure again, no new seeds, no spin-up)
 void load_stoch_wrfrst(const std::string& path, phys::stoch::StochPhysics& sp) {
   int id;
   if (nc_open(path.c_str(), NC_NOWRITE, &id) != NC_NOERR) throw std::runtime_error("cannot open " + path);
   auto read = [&](const char* name, void* out, bool ints, std::size_t n) {
-    int var;
-    if (nc_inq_varid(id, name, &var) != NC_NOERR) {
-      nc_close(id);
-      throw std::runtime_error(path + ": no " + name + " (stochastic physics state)");
-    }
-    std::size_t len = 1;
-    int nd;
-    nc_inq_varndims(id, var, &nd);
-    std::vector<int> dims(static_cast<std::size_t>(nd));
-    nc_inq_vardimid(id, var, dims.data());
-    for (int d = 1; d < nd; ++d) {  // (Time, ...)
-      std::size_t l;
-      nc_inq_dimlen(id, dims[std::size_t(d)], &l);
-      len *= l;
-    }
-    if (len != n) {
-      nc_close(id);
-      throw std::runtime_error(path + ": " + name + " has " + std::to_string(len) + " values, not " + std::to_string(n));
-    }
-    const int rc = ints ? nc_get_var_int(id, var, static_cast<int*>(out)) : nc_get_var_float(id, var, static_cast<float*>(out));
-    if (rc != NC_NOERR) {
-      nc_close(id);
-      throw std::runtime_error(path + ": cannot read " + name);
-    }
+    read_stoch_var(id, path, name, out, ints, n, false);
   };
   const auto& o = sp.options();
   const std::size_t n2 = std::size_t(sp.ide()) * std::size_t(sp.jde());
-  struct P { const char *c, *s, *seed; phys::stoch::Pattern* p; bool on; };
-  const P ps[] = {{"SPSTREAMFORCC", "SPSTREAMFORCS", "ISEEDARR_SKEBS", &sp.psi, o.skebs != 0},
-                  {"SPTFORCC", "SPTFORCS", nullptr, &sp.t, o.skebs != 0},
-                  {"SPPTFORCC", "SPPTFORCS", "ISEEDARR_SPPT", &sp.sppt, o.sppt != 0},
-                  {"SPFORCC", "SPFORCS", "ISEEDARR_RAND_PERTURB", &sp.rand, o.rand_perturb != 0},
-                  {"SPFORCC2", "SPFORCS2", "ISEEDARRAY_SPP_CONV", &sp.spp_conv, o.spp_conv != 0},
-                  {"SPFORCC3", "SPFORCS3", "ISEEDARRAY_SPP_PBL", &sp.spp_pbl, o.spp_pbl != 0},
-                  {"SPFORCC4", "SPFORCS4", "ISEEDARRAY_SPP_LSM", &sp.spp_lsm, o.spp_lsm != 0}};
+  // on: the scheme runs (its seeds); coeffs: its coefficients are allocated (SPP: any of the three)
+  struct P { const char *c, *s, *seed; phys::stoch::Pattern* p; bool on, coeffs; };
+  const bool spp = o.spp_on();
+  const P ps[] = {{"SPSTREAMFORCC", "SPSTREAMFORCS", "ISEEDARR_SKEBS", &sp.psi, o.skebs != 0, o.skebs != 0},
+                  {"SPTFORCC", "SPTFORCS", nullptr, &sp.t, o.skebs != 0, o.skebs != 0},
+                  {"SPPTFORCC", "SPPTFORCS", "ISEEDARR_SPPT", &sp.sppt, o.sppt != 0, o.sppt != 0},
+                  {"SPFORCC", "SPFORCS", "ISEEDARR_RAND_PERTURB", &sp.rand, o.rand_perturb != 0, o.rand_perturb != 0},
+                  {"SPFORCC2", "SPFORCS2", "ISEEDARRAY_SPP_CONV", &sp.spp_conv, o.spp_conv != 0, spp},
+                  {"SPFORCC3", "SPFORCS3", "ISEEDARRAY_SPP_PBL", &sp.spp_pbl, o.spp_pbl != 0, spp},
+                  {"SPFORCC4", "SPFORCS4", "ISEEDARRAY_SPP_LSM", &sp.spp_lsm, o.spp_lsm != 0, spp}};
   for (const P& p : ps) {
-    if (!p.on) continue;
-    read(p.c, p.p->forcc.data(), false, n2);
-    read(p.s, p.p->forcs.data(), false, n2);
-    if (p.seed) read(p.seed, p.p->seed.data(), true, p.p->seed.size());
+    if (p.coeffs) {
+      read(p.c, p.p->forcc.data(), false, n2);
+      read(p.s, p.p->forcs.data(), false, n2);
+    }
+    if (p.on && p.seed) read(p.seed, p.p->seed.data(), true, p.p->seed.size());
   }
   nc_close(id);
   sp.init(true);
 }
 #else
+void load_stoch_wrfinput(const std::string&, phys::stoch::StochPhysics&) {}
 void load_stoch_wrfrst(const std::string&, phys::stoch::StochPhysics&) {
   throw std::runtime_error("stochastic physics: restart files need NetCDF");
 }
