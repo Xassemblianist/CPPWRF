@@ -8,7 +8,12 @@
 //      free, several level counts so that the chunks and the levels after them are both used, nz 16 without a
 //      remainder; symmetric / periodic sides and, nz 17, specified sides on both axes for KMuTCol's spec-zone chunk),
 //      every prognostic and the omega and sumflux fields compared byte for byte. In the fast CUDA FP32 build both runs
-//      take the level loops.
+//      take the level loops;
+//  (c) the acoustic step's value-neutral forms (dyn_gather.hpp kSs*: no calc_p_rho after a stage's last substep,
+//      calc_p_rho's loads first, the per-stage map-factor ratios and advance_w's c2a*rdnw/mh) against the run with
+//      all of them off, each alone and all together, on the runs of (b) (whole RK3 steps: p and al after the
+//      stage's calc_p_rho_phi, read by the next stage and step), every prognostic, p, al, omega and sumflux fields
+//      compared byte for byte.
 #include <cstdio>
 #include <cstring>
 #include <random>
@@ -162,8 +167,9 @@ void test_edge_copies() {
   std::printf("edge copies: %d side configurations compared\n", n);
 }
 
-cases::Model run(const std::string& ini, bool gather) {
+cases::Model run(const std::string& ini, bool gather, int ss = dyn::kSsDefault) {
   dyn::set_dyn_gather(gather);
+  dyn::set_ss_opt(ss);
   cases::Model M = cases::Model::build(io::Config::from_string(ini));
   for (int n = 0; n < M.nsteps; ++n) M.rk->step(*M.st, *M.tend, *M.base);
   dev_sync();
@@ -172,12 +178,54 @@ cases::Model run(const std::string& ini, bool gather) {
 
 // bcs: "symmetric" (bc_x symmetric, bc_y periodic) or "specified" (both axes: KMuTCol's spec-zone chunk, which writes
 // ww_m in the outermost row)
+std::string sweep_ini(int nz, bool spec) {
+  return "[run]\ncase = warm_bubble\nrun_time = 40\n[domain]\nnx = 20\nny = 16\nnz = " + std::to_string(nz) +
+         "\ndx = 500\ndy = 500\nztop = 12000\n" +
+         (spec ? "bc_x = specified\nbc_y = specified\n" : "bc_x = symmetric\nbc_y = periodic\n") +
+         "[time]\ndt = 4\n[dyn]\nkhdif = 10\nkvdif = 10\ndamp_opt = 3\n[moist]\nspecies = qv\n";
+}
+
+int compare_states(const dyn::State& a, const dyn::State& b, const std::string& what) {
+  struct F3 { const char* n; const Field3 *x, *y; };
+  const F3 f3[] = {{"u", &a.u_2, &b.u_2}, {"v", &a.v_2, &b.v_2}, {"w", &a.w_2, &b.w_2}, {"t", &a.t_2, &b.t_2},
+                   {"ph", &a.ph_2, &b.ph_2}, {"p", &a.p, &b.p}, {"al", &a.al, &b.al}, {"ww", &a.ww, &b.ww},
+                   {"ru_m", &a.ru_m, &b.ru_m}, {"rv_m", &a.rv_m, &b.rv_m}, {"ww_m", &a.ww_m, &b.ww_m},
+                   {"qv", &a.q_2[a.P_QV], &b.q_2[b.P_QV]}};
+  int bad = 0;
+  for (const F3& f : f3)
+    if (bytes(*f.x) != bytes(*f.y)) {
+      std::printf("FAIL %s: %s differs\n", what.c_str(), f.n);
+      ++bad;
+    }
+  if (bytes(a.mu_2) != bytes(b.mu_2) || bytes(a.muts) != bytes(b.muts)) {
+    std::printf("FAIL %s: mu differs\n", what.c_str());
+    ++bad;
+  }
+  return bad;
+}
+
+// (c): each kSs form alone and all of them against none, gather on (the default)
+void test_ss_forms(int nz, bool spec) {
+  const std::string ini = sweep_ini(nz, spec);
+  const cases::Model A = run(ini, true, 0);
+  const struct { int bits; const char* n; } arms[] = {{dyn::kSsSkipLastPRho, "skip_last_prho"},
+                                                      {dyn::kSsPRhoLoadFirst, "prho_loadfirst"},
+                                                      {dyn::kSsMsfRatio, "msf_ratio"},
+                                                      {dyn::kSsCoefRatio, "coef_ratio"},
+                                                      {dyn::kSsDefault, "all"}};
+  for (const auto& arm : arms) {
+    const cases::Model B = run(ini, true, arm.bits);
+    const std::string what = std::string("ss forms nz ") + std::to_string(nz) + (spec ? " specified " : " symmetric ") +
+                             arm.n;
+    const int bad = compare_states(*A.st, *B.st, what);
+    fails += bad;
+    std::printf("%s (%ld steps): %s\n", what.c_str(), A.nsteps, bad ? "DIFFER" : "byte-identical");
+  }
+}
+
 void test_sweeps(int nz, const char* bcs = "symmetric") {
   const bool spec = std::string(bcs) == "specified";
-  const std::string ini = "[run]\ncase = warm_bubble\nrun_time = 40\n[domain]\nnx = 20\nny = 16\nnz = " +
-                          std::to_string(nz) + "\ndx = 500\ndy = 500\nztop = 12000\n" +
-                          (spec ? "bc_x = specified\nbc_y = specified\n" : "bc_x = symmetric\nbc_y = periodic\n") +
-                          "[time]\ndt = 4\n[dyn]\nkhdif = 10\nkvdif = 10\ndamp_opt = 3\n[moist]\nspecies = qv\n";
+  const std::string ini = sweep_ini(nz, spec);
   const cases::Model A = run(ini, false), B = run(ini, true);
   const dyn::State &a = *A.st, &b = *B.st;
   struct F3 { const char* n; const Field3 *x, *y; };
@@ -223,6 +271,10 @@ int main() {
   const bool saved = dyn::dyn_gather();
   for (int nz : {45, 17, 9, 16}) test_sweeps(nz);
   test_sweeps(17, "specified");
+  const int saved_ss = dyn::ss_opt_flags().load();
+  test_ss_forms(45, false);
+  test_ss_forms(17, true);
+  dyn::set_ss_opt(saved_ss);
   dyn::set_dyn_gather(saved);
 #if defined(CPPWRF_LOCAL_ROUNDING)
   std::printf("chunked sweeps compiled in (CPPWRF_LOCAL_ROUNDING)\n");
