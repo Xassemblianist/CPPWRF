@@ -56,6 +56,7 @@ void run_kf(KFKernel<T> kernel, const Range2D& range) {
             column_for(range, KFRunner<T, kMaxLevels, O>{kernel}, kb);
         }
 #endif
+        fatal_check();  // in the lambda that launches (tools/lint_fatal_check.py): once, after the launch, as before
     };
 #if defined(CPPWRF_KF_SWEEP_FORMS)
     switch (kf_sweep()) {
@@ -67,7 +68,6 @@ void run_kf(KFKernel<T> kernel, const Range2D& range) {
 #else
     go(std::integral_constant<int, 0>{});
 #endif
-    fatal_check();
 }
 
 template <typename T>
