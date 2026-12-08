@@ -13,7 +13,10 @@
 #   OML:   base_COMLR4 = run_OML1_r4 (ocean_data.tar);   PWP: base_CPWPR4 = run_PWP1_r4 (pwp_data.tar)
 #   SF:    base_CSF1R4 = run_SF1_r4 (sfdda_data.tar);    LK:  base_CLK1R4 = run_LK1_r4 (v17fp32lu_data.tar)
 #   IDEAL: WRF's idealized cases initialised by WRF real*4's ideal.exe: the r4 build tree compiled once more (in a
-#          copy) with `./compile em_quarter_ss`, then em_squall2d_x / em_squall2d_y / em_grav2d_x / em_hill2d_x; each
+#          copy) with `./compile em_quarter_ss`, then (WRF builds its 2D cases only without nesting) in a second copy
+#          configured as the r4 build but with nesting 0 (`configure` option 32, nesting 0, as the FP64 references'
+#          ideal builds) em_squall2d_x / em_squall2d_y / em_grav2d_x / em_hill2d_x, each case's wrf.exe kept as
+#          /w/wrf/WRF-4.8.0-r4-ideal0/wrf_<case>.exe (the references' run.wrf); each
 #          base holds the case's ideal.exe output from the namelist of its FP64 reference (fp32par1_qss_namelist.input,
 #          fp32par2_{sqx,sqy,grv,hil}_namelist.input) and WRF's test/<case>/input_sounding (the FP64 references'
 #          soundings, byte for byte): base_QSSR4 (as fp32par1_prep.sh), base_SQXR4, base_SQYR4, base_GRVR4, base_HILR4
@@ -47,6 +50,21 @@ PY
 pxmet() {  # base_PXMET (tests/verify/refs/px_prep.sh)
   (cd /w/wrf_runs && bash -e $SRC/tests/verify/refs/px_prep.sh)
 }
+ideal_case() {  # ideal_case TREE TAG CASE NAMELIST: ./compile CASE in TREE, ideal.exe in base_<TAG>R4
+  local T=$1 tag=$2 case=$3 nml=$4 b
+  rm -f $T/main/ideal.exe $T/main/wrf.exe
+  (cd $T && ./compile $case -j "$(nproc)" > compile_$case.log 2>&1 || ./compile $case -j 1 >> compile_$case.log 2>&1 || true)
+  test -x $T/main/ideal.exe || { tail -40 $T/compile_$case.log; exit 1; }
+  cp $T/main/wrf.exe $T/wrf_$case.exe
+  md5sum $T/main/ideal.exe $T/main/wrf.exe $R4/main/wrf.exe
+  b=base_$(echo $tag | tr a-z A-Z)R4
+  rm -rf $b; mkdir $b
+  cp $SRC/tests/verify/refs/${nml}_namelist.input $b/namelist.input
+  cp -L $T/test/$case/input_sounding $b/
+  (cd $b && $T/main/ideal.exe > ideal.log 2>&1; grep -q 'SUCCESS COMPLETE IDEAL' ideal.log || { tail -20 ideal.log; exit 1; })
+  rm -f $b/rsl.* ; mv $b/ideal.log $b/ideal_r4.txt
+  md5sum $b/input_sounding $b/wrfinput_d01
+}
 ideal() {  # the IDEAL bases
   apt-get -qq install -y build-essential gfortran m4 perl tcsh file libnetcdf-dev libnetcdff-dev > /dev/null
   mkdir -p /opt/netcdf && for d in bin include; do ln -sfn /usr/$d /opt/netcdf/$d; done
@@ -55,20 +73,17 @@ ideal() {  # the IDEAL bases
   T=/w/wrf/WRF-4.8.0-r4-ideal
   rm -rf $T; cp -a $R4 $T
   grep -E '^(PROMOTION|RWORDSIZE|FCOPTIM)\b' $T/configure.wrf
-  for c in qss:em_quarter_ss:fp32par1_qss sqx:em_squall2d_x:fp32par2_sqx sqy:em_squall2d_y:fp32par2_sqy \
-           grv:em_grav2d_x:fp32par2_grv hil:em_hill2d_x:fp32par2_hil; do
+  ideal_case $T qss em_quarter_ss fp32par1_qss
+  T0=/w/wrf/WRF-4.8.0-r4-ideal0
+  rm -rf $T0; cp -a $R4 $T0
+  (cd $T0 && ./clean -a > clean.log 2>&1 && printf '32\n0\n' | ./configure > configure.out 2>&1)
+  grep -E '^(PROMOTION|RWORDSIZE|FCOPTIM|DMPARALLEL)\b' $T0/configure.wrf
+  diff <(grep -E '^(PROMOTION|RWORDSIZE|FCOPTIM|FCBASEOPTS_NO_G)\b' $R4/configure.wrf) \
+       <(grep -E '^(PROMOTION|RWORDSIZE|FCOPTIM|FCBASEOPTS_NO_G)\b' $T0/configure.wrf)
+  for c in sqx:em_squall2d_x:fp32par2_sqx sqy:em_squall2d_y:fp32par2_sqy grv:em_grav2d_x:fp32par2_grv \
+           hil:em_hill2d_x:fp32par2_hil; do
     IFS=: read -r tag case nml <<< "$c"
-    rm -f $T/main/ideal.exe
-    (cd $T && ./compile $case -j "$(nproc)" > compile_$case.log 2>&1 || ./compile $case -j 1 >> compile_$case.log 2>&1 || true)
-    test -x $T/main/ideal.exe || { tail -40 $T/compile_$case.log; exit 1; }
-    md5sum $T/main/ideal.exe $T/main/wrf.exe $R4/main/wrf.exe
-    b=base_$(echo $tag | tr a-z A-Z)R4
-    rm -rf $b; mkdir $b
-    cp $SRC/tests/verify/refs/${nml}_namelist.input $b/namelist.input
-    cp -L $T/test/$case/input_sounding $b/
-    (cd $b && $T/main/ideal.exe > ideal.log 2>&1; grep -q 'SUCCESS COMPLETE IDEAL' ideal.log || { tail -20 ideal.log; exit 1; })
-    rm -f $b/rsl.* ; mv $b/ideal.log $b/ideal_r4.txt
-    md5sum $b/input_sounding $b/wrfinput_d01
+    ideal_case $T0 $tag $case $nml
   done
 }
 for b in $BASES; do

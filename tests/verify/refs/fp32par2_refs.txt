@@ -7,12 +7,13 @@
 # namelist of its FP64 reference. QK2: em_quarter_ss (base_QSSR4, as part 1's QSS) with diff_opt 2 / km_opt 2 (TKE),
 # isfflx 0 with tke_heat_flux / tke_drag_coefficient, tke_adv_opt 0; 1 h. SQX / SQY: em_squall2d_x / _y (Kessler,
 # TKE, damp_opt 2, open lateral boundaries), 10 min. GRV: em_grav2d_x (the density current), 15 min. HIL: em_hill2d_x
-# (flow over a bell-shaped hill), 1 h
+# (flow over a bell-shaped hill), 1 h. SQX / SQY / GRV / HIL run the wrf.exe of the prep's r4 build without nesting
+# (run.wrf), as the FP64 references ran their ideal builds' wrf.exe
 QK2_r4 /w/wrf_runs/base_QSSR4 r4 dynamics.diff_opt=2 dynamics.km_opt=2 physics.isfflx=0 dynamics.tke_heat_flux=0.05 dynamics.tke_drag_coefficient=0.0015 dynamics.tke_adv_opt=0 time_control.run_seconds=3600 time_control.history_interval_s=600
-SQX_r4 /w/wrf_runs/base_SQXR4 r4 time_control.run_seconds=600 time_control.history_interval_s=60
-SQY_r4 /w/wrf_runs/base_SQYR4 r4 time_control.run_seconds=600 time_control.history_interval_s=60
-GRV_r4 /w/wrf_runs/base_GRVR4 r4 time_control.run_seconds=900 time_control.history_interval_s=300
-HIL_r4 /w/wrf_runs/base_HILR4 r4 time_control.run_seconds=3600 time_control.history_interval_s=600
+SQX_r4 /w/wrf_runs/base_SQXR4 r4 run.wrf=/w/wrf/WRF-4.8.0-r4-ideal0/wrf_em_squall2d_x.exe time_control.run_seconds=600 time_control.history_interval_s=60
+SQY_r4 /w/wrf_runs/base_SQYR4 r4 run.wrf=/w/wrf/WRF-4.8.0-r4-ideal0/wrf_em_squall2d_y.exe time_control.run_seconds=600 time_control.history_interval_s=60
+GRV_r4 /w/wrf_runs/base_GRVR4 r4 run.wrf=/w/wrf/WRF-4.8.0-r4-ideal0/wrf_em_grav2d_x.exe time_control.run_seconds=900 time_control.history_interval_s=300
+HIL_r4 /w/wrf_runs/base_HILR4 r4 run.wrf=/w/wrf/WRF-4.8.0-r4-ideal0/wrf_em_hill2d_x.exe time_control.run_seconds=3600 time_control.history_interval_s=600
 #
 # Dispatch 2 (flavor r4, data fp32id_data.tar,real_exe_data.tar, prep BASES="P4 P4SSO PXMET"): P4 variants on
 # run_P4_cpu_sp's real*4 inputs, 1 h (OPI: 6 h, past sunrise at 03:50 UTC), history every 10 min (OPI: every hour).
