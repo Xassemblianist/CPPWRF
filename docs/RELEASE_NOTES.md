@@ -1,10 +1,14 @@
 # CPPWRF 1.8.2 release notes
 
 CPPWRF 1.8.2 makes the acoustic small steps of the dynamics and the Kain-Fritsch cumulus scheme faster with the
-same results, and adds a three-domain nest with epssm set per domain (N3E5) against WRF real\*4 and real\*8, so the
-FP32 builds accept epssm away from its default 0.1. The acoustic step change is device and host code that every
-verified configuration runs, and the Kain-Fritsch change runs in every configuration with `cu_physics = 1`; the GPU
-cases listed in [1.8.2 verification](#182-verification) are those that check them.
+same results; adds eight CPU FP32 cases (each with a CUDA FP32 identity twin) against WRF real\*4, among them the
+first FP32 idealized case, initialised as WRF real\*4's `ideal.exe` does, so the FP32 builds accept 33 more option
+values; adds a three-domain nest with epssm set per domain (N3E5) against WRF real\*4 and real\*8; and adds
+`cppwrf-check --suggest`, which proposes the smallest namelist edits that reach a configuration the build verifies.
+It also includes the fixes of a port audit (per-domain auxiliary history intervals, SPP coefficients from the input
+files, `cppwrf_ndown`) and one fix of the FP32 damping (`damp_opt = 1`). The acoustic step change is device and host
+code that every verified configuration runs, and the Kain-Fritsch change runs in every configuration with
+`cu_physics = 1`; [1.8.2 verification](#182-verification) lists what checks them.
 
 ## Performance
 
@@ -32,19 +36,121 @@ cases listed in [1.8.2 verification](#182-verification) are those that check the
   M15); with the overlap on, steady d01 time per step (median of 5 runs per form) 0 to -1.7 % (CUDA FP32 identity
   P4 -1.6 %, C4 -1.7 %; CUDA FP64 C4 -1.0 %, P4 0.0 %), no measurable change on M15 and L15. The output files of
   both forms were byte-identical in these runs.
+- The README's [Performance](../README.md#performance) section now leads with a benchmark of 2026-12-07 against
+  GNU WRF v4.8.0 on a full two-socket node (88 cores / 176 vCPUs). It measured CPPWRF 1.8.1 (`62a5e233`), so the two
+  speed-ups above are not in its figures.
 
 ## Added
 
+- **`cppwrf-check NAMELIST --suggest [--build B] [--write OUT]`** (`python/cppwrf/suggest.py`): for a namelist that
+  the build does not verify, the smallest sets of edits that reach a configuration it verifies
+  (`data/verified_combos.txt`, and for the FP32 builds `data/verified_options.txt`), ranked by cost (physics schemes
+  before features before secondary options), each with the suite cases that verify it. It keeps WRF's rules between
+  domains, replaces unported values by ported ones, and translates and checks every candidate again; `--write` keeps
+  the namelist's layout and marks each edited line. ctest `suggest_tool` runs it on 13 WRF namelists (WRF 4.8.0's
+  test/em_real ones, tutorial and forum-style ones) and checks every suggestion with the model's
+  `--check-combination`, with selector, option and tool mutants. A suggestion is a configuration the suite covers,
+  not a forecast-quality recommendation.
+- **FP32 parity, part 1**: eight CPU FP32 cases, each with its CUDA FP32 identity twin, against WRF v4.8.0 real\*4 at
+  tolerance 0, for option values that only FP64 cases ran before (`tests/verify/cases/89_fp32_parity.py`, data
+  fp32par1_data.tar in the tar release `data-v3`):
+  - `ideal_quarter_ss_fp32_cpu` (3 steps) and `_2h`: em_quarter_ss (Kessler, `diff_opt = 1` / `km_opt = 1` with
+    `khdif` / `kvdif`, `mix_full_fields`, `hybrid_opt = 0`, periodic) from WRF real\*4's own `ideal.exe`. The
+    idealized initialisation (`src/cases/wrf_ideal.cpp`) has an FP32 path that computes as that `ideal.exe` does
+    (REAL constants, the vectorised exp of the eta levels, powf in the sounding, the base state in REAL); the FP64
+    path is unchanged (its object file is byte-identical).
+  - OPC (6 h), OPD (1 h) and OPE (1 h) on P4, each also 3 steps: `damp_opt` 0 and 1, `moist_adv_opt` /
+    `scalar_adv_opt` 0, 3 and 4, `h_adv_order = 6`, `v_adv_order = 4`, `hypsometric_opt = 1`, `o3input = 0`,
+    `ghg_input = 0`, `use_mp_re = 0`, `isftcflx = 2`, `iz0tlnd = 2`, `kfeta_trigger = 3`, `topo_wind = 2`, `shadlen`,
+    `output_diagnostics = 1`, `cldovrlp = 0`, `icloud = 0`, `isfflx = 0`, and the pressure-level diagnostics with
+    `use_tot_or_hyd_p = 1`, `extrap_below_grnd = 2` and `p_lev_missing`.
+
+  The FP32 builds accept these 33 values (`data/verified_options.txt`, now 478 value rows). The option values that
+  only FP64 cases prove (`python3 tools/verified_options.py --unproven`) went from 164 to 131 in CPU FP32 and CUDA
+  FP32 identity, and from 154 to 125 in the fast CUDA FP32 build.
 - **N3E5**: the three-domain nest N3T20 with epssm 0.1 / 0.1 / 0.5 (d03's acoustic off-centring away from the
   default) against WRF real\*4 (CPU FP32, CUDA FP32 identity) and WRF real\*8 (CPU and CUDA FP64), 3 steps and 1 h,
   every domain at tolerance 0. The FP32 builds now accept epssm away from 0.1 (`dyn.epssm` rows of
   `data/verified_options.txt`); 1.8.1 refused it. Data: epssm32_data.tar in the tar release `data-v3`.
+- `tests/verify/wrf_suite.py`: `suite.ignore_atts=ATT,...` leaves global attributes of the reference's WRF build out
+  of a case's comparison (the em_quarter_ss FP32 cases' `NTASKS_X` / `NTASKS_Y`: WRF real\*4's dmpar build writes 1,
+  CPPWRF's idealized history -1, the serial idealized build's value); straight runs only.
+
+## Changed
+
+- **Verified combinations, rule 4**: a domain with BEP or BEP+BEM (`sf_urban_physics` 2, 3) needs its (urban, PBL)
+  pair to have run in the build with each feature of the run. Before, BEP with BouLac resumed from a restart file was
+  accepted because BEP and BouLac had each been resumed; it is now refused (ctest `combo_cases`). Every suite run
+  stays verified.
+- **BEP and BEP+BEM** refuse a class-2 urban point when URBPARM.TBL's class-2 street directions, street widths,
+  building widths or building height bins differ from WRF 4.8.0's `run/URBPARM.TBL` (they set BEP's loop lengths; the
+  cases run that table only; ctest `combo_guard`).
+- **`cppwrf_ndown`**: values outside its verified configuration (now also both domains' physics selectors, the lake,
+  urban, `fractional_seaice`, `spec_bdy_width` and `blend_width`) are unverified: refused unless namelist.input has
+  `&cppwrf allow_unverified = .true.`, which runs with one warning per value. Always refused: `io_form_history`,
+  `io_form_input`, `io_form_boundary` or `io_form_auxinput2` other than 2, and `time_step_fract_den` <= 0 (ctest
+  `ndown_guard`).
+- **FP32 self-test**: `examples/selftest/run.sh cpu-fp32` / `gpu-fp32` no longer adds `&cppwrf allow_unverified`;
+  its em_quarter_ss namelist is now within the FP32 builds' verified configurations.
+- `tools/colab/stage_data.py`: an idealized case's sounding is the one its `--set` list names, and its references may
+  lie under `${CPPWRF_WRF_RUNS}` too.
+
+## Fixed
+
+- **`damp_opt = 1` in the FP32 builds**: cal_dampkm's cos takes WRF real\*4's vectorised `_ZGVbN4v_cosf` in the
+  first 4\*(n/4) iterations of its i loops and the scalar cosf in the rest, as WRF real\*4's compiled code does; it
+  took the scalar cosf everywhere, which differs in the last bit for about 5 % of the arguments, so the upper levels'
+  damping coefficients differed from WRF real\*4 from the first step (found by the new OPD case). CPU FP32 and CUDA
+  FP32 identity; FP64 is unchanged (its object file is byte-identical).
+- **Per-domain `auxhist22_interval` / `auxhist23_interval`** (WRF's test/em_real `namelist.input.diags`): the
+  translator wrote a key the model's configuration reader refuses, so such a namelist did not run; it now writes
+  `[d0N] auxhistN_interval`, which the nest driver maps to the domain's output interval (ctest `nest_guard`).
+- The translator refuses `stoch_force_opt = 1` (WRF's alias of `skebs`) with `hrrr_cycling = .false.` and
+  `restart = .true.`, as it refused `skebs`, `sppt` and `rand_perturb`.
+- **`&stoch` SPP** (FP32 builds): a cold start reads SPFORCC2..4 / SPFORCS2..4 from wrfinput as WRF's input stream
+  does (before: not read), and a restart reads all three SPP patterns' coefficients from wrfrst whenever SPP is on
+  (ctest `stoch_input`; no WRF reference run of an edited wrfinput).
+- **`cppwrf_ndown`**: the `DT` attribute of `wrfinput_d02` / `wrfbdy_d02` includes `time_step_fract_num /
+  time_step_fract_den`, as WRF's set_timekeeping computes it (before: whole seconds only); an `iofields_filename` is
+  read as WRF's modify_io_masks reads it, and one that changes domain 1's `h:0` or the nest's `i:0` / `i:2` is refused
+  (before: not read).
+- `tests/verify/wrf_suite.py` finds a WRF reference frame by XTIME within the rounding of WRF real\*4's REAL minutes
+  (0.6 min reads as 36.0000014 s).
+- CI: `tools/gcp/suite_status.sh` judges `diff.log` and `ctest.log` in a targeted run whenever the run wrote them;
+  before, only in the full suite, so a branch CI with failing differential or ctest tests could pass.
+- README: the results table gives the v1.8.1 results (it gave v1.8.0's); it no longer says an option's default is
+  always accepted or that every FP32 build's option rows come from real\*4 cases.
 
 ## 1.8.2 verification
 
-The results are written here once they have run: the full CPU CI of the release commit, and on a GPU the CUDA FP64
-and CUDA FP32 identity suites (the acoustic step runs in every case) with the four N3E5 GPU cases. The 1.8.1 GPU
-results ([1.8.1 verification](#181-verification)) hold for the device code 1.8.2 did not change.
+| Where | Result |
+|---|---|
+| CPU CI | The release commit's full GitLab CI (its pipeline is linked in the GitHub release notes). |
+
+The GPU results of the release (the CUDA FP64 and CUDA FP32 identity suites, which run the changed acoustic step in
+every case, the Kain-Fritsch cases, the four N3E5 GPU cases and the eight new CUDA FP32 identity twins) are added
+to this table when they have run. The 1.8.1 GPU results ([1.8.1 verification](#181-verification)) hold for the
+device code 1.8.2 did not change.
+
+## Known issues and limitations
+
+- The FP32 option values that only FP64 cases prove (131 in CPU FP32 and CUDA FP32 identity, 125 in the fast CUDA
+  FP32 build) are still refused without `allow_unverified`; among them `damp_opt = 2`,
+  `momentum_adv_opt = 3`, `tke_adv_opt`, `topo_wind = 1`, `swrad_scat`, `mfshconv = 1`, several Noah-MP options, the
+  lightning options and the nudging values.
+- The other limits of 1.8.1 still apply (see below), except that the FP32 self-test's idealized case is now a
+  verified FP32 configuration.
+
+## Upgrading
+
+- A BEP run with BouLac resumed from a restart file, a BEP / BEP+BEM run with a changed class-2 URBPARM.TBL, and a
+  `cppwrf_ndown` run outside its verified configuration now stop at start-up; `cppwrf.allow_unverified` /
+  `&cppwrf allow_unverified = .true.` runs the unverified ones (not the URBPARM.TBL refusal or ndown's I/O forms).
+- A namelist with per-domain `auxhist22_interval` / `auxhist23_interval` that 1.8.1 refused now runs.
+
+See [the 1.8.2 changelog](../CHANGELOG.md#182-2026-12-07). Cite with the
+[concept DOI 10.5281/zenodo.24442751](https://doi.org/10.5281/zenodo.24442751) for all versions.
+Project contact is `omer@cppwrf.org`.
 
 # CPPWRF 1.8.1 release notes
 
