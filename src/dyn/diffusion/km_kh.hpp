@@ -25,10 +25,18 @@ namespace cppwrf::dyn::diffusion {
 // levels of calc_l_scale's column array in KTkeKm and KTkeRhs (tke_km / tke_rhs check nz against it)
 inline constexpr int kLScaleLevels = 128;
 
+// cos in cal_dampkm's vectorised i loops: WRF's real*8 build _ZGVbN2v_cos, its real*4 build _ZGVbN4v_cosf for
+// iterations 0 ... 4*(n/4)-1 from i_start and the scalar cosf for the rest (both loops of cal_dampkm in WRF real*4's
+// module_diffusion_em.o)
 CPPWRF_HD inline real vcos_diff(real x, int lane_i, int ni) {
 #if defined(CPPWRF_HAVE_LIBMVEC) || defined(CPPWRF_GLIBC_MATH)
   if constexpr (std::is_same_v<real, double>) {
     return cppwrf::vm::cos(x, lane_i, ni);
+  }
+#endif
+#if defined(CPPWRF_MVEC_F4_PASS)
+  if constexpr (std::is_same_v<real, float>) {
+    if (cppwrf::vm::lane4(lane_i, ni)) return cppwrf::vm::cos(x, lane_i, ni);
   }
 #endif
   (void)lane_i;

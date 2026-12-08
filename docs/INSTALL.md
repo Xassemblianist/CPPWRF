@@ -193,9 +193,9 @@ PASS: identical to the reference values (expected_fp64.txt)
 
 The `gpu-fp64` self-test uses the same reference hash. The FP32 flavours (`cpu-fp32`, `gpu-fp32`) have no
 reference hash: the test checks that the run succeeds with finite values and prints
-`PASS: the run succeeded with finite values (FP32 has no reference hash)`. Its idealized case is not one of the FP32
-builds' verified configurations, so the script adds `&cppwrf allow_unverified = .true.` to the FP32 runs' namelist
-itself and prints a note: it checks that the build runs. The hash covers the values only, not the bytes of the
+`PASS: the run succeeded with finite values (FP32 has no reference hash)`. Its idealized case is within the FP32
+builds' verified configurations (the suite case `ideal_quarter_ss_fp32_cpu` compares em_quarter_ss with WRF real\*4's
+ideal.exe and wrf.exe), so every flavour runs the namelist as it is. The hash covers the values only, not the bytes of the
 NetCDF file, so it does not depend on the NetCDF or HDF5 version.
 
 `cppwrf-bench` ([TOOLS.md](TOOLS.md)) then measures the speed of this machine.

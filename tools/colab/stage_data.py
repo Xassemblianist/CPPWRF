@@ -103,8 +103,16 @@ def files_cases():
     return out
 
 
-def config_value(cfg, section, key):
-    return wrf_suite.configuration(cfg, []).get(section, {}).get(key)
+def config_value(cfg, section, key, sets=()):
+    return wrf_suite.configuration(cfg, list(sets)).get(section, {}).get(key)
+
+
+def data_arcname(p):
+    """A file under ${CPPWRF_WRF_REF} or ${CPPWRF_WRF_RUNS} as the tars hold it (wrf_ref/..., wrf_runs/...)."""
+    for root, name in ((WREF, "wrf_ref"), (WR, "wrf_runs")):
+        if p.startswith(root + "/"):
+            return os.path.join(name, os.path.relpath(p, root))
+    sys.exit(f"{p}: neither under {WREF} nor under {WR}")
 
 
 def first_restart_stamp(d):
@@ -156,14 +164,18 @@ def main():
         if name not in want:
             continue
         dropin = cfg.startswith("dropin:")
-        snd = None if dropin else config_value(cfg, "case", "sounding_file")
+        # an ideal case: its sounding (the --set list's, else the configuration's) and its reference wrfout files,
+        # under ${CPPWRF_WRF_REF} (WRF's own ideal runs) or ${CPPWRF_WRF_RUNS} (the wrfref workflow's, e.g. run_QSS_r4)
+        snd = None if dropin else config_value(cfg, "case", "sounding_file", [s for s in sets if not s.startswith("suite.")])
+        snd = snd and snd.replace("${CPPWRF_WRF_REF}", WREF).replace("${CPPWRF_WRF_RUNS}", WR)
         refs = list(wo.values()) if isinstance(wo, dict) else [wo]
-        if snd and "${CPPWRF_WRF_REF}" in snd or any(r.startswith(WREF) for r in refs):
+        if snd or any(r.startswith(WREF) for r in refs):
             if snd:
-                ideal.add(snd.replace("${CPPWRF_WRF_REF}", WREF))
+                ideal.add(snd)
             if not a.no_refs:
-                ideal.update(r for r in refs if r.startswith(WREF))
-                ideal.update(os.path.join(os.path.dirname(r), "namelist.input") for r in refs if r.startswith(WREF))
+                ideal.update(r for r in refs if r.startswith((WREF + "/", WR + "/")))
+                ideal.update(os.path.join(os.path.dirname(r), "namelist.input") for r in refs
+                             if r.startswith((WREF + "/", WR + "/")))
             log(f"{name}: ideal ({len(refs)} reference files)")
             continue
         if dropin:
@@ -356,7 +368,7 @@ def main():
                 skeleton(p, q)
                 tf.add(q, arcname=arc)
         for p in sorted(ideal):
-            tf.add(p, arcname=os.path.join("wrf_ref", os.path.relpath(p, WREF)), recursive=False)
+            tf.add(p, arcname=data_arcname(p), recursive=False)
     if a.out != "-":
         print(f"{a.out}: {os.path.getsize(a.out) / 2**20:.0f} MiB, {len(dirs)} directories")
 

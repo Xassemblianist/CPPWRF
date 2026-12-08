@@ -12,24 +12,27 @@ claim	dyn	adaptive time step	time.adaptive=true	-	DGSI R:DG N:DGSI RN:DG
 claim	dyn	adaptive time step on a two-way nest (ADN3, ADN3B, ADN3R)	time.adaptive=true	adn3,adn3b,adn3r	DGSI R:DG N:DGSI RN:DG
 claim	dyn	hybrid_opt 0	dyn.hybrid_opt=0	-	DGF T:DG
 claim	dyn	hybrid_opt 2	dyn.hybrid_opt=2	-	DGSIF R:DG N:DGSIF T:DG
-claim	dyn	hypsometric_opt 1	dyn.hypsometric_opt=1	-	DG
+claim	dyn	hypsometric_opt 1	dyn.hypsometric_opt=1	-	DGSI
 claim	dyn	periodic lateral boundaries	domain.bc_x=periodic	-	DG T:DG
 claim	dyn	open lateral boundaries	domain.bc_x=open	-	DGF T:DG
 claim	dyn	symmetric lateral boundaries	domain.bc_x=symmetric	-	DG
 claim	dyn	w_damping 1	dyn.w_damping=1	-	DGSIF R:DGSI N:DGSIF T:DG RN:DGSI
 claim	dyn	epssm per domain (N3E5: d03 epssm 0.5)	d03.epssm=0.5	n3e5	N:DGSI
 claim	dyn	damp_opt 1, 2, 3	dyn.damp_opt=1,2,3	-	DG
-claim	dyn	h_adv_order 6	dyn.h_adv_order=6	-	DG
-claim	dyn	v_adv_order 4	dyn.v_adv_order=4	-	DG
+claim	dyn	damp_opt 0, 1, 3 in FP32	dyn.damp_opt=0,1,3	-	SI
+claim	dyn	h_adv_order 6	dyn.h_adv_order=6	-	DGSI
+claim	dyn	v_adv_order 4	dyn.v_adv_order=4	-	DGSI
 claim	dyn	positive-definite moisture and scalar advection	dyn.moist_adv_opt=1 & dyn.scalar_adv_opt=1	-	DGSIF R:DGSI N:DGSIF T:DG RN:DGSI
 claim	dyn	positive-definite advection with h_adv_order 6	dyn.moist_adv_opt=1 & dyn.h_adv_order=6	-	DG
 claim	dyn	moist_adv_opt 2, 3, 4	dyn.moist_adv_opt=2,3,4	-	DG
 claim	dyn	scalar_adv_opt 2, 3, 4	dyn.scalar_adv_opt=2,3,4	-	DG
+claim	dyn	moist / scalar_adv_opt 0, 3, 4 in FP32	dyn.moist_adv_opt=0,3,4	-	SI
 claim	dyn	tke_adv_opt 2, 4	dyn.tke_adv_opt=2,4	-	DG
 claim	dyn	momentum_adv_opt 3	dyn.momentum_adv_opt=3	-	DGF N:DG
 
 row	diff	Diffusion	verified	diff_opt 1 with km_opt 1 (constant K), 3 (3-D Smagorinsky) and 4 (2-D Smagorinsky); diff_opt 2 with km_opt 2 (1.5-order TKE, advected TKE) and km_opt 5 (SMS-3DTKE scale-adaptive 3-D TKE with bl_pbl_physics 0 and sf_sfclay_physics 1 or 5 on one real-data domain, one patch; nests, tiles / MPI ranks, the adaptive time step, IEVA and the other surface layers refused); 6th-order diffusion (diff_6th_opt 1, 2)
 claim	diff	diff_opt 1 with km_opt 1, 3, 4	dyn.diff_opt=1 & dyn.km_opt=1,3,4	-	DG
+claim	diff	diff_opt 1 with km_opt 1 in FP32	dyn.diff_opt=1 & dyn.km_opt=1	-	SI
 claim	diff	diff_opt 2 with km_opt 2	dyn.diff_opt=2 & dyn.km_opt=2	-	DGF R:DG T:DG
 claim	diff	diff_opt 2 with km_opt 5 (SMS-3DTKE)	dyn.diff_opt=2 & dyn.km_opt=5	-	DGSI R:DGSI
 claim	diff	km_opt 5 with sf_sfclay_physics 1, 5	dyn.km_opt=5 & phys.sf_sfclay_physics=1,5	-	DG
@@ -166,8 +169,9 @@ claim	rad	RRTM LW (1) with Dudhia SW	phys.ra_lw_physics=1 & phys.ra_sw_physics=1
 claim	rad	Dudhia SW (1) with RRTMG LW	phys.ra_sw_physics=1 & phys.ra_lw_physics=4	-	DGSIF
 claim	rad	swrad_scat	phys.swrad_scat=1.5	-	DG
 claim	rad	cldovrlp 0, 1, 3, 4, 5	phys.cldovrlp=0,1,3,4,5	-	DG
+claim	rad	cldovrlp 0, 4 in FP32	phys.cldovrlp=0,4	-	SI
 claim	rad	cu_rad_feedback with Kain-Fritsch, Grell-Freitas	phys.cu_rad_feedback=true & phys.cu_physics=1,3	-	DG R:DG
-claim	rad	icloud 2, 3	phys.icloud=2,3	-	DGSI
+claim	rad	icloud 0, 2, 3	phys.icloud=0,2,3	-	DGSI
 claim	rad	swint_opt 1	phys.swint_opt=1	-	DGSI R:D
 claim	rad	aer_opt 1	phys.aer_opt=1	-	DGSI R:D
 claim	rad	aer_opt 2	phys.aer_opt=2	-	DGSI R:D
@@ -177,6 +181,7 @@ claim	rad	RRTM LW (1) with RRTMG SW in FP32 (RRTMP4)	phys.ra_lw_physics=1 & phys
 
 row	terrain	Terrain options	verified	YSU topographic wind correction (topo_wind 1: start_em's CTOPO / CTOPO2 from VAR_SSO and the terrain Laplacian, stops without VAR_SSO as WRF; 2: from VAR), slope-dependent surface shortwave (slope_rad 1, TOPO_RAD_ADJ_DRVR) and terrain shadows (topo_shading 1 with shadlen, toposhad); real data, one domain or two-way nests (FP64, the same terrain options and shadlen on every domain: start_em's CTOPO / CTOPO2, SLOPE and SLP_AZI on the nest's blended and the parent's fed-back terrain, fed back after every parent step; the nest's HGT_SHAD boundary rows from its own values, toposhad_init's nested branch), fixed time step; topo_shading not with tiles or MPI ranks: column test tests/phys/topo (radconst, toposhad, TOPO_RAD_ADJ_DRVR bit for bit with WRF's objects); suite cases TW1, TW2, TW4 (1 h), SR1-SR4 (5 h through sunrise), restarted at 30 / 150 min, tiles, and on nests TWN3, TWN3R, TW2N3, SRN3, SRN3R, TSN3, TSN3R
 claim	terrain	topo_wind 1, 2	phys.topo_wind=1,2	-	DG R:D N:DG
+claim	terrain	topo_wind 2 in FP32	phys.topo_wind=2	-	SI
 claim	terrain	slope_rad 1	phys.slope_rad=1	-	DGF R:DG N:DG T:DG RN:DG
 claim	terrain	topo_shading 1	phys.topo_shading=1	-	DGF R:DG N:DG RN:DG
 
@@ -252,7 +257,7 @@ claim	les	LES nests under a PBL parent	d02.phys_bl_pbl_physics=0	-	DGSI R:DGSI N
 row	diag	Diagnostics	verified	accumulation buckets bucket_mm and bucket_J (I_RAINC, I_RAINNC, I_ACSWUPT ... I_ACLWDNBC) and the precipitation windows prec_acc_dt (PREC_ACC_C, PREC_ACC_NC, SNOW_ACC_NC, per domain), output_diagnostics = 1 (T2MIN ... RAINNCVSTD over auxhist3_interval, the auxhist3 files), with the column physics; radar reflectivity (do_radar_ref); nwp_diagnostics = 1 (diagnostic_output_nwp and cal_helicity: WSPD10MAX, UP_HELI_MAX, W_UP_MAX, W_DN_MAX, W_MEAN, GRPL_MAX, REFD_MAX, HAIL_MAXK1, HAIL_MAX2D over the history interval; specified boundaries, also Thompson's lowest-level reflectivity between the history steps and decomposed runs); p_lev_diags = 1 and z_lev_diags = 1 (module_diag_pld.F / module_diag_zld.F: U_PL ... Q_PL on auxhist23, U_ZL ... P_ZL on auxhist22, auxhistN_interval from the start, frames_per_auxhistN, auxhistN_outname, iofields +:h:N:; with the column physics, also on two-way nests, resumed on one domain at a multiple of the interval, FP32 against WRF real\*4 too; one patch)
 claim	diag	buckets bucket_mm, bucket_J	phys.bucket_mm=0.05	-	DG
 claim	diag	prec_acc_dt	phys.prec_acc_dt=2	-	DG
-claim	diag	output_diagnostics 1	phys.output_diagnostics=1	-	DG R:D
+claim	diag	output_diagnostics 1	phys.output_diagnostics=1	-	DGSI R:D
 claim	diag	do_radar_ref 1	phys.do_radar_ref=1	-	DGSI R:DG N:DG T:DG
 claim	diag	nwp_diagnostics 1	phys.nwp_diagnostics=1	-	DGSI R:DG N:DG T:DG
 claim	diag	p_lev_diags 1	diags.p_lev_diags=1	-	DGSI R:DG N:DG
@@ -271,3 +276,4 @@ claim	decomp	tiles (run.tiles)	run.tiles!=1x1	-	DG R:D N:DG T:DG
 
 row	ideal	Ideal cases	verified	WRF's ideal.exe for em_hill2d_x, em_quarter_ss, em_squall2d_x/y, em_grav2d_x; CPPWRF's own analytic tests (rest state, warm bubble, Straka, inertia-gravity wave, 2-D squall line: checked by tests/verify/verify.py against physical expectations, not suite cases against WRF)
 claim	ideal	WRF ideal.exe cases	-	ideal_*	DGF T:DG
+claim	ideal	em_quarter_ss in FP32 (WRF real*4 ideal.exe)	run.case=em_quarter_ss	ideal_*	DGSI

@@ -335,3 +335,6 @@ fp32cov2_data.tar
 # N3E5 (N3T20 with epssm 0.1 / 0.1 / 0.5) in FP32 and FP64: run_N3E5_r4 / run_N3E5_r8, wrfref flavors r4 / r8,
 # tests/verify/refs/epssm32_refs.txt; on data-v3
 epssm32_data.tar
+# FP32 parity (tests/verify/cases/89_fp32_parity.py: QSS from WRF real*4 ideal.exe, OPC / OPD / OPE on P4): run_<CASE>_r4,
+# wrfref flavor r4, tests/verify/refs/fp32par1_refs.txt; on data-v3
+fp32par1_data.tar

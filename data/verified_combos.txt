@@ -423,7 +423,7 @@ cuda_dp     nest                         6.1.1.1.2.4.4.0.0.0/6.1.1.1.2.4.4.0.0.0
 cuda_dp     nest,restart                 6.1.1.1.2.4.4.0.0.0/6.0.0.1.2.4.4.0.0.0/6.0.0.1.2.4.4.0.0.0 real_plt3r_r8_fp64_cuda_1h
 cuda_dp     nest,restart                 6.1.1.1.2.4.4.0.0.0/6.1.1.1.2.4.4.0.0.0/6.1.1.1.2.4.4.0.0.0 real_n3t20r_r8_fp64_cuda_30m
 
-# cpu_sp: 96 rows
+# cpu_sp: 97 rows
 cpu_sp      -                            0.0.1.1.1.0.0.0.0.0                                         real_slab1_fp32_cpu
 cpu_sp      -                            0.0.1.1.2.0.0.0.0.0                                         real_p1_fp32_cpu
 cpu_sp      -                            0.0.1.1.2.4.4.0.0.0                                         real_p3_fp32_cpu_1h
@@ -432,6 +432,7 @@ cpu_sp      -                            0.0.2.2.2.0.0.0.0.0                    
 cpu_sp      -                            0.1.1.1.2.0.0.0.0.0                                         real_p2_fp32_cpu_1h
 cpu_sp      -                            0.6.1.1.2.0.0.0.0.0                                         real_t6_fp32_cpu
 cpu_sp      -                            0.16.1.1.2.0.0.0.0.0                                        real_p7_fp32_cpu
+cpu_sp      -                            1.0.0.0.0.0.0.0.0.0                                         ideal_quarter_ss_fp32_cpu
 cpu_sp      -                            1.1.1.1.2.4.4.0.0.0                                         real_kesskf_fp32_cpu
 cpu_sp      -                            2.1.1.1.2.4.4.0.0.0                                         real_l4_fp32_cpu
 cpu_sp      -                            3.1.1.1.2.4.4.0.0.0                                         real_p4w3_fp32_cpu
@@ -521,7 +522,7 @@ cpu_sp      nest,restart                 50.1.1.1.2.4.4.0.0.0/50.1.1.1.2.4.4.0.0
 cpu_sp      nest                         6.1.1.1.2.4.4.0.0.0/6.1.1.1.2.4.4.0.0.0/6.1.1.1.2.4.4.0.0.0 real_n3t20_fp32_cpu
 cpu_sp      nest,restart                 6.1.1.1.2.4.4.0.0.0/6.1.1.1.2.4.4.0.0.0/6.1.1.1.2.4.4.0.0.0 real_n3t20r_fp32_cpu_30m
 
-# cuda_sp_id: 96 rows
+# cuda_sp_id: 97 rows
 cuda_sp_id  -                            0.0.1.1.1.0.0.0.0.0                                         real_slab1_fp32_cuda_id
 cuda_sp_id  -                            0.0.1.1.2.0.0.0.0.0                                         real_p1_fp32_cuda_id
 cuda_sp_id  -                            0.0.1.1.2.4.4.0.0.0                                         real_p3_fp32_cuda_id_1h
@@ -530,6 +531,7 @@ cuda_sp_id  -                            0.0.2.2.2.0.0.0.0.0                    
 cuda_sp_id  -                            0.1.1.1.2.0.0.0.0.0                                         real_p2_fp32_cuda_id_1h
 cuda_sp_id  -                            0.6.1.1.2.0.0.0.0.0                                         real_t6_fp32_cuda_id
 cuda_sp_id  -                            0.16.1.1.2.0.0.0.0.0                                        real_p7_fp32_cuda_id
+cuda_sp_id  -                            1.0.0.0.0.0.0.0.0.0                                         ideal_quarter_ss_fp32_cuda_id
 cuda_sp_id  -                            1.1.1.1.2.4.4.0.0.0                                         real_kesskf_fp32_cuda_id
 cuda_sp_id  -                            2.1.1.1.2.4.4.0.0.0                                         real_l4_fp32_cuda_id
 cuda_sp_id  -                            3.1.1.1.2.4.4.0.0.0                                         real_p4w3_fp32_cuda_id
