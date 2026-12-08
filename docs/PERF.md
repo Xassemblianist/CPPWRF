@@ -1,5 +1,16 @@
 # CPPWRF performance
 
+## Full-node benchmark of 2026-12-07 (CPPWRF 1.8.1)
+
+The headline benchmark is the full-node benchmark of 2026-12-07 (CPPWRF 1.8.1, `62a5e233`): one NVIDIA RTX PRO
+6000 Blackwell (Modal) against GNU WRF v4.8.0 (gfortran 14.2, MPICH 4.2.1) on a whole Google Cloud `c3-highcpu-176`
+(2 x Intel Xeon Platinum 8481C, 88 cores / 176 vCPUs), WRF at its fastest of eight screened layouts and the faster
+of its stock and `-O3 -march=native -funroll-loops` builds, on C1-C4, M15 and L15. Steady stepping (history off):
+CUDA FP32 identity 4.4x to 8.1x faster than WRF real\*4, CUDA FP64 1.8x to 3.1x faster than WRF real\*8; whole runs
+with hourly NetCDF-4 history 4.1x to 7.8x and 2.2x to 4.6x. Conditions, cases and the ms-per-step table:
+[README.md](../README.md#performance). The earlier benchmarks below compared one GPU with a 24-core / 48-vCPU slice
+of an AMD EPYC 9B45 (one Colab G4), not a full node.
+
 ## v1.3.0 paper benchmark
 
 The v1.3.0 paper benchmark (CPPWRF commit `9f9bb77`) ran WRF v4.8.0 and CPPWRF on a Google Colab G4 with an AMD

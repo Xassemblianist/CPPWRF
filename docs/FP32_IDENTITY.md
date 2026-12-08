@@ -184,7 +184,7 @@ references. See [STATUS.md](STATUS.md) for FP64 and [FP32_ACCURACY.md](FP32_ACCU
 
 The suite defines 261 `cpu_sp` cases, each with its `cuda_sp_id` twin; `cuda_sp_id` adds 5 cases that run P4, ICL3
 and AER1 with another form of the RRTMG kernels selected by a run-time switch (tests/verify/cases/87_gpu_switches.py),
-266 in all. The [1.8.0 release proof](RELEASE_NOTES.md#180-verification): Colab A100 80 GB runs (sm_80, nvcc 13.1.115) at `de4a62d6` (241 cases), `fd22ab86` (80) and `f8bcafef` (10) passed all 248 CUDA FP32 identity checks of that version; the Colab G4 run at `0de58c78` (RTX PRO 6000 Blackwell, sm_120, nvcc 13.1.115), before the RRTMG longwave band-sweep default and the late FP32 and nest fixes, passed 228/228. The [1.7.4 release proof](RELEASE_NOTES.md#174-verification):
+266 in all. The [1.8.1 release proof](RELEASE_NOTES.md#181-verification): a Colab T4 run at `db0d1a39` (sm_75, nvcc 13.1.115) passed 22/22 CUDA FP32 identity cases (the 18 new twins OPA, OPB, GFSH, ADS, MYO1, MYO2, X4L, X4OA, X4OB, and P4 3 steps and 1 h, NWP1 1 h, N3 3 minutes), and NWP1 1 h passed on an RTX PRO 6000 Blackwell (sm_120, nvcc 13.1.115, Modal) at `7c574eb9`; no device code changed after `db0d1a39`, and the 1.8.0 results hold for the device code 1.8.1 did not change. The [1.8.0 release proof](RELEASE_NOTES.md#180-verification): Colab A100 80 GB runs (sm_80, nvcc 13.1.115) at `de4a62d6` (241 cases), `fd22ab86` (80) and `f8bcafef` (10) passed all 248 CUDA FP32 identity checks of that version; the Colab G4 run at `0de58c78` (RTX PRO 6000 Blackwell, sm_120, nvcc 13.1.115), before the RRTMG longwave band-sweep default and the late FP32 and nest fixes, passed 228/228. The [1.7.4 release proof](RELEASE_NOTES.md#174-verification):
 the Colab G4 run at `027eeb3b` (RTX PRO 6000 Blackwell, sm_120, nvcc 13.1.115) passed all 176 CUDA FP32 identity
 checks of that version. The 1.7.3 proof (the Colab G4 run at `a0b976b5`, RTX PRO 6000 Blackwell, sm_120, nvcc 13.1.115)
 passed all 151 CUDA FP32 identity checks of that version. The 1.7.2 proof passed all 136 CUDA FP32 identity checks of that version.
@@ -298,15 +298,16 @@ The kernels, launches and their order are the fast build's. Proof:
   tests/unit/test_glibc_mathf.cpp repeats both checks on a sample in every build (the device part in CUDA builds).
 - The suite's backend `cuda_sp_id` (`tests/verify/wrf_suite.py --cuda-sp-id BIN`) runs every `cpu_sp` case on the
   GPU (names `..._cuda_id...`, e.g. `real_p4_fp32_cuda_id_1h`) against the same WRF real\*4 references at tolerance 0.
-  v1.8.0: the Colab A100 runs at `de4a62d6`, `fd22ab86` and `f8bcafef` (sm_80, nvcc 13.1.115) passed all 248 checks; the Colab G4 run at `0de58c78` (sm_120), before the late fixes, passed 228/228. v1.7.4: the Colab G4 run at `027eeb3b` (RTX PRO 6000 Blackwell, sm_120, nvcc 13.1.115) passed all 176 checks. v1.7.3: the Colab G4 run at `a0b976b5` (RTX PRO 6000 Blackwell, sm_120, nvcc 13.1.115) passed all 151 checks. The v1.7.2 GCP G4 run at `2cfc7559` (RTX PRO 6000 Blackwell, sm_120, nvcc 13.1.115) passed all 136 checks; the v1.6.2
+  v1.8.1: the Colab T4 run at `db0d1a39` (sm_75, nvcc 13.1.115) passed 22/22 (the 18 new twins and 4 existing cases), and NWP1 1 h passed on an RTX PRO 6000 Blackwell (sm_120, Modal) at `7c574eb9`. v1.8.0: the Colab A100 runs at `de4a62d6`, `fd22ab86` and `f8bcafef` (sm_80, nvcc 13.1.115) passed all 248 checks; the Colab G4 run at `0de58c78` (sm_120), before the late fixes, passed 228/228. v1.7.4: the Colab G4 run at `027eeb3b` (RTX PRO 6000 Blackwell, sm_120, nvcc 13.1.115) passed all 176 checks. v1.7.3: the Colab G4 run at `a0b976b5` (RTX PRO 6000 Blackwell, sm_120, nvcc 13.1.115) passed all 151 checks. The v1.7.2 GCP G4 run at `2cfc7559` (RTX PRO 6000 Blackwell, sm_120, nvcc 13.1.115) passed all 136 checks; the v1.6.2
   run at `bc9d2b4d` passed 63.
   Earlier verified cases on an RTX 2060 (sm_75) included: P1 and P4 (3 minutes with history every step, and 1 h), P2, P3, P9, NMP1
   (1 h), P6, MYNN and C01 (3 minutes and 1 h), and D6, D5, MORR, MORG, G2, N1, N3, MON3, KESSKF, ACM7, Q4, T6, P7,
   SLAB1, DUD4 (3 minutes and 1 h). T6 (Tiedtke's tan) and G2 (GWDO's atan2) differed after 30 / 60 minutes while the
   device took CUDA's tanf / atan2f; the CORE-MATH ports (glibc 2.41's are the same correctly rounded functions) fixed
   them.
-- Without a WRF real\*4 reference, the identity build against the CPU FP32 build (P4's inputs, 3 minutes, every
-  model state variable of every step and the `diag.csv` sums): identical for P5 (WSM6), MYNN (Thompson, MYNN surface
+- Earlier, before these schemes had WRF real\*4 references (all have them now, in the table above: P4 (WSM6), MYNN,
+  MORR, P4W5, KESSKF, ACM7, M4, DUD4, BL4, P9 (MYJ / Eta)), the identity build against the CPU FP32 build (P4's inputs,
+  3 minutes, every model state variable of every step and the `diag.csv` sums): identical for P5 (WSM6), MYNN (Thompson, MYNN surface
   layer and PBL), Morrison, WSM5, Kessler + Kain-Fritsch, ACM2 with the Pleim-Xiu surface layer, multi-scale
   Kain-Fritsch, Dudhia shortwave, BouLac and MYJ / Eta surface layer configurations (configs/real_p5_r8.ini,
   real_mynn_r8, real_morr_r8, real_p4w5_r8, real_kesskf_r8, real_acm7_r8, real_m4_r8, real_dud_r8, real_bl4_r8,
@@ -373,8 +374,9 @@ C3 1.61 / 1.71, C4 3.32 / 3.80. The identity build is the default from 1.3.0.
   code calls it) is CUDA's on its device (the optional radar reflectivity's complex logarithm is glibc's port there, as
   in the FP64 build).
 - Schemes and options other than those of the cases above are not checked against WRF real\*4: aerosol-aware Thompson
-  (mp_physics 28) with aerosol input fields or wif_input_opt 2, the MYNN options other than the defaults
-  (MYNNX1 / MYNNX2, SPP), WDM6 with hail_opt 1, the other microphysics, cumulus, PBL, surface and radiation schemes,
+  (mp_physics 28) with wif_input_opt 2 (wif_input_opt 1 is TAN3W's), the MYNN values without a case above
+  (bl_mynn_cloudpdf -1 / -2, bl_mynn_edmf_mom 0, MYNN under SPP's spp_pbl patterns; MYNNX1's / MYNNX2's options are
+  MYO1's / MYO2's), WDM6 with hail_opt 1, the other microphysics, cumulus, PBL, surface and radiation schemes,
   nests other than N1 / N3 / MON3 / MV1 / VX1, the N3 physics variants above and N3T20 (other three-domain
   configurations, vertical refinement), restarts other than those of LINN3R / D6N3R / TAN3R / TAN3WR / TN3R / NMPN3R / RUCN3R / NSN3R /
   P3N3R / LKN3R / FEN3R / N3T20R / PLK2N3R / RUC4 / N18 / P3MP / LK1 / FER1 / OML1 / PWP1 / SMS1 / D0R / SKN / BP4R / U4R / UCN3R / STAR (TN3R and D0R also as 2 x 2 tiles) and U4, BP4 and BM4 resumed from their native restart files; P3 with mp_physics 51 and NSSL with mp_physics 17 (column tests only). Each needs

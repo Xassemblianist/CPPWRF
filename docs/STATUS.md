@@ -1,7 +1,7 @@
 # CPPWRF: status and verification
 
 Version 1.8.1. See [RELEASE_NOTES.md](RELEASE_NOTES.md) for released results and the
-[changelog](../CHANGELOG.md#181-2026-12-06) for the changes in 1.8.1.
+[changelog](../CHANGELOG.md#181-2026-12-07) for the changes in 1.8.1.
 
 For v1.8.1, the full GitLab CI of the release commit passed (its pipeline is linked in the GitHub release notes), with
 the ctest tests of a CPU FP32 build added to the CPU CI; at `bbc1a1eb`, before the option-rule fixes of the review,
@@ -30,6 +30,12 @@ Blackwell, sm_120, nvcc 13.1.115) at `0de58c78`, before the RRTMG longwave band-
 fixes, passed 680/680 CUDA FP64 and 228/228 CUDA FP32 identity checks; the full GPU suite of the release code has not
 run on sm_120 ([RELEASE_NOTES.md](RELEASE_NOTES.md#180-verification)). The fast
 CUDA FP32 build is not part of the 1.8.0 GPU proof (deprecated; its last results are 1.7.4's: 47/47 checks).
+
+For v1.7.4, the full CPU CI of the release commit passed (its run is linked in the GitHub release notes). CUDA
+verification on a Colab G4 (RTX PRO 6000 Blackwell, sm_120, nvcc 13.1.115) at `027eeb3b` passed 628/628 CUDA FP64
+checks and 176/176 CUDA FP32 identity checks at tolerance 0, and 47/47 fast CUDA FP32 checks; at `2cc2787e` the 3
+CUDA FP64 cases added after it passed, 631/631 CUDA FP64 checks of the release in all
+([RELEASE_NOTES.md](RELEASE_NOTES.md#174-verification)).
 
 For v1.7.3, the full CPU CI of the release commit passed (its run is linked in the GitHub release notes). CUDA
 verification on a Colab G4 (RTX PRO 6000 Blackwell, sm_120, nvcc 13.1.115) at `a0b976b5`, whose device code is the
@@ -613,7 +619,7 @@ the first whose coszen depends on it) and N3D50 (N3 with d01 dt 50 s, a nest ste
 fraction of a second; both pass at tolerance 0 on the CPU (Colab L4, Intel) and in CUDA FP64 (L4).
 
 CUDA FP64 reached tolerance 0 in the configurations recorded in [release notes](RELEASE_NOTES.md) against
-the WRF v4.8.0 references described above. For 1.8.0, the Colab A100 runs at `de4a62d6` (687 checks), `fd22ab86` (301, the nest, Noah-MP and lake changes after it) and `f8bcafef` (the last nest fixes and the SF1 restart twin) passed all 695 CUDA FP64 checks of the release (cases and restart checks); the Colab G4 run at `0de58c78`, before the late fixes, passed 680. For 1.7.4, the Colab G4 runs at `027eeb3b` (628 checks) and `2cc2787e` (the 3 cases added after it) passed 631 CUDA FP64 checks (cases and restart checks). For 1.7.3, the Colab G4 run at `a0b976b5` passed 593 CUDA FP64 checks (cases and restart checks). For 1.7.2, the GCP G4 run at `2cfc7559` passed 560 CUDA FP64
+the WRF v4.8.0 references described above. For 1.8.1, the 33 CUDA FP64 cases that reach the changed device `atan2` passed on an RTX PRO 6000 Blackwell (sm_120; 18 GWDO and GSL drag cases at `f683a085`, the other 15 at `7c574eb9`), the 18 GWDO and GSL drag cases also on a Colab T4 (sm_75) at `db0d1a39`; the 1.8.0 results hold for the device code 1.8.1 did not change. For 1.8.0, the Colab A100 runs at `de4a62d6` (687 checks), `fd22ab86` (301, the nest, Noah-MP and lake changes after it) and `f8bcafef` (the last nest fixes and the SF1 restart twin) passed all 695 CUDA FP64 checks of the release (cases and restart checks); the Colab G4 run at `0de58c78`, before the late fixes, passed 680. For 1.7.4, the Colab G4 runs at `027eeb3b` (628 checks) and `2cc2787e` (the 3 cases added after it) passed 631 CUDA FP64 checks (cases and restart checks). For 1.7.3, the Colab G4 run at `a0b976b5` passed 593 CUDA FP64 checks (cases and restart checks). For 1.7.2, the GCP G4 run at `2cfc7559` passed 560 CUDA FP64
 checks (cases and restart checks). For 1.7.1, the GCP G4 run at `74a6f2e0` passed 533 CUDA FP64
 checks (cases and restart checks). For 1.7.0, the Colab G4 run at `1884e3fa` passed 509 cases and
 24 restart checks.
@@ -784,7 +790,7 @@ configuration for 1 h (142 cases; N3T20: 30 min, 2 cases; SU1 and SKU: 7 h, 2 ca
 real\*4 history at tolerance 0. The default CUDA FP32 build (`-DCPPWRF_ENABLE_CUDA=ON -DCPPWRF_DOUBLE=OFF`,
 `CPPWRF_CUDA_FP32_IDENTITY=ON` by default: no FMA contraction, glibc 2.41's float functions on the device) gives the
 same bits on the GPU: the `cuda_sp_id` cases passed on an RTX 2060 (sm_75) and on a Colab G4 (sm_120) (44 cases
-for v1.5.0), all 48 on two Tesla T4 on Kaggle (sm_75) for v1.6.0, and all 136 on a GCP G4 (sm_120) for v1.7.2; and all 151 on a Colab G4 (sm_120) for v1.7.3; and all 176 on a Colab G4 (sm_120) for v1.7.4; and all 248 of v1.8.0 on Colab A100 GPUs (sm_80; runs at `de4a62d6`, `fd22ab86` and `f8bcafef`), 228 of them also on a Colab G4 (sm_120) at `0de58c78`, before the late fixes. The FP32
+for v1.5.0), all 48 on two Tesla T4 on Kaggle (sm_75) for v1.6.0, and all 136 on a GCP G4 (sm_120) for v1.7.2; and all 151 on a Colab G4 (sm_120) for v1.7.3; and all 176 on a Colab G4 (sm_120) for v1.7.4; and all 248 of v1.8.0 on Colab A100 GPUs (sm_80; runs at `de4a62d6`, `fd22ab86` and `f8bcafef`), 228 of them also on a Colab G4 (sm_120) at `0de58c78`, before the late fixes; for v1.8.1, the 18 new twins and 4 existing cases (22/22) on a Colab T4 (sm_75) at `db0d1a39`, NWP1 1 h also on an RTX PRO 6000 Blackwell (sm_120) at `7c574eb9`. The FP32
 executables define glibc 2.41's float functions themselves (src/core/glibc_mathf_host.cpp), so binaries built on Ubuntu
 24.04 (glibc 2.39) pass these cases too. The opt-in fast CUDA FP32 build (`-DCPPWRF_CUDA_FP32_IDENTITY=OFF`) is compared
 by relative L2 (above and docs/FP32_ACCURACY.md). In the [v1.3.0 paper benchmark](#performance), the identity build
@@ -825,6 +831,15 @@ Not reached at model level: the option values of "Not yet implemented" below, an
 schemes that no suite case runs on the GPU.
 
 ## Performance
+
+The headline benchmark is the full-node benchmark of 2026-12-07 (CPPWRF 1.8.1, `62a5e233`): one NVIDIA RTX PRO
+6000 Blackwell (Modal) against GNU WRF v4.8.0 (gfortran 14.2, MPICH 4.2.1) on a whole Google Cloud `c3-highcpu-176`
+(2 x Intel Xeon Platinum 8481C, 88 cores / 176 vCPUs), WRF at its fastest of eight screened layouts and the faster
+of its stock and `-O3 -march=native -funroll-loops` builds, on C1-C4, M15 and L15. Steady stepping (history off):
+CUDA FP32 identity 4.4x to 8.1x faster than WRF real\*4, CUDA FP64 1.8x to 3.1x faster than WRF real\*8; whole runs
+with hourly NetCDF-4 history 4.1x to 7.8x and 2.2x to 4.6x. Conditions, cases and the ms-per-step table:
+[README.md](../README.md#performance). The earlier benchmarks below compared one GPU with a 24-core / 48-vCPU slice
+of an AMD EPYC 9B45 (one Colab G4), not a full node.
 
 The v1.3.0 paper benchmark (CPPWRF commit `9f9bb77`) ran WRF v4.8.0 and CPPWRF on a Google Colab G4 with an AMD
 EPYC 9B45 (24 cores, 48 hardware threads) and an NVIDIA RTX PRO 6000 Blackwell. Each case ran for 6 to 24 h. WRF uses

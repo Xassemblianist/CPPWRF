@@ -69,7 +69,7 @@ depend on that libm, but compare its FP64 results with a reference before relyin
 ([details](docs/QUICKSTART.md#docker-one-command)). Without Docker, `cppwrf-check namelist.input` and `cppwrf run` do
 the same in an installed CPPWRF.
 
-- **Install:** [docs/INSTALL.md](docs/INSTALL.md) (builds, `cmake --install`, release tarballs, containers, the
+- **Install:** [docs/INSTALL.md](docs/INSTALL.md) (builds, `cmake --install`, tarballs made from a build (releases attach none), containers, the
   self-test). Turkish: [docs/tr/KURULUM.md](docs/tr/KURULUM.md).
 - **Quick start:** [docs/QUICKSTART.md](docs/QUICKSTART.md) goes from GFS through WPS, `cppwrf-realexe` and
   `cppwrf-wrf` to a map. Turkish: [docs/tr/HIZLI_BASLANGIC.md](docs/tr/HIZLI_BASLANGIC.md).
@@ -88,8 +88,9 @@ the same in an installed CPPWRF.
   on your machine, downloads WRF's own output for a small set of cases from the public data release and compares
   at tolerance 0. Turkish: [docs/tr/DOGRULA.md](docs/tr/DOGRULA.md).
 
-Version 1.8.1 ([release notes](docs/RELEASE_NOTES.md), [changelog](CHANGELOG.md#181-2026-12-06)). Concept DOI for
-all versions: [10.5281/zenodo.24442751](https://doi.org/10.5281/zenodo.24442751). Version 1.8.0:
+Version 1.8.1 ([release notes](docs/RELEASE_NOTES.md), [changelog](CHANGELOG.md#181-2026-12-07)). Concept DOI for
+all versions: [10.5281/zenodo.24442751](https://doi.org/10.5281/zenodo.24442751). Version 1.8.1:
+[10.5281/zenodo.24916016](https://doi.org/10.5281/zenodo.24916016); version 1.8.0:
 [10.5281/zenodo.24886360](https://doi.org/10.5281/zenodo.24886360).
 
 ## What is ported
@@ -123,7 +124,7 @@ observation nudging). `cppwrf-check namelist.input` checks a given case; the ful
 Version 1.8.1 is a fix release: the FP32 builds refuse option values that no suite case of the build runs (against
 WRF real\*4 in CPU FP32 and CUDA FP32 identity; `data/verified_options.txt`; `cppwrf.allow_unverified` runs them with
 marked files), and 18 new CPU FP32 cases cover 71 option values that had no CPU FP32 or CUDA FP32 identity case
-before; see the [changelog](CHANGELOG.md#181-2026-12-06).
+before; see the [changelog](CHANGELOG.md#181-2026-12-07).
 
 Version 1.8.0 adds the RRTMG aerosol options `aer_opt = 2` and `aer_opt = 3` (the latter with `mp_physics = 28`,
 FP64), the aerosol-aware Thompson on two-way nests from `real.exe`'s inputs (`wif_input_opt = 1`), surface analysis
@@ -184,7 +185,10 @@ float functions in the executable, so their result does not depend on the host's
 ## Performance
 
 **Full-node benchmark (2026-12-07).** GNU WRF v4.8.0 on one whole two-socket CPU node against CPPWRF 1.8.1
-(`62a5e233`) on one GPU, on the same cases and inputs (protocol: [tools/bench/PROTOCOL.md](tools/bench/PROTOCOL.md)):
+(`62a5e233`) on one GPU, on the same cases and inputs. It ran the runner and timing of
+[tools/bench/PROTOCOL.md](tools/bench/PROTOCOL.md) (`tools/bench/paper_run.py`), whose protocol is written for the
+earlier 24-core benchmarks, with these changes: the whole CPU node below, a tuned real\*8 build, an explicit
+near-square WRF MPI process grid (`nproc_x` x `nproc_y`) per layout, the cases M15 and L15, and the repetitions below:
 
 - **WRF:** a Google Cloud `c3-highcpu-176` spot VM: 2 x Intel Xeon Platinum 8481C (Sapphire Rapids, 2.7 GHz), 88
   cores / 176 vCPUs, 4 NUMA nodes. WRF v4.8.0 with gfortran 14.2 and MPICH 4.2.1: real\*4 and real\*8, each with

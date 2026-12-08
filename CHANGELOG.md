@@ -5,7 +5,7 @@ a verified configuration, of a configuration key or of an output file is a new m
 restart files (`restart_<step>.nc`) are not a stable interface: they are bound to the commit that wrote them; a run
 resumes across versions from WRF's wrfrst files.
 
-## 1.8.1 (2026-12-06)
+## 1.8.1 (2026-12-07)
 
 ### Changed
 - The FP32 builds (CPU FP32, CUDA FP32 identity, fast CUDA FP32) check the option values of a run against the values

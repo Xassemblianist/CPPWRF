@@ -117,8 +117,9 @@ did not change.
 - Resume across versions from WRF-format `wrfrst` files. By default a native `restart_<step>.nc` file is read only by
   the commit that wrote it (`run.restart_any_commit = true` skips that check).
 
-See [the 1.8.1 changelog](../CHANGELOG.md#181-2026-12-06). Cite with the
-[concept DOI 10.5281/zenodo.24442751](https://doi.org/10.5281/zenodo.24442751) for all versions.
+See [the 1.8.1 changelog](../CHANGELOG.md#181-2026-12-07). Cite this version with
+[DOI 10.5281/zenodo.24916016](https://doi.org/10.5281/zenodo.24916016), or all versions with the
+[concept DOI 10.5281/zenodo.24442751](https://doi.org/10.5281/zenodo.24442751).
 Project contact is `omer@cppwrf.org`.
 
 # CPPWRF 1.8.0 release notes

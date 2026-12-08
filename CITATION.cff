@@ -6,7 +6,7 @@ authors:
   - family-names: "Yılmaz"
     given-names: "Ömer Kaan"
 version: "1.8.1"
-date-released: "2026-12-06"
+date-released: "2026-12-07"
 license: GPL-3.0-or-later
 repository-code: "https://github.com/Xassemblianist/CPPWRF"
 url: "https://cppwrf.org"
@@ -15,6 +15,9 @@ identifiers:
   - type: doi
     value: "10.5281/zenodo.24442751"
     description: "Concept DOI (all versions)"
+  - type: doi
+    value: "10.5281/zenodo.24916016"
+    description: "Version 1.8.1"
   - type: doi
     value: "10.5281/zenodo.24886360"
     description: "Version 1.8.0"

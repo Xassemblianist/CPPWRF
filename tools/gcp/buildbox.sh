@@ -46,8 +46,11 @@
 # The job then carries every config's options and targets to the VM; without --profile nothing changes (CPPWRF).
 set -uo pipefail
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-export CLOUDSDK_CORE_ACCOUNT=${BUILDBOX_ACCOUNT:-omerkaan20102003@gmail.com}
-export CLOUDSDK_CORE_PROJECT=${BUILDBOX_PROJECT:-pantramonax-master}
+# GCP settings (no defaults): BUILDBOX_PROJECT (required by build, bake, status, reap), BUILDBOX_ACCOUNT (optional:
+# the gcloud account; unset, gcloud's active account is used).
+case ${1:-} in build|bake|status|reap) : "${BUILDBOX_PROJECT:?set BUILDBOX_PROJECT (the GCP project of the build VMs)}" ;; esac
+export CLOUDSDK_CORE_PROJECT=${BUILDBOX_PROJECT:-}
+[ -n "${BUILDBOX_ACCOUNT:-}" ] && export CLOUDSDK_CORE_ACCOUNT=$BUILDBOX_ACCOUNT
 P=$CLOUDSDK_CORE_PROJECT
 BBDIR=${BUILDBOX_DIR:-$HOME/cppwrf_scratch/buildbox}
 STATE=$BBDIR/state LOG=$BBDIR/LOG.md
