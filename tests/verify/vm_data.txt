@@ -342,3 +342,6 @@ fp32par1_data.tar
 # X4OC-X4OH, MYO3 / MYO4, OML2, PWP2, LK2, OBX-OBZ, FDX / FDY, P4D6C, LT1 / LT1B / LT2 / LT3, G3L): run_<CASE>_r4, wrfref
 # flavor r4, tests/verify/refs/fp32par2_refs.txt; on data-v3
 fp32par2_data.tar
+# PWP2 in FP32 (89_fp32_parity.py): run_PWP2L_r4, WRF real*4's real.exe and wrf.exe with 20 ocean levels, wrfref flavor
+# r4, tests/verify/refs/fp32par2_refs.txt; on data-v3
+fp32par2pwp_data.tar

@@ -50,6 +50,10 @@ resumes across versions from WRF's wrfrst files.
   213 before); the option values that only FP64 cases prove went from 131 to 10 in CPU FP32 and CUDA FP32 identity,
   and from 125 to 10 in the fast CUDA FP32 build (left: the vortex-following nest's options, obs_twindo 0, aer_opt 3,
   ifsnow 0, kim_tofd, use_wudapt_lcz).
+- FP32: damp_opt 2 (rk_rayleigh_damp) computes the sin of its vectorised k loops as WRF real\*4 does (libmvec's
+  4-lane sinf for iterations 0 ... 4*(n/4)-1, the scalar sinf for the rest); the FP64 object is byte-identical.
+  PWP2's real\*4 reference is WRF real\*4's real.exe and wrf.exe with 20 ocean levels (run_PWP2L_r4,
+  fp32par2pwp_data.tar in data-v3).
 - `tools/gcp/wrf_ref_run.py`: `run.wrf=PATH` runs another wrf.exe than the flavour's (the 2-D idealized references:
   WRF builds them only without nesting).
 - `tests/verify/wrf_suite.py`: `suite.ignore_atts=ATT,...` in a case's --set list leaves those global attributes out

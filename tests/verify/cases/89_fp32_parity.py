@@ -162,7 +162,7 @@ for _tag, _ref, _cfg, _sets, _var, _long in (
          _MY, _1H),
         ("oml2", "OML2", "configs/real_oml1_r8.ini",
          ["phys.isftcflx=1", "phys.oml_hml0=20", "phys.oml_gamma=0.2", "phys.oml_relaxation_time=3600"], _OCN, _1H),
-        ("pwp2", "PWP2", "configs/real_pwp1_r8.ini", ["phys.isftcflx=1", "phys.omdt=3", "phys.ocean_levels=20"],
+        ("pwp2", "PWP2L", "configs/real_pwp1_r8.ini", ["phys.isftcflx=1", "phys.omdt=3", "phys.ocean_levels=20"],
          _OCN + ("OM_TMP", "OM_S", "OM_U", "OM_V", "OM_ML"), _1H),
         ("lk2", "LK2", "configs/real_lk1_r8.ini", ["phys.lakedepth_default=10"],
          _V + _SFC + ("T2", "Q2", "T_LAKE3D", "T_SOISNO3D", "LAKE_ICEFRAC3D"), _1H),
@@ -217,5 +217,8 @@ for _ref, (_cfg, _dt, _t, _h, _sets, _var) in _I.items():
              f"{_run}/wrfout_d01_0001-01-01_00:00:00", _t, {v: 0.0 for v in _var})]
 CASES += _P2
 DATA.update({c[0]: "fp32par2_data.tar" for c in _P2})
+# PWP2: run_PWP2L_r4, WRF real*4's real.exe with 20 ocean levels (fp32par2_refs.txt; run_PWP2_r4 of fp32par2_data.tar
+# ran wrf.exe with ocean_levels 20 on PWP1_r4's 30-level wrfinput and is not used)
+DATA.update({c[0]: "fp32par2pwp_data.tar" for c in _P2 if c[0].startswith("real_pwp2_")})
 DROPIN_LIKE = {c[0]: "real_sf1_r8_fp64_cpu" for c in _P2 if c[0].startswith(("real_fdx", "real_fdy"))}
 DROPIN_SETS = {n: _FDS[n[len("real_"):len("real_fdx")]] for n in DROPIN_LIKE}
