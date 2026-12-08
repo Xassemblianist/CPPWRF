@@ -1,4 +1,4 @@
-! Forum-style: the WRF Jan 2000 test case with a modified Kain-Fritsch trigger and no upper damping
+! Forum-style: the WRF Jan 2000 test case with a modified Kain-Fritsch trigger, no upper damping and WENO momentum advection
  &time_control
  run_days                            = 0,
  run_hours                           = 12,
@@ -85,6 +85,7 @@
  non_hydrostatic                     = .true., .true., .true.,
  moist_adv_opt                       = 1,      1,      1,     
  scalar_adv_opt                      = 1,      1,      1,     
+ momentum_adv_opt                    = 3,      3,      3,
  gwd_opt                             = 1,      1,      0,
  /
 

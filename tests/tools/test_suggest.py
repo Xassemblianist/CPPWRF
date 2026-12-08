@@ -4,7 +4,8 @@
 4.8.0's test/em_real namelists (the CONUS physics suite, the tropical suite, the 4 km, Jan 2000, diags, ndown and
 LES ones) and tutorial / forum-style ones (a hurricane tutorial domain, Morrison + Grell-Freitas + MYNN on three
 domains with the adaptive time step, Thompson + urban + DFI, RUC + Goddard radiation resumed from a restart, Kessler
-with an unported Kain-Fritsch trigger, the Jan 2000 case with FP32 option values without a real*4 case).
+with an unported Kain-Fritsch trigger, the Jan 2000 case with an FP32 option value without a real*4 case:
+momentum_adv_opt 3).
 
 For every namelist and build (cpu_dp, cuda_dp, cpu_sp, cuda_sp_id):
 - the tool's "verified already" agrees with an independent check: the namelist translated (tools/wrf2cppwrf.py), its
@@ -212,14 +213,14 @@ class Fixtures(SuggestCase):
         self.assertGreaterEqual(killed, 20)
 
     def test_option_mutant(self):
-        """An FP32 suggestion without one of its option edits (kfeta_trigger back to 3) fails."""
-        p = os.path.join(REPO, "tests", "tools", "suggest_namelists", "forum_jan00_kf_trigger.input")
+        """An FP32 suggestion without one of its option edits (momentum_adv_opt back to 3) fails."""
+        p = os.path.join(REPO, "tests", "tools", "suggest_namelists", "forum_jan00_momentum_adv.input")
         for b in ("cpu_sp", "cuda_sp_id"):
             s = result(p, b).suggestions[0]
-            self.assertIn(("physics", "kfeta_trigger", 1), {(e.group, e.key, e.new) for e in s.edits})
+            self.assertIn(("dynamics", "momentum_adv_opt", 1), {(e.group, e.key, e.new) for e in s.edits})
             mut = {g: {k: list(x) for k, x in kv.items()} for g, kv in s.namelist.items()}
-            mut["physics"]["kfeta_trigger"] = [3]
-            self.assert_refused(nlm.dumps(mut), p, b, f"jan00_kf_{b}_mut")
+            mut["dynamics"]["momentum_adv_opt"] = [3, 3, 3]
+            self.assert_refused(nlm.dumps(mut), p, b, f"jan00_madv_{b}_mut")
             self.assertEqual(result(p, "cpu_dp").suggestions, [])  # FP64: no option rule, verified already
 
     def test_tool_mutants(self):
