@@ -170,6 +170,19 @@ grep -q "SUCCESS COMPLETE WRF" rsl.out.0000 && echo bitti
 CPPWRF'nin desteklemediği bir seçenek, koşuyu en başta durdurur. İleti seçeneğin adını, değerini ve desteklenen
 değerleri söyler; çıkış durumu sıfırdan farklıdır. Böyle bir seçenek hiçbir zaman sessizce yok sayılmaz.
 
+Fizik şemaları birleşimini derlemeniz için hiçbir test vakasının doğrulamadığı bir namelist de, `&cppwrf
+allow_unverified = .true.` ayarlanmadıkça modeli durdurur. En yakın doğrulanmış yapılandırmayı bulmak için:
+
+```bash
+cppwrf-check namelist.input --suggest --build cpu_sp        # cpu_dp, cuda_dp, cpu_sp ya da cuda_sp_id
+cppwrf-check namelist.input --suggest --build cpu_sp --write namelist.input.verified
+```
+
+Araç, doğrulanmış bir yapılandırmaya ulaşan en küçük namelist değişikliği kümelerini ve her birini doğrulayan test
+vakalarını listeler ([TOOLS.md](../TOOLS.md)). `--write DOSYA --pick K`, namelist'inizi K numaralı küme uygulanmış
+olarak yazar: değişen her satır yerinde kalır ve `! was ...` yorumuyla biter, öteki satırlar değişmez. Düzenlenmiş
+namelist sizinkinden farklı bir fizik koşar; kullanmadan önce vakanıza uyduğunu denetleyin.
+
 Varsayılan `gpu-fp32` derlemesi özdeşlik kipini kullanır. Hızlı kip için
 `-DCPPWRF_CUDA_FP32_IDENTITY=OFF` ile derleyin (1.8.0'da kullanımdan kalkmıştır, 1.9.0'da kaldırılacaktır). Kendi makinenizin hızını [cppwrf-bench](../TOOLS.md) ölçer.
 
