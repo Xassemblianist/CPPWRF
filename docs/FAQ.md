@@ -7,8 +7,9 @@ match WRF v4.8.0 default real*4 (gfortran 14.2, glibc 2.41, one process) in the 
 The comparison is exact: signed zeros must match (-0 and +0 differ), and NaN must be in the same places. WRF's output can vary with its own compiler
 flags or MPI layout.
 
-For v1.8.1 (`62a5e233`), the full CPU CI of the release commit passed (its pipeline is linked in the GitHub release
-notes; before the review's option-rule fixes, GitLab pipeline 3161251517 at `bbc1a1eb` passed 1,037 suite checks).
+For v1.8.1 (`62a5e233`), the full CPU CI of the release commit passed (GitLab pipeline 3162090268: 1,037 suite
+checks, 58 differential tests, 94 / 96 ctest tests of the CPU FP64 / FP32 builds), and so did the documented install
+routes on clean machines (`install_clean.yml` run 47743927524, 5 of 5 jobs).
 On GPUs, the 33 CUDA FP64 cases that reach 1.8.1's changed device `atan2` passed on an RTX PRO 6000 Blackwell
 (sm_120; 18 of them also on a Colab T4, sm_75), and 22/22 CUDA FP32 identity cases on a Colab T4 (NWP1 1 h also on
 sm_120), at tolerance 0; the v1.8.0 release suite's 695/695 CUDA FP64 and 248/248 CUDA FP32 identity checks on a
@@ -157,9 +158,10 @@ tuned (`-O3 -march=native -funroll-loops`) builds. In steady stepping (history o
 with hourly NetCDF-4 history: 4.1x to 7.8x and 2.2x to 4.6x. Intel, AMD and NVIDIA Fortran compilers, WRF's I/O
 quilting, parallel NetCDF and runs over several nodes were not measured. The cases are 15 km domains (C4 with a 5 km
 nest), two of them with radiation every minute, not the community CONUS benchmarks. The conditions and absolute
-times are in the README's [Performance](../README.md#performance) section; [PERF.md](PERF.md) and
-`tools/bench/PROTOCOL.md` describe the earlier benchmarks (v1.3.0, v1.6.1), which compared one GPU with a 24-core /
-48-vCPU slice of an AMD EPYC 9B45 (one Colab G4) rather than a full node. `cppwrf-bench` measures this machine.
+times are in the README's [Performance](../README.md#performance) section, with the tables of the earlier benchmarks
+(v1.6.1, v1.3.0), which compared one GPU with a 24-core / 48-vCPU slice of an AMD EPYC 9B45 (one Colab G4) rather
+than a full node. [PERF.md](PERF.md) has the v1.3.0 benchmark and older measurements in detail, and
+`tools/bench/PROTOCOL.md` the runner and timing protocol of the 24-core benchmarks. `cppwrf-bench` measures this machine.
 
 ### Is the CPU build faster than WRF?
 

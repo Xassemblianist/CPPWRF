@@ -111,7 +111,7 @@ running.
 | You want | Mode |
 |---|---|
 | Forecasts and ensembles in FP32, with WRF real*4's arithmetic | `gpu-fp32` (default identity mode: bit-identical to `cpu-fp32`, and to stock WRF real*4 in the verified cases of [FP32_IDENTITY.md](FP32_IDENTITY.md)). |
-| The fastest GPU run | `gpu-fp32` built with `-DCPPWRF_CUDA_FP32_IDENTITY=OFF`: FMA contraction and CUDA's math library, compared with WRF by error norms ([FP32_ACCURACY.md](FP32_ACCURACY.md)). Deprecated in 1.8.0, to be removed in 1.9.0; not part of the 1.8.0 GPU proof. |
+| The fastest GPU run | `gpu-fp32` built with `-DCPPWRF_CUDA_FP32_IDENTITY=OFF`: FMA contraction and CUDA's math library, compared with WRF by error norms ([FP32_ACCURACY.md](FP32_ACCURACY.md)). Deprecated in 1.8.0, to be removed in 1.9.0; not part of the 1.8.0 or 1.8.1 GPU proofs. |
 | WRF real*8's results on a GPU | `gpu-fp64`: bit-identical to WRF real*8 in the verified configurations. Fast on data-center GPUs; consumer GeForce cards run FP64 at 1/32 to 1/64 of their FP32 rate. |
 | WRF real*8's results without a GPU | `cpu-fp64`: bit-identical to WRF real*8 in the verified configurations; about as fast as WRF real*8 on the same CPU (0.79x to 1.20x in the v1.3.0 benchmark cases). |
 | To check a GPU result | Run the same case and precision on the CPU, then `cppwrf-compare`. FP64 builds must match bit for bit, and default `gpu-fp32` matches `cpu-fp32`. |

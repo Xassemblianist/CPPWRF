@@ -3,7 +3,7 @@
 This page compares fast CUDA FP32 (`-DCPPWRF_CUDA_FP32_IDENTITY=OFF`) with the stock GNU WRF v4.8.0
 real*4 and real*8 builds. It asks how single-precision rounding affects the result.
 
-The fast CUDA FP32 build is deprecated in 1.8.0 and will be removed in 1.9.0; it is not part of the 1.8.0 GPU proof.
+The fast CUDA FP32 build is deprecated in 1.8.0 and will be removed in 1.9.0; it is not part of the 1.8.0 or 1.8.1 GPU proofs.
 
 The measure is the ratio, per case, variable and output time,
 

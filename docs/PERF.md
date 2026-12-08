@@ -48,7 +48,7 @@ below are from that run, with CPPWRF at main b30ec5b.
 - WRF has four builds: dmpar (option 34) and dm+sm (option 35), each in real*4 (the usual production build) and
   real*8 (`configure -r8`, the suite's reference build).
 - CPPWRF has three builds: fast CUDA FP32 (`-DCPPWRF_CUDA_FP32_IDENTITY=OFF`, the default before 1.3.0; deprecated in
-  1.8.0, removed in 1.9.0, not part of the 1.8.0 GPU proof) and CUDA FP64,
+  1.8.0, removed in 1.9.0, not part of the 1.8.0 or 1.8.1 GPU proofs) and CUDA FP64,
   and the CPU FP64 build with OpenMP (gcc 14.2, `-O3 -march=native`). The CPU build runs with 48 threads.
 
 **Cases.** Every run is 1 simulated hour. The same namelist goes to `wrf.exe` and to `tools/wrf2cppwrf.py`.

@@ -47,6 +47,14 @@ match WRF v4.8.0 real\*8 (gfortran 14.2, glibc 2.41, one process, `-r8` or `-r8 
 CPU and default CUDA FP32 identity match WRF v4.8.0 default real\*4 (gfortran 14.2, glibc 2.41, one process) in the [FP32 case list](FP32_IDENTITY.md).
 Fast CUDA FP32 uses FMA contraction and CUDA math. See [FP32_ACCURACY.md](FP32_ACCURACY.md) for its error norms.
 
+For v1.8.1 (`62a5e233`), the full CPU CI of the release commit passed (GitLab pipeline 3162090268: 1,037 suite
+checks, 58 differential tests, 94 / 96 ctest tests of the CPU FP64 / FP32 builds), and the documented install routes
+passed on clean machines (`install_clean.yml` run 47743927524, 5 of 5 jobs). On GPUs, the 33 CUDA FP64 cases that
+reach 1.8.1's changed device `atan2` passed on an RTX PRO 6000 Blackwell (sm_120; 18 of them also on a Colab T4,
+sm_75), and 22/22 CUDA FP32 identity cases on a Colab T4 (NWP1 1 h also on sm_120), at tolerance 0; the v1.8.0
+results below hold for the device code 1.8.1 did not change. The fast CUDA FP32 build is not part of the 1.8.0 or
+1.8.1 GPU proofs. Details: [1.8.1 verification](RELEASE_NOTES.md#181-verification).
+
 For v1.8.0, the full CPU CI of the release commit passed (its run is linked in the GitHub release notes). A Colab
 A100 80 GB (sm_80, nvcc 13.1.115) at `de4a62d6`, `fd22ab86` and `f8bcafef` (the release's `src/` and build files are
 those of `f8bcafef`) passed 695/695 CUDA FP64 checks and 248/248 CUDA FP32 identity checks of the release at tolerance
@@ -54,6 +62,11 @@ those of `f8bcafef`) passed 695/695 CUDA FP64 checks and 248/248 CUDA FP32 ident
 default and the late FP32 and nest fixes, passed 680/680 CUDA FP64 and 228/228 CUDA FP32 identity checks; the full GPU
 suite of the release code has not run on sm_120. The fast CUDA FP32 build is not part of the 1.8.0 GPU proof (its last
 results are 1.7.4's: 47/47 checks).
+
+For v1.7.4, the full CPU CI of the release commit passed (its run is linked in the GitHub release notes). A Colab G4
+(RTX PRO 6000 Blackwell, sm_120, nvcc 13.1.115) at `027eeb3b` passed 628/628 CUDA FP64 checks and 176/176 CUDA FP32
+identity checks at tolerance 0, and 47/47 fast CUDA FP32 checks; at `2cc2787e` the 3 CUDA FP64 cases added after it
+passed, 631/631 CUDA FP64 checks of the release in all.
 
 For v1.7.3, the full CPU CI of the release commit passed (its run is linked in the GitHub release notes). A Colab G4
 (RTX PRO 6000 Blackwell, sm_120, nvcc 13.1.115) at `a0b976b5`, the release's device code, passed 593/593 CUDA FP64
@@ -157,7 +170,7 @@ environment variable `CPPWRF_DATA_DIR` overrides both.
 | `CPPWRF_PORTABLE_LIBMVEC` | `ON` | glibc's vector `log` / `log10` as on Intel CPUs, on every x86-64 CPU (the WRF references are Intel-made) |
 | `CPPWRF_LIBMVEC_VENDOR` | `intel` | Select `intel` or `amd` reciprocal tables. See [STATUS.md](STATUS.md) for CPU cases and NVIDIA table checks. HIP is compile-only. |
 | `CPPWRF_CUDA_GLIBC_MATH` | `ON` | CUDA FP64: glibc's math functions on the device (used for the exact reference checks); `OFF`: CUDA's math library |
-| `CPPWRF_CUDA_FP32_IDENTITY` | `ON` | CUDA FP32 only: `ON` (default) gives the CPU FP32 build's results bit for bit (WRF real\*4's on [FP32_IDENTITY.md](FP32_IDENTITY.md)'s cases): no FMA contraction, glibc's float and double math on the device. `OFF`: the opt-in fast FP32 build (FMA contraction, CUDA's math; [FP32_ACCURACY.md](FP32_ACCURACY.md)); deprecated in 1.8.0, to be removed in 1.9.0; not part of the 1.8.0 GPU proof. |
+| `CPPWRF_CUDA_FP32_IDENTITY` | `ON` | CUDA FP32 only: `ON` (default) gives the CPU FP32 build's results bit for bit (WRF real\*4's on [FP32_IDENTITY.md](FP32_IDENTITY.md)'s cases): no FMA contraction, glibc's float and double math on the device. `OFF`: the opt-in fast FP32 build (FMA contraction, CUDA's math; [FP32_ACCURACY.md](FP32_ACCURACY.md)); deprecated in 1.8.0, to be removed in 1.9.0; not part of the 1.8.0 or 1.8.1 GPU proofs. |
 | `CPPWRF_MPI` | `OFF` | `ON`: the program runs as MPI ranks under `mpirun` (needs an MPI library with its C API, e.g. MPICH or Open MPI; section 7, "Tiles and MPI ranks"); `OFF`: no MPI header or library is used |
 | `CPPWRF_DIFF_TESTS` | `OFF` | Register the differential tests against WRF's compiled Fortran (need a WRF build, `WRF_DIR`) |
 
@@ -982,7 +995,7 @@ CPU build.
   (sm_120, including nvcc 13.1.115 for v1.7.0, v1.7.1, v1.7.2, v1.7.3 and v1.7.4). See [STATUS.md](STATUS.md).
 - **FP32** (`-DCPPWRF_DOUBLE=OFF`) defaults to identity mode. The [FP32 case list](FP32_IDENTITY.md) gives the
   verified cases against the WRF v4.8.0 default real\*4 reference (gfortran 14.2, glibc 2.41, one process).
-- **FP32 fast mode** (`-DCPPWRF_DOUBLE=OFF -DCPPWRF_CUDA_FP32_IDENTITY=OFF`; deprecated in 1.8.0, to be removed in 1.9.0; not part of the 1.8.0 GPU proof): opt-in, with CUDA's math library and
+- **FP32 fast mode** (`-DCPPWRF_DOUBLE=OFF -DCPPWRF_CUDA_FP32_IDENTITY=OFF`; deprecated in 1.8.0, to be removed in 1.9.0; not part of the 1.8.0 or 1.8.1 GPU proofs): opt-in, with CUDA's math library and
   FMA contraction (except in RRTMG's batch kernels, Thompson, Morrison, P3, NSSL and the physics drivers with the
   schemes compiled in them; list in [Required Flags and Determinism](#required-flags-and-determinism)). In the v1.3.0 paper benchmark (`9f9bb77`, Colab G4 RTX PRO 6000 Blackwell, history off), identity takes 2.1 to 18.0 % longer in steady stepping (identity time / fast time - 1). Its difference from WRF real\*8 is of the size of stock
   WRF real\*4's ([FP32_ACCURACY.md](FP32_ACCURACY.md): the measurement, its method and tools/verify/fp32_accuracy.py, which compares
@@ -1467,7 +1480,17 @@ from the tars' file lists (`tools/colab/colab_tarlist.sh` reads them on a Colab 
 
 ## 11. Performance
 
-See [PERF.md](PERF.md) for the v1.3.0 paper benchmark (`9f9bb77`) and earlier measurements. The paper run used
+The headline benchmark is the full-node benchmark of 2026-12-07 (CPPWRF 1.8.1): one NVIDIA RTX PRO 6000 Blackwell
+against GNU WRF v4.8.0 (gfortran 14.2, MPICH 4.2.1) on a whole Google Cloud `c3-highcpu-176` (2 x Intel Xeon
+Platinum 8481C, 88 cores / 176 vCPUs), WRF at its fastest of eight screened layouts and the faster of its stock and
+`-O3 -march=native -funroll-loops` builds, on C1-C4, M15 and L15. Steady stepping (history off): CUDA FP32 identity
+4.4x to 8.1x faster than WRF real\*4, CUDA FP64 1.8x to 3.1x faster than WRF real\*8; whole runs with hourly
+NetCDF-4 history 4.1x to 7.8x and 2.2x to 4.6x. Intel, AMD and NVIDIA Fortran compilers, WRF's I/O quilting,
+parallel NetCDF and runs over several nodes were not measured. Conditions, cases and the ms-per-step table:
+[README.md](../README.md#performance).
+
+See [PERF.md](PERF.md) for the v1.3.0 paper benchmark (`9f9bb77`) and earlier measurements, which compared one GPU
+with a 24-core / 48-vCPU slice of an AMD EPYC 9B45 (one Colab G4), not a full node. The paper run used
 an RTX PRO 6000 Blackwell and an EPYC 9B45 with 48 hardware threads, stock GNU WRF v4.8.0 real\*4 and real\*8,
 and history off. On C1 (P4, 15-minute radiation), WRF real\*4 and real\*8 took 2.90 and 4.36 seconds per
 simulated hour in steady stepping. Fast CUDA FP32 and CUDA FP64 took 0.46 and 1.54 seconds per simulated hour.

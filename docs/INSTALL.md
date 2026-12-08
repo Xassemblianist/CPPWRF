@@ -1,7 +1,7 @@
 # Installing CPPWRF
 
 This guide goes from a clean Debian or Ubuntu system to an installed CPPWRF that passes its self-test. It covers three
-ways to get CPPWRF: build it from source, unpack a release tarball, or use a container. [QUICKSTART.md](QUICKSTART.md)
+ways to get CPPWRF: build it from source, package a tarball from a build and unpack it on another machine, or use a container. [QUICKSTART.md](QUICKSTART.md)
 continues with a real forecast. The Turkish version is [tr/KURULUM.md](tr/KURULUM.md).
 
 ## 1. Choose the builds

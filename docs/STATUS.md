@@ -3,8 +3,9 @@
 Version 1.8.1. See [RELEASE_NOTES.md](RELEASE_NOTES.md) for released results and the
 [changelog](../CHANGELOG.md#181-2026-12-07) for the changes in 1.8.1.
 
-For v1.8.1, the full GitLab CI of the release commit passed (its pipeline is linked in the GitHub release notes), with
-the ctest tests of a CPU FP32 build added to the CPU CI; at `bbc1a1eb`, before the option-rule fixes of the review,
+For v1.8.1, the full GitLab CI of the release commit `62a5e233` passed (pipeline 3162090268: 1,037 suite checks, 58
+differential tests and 94 / 96 ctest tests of the CPU FP64 / FP32 builds), with the ctest tests of a CPU FP32 build
+added to the CPU CI; at `bbc1a1eb`, before the option-rule fixes of the review,
 GitLab pipeline 3161251517 passed 1,037 suite checks (1,035 against WRF at tolerance 0), 58 differential tests and
 93 / 95 ctest tests of the CPU FP64 / FP32 builds. On a Colab T4 (sm_75, nvcc 13.1.115) at `db0d1a39`, after both device changes, the 18 new
 CUDA FP32 identity twins and 4 more CUDA FP32 identity cases (the 22 `cuda_sp_id` cases through the RRTMG longwave
@@ -19,7 +20,7 @@ FP64 and CUDA FP32 identity): 14 CUDA FP64 radar reflectivity, NWP diagnostics a
 drop-in case MET_SU1 (GWDO) and the CUDA FP32 identity NWP1 1 h. No device code changed after `db0d1a39`; the
 release's `src/` changes after `f683a085` are the FP32 option rule's host code (its CPU FP32 ctest runs in the CPU
 CI). The documented install routes passed on clean machines, 5 of 5, at `7cceb19c` (`install_clean.yml` run
-47710000431) and at `7c574eb9` (run 47725259269). Details: [RELEASE_NOTES.md](RELEASE_NOTES.md#181-verification); the 1.8.0 results below hold for the code 1.8.1
+47710000431), at `7c574eb9` (run 47725259269) and at the release commit `62a5e233` (run 47743927524). Details: [RELEASE_NOTES.md](RELEASE_NOTES.md#181-verification); the 1.8.0 results below hold for the code 1.8.1
 did not change.
 
 For v1.8.0, the full CPU CI of the release commit passed (its run is linked in the GitHub release notes). CUDA
