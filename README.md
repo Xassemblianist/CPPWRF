@@ -12,14 +12,12 @@ FP32. It runs in an existing WRF run directory: it reads `namelist.input` and WR
 `met_em`) files and writes WRF's `wrfout` and `wrfrst` files. An option that is not ported stops the run with a
 message; it is never ignored silently.
 
-![Steady-stepping speed-up of CPPWRF 1.6.1 on one RTX PRO 6000 Blackwell against GNU WRF v4.8.0 on 24 EPYC 9B45 cores, cases C1-C4](docs/img/speedup_v161.svg)
-
-*CPPWRF 1.6.1 (`418e0e60`) on one NVIDIA RTX PRO 6000 Blackwell (Colab G4, nvcc 13.1.115, 4 host threads) against
-GNU WRF v4.8.0 (gfortran 14.2, MPICH) on the same machine type's 24-core / 48-vCPU AMD EPYC 9B45, the fastest of eight
-screened MPI and MPI + OpenMP layouts per case. Steady stepping, history off, medians of 5 timed runs. The WRF times
-come from the v1.2.1 benchmark session on another VM of the same type and were not re-measured, so the ratios include
-the variation between sessions. This is one GPU against a 24-core slice, not against a full two-socket node or
-non-GNU compilers. Cases and protocol: [Performance](#performance), [tools/bench/PROTOCOL.md](tools/bench/PROTOCOL.md).*
+On one NVIDIA RTX PRO 6000 Blackwell, CPPWRF's CUDA FP32 identity build ran 4.4x to 8.1x faster per time step than
+GNU WRF v4.8.0 real\*4 on a full two-socket node of 88 Intel Sapphire Rapids cores (176 vCPUs), and its CUDA FP64
+build 1.8x to 3.1x faster than WRF real\*8, on six real-data cases (benchmark of 2026-12-07 with CPPWRF 1.8.1;
+steady stepping, history off, WRF at its fastest MPI / OpenMP layout and the faster of its stock and
+`-O3 -march=native` builds; gfortran 14.2 only). Conditions and the whole-run times with hourly output:
+[Performance](#performance).
 
 ## Verification at a glance
 
@@ -29,11 +27,14 @@ matched with NaN) in the verified configurations of [docs/STATUS.md](docs/STATUS
 gfortran 14.2 and glibc 2.41 and run as one process. WRF's own last bits change with the compiler, its flags and the
 MPI layout.
 
-| Build | Compared with | v1.8.0 results |
+| Build | Compared with | v1.8.1 results |
 |---|---|---|
-| CPU and CUDA FP64 | WRF real\*8 (`-r8`, or `-r8 -fdefault-double-8` where noted) | bit-identical: the full CPU CI of the release commit passed (its run is linked in the GitHub release notes); CUDA FP64 695/695 checks on a Colab A100 (sm_80) |
-| CPU and CUDA FP32 identity (default FP32) | WRF real\*4 (default build) | bit-identical in the cases of [docs/FP32_IDENTITY.md](docs/FP32_IDENTITY.md): CUDA FP32 identity 248/248 checks on a Colab A100 (sm_80) |
-| CUDA FP32 fast (opt-in, `-DCPPWRF_CUDA_FP32_IDENTITY=OFF`; deprecated in 1.8.0, removed in 1.9.0) | WRF, by relative L2 error | not part of the 1.8.0 GPU proof; 1.7.4: 47/47 checks on a Colab G4 (sm_120) |
+| CPU and CUDA FP64 | WRF real\*8 (`-r8`, or `-r8 -fdefault-double-8` where noted) | bit-identical: the full CPU CI of the v1.8.1 release commit passed (its pipeline is linked in the GitHub release notes); CUDA FP64: the 33 cases that reach 1.8.1's changed device `atan2` on an RTX PRO 6000 Blackwell (sm_120; 18 of them also on a Colab T4, sm_75), and 695/695 checks of the v1.8.0 release suite on a Colab A100 (sm_80) |
+| CPU and CUDA FP32 identity (default FP32) | WRF real\*4 (default build) | bit-identical in the cases of [docs/FP32_IDENTITY.md](docs/FP32_IDENTITY.md): CPU FP32 in the CPU CI; CUDA FP32 identity: 1.8.1's 18 new cases and 4 existing ones (22/22) on a Colab T4 (sm_75), NWP1 1 h also on an RTX PRO 6000 Blackwell (sm_120), and 248/248 checks of the v1.8.0 release suite on a Colab A100 (sm_80) |
+| CUDA FP32 fast (opt-in, `-DCPPWRF_CUDA_FP32_IDENTITY=OFF`; deprecated in 1.8.0, removed in 1.9.0) | WRF, by relative L2 error | not part of the 1.8.0 or 1.8.1 GPU proofs; 1.7.4: 47/47 checks on a Colab G4 (sm_120) |
+
+The A100 results hold for the device code that 1.8.1 did not change; the full GPU suite has not run on sm_120 for
+1.8.0 or 1.8.1 ([docs/RELEASE_NOTES.md](docs/RELEASE_NOTES.md#181-verification)).
 
 Each scheme is also tested alone: its C++ port and WRF's own compiled Fortran object run on the same column inputs
 and must give the same bits (`ctest -L diff`). FP32 identity covers fewer configurations than FP64: only the cases listed
@@ -42,7 +43,10 @@ options (among them Goddard microphysics, the Pleim-Xiu LSM, DFI, lightning, `nw
 nest combinations), and every build stops on a combination of schemes and features that none of its suite cases runs
 (`data/verified_combos.txt`; `cppwrf-check` names the builds, `&cppwrf allow_unverified = .true.` runs it with a mark
 in the output files). An FP32 build also stops, with the same switch, on a value of any other option that none of its
-real\*4 cases runs (`data/verified_options.txt`; an option's default is always accepted). Terms are explained in the [glossary](docs/GLOSSARY.md).
+suite cases runs (`data/verified_options.txt`: cases against WRF real\*4 in CPU FP32 and CUDA FP32 identity; the
+deprecated fast CUDA FP32 build's rows come from its relative-L2 tolerance cases), and on a default that no case of
+the build runs where the option acts (the table's `nodefault` rows, for example constant K diffusion, `km_opt = 1`
+with diffusion). Terms are explained in the [glossary](docs/GLOSSARY.md).
 
 ## Quick start
 
@@ -179,18 +183,54 @@ float functions in the executable, so their result does not depend on the host's
 
 ## Performance
 
-All timings are steady stepping (the time steps after start-up) with history output off, on one Google Colab G4
-runtime: an AMD EPYC 9B45 slice of 24 cores / 48 vCPUs and one NVIDIA RTX PRO 6000 Blackwell. WRF v4.8.0 is GNU
-(gfortran 14.2, MPICH) at the fastest of eight screened MPI or MPI + OpenMP layouts per case, with the stock flags
-(`-O2 -ftree-vectorize -funroll-loops`) or, as "tuned", real\*4 with `-O3 -march=native -funroll-loops`. Intel, AMD and
-NVIDIA Fortran compilers, a tuned real\*8 build, WRF's I/O quilting and parallel NetCDF were not measured. The cases
-(protocol: [tools/bench/PROTOCOL.md](tools/bench/PROTOCOL.md)):
+**Full-node benchmark (2026-12-07).** GNU WRF v4.8.0 on one whole two-socket CPU node against CPPWRF 1.8.1
+(`62a5e233`) on one GPU, on the same cases and inputs (protocol: [tools/bench/PROTOCOL.md](tools/bench/PROTOCOL.md)):
+
+- **WRF:** a Google Cloud `c3-highcpu-176` spot VM: 2 x Intel Xeon Platinum 8481C (Sapphire Rapids, 2.7 GHz), 88
+  cores / 176 vCPUs, 4 NUMA nodes. WRF v4.8.0 with gfortran 14.2 and MPICH 4.2.1: real\*4 and real\*8, each with
+  the stock flags (`-O2 -ftree-vectorize -funroll-loops`) and with `-O3 -march=native -funroll-loops`, each built
+  dmpar (for the MPI-only layouts) and dmpar + smpar (for the MPI x OpenMP layouts). Per case and build, the
+  fastest of eight layouts over the whole node (MPI only with 44, 88 or 176 ranks; MPI x OpenMP 88 x 2, 44 x 2,
+  44 x 4, 22 x 4, 11 x 8), screened with two short runs each: 88 ranks x 2 threads
+  for real\*4 and 44 x 4 for real\*8 in every case. The spot VM was preempted once, so the timed WRF runs come from
+  two VMs of the same type (their per-VM medians agree within 8 %).
+- **CPPWRF:** one NVIDIA RTX PRO 6000 Blackwell Server Edition (sm_120, 600 W power limit) on Modal, nvcc 13.1.115,
+  4 host threads; the CUDA FP32 identity and CUDA FP64 builds.
+- **Measured:** time only (no cost or energy figures here). Steady stepping: milliseconds per domain-1 time step
+  after start-up with history output off, median of the timed runs (3 or 4 for WRF, 3 for CPPWRF; warm-up runs
+  excluded). Whole run: launch-to-exit wall time with a history frame every simulated hour (NetCDF-4, deflate level 2
+  in both models), median of 2 runs. The WRF columns give the faster of the stock and the `-O3 -march=native` build
+  of that precision. Intel, AMD and NVIDIA Fortran compilers, WRF's I/O quilting, parallel NetCDF and runs over
+  several nodes were not measured.
 
 - **C1:** 119 x 89 x 44 at 15 km (0.47 M cells), WSM6, Kain-Fritsch, YSU, revised MM5 surface layer, Noah, RRTMG
   with radiation every 15 min, 24 h.
 - **C2:** the same physics on 359 x 269 x 44 at 15 km (4.25 M cells), 6 h in daylight.
 - **C3:** C1 with Morrison two-moment microphysics and radiation every minute, 6 h.
 - **C4:** C1 with a two-way 5 km nest (120 x 90 x 44) and radiation every minute, 6 h.
+- **M15:** 239 x 179 x 44 at 15 km (1.88 M cells), P4's physics with radiation every 15 min, 1 h.
+- **L15:** C2's domain (359 x 269 x 44, 4.25 M cells), P4's physics with radiation every 15 min, 1 h.
+
+| Case | WRF real\*4, ms/step | CPPWRF CUDA FP32 identity, ms/step | speed-up | WRF real\*8, ms/step | CPPWRF CUDA FP64, ms/step | speed-up | whole run with hourly history, speed-up FP32 identity / FP64 |
+|---|---|---|---|---|---|---|---|
+| C1 | 35.1 (`-O3`) | 5.8 | 6.0x | 50.6 (`-O3`) | 19.9 | 2.5x | 7.0x / 3.9x |
+| C2 | 255.8 (`-O3`) | 38.0 | 6.7x | 429.4 (`-O3`) | 145.3 | 3.0x | 7.8x / 4.6x |
+| C3 | 95.5 (`-O3`) | 21.6 | 4.4x | 123.7 (`-O3`) | 69.6 | 1.8x | 4.5x / 2.2x |
+| C4 | 309.5 (`-O3`) | 38.3 | 8.1x | 400.7 (`-O3`) | 132.4 | 3.0x | 7.4x / 3.2x |
+| M15 | 89.7 (`-O3`) | 14.3 | 6.3x | 167.5 (`-O3`) | 55.6 | 3.0x | 4.1x / 3.7x |
+| L15 | 204.9 (stock) | 32.1 | 6.4x | 377.0 (`-O3`) | 122.2 | 3.1x | 4.9x / 4.1x |
+
+`-O3` is the `-O3 -march=native -funroll-loops` build, "stock" the stock flags. This is one GPU against one CPU
+node, with GNU compilers only.
+
+### Earlier benchmarks
+
+These measured one GPU against a 24-core / 48-vCPU slice of an AMD EPYC 9B45 (one Google Colab G4 runtime), not a
+full node. WRF v4.8.0 is GNU (gfortran 14.2, MPICH) at the fastest of eight screened MPI or MPI + OpenMP layouts per
+case, with the stock flags or, as "tuned", real\*4 with `-O3 -march=native -funroll-loops`; the cases are C1-C4
+above.
+
+![Steady-stepping speed-up of CPPWRF 1.6.1 on one RTX PRO 6000 Blackwell against GNU WRF v4.8.0 on 24 EPYC 9B45 cores, cases C1-C4](docs/img/speedup_v161.svg)
 
 **CPPWRF 1.6.1** (`418e0e60`, nvcc 13.1.115, 4 host threads, median ms per step of 5 timed runs), divided into the
 WRF medians of the v1.2.1 session (WRF not re-run; another VM of the same type):
