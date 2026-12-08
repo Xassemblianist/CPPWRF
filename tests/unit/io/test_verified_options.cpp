@@ -265,16 +265,47 @@ int main() {
   CHECK(!b.keys.count("phys.mp_physics"));  // the selectors are the verified combinations'
   CHECK(!b.rows.empty());
   int cpu_rows = 0, id_rows = 0, killed = 0;
-  // a real case's proven entries (every FP32 real case runs damp_opt 3: its default 0 has nodefault rows) under each
-  // row's value
+  // a real case's proven entries (P4: damp_opt 3, diff_opt 1, km_opt 4, values with rows of every FP32 build) under
+  // each row's value
   const OptionEntries p4{{"dyn.damp_opt", "3"}, {"dyn.diff_opt", "1"}, {"dyn.km_opt", "4"}};
   auto with = [&](const std::string& key, const std::string& v) {
     OptionEntries e = p4;
     e[key] = v;
     return e;
   };
-  CHECK(b.nodefault.count({"cpu_sp", "dyn.damp_opt"}) && b.nodefault.count({"cuda_sp_id", "dyn.km_opt"}));
-  CHECK(misses(b, "cpu_sp", p4) == "" && misses(b, "cpu_sp", {}) == "dyn.damp_opt=0");
+  CHECK(misses(b, "cpu_sp", p4) == "");
+  // a default no FP32 case runs where it acts (a nodefault key of both builds, taken from the table so that the check
+  // follows it as cases are added): switched on through its first acts row, the default is refused, unset or written
+  // out; where it does not act (no entries), it passes
+  std::string nd_key, nd_ctl, nd_on;
+  for (const auto& [bld, key] : b.nodefault) {
+    if (bld != "cpu_sp" || !b.nodefault.count({"cuda_sp_id", key}) || !b.keys.count(key) ||
+        !b.keys.at(key).has_default || key == "dyn.km_opt" || key == "dyn.khdif" || key == "dyn.kvdif")
+      continue;
+    const auto a = b.acts.find(key);
+    if (a == b.acts.end() || a->second.empty()) continue;
+    const OptionActs& r = a->second.front();
+    std::string on;
+    if (r.inside) {
+      on = r.values.empty() ? "" : r.values.front();
+    } else {
+      for (int v = 1; v < 10 && on.empty(); ++v) {
+        bool out = true;
+        for (const std::string& w : r.values) out = out && !option_values_equal(w, std::to_string(v));
+        if (out) on = std::to_string(v);
+      }
+    }
+    if (on.empty()) continue;
+    nd_key = key, nd_ctl = r.controller, nd_on = on;
+    break;
+  }
+  CHECK(!nd_key.empty());
+  for (const char* bld : {"cpu_sp", "cuda_sp_id"}) {
+    const std::string def = b.keys.at(nd_key).def;
+    CHECK(misses_of(b, bld, {{nd_ctl, nd_on}}, nd_key) == nd_key + "=" + def);
+    CHECK(misses_of(b, bld, {{nd_ctl, nd_on}, {nd_key, def}}, nd_key) == nd_key + "=" + def);
+    CHECK(misses_of(b, bld, {}, nd_key) == "");
+  }
   for (std::size_t i = 0; i < b.rows.size(); ++i) {
     const OptionRow& r = b.rows[i];
     cpu_rows += r.build == "cpu_sp";
@@ -290,13 +321,18 @@ int main() {
     } else if (k != b.keys.end() && k->second.has_default) {
       CHECK(!option_values_equal(k->second.def, v));  // the generator writes no row for a default
     }
-    CHECK(misses_of(b, r.build, with(r.key, v), r.key) == "");
+    // (khdif acts with constant K only, option_inert: its rows, from em_quarter_ss since FP32 parity 1, are checked
+    // with km_opt 1)
+    OptionEntries e = with(r.key, v);
+    if (option_inert(r.key, v, e)) e["dyn.km_opt"] = "1";
+    CHECK(!option_inert(r.key, v, e));
+    CHECK(misses_of(b, r.build, e, r.key) == "");
     // the mutant without this row: refused (the fast build: unless the identity build has the value too)
     OptionTable m = b;
     m.rows.erase(m.rows.begin() + long(i));
-    const bool other = r.build == "cuda_fast" && misses_of(m, "cuda_sp_id", with(r.key, v), r.key).empty();
+    const bool other = r.build == "cuda_fast" && misses_of(m, "cuda_sp_id", e, r.key).empty();
     if (!other) {
-      CHECK(misses_of(m, r.build, with(r.key, v), r.key) == r.key + "=" + v);
+      CHECK(misses_of(m, r.build, e, r.key) == r.key + "=" + v);
       ++killed;
     }
   }
@@ -305,16 +341,25 @@ int main() {
   // a value no FP32 case can have: the FP32 builds refuse it, however the table grows
   CHECK(misses(b, "cpu_sp", with("phys.sst_skin", "77")) == "phys.sst_skin=77");
   CHECK(misses(b, "cuda_sp_id", with("dyn.an_option_of_tomorrow", "1")) == "dyn.an_option_of_tomorrow=1");
-  // the review's findings: damp_opt 0, constant K, a ramp before end_h, tracers, the moving nests' and the boundary
-  // widths' other values are refused; the aliases of verified values pass (option_entries normalises them)
-  // (constant K: km_opt 1 and its khdif, whose default 0 no FP32 case runs with constant K either)
-  CHECK(misses(b, "cpu_sp", with("dyn.km_opt", "1")) == "dyn.khdif=0 dyn.km_opt=1");
-  CHECK(misses(b, "cuda_fast", with("dyn.km_opt", "1")) == "dyn.khdif=0 dyn.km_opt=1");
+  // the review's findings: constant K, a ramp before end_h, tracers, the moving nests' and the boundary widths' other
+  // values are refused; the aliases of verified values pass (option_entries normalises them)
+  // (constant K: km_opt 1 with diff_opt 1 and its khdif, whose default 0 no FP32 case runs with constant K; km_opt 1
+  // itself, the default, is refused only while it has nodefault rows)
+  for (const char* bld : {"cpu_sp", "cuda_fast"}) {
+    const bool km1 = b.nodefault.count({bld, "dyn.km_opt"}) ||
+                     (std::string(bld) == "cuda_fast" && b.nodefault.count({"cuda_sp_id", "dyn.km_opt"}));
+    CHECK(b.nodefault.count({bld, "dyn.khdif"}));
+    CHECK(misses(b, bld, with("dyn.km_opt", "1")) == std::string("dyn.khdif=0") + (km1 ? " dyn.km_opt=1" : ""));
+  }
   CHECK(misses(b, "cpu_sp", with("fdda.dtramp_min", "-30")) == "fdda.dtramp_min=-30");
   CHECK(misses(b, "cpu_sp", with("tracers.names", "tr1")) == "tracers.names=tr1");
   CHECK(misses(b, "cpu_sp", with("domains.corral_dist", "28")) == "domains.corral_dist=28");
   CHECK(misses(b, "cpu_sp", with("domains.spec_bdy_width", "6")) == "domains.spec_bdy_width=6");
-  CHECK(misses(b, "cpu_sp", with("dyn.hypsometric_opt", "2")) == "" && misses(b, "cpu_sp", with("dyn.hypsometric_opt", "1")) == "dyn.hypsometric_opt=1");
+  // hypsometric_opt: the default 2 passes; 1 passes exactly when a cpu_sp case runs it (a row: OPC since FP32 parity 1)
+  bool hyp1 = false;
+  for (const OptionRow& r : b.rows) hyp1 = hyp1 || (r.build == "cpu_sp" && r.key == "dyn.hypsometric_opt" && r.value == "1");
+  CHECK(misses(b, "cpu_sp", with("dyn.hypsometric_opt", "2")) == "");
+  CHECK(misses(b, "cpu_sp", with("dyn.hypsometric_opt", "1")) == (hyp1 ? "" : "dyn.hypsometric_opt=1"));
   CHECK(misses(b, "cpu_sp", with("phys.convtrans_avglen_m", "30")) == "");
   CHECK(!b.keys.count("stoch.hrrr_cycling") || b.keys.at("stoch.hrrr_cycling").cls == OptionKey::kFree);
 

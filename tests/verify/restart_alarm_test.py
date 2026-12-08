@@ -79,11 +79,36 @@ def main():
         print(f"skip: no {sounding}")
         return 77
     dt, iv, t_end = 12, 20, 144
+    # an FP32 build: a value no suite case of the build runs (the first candidate without a row of the build, and for
+    # cuda_fast of cuda_sp_id, in data/verified_options.txt; tke_adv_opt acts on no field with km_opt = 1), so that the
+    # files carry an option=<build>:...:unverified entry (em_quarter_ss's own values have FP32 cases since FP32 parity 1)
+    version = subprocess.run([binary, "--version"], capture_output=True, text=True).stdout.split()
+    fp32_build = (version[version.index("build") + 1] if "build" in version[:-1] else "") if "float32" in version else ""
+    fp64_only = []
+    if fp32_build:
+        lookup = {fp32_build, "cuda_sp_id"} if fp32_build == "cuda_fast" else {fp32_build}
+        rows, keys = set(), {}
+        with open(os.path.join("data", "verified_options.txt"), encoding="utf-8") as f:
+            for ln in f:
+                p = ln.split()
+                if len(p) >= 4 and p[0] == "key":
+                    keys[p[1]] = p[3]
+                elif len(p) >= 3 and p[0] in lookup:
+                    rows.add((p[1], p[2]))
+        for key, value in (("dyn.tke_adv_opt", "2"), ("dyn.momentum_adv_opt", "3")):
+            if key in keys and keys[key] != value and (key, value) not in rows:
+                fp64_only = [f"{key}={value}"]
+                break
+        else:
+            print(f"FAIL every FP64-only candidate has an FP32 case of {fp32_build}: add another")
+            return 1
     # (a resumed Kessler run is no suite case: the verified-combination gate, data/verified_combos.txt, only warns)
     base = [binary, "configs/wrf_quarter_ss.ini", "--set", "domain.nx=11", "--set", "domain.ny=11",
             "--set", "cppwrf.allow_unverified=true",
             "--set", f"run.run_time={t_end}", "--set", f"restart.interval={iv}",
             "--set", "output.format=wrfout", "--set", "output.out_interval=1000", "--set", "output.diag_interval=1000"]
+    for s in fp64_only:
+        base += ["--set", s]
 
     def run(name, extra):
         d = os.path.join(work, name)
@@ -154,7 +179,8 @@ def main():
     # (CPPWRF_UNVERIFIED_OPTIONS: the resumed run, a resumed Kessler run, is no suite case and carries the
     # combination's mark, the uninterrupted run is verified and has none; checked apart, the rest compared. An FP32
     # build's runs of em_quarter_ss also carry the option values no FP32 suite case runs (data/verified_options.txt:
-    # option=<build>:KEY=VALUE:unverified), the same entries in both runs; an FP64 build's none)
+    # option=<build>:KEY=VALUE:unverified; at least the value set above), the same entries in both runs; an FP64
+    # build's none)
     mark = "CPPWRF_UNVERIFIED_OPTIONS"
     fp32 = "float32" in prec.split()
     for f in sorted(glob.glob(os.path.join(dn, "wrfrst_d01_*"))):
@@ -172,8 +198,9 @@ def main():
                   [None, "combination=<build>:restart:1.0.0.0.0.0.0.0.0.0:unverified"])
             check(f"{os.path.basename(f)} {mark} option entries: the same in both runs, present in FP32 builds only",
                   (opts[0] == opts[1], bool(opts[0]), all(re.fullmatch(r"option=\w+:[\w.]+=.*:unverified", p)
-                                                          for p in opts[0])),
-                  (True, fp32, True))
+                                                          for p in opts[0]),
+                   all(f"option={fp32_build}:{x}:unverified" in opts[0] for x in fp64_only)),
+                  (True, fp32, True, True))
             atts = sorted(k for k in set(a.ncattrs()) | set(b.ncattrs()) if k != mark and
                           (k not in a.ncattrs() or k not in b.ncattrs() or str(a.getncattr(k)) != str(b.getncattr(k))))
             vs = sorted(n for n in a.variables if n not in b.variables or

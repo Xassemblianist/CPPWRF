@@ -35,11 +35,40 @@ def extra_file() -> str:
     return p
 
 
-def make(name, allow=False):
-    d = td.make_dir(name)
-    if allow:
-        with open(os.path.join(d, "namelist.input"), "a") as f:
-            f.write(ALLOW)
+# values no FP32 suite case may run, tried in turn (km_opt = 1 in the tiny em_quarter_ss: tke_adv_opt acts on no field)
+FP64_ONLY_CANDIDATES = (("tke_adv_opt", "2"), ("momentum_adv_opt", "3"))
+
+
+def fp64_only_option(build):
+    """(&dynamics key, value): the first candidate value without a row of the FP32 build (and, for cuda_fast, of
+    cuda_sp_id) in data/verified_options.txt, a key of the option rule; taken from the table, so that the choice
+    follows it as FP32 cases are added (the tiny em_quarter_ss's own values have FP32 cases since FP32 parity 1)"""
+    lookup = {build, "cuda_sp_id"} if build == "cuda_fast" else {build}
+    rows, keys = set(), {}
+    with open(os.path.join(REPO, "data", "verified_options.txt")) as f:
+        for ln in f:
+            p = ln.split()
+            if len(p) >= 4 and p[0] == "key":
+                keys[p[1]] = p[3]
+            elif len(p) >= 3 and p[0] in lookup:
+                rows.add((p[1], p[2]))
+    for key, value in FP64_ONLY_CANDIDATES:
+        if "dyn." + key in keys and keys["dyn." + key] != value and ("dyn." + key, value) not in rows:
+            return key, value
+    raise AssertionError(f"every candidate of FP64_ONLY_CANDIDATES has an FP32 case of {build}: add another")
+
+
+def make(name, allow=False, restart=".false."):
+    """td.make_dir; an FP32 build: with an option value no suite case of the build runs (fp64_only_option), so that
+    the FP32 option rule has a value to stop on or mark"""
+    d = td.make_dir(name, restart=restart)
+    p = os.path.join(d, "namelist.input")
+    nl = td.text(p)
+    if td.FP32_BUILD:
+        key, value = fp64_only_option(td.FP32_BUILD)
+        nl = nl.replace("&dynamics\n", f"&dynamics\n {key} = {value},\n", 1)
+    with open(p, "w") as f:
+        f.write(nl + (ALLOW if allow else ""))
     return d
 
 
@@ -59,8 +88,8 @@ def global_att(path, name):
 
 def split_marks(att):
     """CPPWRF_UNVERIFIED_OPTIONS as (its entries other than the FP32 option rule's, joined; the option rule's
-    entries). An FP32 build (test_dropin.FP32_BUILD) marks the tiny em_quarter_ss's option values that no FP32 suite
-    case runs (data/verified_options.txt) as option=<build>:KEY=VALUE:unverified; an FP64 build marks none"""
+    entries). An FP32 build (test_dropin.FP32_BUILD) marks the option values of make's tiny em_quarter_ss that no FP32
+    suite case runs (data/verified_options.txt) as option=<build>:KEY=VALUE:unverified; an FP64 build marks none"""
     parts = [x for x in (att or "").split(";") if x]
     return ";".join(x for x in parts if not x.startswith("option=")) or None, \
         [x for x in parts if x.startswith("option=")]
@@ -167,9 +196,10 @@ class Model(unittest.TestCase):
             self.assert_option_marks(opts, f)
 
     def assert_option_marks(self, opts, what):
-        """the option rule's entries: present in an FP32 build only, each naming the build"""
+        """the option rule's entries: present in an FP32 build only (make's value among them), each naming the build"""
         if td.FP32_BUILD:
-            self.assertTrue(opts, what)
+            key, value = fp64_only_option(td.FP32_BUILD)
+            self.assertIn(f"option={td.FP32_BUILD}:dyn.{key}={value}:unverified", opts, what)
             for x in opts:
                 self.assertRegex(x, rf"^option={td.FP32_BUILD}:[\w.]+=.*:unverified$", what)
         else:
@@ -183,10 +213,10 @@ class Model(unittest.TestCase):
         r = run(td.WRF, first, False, "--exe", td.BIN)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr + td.text(os.path.join(first, "rsl.error.0000")))
         for name, allow in (("combo_resumed", False), ("combo_resumed_allowed", True)):
-            d = td.make_dir(name, restart=".true.")
+            d = make(name, allow=allow, restart=".true.")
             nl = td.text(os.path.join(d, "namelist.input")).replace("start_minute = 00", "start_minute = 01")
             with open(os.path.join(d, "namelist.input"), "w") as f:
-                f.write(nl + (ALLOW if allow else ""))
+                f.write(nl)
             os.symlink(os.path.join(first, "wrfrst_d01_0001-01-01_00:01:00"),
                        os.path.join(d, "wrfrst_d01_0001-01-01_00:01:00"))
             r = run(td.WRF, d, False, "--exe", td.BIN)
@@ -209,8 +239,9 @@ class Model(unittest.TestCase):
     def test_switch_alone_changes_no_byte(self):
         plain, allowed = make("tier_plain"), make("tier_switch_only", allow=True)
         if td.FP32_BUILD:
-            # an FP32 build: the tiny em_quarter_ss sets option values no FP32 suite case runs, so the plain run stops
-            # (the FP32 option rule) and the switch's run marks them; the switch alone is checked in the FP64 builds
+            # an FP32 build: the tiny em_quarter_ss sets an option value no FP32 suite case runs (make), so the plain
+            # run stops (the FP32 option rule) and the switch's run marks it; the switch alone is checked in the FP64
+            # builds
             r = run(td.WRF, plain, False, "--exe", td.BIN)
             err = td.text(os.path.join(plain, "rsl.error.0000"))
             self.assertNotEqual(r.returncode, 0, r.stdout + err)

@@ -5,7 +5,8 @@ P4 (configs/real_p4_r8.ini, ${CPPWRF_WRF_RUNS}/run_P4_r8/steps, one minute, wrfo
  - P4 as it is, and with an option at its default written out (phys.cldovrlp = 2) or at a value an FP32 case runs
    (phys.do_radar_ref = 1: NWP1 FP32): the run ends, its files carry no option mark;
  - P4's inputs with a wrfinput_d01 without the HYPSOMETRIC_OPT attribute (hypsometric_opt 1, also with
-   dyn.hypsometric_opt = 2 set) and a namelist.input with convtrans_avglen_m = 10: refused as values read from the
+   dyn.hypsometric_opt = 2 set; on a table without the build's hypsometric_opt 1 rows while it has them, and accepted
+   with the shipped table then) and a namelist.input with convtrans_avglen_m = 10: refused as values read from the
    input files;
  - P4 with a value no FP32 case runs (dyn.momentum_adv_opt = 3; phys.opt_thcnd = 2 and phys.swrad_scat = 2 together): the
    run stops at start-up, before any file, naming each option, its value, what the build's cases run and
@@ -136,10 +137,27 @@ def main():
     with netCDF4.Dataset(os.path.join(nohyp, "wrfinput_d01"), "a") as nc:
         if "HYPSOMETRIC_OPT" in nc.ncattrs():
             nc.delncattr("HYPSOMETRIC_OPT")
+    # (hypsometric_opt 1 has FP32 cases since FP32 parity 1 (OPC): while the build's rows prove it, the check runs on a
+    # table without those rows through $CPPWRF_VERIFIED_OPTIONS_FILE, so that the value read from the input is refused)
+    lookup = (rule, "cuda_sp_id") if rule == "cuda_fast" else (rule,)
+    with open(os.path.join("data", "verified_options.txt"), encoding="utf-8") as f:
+        lines = f.read().splitlines(keepends=True)
+    hyp1 = [[b, "dyn.hypsometric_opt", "1"] for b in lookup]
+    hyp_env = None
+    if any(ln.split()[:3] in hyp1 for ln in lines):
+        hyp_table = os.path.join(work, "table_no_hypsometric1.txt")
+        with open(hyp_table, "w") as f:
+            f.writelines(ln for ln in lines if ln.split()[:3] not in hyp1)
+        hyp_env = dict(hook, CPPWRF_VERIFIED_OPTIONS_FILE=hyp_table)
     for name, sets in (("hypsometric_attr_missing", []), ("hypsometric_attr_missing_set2", ["dyn.hypsometric_opt=2"])):
         d, out = run(name, [f"real.dir={nohyp}"] + sets,
-                     [refusal, "values read from the input files", "dyn.hypsometric_opt = 1 ("])
+                     [refusal, "values read from the input files", "dyn.hypsometric_opt = 1 ("], env=hyp_env)
         check(f"{name} files", not marks(d), f"files {sorted(marks(d))}")
+    # ... and with the shipped table: accepted exactly when the build's rows prove hypsometric_opt 1
+    if hyp_env:
+        d, out = run("hypsometric_attr_missing_proven", [f"real.dir={nohyp}"], None)
+        check("hypsometric_attr_missing_proven files", files_ok(marks(d)) and refusal not in out,
+              f"files {sorted(marks(d))}")
     # ... and run with the switch: a warning, every file marked with each value
     d, out = run("momadv3_allowed", ["dyn.momentum_adv_opt=3"], None, allow=True)
     m = marks(d)
