@@ -403,6 +403,14 @@ void init_real_physics(const io::Config& cfg, Model& m) {
   o.mfshconv = int(cfg.get_int("phys.mfshconv", 1));  // QNSE's EDKF (Registry default 1; check_a_mundo: 0 unless 4)
   if (o.bl_pbl_physics != 4) o.mfshconv = 0;
   o.icloud_bl = int(cfg.get_int("phys.icloud_bl", 1));
+  // WRF's check_a_mundo resets only icloud_bl = 1 without the MYNN PBL; its radiation driver tests icloud_bl > 0 and then
+  // takes CLDFRA_BL / QC_BL / QI_BL (allocated for every PBL scheme) as the cloud fields: icloud_bl > 1 with another
+  // PBL scheme is not ported (tools/wrf2cppwrf.py refuses it too)
+  if (o.icloud_bl > 1 && o.bl_pbl_physics != 5)
+    throw std::runtime_error("phys.icloud_bl = " + std::to_string(o.icloud_bl) + " with bl_pbl_physics = " +
+                             std::to_string(o.bl_pbl_physics) + " is not supported: WRF keeps it (check_a_mundo resets "
+                             "icloud_bl = 1 only) and its radiation driver then takes CLDFRA_BL for the clouds; not "
+                             "ported (0 or 1 without the MYNN PBL)");
   o.mynn.cloudpdf = int(cfg.get_int("phys.bl_mynn_cloudpdf", 2));  // MYNN-EDMF options (WRF's Registry names)
   o.mynn.mixlength = int(cfg.get_int("phys.bl_mynn_mixlength", 1));
   o.mynn.edmf = int(cfg.get_int("phys.bl_mynn_edmf", 1));
@@ -641,7 +649,8 @@ void init_real_physics(const io::Config& cfg, Model& m) {
       ob.levidn = gi("fdda.obs_levidn", 0);
       ob.parent_grid_ratio = gi("fdda.obs_parent_grid_ratio", 1);
       ob.file = cfg.get_string("fdda.obs_file", dir + "/OBS_DOMAIN" + std::to_string(ob.grid_id) + "01");
-      const int diff_opt = int(cfg.get_int("dyn.diff_opt", 0));
+      // the model's diff_opt (model.cpp: 1 when khdif / kvdif > 0 and no dyn.diff_opt), which decides WRF's grid%z
+      const int diff_opt = m.diff_opt;
       ob.diff_z = diff_opt == 1 || diff_opt == 2;
       // options without data proving them stay errors (tools/wrf2cppwrf.py says the same)
       auto bad = [](const std::string& m) { throw std::runtime_error("obs nudging: " + m); };

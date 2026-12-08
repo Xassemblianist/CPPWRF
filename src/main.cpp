@@ -103,7 +103,8 @@ static bool check_one_combination(const std::string& build, bool decomposed, con
   const cases::RunCombination c = cases::run_combination(cfg, decomposed || tiles.count() > 1, build);
   bool ok = true;
   if (mode != 1) {
-    const io::ComboVerdict v = io::combination_verdict(io::verified_combos(), c.build, c.features, c.domains);
+    const io::ComboVerdict v =
+        io::combination_verdict(io::verified_combos(), c.build, c.features, c.domains, c.nest_layout);
     std::string why;
     for (const std::string& r : v.reasons) why += (why.empty() ? "" : "; ") + r;
     std::printf("%s%s: %s features %s physics %s%s%s%s%s\n", label.c_str(), v.verified ? "verified" : "not verified",

@@ -1021,6 +1021,20 @@ class ReferenceClockAndAttributes(unittest.TestCase):
                          ("NTASKS_X", "NTASKS_Y"))
         self.assertEqual(wrf_suite.ignored_atts(["run.run_time=36"]), ())
 
+    def test_expect_mark_checks_every_file(self):
+        # suite.expect_mark (RUC4: ruc_thin_snow_ilnb:wrf_undefined): every wrfout / wrfrst file must carry it
+        mark = "ruc_thin_snow_ilnb:wrf_undefined"
+        self.assertEqual(wrf_suite.expected_marks(["run.run_time=36", f"suite.expect_mark={mark}"]), [mark])
+        with tempfile.TemporaryDirectory(dir=SCRATCH) as d:
+            self.assertTrue(wrf_suite.mark_check(d, [mark]))  # no file: a failure, not a pass
+            for name, att in ((f"wrfout_d01_{START}", f"combination=x;{mark}"), (f"wrfrst_d01_{START}", mark)):
+                with Dataset(os.path.join(d, name), "w") as ds:
+                    ds.setncattr("CPPWRF_UNVERIFIED_OPTIONS", att)
+            self.assertEqual(wrf_suite.mark_check(d, [mark]), [])
+            with Dataset(os.path.join(d, f"wrfout_d01_2026-10-12_00:01:00"), "w") as ds:
+                ds.setncattr("TITLE", "x")
+            self.assertEqual(len(wrf_suite.mark_check(d, [mark])), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

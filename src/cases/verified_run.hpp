@@ -21,6 +21,7 @@ struct RunCombination {
   unsigned features = 0;
   std::vector<io::DomainPhysics> domains;  // d01 first
   std::vector<io::OptionEntries> options;  // each domain's options of io/verified_options.hpp (d01 first)
+  std::string nest_layout;                 // io::nest_layout of a nested run ("" without nests)
 };
 // the run of the root configuration: decomposed = more than one patch (run.tiles, CPPWRF_TILES, MPI ranks)
 RunCombination run_combination(const io::Config& root, bool decomposed, const std::string& build = combo_build());

@@ -194,7 +194,11 @@ def evaluate(tb: Tables, nml, path: str, build: str, decomposed: bool = False,
     feats = frozenset(feats)
     if errors:  # (the features and the selectors as translated: the search replaces unported selector values)
         return State(errors, feats, doms)
-    verdict = tb.vc.combination_verdict(tb.combos, build, feats, doms)
+    try:
+        layout = tb.vc.nest_layout(flat) if "nest" in feats else None
+    except ValueError as e:
+        return State([str(e)])
+    verdict = tb.vc.combination_verdict(tb.combos, build, feats, doms, layout)
     misses, odoms = [], []
     if tb.vo is not None and tb.options is not None and tb.vo.applies(build):
         try:

@@ -8,7 +8,8 @@ On N3s (configs/real_n3_steps.ini, d02 at (40, 30), ratio 3) with d02 moved one 
  - passive tracers (tracers.names): a move does not interpolate them onto the uncovered strip;
  - the same nest without either starts (the check is not a blanket refusal of moving nests);
  - the same nest writing restart files (cppwrf.allow_unverified): every wrfout / wrfrst file carries
-   moving_nest_restart:unverified in CPPWRF_UNVERIFIED_OPTIONS;
+   moving_nest_restart:unverified in CPPWRF_UNVERIFIED_OPTIONS; the interval given per domain ([d01] / [d02]
+   restart_interval) is the same run;
  - a moving nest with a cumulus scheme whose moved-nest phy_init is not ported (cu_physics = 3) is refused; with New
    Tiedtke (cu_physics = 16, proven against WRF -r8 -fdefault-double-8 only: MNT) the FP32 build refuses it ("supported
    in FP64 only (no real*4 reference)") and the FP64 build starts;
@@ -29,6 +30,8 @@ to domain 3's input, here a file name no data holds, and stops there. A nest wit
 MYJSFC or QNSESFC (sf_sfclay_physics = 2 / 4, which read TKE_PBL) is refused.
 A nest's own auxhist23 interval ([d02] auxhist23_interval, as tools/wrf2cppwrf.py writes for WRF's
 namelist.input.diags) reaches the nest: d02 writes the pressure-level frames every minute, d01 every 3 minutes.
+Spectral nudging (fdda.grid_fdda = 2, on every domain or on d02 only) with nests is refused, as is a resume from
+NetCDF files named wrfrst_d0N_* that are not WRF restart files (no FLAG_RESTART and Times).
 A run of zero length (run.run_time = 0) with the nest, in one patch and decomposed (run.tiles = 2x1), ends cleanly as
 WRF's does (it segfaulted in med_nest_initial: no time integration is built for zero steps).
 With d02 from its own configuration file (d02.config) whose namelist.input has convtrans_avglen_m = 10 (no FP32 case
@@ -107,6 +110,30 @@ def main():
         fails += not ok
     except ImportError:
         print("skip move_restart's file check: no netCDF4")
+    # AUDFIX2 MN-1: the restart interval given per domain ([d01] / [d02] restart_interval, no [restart] interval)
+    # reaches the moving-nest restart checks too (they read the root's key only: the run wrote wrfrst unmarked)
+    rc, out = run("move_restart_per_domain", MOVE + ["output.format=wrfout", "d01.restart_interval=60",
+                                                     "d02.restart_interval=60", "run.run_time=120"])
+    ok = rc == 0 and "moving nests with restart files" in out
+    print(f"{'ok  ' if ok else 'FAIL'} move_restart_per_domain: exit {rc} {out.strip().splitlines()[-1:]}")
+    fails += not ok
+    # AUDFIX2 R-3: a nested run resumes from WRF restart files, decided by content, not by name: a NetCDF file named
+    # wrfrst_d01_* / wrfrst_d02_* without FLAG_RESTART and Times (e.g. a renamed CPPWRF restart file) is refused
+    try:
+        import netCDF4
+        fake = os.path.join(work, "fake_rst")
+        os.makedirs(fake, exist_ok=True)
+        for dom in ("d01", "d02"):
+            with netCDF4.Dataset(os.path.join(fake, f"wrfrst_{dom}_2026-10-12_00:01:00"), "w") as nc:
+                nc.CPPWRF_RESTART_VERSION = 7
+        expect("resume_not_wrfrst", [f"run.restart_file={fake}/wrfrst_d01_2026-10-12_00:01:00"],
+               "nested runs resume from WRF restart files: ")
+    except ImportError:
+        print("skip resume_not_wrfrst: no netCDF4")
+    # AUDFIX2 grid F1: spectral nudging (grid_fdda = 2) in a nested run, from [fdda] (every domain) or a nest's own
+    # [d02] fdda_grid_fdda: refused by the model as by tools/wrf2cppwrf.py (no case runs it with nests)
+    expect("spnudging_nest", ["fdda.grid_fdda=2"], "fdda.grid_fdda = 2 (spectral nudging) with nests")
+    expect("spnudging_d02", ["d02.fdda_grid_fdda=2"], "d02: fdda.grid_fdda = 2 (spectral nudging) with nests")
     expect("move_cu3", MOVE + ["phys.cu_physics=3"], "phy_init of a moved nest is ported for")
     fp32 = "float32" in subprocess.run([binary, "--version"], capture_output=True, text=True).stdout
     expect("move_ntiedtke", MOVE + ["phys.cu_physics=16"],

@@ -308,6 +308,28 @@ def ignored_atts(sets):
     return tuple(filter(None, v.split(",")))
 
 
+def expected_marks(sets):
+    """suite.expect_mark=TEXT (repeatable): every wrfout / wrfrst file of a straight run must carry TEXT in its
+    CPPWRF_UNVERIFIED_OPTIONS attribute (a documented mark, e.g. a value WRF leaves undefined; exact.py does not compare
+    that attribute with WRF's)."""
+    return [x.split("=", 1)[1] for x in sets if x.startswith("suite.expect_mark=")]
+
+
+def mark_check(out, marks):
+    """[files below `out` without each of `marks` in CPPWRF_UNVERIFIED_OPTIONS]; ["no wrfout / wrfrst file"] if none"""
+    import netCDF4
+    bad, n = [], 0
+    with _NC:
+        for root, _, names in os.walk(out):
+            for f in sorted(names):
+                if f.startswith(("wrfout_d", "wrfrst_d")):
+                    n += 1
+                    with netCDF4.Dataset(os.path.join(root, f)) as ds:
+                        have = str(getattr(ds, "CPPWRF_UNVERIFIED_OPTIONS", ""))
+                    bad += [f"{f} without {m} in CPPWRF_UNVERIFIED_OPTIONS ({have!r})" for m in marks if m not in have]
+    return bad if n else ["no wrfout / wrfrst file to check the marks of"]
+
+
 def slow(sets):
     """A slow case (suite.slow in its --set list): run only with --slow or when --only --exact names it."""
     return "suite.slow" in sets
@@ -1924,6 +1946,9 @@ def main():
         lrst = layout_restart_at(sets)
         tile_env = case_env(sets)
         skip_atts = ignored_atts(sets)
+        marks = expected_marks(sets)
+        if marks and (mid or chain or lrst):
+            return False, f"FAIL  {name:22s} suite.expect_mark is for straight runs (no restart, chain or layout_restart)"
         if skip_atts and (mid or chain or lrst):
             return False, (f"FAIL  {name:22s} suite.ignore_atts is for straight runs (no restart, chain or "
                            "layout_restart)")
@@ -1964,6 +1989,8 @@ def main():
             if rst_check:
                 b2, w2 = wrfrst_case(refs, out, cfg, sets)
                 bad, what = bad + b2, f"{what}, {w2}"
+            if marks:
+                bad, what = bad + mark_check(out, marks), f"{what}, marked {', '.join(marks)}"
             done(out, not bad)
             return not bad, (f"{'PASS' if not bad else 'FAIL'}  {name:22s} t={t:g}s exact: {what}"
                              + (f"  [{'; '.join(x[:300] for x in bad[:6])}{' ...' if len(bad) > 6 else ''}]" if bad else ""))

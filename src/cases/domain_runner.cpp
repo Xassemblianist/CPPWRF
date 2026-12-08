@@ -20,8 +20,10 @@
 #include <cctype>
 #include <map>
 #include <type_traits>
+#include <utility>
 
 #include "cases/config_keys.hpp"
+#include "io/verified_combos.hpp"
 #include "core/constants.hpp"
 #include "core/halo.hpp"
 #include "core/precision.hpp"
@@ -367,6 +369,18 @@ std::string writing(const std::string& path, const std::string& tag) {
 
 }  // namespace
 
+int restart_file_kind(const std::string& path) {
+#ifdef CPPWRF_HAVE_NETCDF
+  int id;
+  if (nc_open(path.c_str(), NC_NOWRITE, &id) != NC_NOERR) return -1;
+  nc_close(id);
+  return is_wrfrst(path) ? 1 : 0;
+#else
+  (void)path;
+  return -1;
+#endif
+}
+
 DomainRunner::DomainRunner(const io::Config& cfg, cases::Model& m, const std::string& out_dir,
                            std::string domain_tag)
     : cfg_(cfg), m_(m), out_dir_(out_dir), domain_tag_(std::move(domain_tag)) {
@@ -588,6 +602,28 @@ void DomainRunner::load_restart_file(const std::string& path) {
   // (use_wudapt_lcz = 1, the UCM only) it is not
   if (m_.suite && m_.suite->options().sf_urban_physics != 0 && m_.suite->options().use_wudapt_lcz != 0)
     throw std::runtime_error("restart with sf_urban_physics = 1 and use_wudapt_lcz = 1 is not supported: " + path);
+  // WRF's override_restart_timers = .true. resets the restart file's alarms from the namelist intervals
+  // (share/input_wrf.F:259-287) and write_hist_at_0h_rst = .true. writes a history frame at the restart time
+  // (share/mediation_integrate.F:94-109); CPPWRF keeps the file's alarms and writes no such frame (tools/wrf2cppwrf.py
+  // passes them on from a resumed drop-in namelist): unverified
+  using KeyWhat = std::pair<const char*, const char*>;
+  static const KeyWhat kRestartTimers[] = {
+      {"restart.override_restart_timers",
+       "resets the restart file's alarms from the namelist intervals; CPPWRF keeps the file's"},
+      {"restart.write_hist_at_0h_rst", "writes a history frame at the restart time; CPPWRF does not"}};
+  for (const KeyWhat& kw : kRestartTimers) {
+    const char* const key = kw.first;
+    const char* const what = kw.second;
+    if (!cfg_.get_bool(key, false)) continue;
+    const std::string msg = std::string(key) + " = true in a resumed run (run.restart_file): WRF " + what;
+    if (!cfg_.get_bool("cppwrf.allow_unverified", false))
+      throw std::runtime_error(msg + "; unverified: set cppwrf.allow_unverified = true (namelist.input: &cppwrf "
+                               "allow_unverified = .true. /) to run it");
+    std::fprintf(stderr, "cppwrf: warning: %s; run because cppwrf.allow_unverified = true is set\n", msg.c_str());
+    const std::string entry = std::string(key) + "=true:unverified";
+    io::append_combination_attribute(entry);
+    if (wrfout_) wrfout_->add_unverified(entry);
+  }
   const Grid& g = m_.g;
   dyn::State& st = *m_.st;
   dyn::RK3* rk = m_.rk.get();
@@ -883,6 +919,32 @@ void DomainRunner::load_restart_file(const std::string& path) {
       m_.now = wrf_time::Interval{};
       // a run that ends at or before the restart time takes no step (domain_clockisstoptime)
       if (m_.run_time > 0 && m_.sim_offset >= wrf_time::make(std::llround(m_.run_time))) m_.nsteps = start_step;
+    }
+    if (!m_.adapt) {
+      // WRF's resumed clock starts at the namelist start, the restart time of the file's Times in whole seconds
+      // (set_timekeeping's integer start_second); CPPWRF's fixed-step clock counts ITIMESTEP x dt. They differ when the
+      // restart time is not whole seconds (time_step_fract with a restart interval that is not a multiple of dt) or
+      // ITIMESTEP was counted with another dt: not ported (no WRF reference), run only with cppwrf.allow_unverified
+      const double clock = double(start_step) * g.clock_dt();
+      const std::string times = wrf_times(path);
+      const long near = long(std::floor(clock + 1e-6));
+      long secs = -1;
+      for (long c = near - 2; c <= near + 2 && secs < 0; ++c)
+        if (times.size() == 19 && wrf_io::add_seconds(start_date_, c) == times) secs = c;
+      if (times.size() == 19 && (secs < 0 || std::abs(clock - double(secs)) > 1e-9 * std::max(1.0, clock))) {
+        const std::string what = path + ": the restart time " + times + " is not ITIMESTEP (" +
+                                 std::to_string(start_step) + ") x dt (" + std::to_string(g.clock_dt()) + " s) = " +
+                                 std::to_string(clock) + " s after " + start_date_ +
+                                 " (WRF resumes at the file's whole-second time; CPPWRF counts time steps)";
+        if (!cfg_.get_bool("cppwrf.allow_unverified", false))
+          throw std::runtime_error(what + ": a resume from a restart time that is not whole seconds, or after a change of "
+                                   "time step, is unverified; set cppwrf.allow_unverified = true (namelist.input: "
+                                   "&cppwrf allow_unverified = .true. /) to run it");
+        std::fprintf(stderr, "cppwrf: warning: %s; run because cppwrf.allow_unverified = true is set\n", what.c_str());
+        const std::string entry = "restart_clock=itimestep_x_dt:unverified";
+        io::append_combination_attribute(entry);
+        if (wrfout_) wrfout_->add_unverified(entry);
+      }
     }
     const auto [aring, asecs] = wrf_alarm(path, 30);
     if (asecs >= 0 && asecs < 1700000000) aux4_first_s_ = double(start_step) * g.clock_dt() + double(asecs);

@@ -60,7 +60,9 @@ HEADER = """\
 #      build with each feature of the run (the scheme has run in this build: nested, restarted, decomposed, ...);
 #   3. the run's features are a subset of one row's of the build (the features have run together);
 #   4. a domain with sf_urban_physics 2 / 3 (BEP, BEP+BEM: coupled to the PBL scheme) has its (urban, pbl) pair in a
-#      domain of a row of the build with each feature of the run.
+#      domain of a row of the build with each feature of the run;
+#   5. a decomposed nested run has the nest layout of the suite's decomposed nest cases: max_dom 2, feedback 1,
+#      smooth_option 2 (no nest of a nest, siblings, one-way nest or other smoother in tiles / MPI ranks).
 # Otherwise the model stops unless cppwrf.allow_unverified = true (then it runs, and its files carry
 # CPPWRF_UNVERIFIED_OPTIONS).
 """
@@ -313,8 +315,23 @@ def describe(t):
     return " ".join(f"{s}={v}" for (s, _), v in zip(SELECTORS, t))
 
 
-def combination_verdict(rows, build, features, domains):
-    """None when verified, else (the reasons, a list of sentences; the nearest row of the build)."""
+# rule 5: the one nest layout the decomposed nest cases run (src/io/verified_combos.hpp kDecomposedNestLayout)
+DECOMPOSED_NEST_LAYOUT = "max_dom=2 feedback=1 smooth_option=2"
+
+
+def nest_layout(cfg):
+    """The nest layout of a configuration (src/io/verified_combos.cpp nest_layout): max_dom, feedback, smooth_option
+    with WRF's defaults."""
+    def get(k, d):
+        v = str(cfg.get(k, "")).strip()
+        return _int(v, k) if v else d
+    return (f"max_dom={get('domains.max_dom', 1)} feedback={get('domains.feedback', 1)} "
+            f"smooth_option={get('domains.smooth_option', 2)}")
+
+
+def combination_verdict(rows, build, features, domains, layout=None):
+    """None when verified, else (the reasons, a list of sentences; the nearest row of the build). layout: the run's
+    nest_layout (None: not known, rule 5 not applied)."""
     mine = [r for r in rows if r[0] in LOOKUP.get(build, (build,))]  # another build (hip_dp): its own rows (none)
     if not mine:
         return [f"no suite case runs the {build} build"], None
@@ -341,6 +358,10 @@ def combination_verdict(rows, build, features, domains):
         for t in domains:
             if t[7] >= 2 and not any(u[7] == t[7] and u[2] == t[2] for r in mine if f in r[1] for u in r[2]):
                 reasons.append(f"urban={t[7]} with pbl={t[2]} has not run with feature {f} in the {build} build")
+    # 5. a decomposed nested run: the decomposed nest cases' layout only
+    if "nest" in features and "decomposed" in features and layout and layout != DECOMPOSED_NEST_LAYOUT:
+        reasons.append(f"the nest layout {layout} has not run decomposed (the decomposed nest cases run "
+                       f"{DECOMPOSED_NEST_LAYOUT})")
     # 3. the features have run together in this build
     if features and not any(features <= r[1] for r in mine):
         reasons.append(f"the features {fmt_features(features)} have not run together in the {build} build")

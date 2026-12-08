@@ -654,6 +654,11 @@ Model Model::build(const io::Config& cfg) {
                      cfg.get_int("phys.topo_shading", 0) != 0))
       throw std::runtime_error("phys.topo_wind / slope_rad / topo_shading without surface-layer, land-surface, PBL or "
                                "cumulus physics are not supported");
+    // the ocean models run in the surface driver of the column physics suite: without it sf_ocean_physics would be
+    // silently ignored (tools/wrf2cppwrf.py refuses it without sf_sfclay_physics = 1 and Noah / Noah-MP)
+    if (!m.suite && cfg.get_int("phys.sf_ocean_physics", 0) != 0)
+      throw std::runtime_error("phys.sf_ocean_physics = " + std::to_string(cfg.get_int("phys.sf_ocean_physics", 0)) +
+                               " without surface-layer, land-surface, PBL or cumulus physics is not supported");
     // observation nudging (fddaobs_driver, which wrf.exe calls whatever the physics) is ported with the column physics
     // suite only: without it obs_nudge_opt would be silently ignored
     if (!m.suite && cfg.get_int("fdda.obs_nudge_opt", 0) != 0)
@@ -783,6 +788,11 @@ Model Model::build(const io::Config& cfg) {
   if (!ieva_unverified.empty()) io::append_combination_attribute(ieva_unverified);
   // the option values of the input files (note_input_option above), as if the configuration set them
   if (const std::string a = enforce_input_options(cfg); !a.empty()) io::append_combination_attribute(a);
+  // the RUC LSM: WRF's SFCTMP reads its uninitialised local ILNB for snow thinner than SNTH (TSNAV, then the next step's
+  // snow compaction: src/phys/lsm_ruc/ruc.hpp); CPPWRF starts it at 0. WRF's value is undefined, so the files say so
+  // (ruc_thin_snow_ilnb:wrf_undefined, docs/USER_GUIDE.md) rather than claim WRF's result there
+  if (m.suite && cfg.get_int("phys.sf_surface_physics", 0) == 3)
+    io::append_combination_attribute("ruc_thin_snow_ilnb:wrf_undefined");
   if constexpr (std::is_same_v<real, float>) {  // do_radar_ref in FP32 with another scheme than WSM6 (above)
     if (const int mpn = fp32_radar_unverified_mp(cfg); m.nsteps > 0 && mpn != 0)
       io::append_combination_attribute("do_radar_ref=1:mp_physics=" + std::to_string(mpn) + ":fp32:unverified");

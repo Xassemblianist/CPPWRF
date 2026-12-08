@@ -23,7 +23,9 @@ for _n in ("RUC4", "RUC4J"):
     _cfg, _run, _c = f"configs/real_{_n.lower()}_r8.ini", f"{WR}/run_{_n}_r8", _n.lower()
     CASES += [
         # 3 steps (history every step), 1 h, and 1 h restarted at 30 min (its wrfrst identical to WRF's)
-        (f"real_{_c}_r8_fp64_cpu", "cpu_dp", _cfg, [], f"{_run}/steps/wrfout_d01_{_D}", 180, _T),
+        # (its files marked ruc_thin_snow_ilnb:wrf_undefined: WRF's ILNB of thin snow is undefined, ruc.hpp)
+        (f"real_{_c}_r8_fp64_cpu", "cpu_dp", _cfg, ["suite.expect_mark=ruc_thin_snow_ilnb:wrf_undefined"],
+         f"{_run}/steps/wrfout_d01_{_D}", 180, _T),
         (f"real_{_c}_r8_fp64_cpu_1h", "cpu_dp", _cfg, ["real.dir=" + _run] + _1H, f"{_run}/wrfout_d01_{_D}", 3600, _T),
         (f"real_{_c}_r8_fp64_cpu_1h_rst", "cpu_dp", _cfg, ["real.dir=" + _run] + _1H + ["suite.restart_at=1800"],
          f"{_run}/wrfout_d01_{_D}", 3600, _T),
@@ -38,7 +40,9 @@ for _n in ("RUC4", "RUC4J"):
 # cuda_sp_id case
 _R4 = f"{WR}/run_RUC4_r4"
 CASES += [
-    ("real_ruc4_fp32_cpu", "cpu_sp", "configs/real_ruc4_r8.ini", ["real.dir=" + f"{_R4}/steps"], f"{_R4}/steps/wrfout_d01_{_D}", 180, _T),
+    ("real_ruc4_fp32_cpu", "cpu_sp", "configs/real_ruc4_r8.ini",
+     ["real.dir=" + f"{_R4}/steps", "suite.expect_mark=ruc_thin_snow_ilnb:wrf_undefined"],
+     f"{_R4}/steps/wrfout_d01_{_D}", 180, _T),
     ("real_ruc4_fp32_cpu_1h", "cpu_sp", "configs/real_ruc4_r8.ini", ["real.dir=" + _R4] + _1H, f"{_R4}/wrfout_d01_{_D}", 3600, _T),
     # wrfrst TSNAV not compared (suite.rst_waive): SFCTMP's ILNB is an uninitialised local in WRF (ruc.hpp's header),
     # so WRF's TSNAV at points whose snow is thinner than SNTH is the previous point's stack garbage; at 30 min the 111

@@ -802,7 +802,14 @@ std::vector<NestDomainSpec> parse_nest_specs(const io::Config& root_cfg) {
       if (!rf.empty()) {
         if (at == std::string::npos)
           throw std::runtime_error("nested runs resume from WRF restart files (run.restart_file = wrfrst_d01_<date>)");
-        ov.push_back("run.restart_file=" + rf.substr(0, at) + "wrfrst_" + sp.tag + "_" + rf.substr(at + key.size()));
+        const std::string nf = rf.substr(0, at) + "wrfrst_" + sp.tag + "_" + rf.substr(at + key.size());
+        // by content, not by name (a CPPWRF restart file renamed wrfrst_d0N_*: FLAG_RESTART without Times); an
+        // unreadable file is left to the reader's own error
+        for (const std::string& f : {rf, nf})
+          if (restart_file_kind(f) == 0)
+            throw std::runtime_error("nested runs resume from WRF restart files: " + f + " is not one (no FLAG_RESTART "
+                                     "and Times: CPPWRF's own restart files of nested runs are not read)");
+        ov.push_back("run.restart_file=" + nf);
       }
     }
 
@@ -900,6 +907,14 @@ std::vector<NestDomainSpec> parse_nest_specs(const io::Config& root_cfg) {
   for (const NestDomainSpec& sp : specs)
     if (rst_interval(sp.cfg) != rst1)
       throw std::runtime_error(sp.tag + ": the restart interval differs from d01's (WRF's restart_interval is one value)");
+
+  // spectral nudging (grid_fdda = 2) in a nested run: no case runs it (its cases are domain 1 without nests); refused
+  // on every domain as tools/wrf2cppwrf.py refuses it
+  if (max_dom > 1)
+    for (const NestDomainSpec& sp : specs)
+      if (sp.cfg.get_int("fdda.grid_fdda", 0) == 2)
+        throw std::runtime_error(sp.tag + ": fdda.grid_fdda = 2 (spectral nudging) with nests (domains.max_dom = " +
+                                 std::to_string(max_dom) + ") is not supported by CPPWRF (domain 1 without nests only)");
 
   return specs;
 }
@@ -1740,7 +1755,10 @@ int run_nested(const io::Config& root_cfg, const std::string& out_dir) {
     // writing wrfrst with vortex following: WRF's restart stream holds the vortex state (Registry XI, XJ, VC_I, VC_J,
     // io "r") and the COMPUTE_VORTEX_CENTER_ALARM, which CPPWRF does not write
     if (moves.vortex) {
-      const double ri = root_cfg.get_double("restart.interval", root_cfg.get_double("output.restart_interval", 0.0));
+      // domain 1's interval (a [d01] / [d0N] restart_interval reaches the domains' configurations only; parse_nest_specs
+      // has checked they are one value)
+      const double ri = doms[0].spec.cfg.get_double(
+          "restart.interval", doms[0].spec.cfg.get_double("output.restart_interval", 0.0));
       const double rt = root_cfg.get_double("run.run_time", 0.0);
       if (ri > 0.0 && (rt <= 0.0 || ri <= rt))
         throw std::runtime_error("vortex following (domains.vortex_following) with restart files (restart.interval = " +
@@ -1752,7 +1770,10 @@ int run_nested(const io::Config& root_cfg, const std::string& out_dir) {
     // RUBLTEN / RVBLTEN; DEFOR11 / DEFOR22 / DIV at the top level) nor what a "preset moves"
     // build adds to the restart stream (XI, XJ, VC_I, VC_J = -1, COMPUTE_VORTEX_CENTER_ALARM as alarm 55)
     if (!moves.vortex) {
-      const double ri = root_cfg.get_double("restart.interval", root_cfg.get_double("output.restart_interval", 0.0));
+      // domain 1's interval (a [d01] / [d0N] restart_interval reaches the domains' configurations only; parse_nest_specs
+      // has checked they are one value)
+      const double ri = doms[0].spec.cfg.get_double(
+          "restart.interval", doms[0].spec.cfg.get_double("output.restart_interval", 0.0));
       const double rt = root_cfg.get_double("run.run_time", 0.0);
       if (ri > 0.0 && (rt <= 0.0 || ri <= rt)) {
         if (!root_cfg.get_bool("cppwrf.allow_unverified", false))

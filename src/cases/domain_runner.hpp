@@ -22,6 +22,10 @@
 
 namespace cppwrf::cases {
 
+// A restart file's kind by content: 1 a WRF wrfrst file (FLAG_RESTART and Times), 0 another readable NetCDF file
+// (CPPWRF's own restart file has no Times), -1 not readable (absent, not NetCDF, or a build without NetCDF)
+int restart_file_kind(const std::string& path);
+
 class DomainRunner {
  public:
   DomainRunner(const io::Config& cfg, cases::Model& m, const std::string& out_dir,

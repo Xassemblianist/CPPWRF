@@ -14,7 +14,9 @@
 #      build with each feature of the run (the scheme has run in this build: nested, restarted, decomposed, ...);
 #   3. the run's features are a subset of one row's of the build (the features have run together);
 #   4. a domain with sf_urban_physics 2 / 3 (BEP, BEP+BEM: coupled to the PBL scheme) has its (urban, pbl) pair in a
-#      domain of a row of the build with each feature of the run.
+#      domain of a row of the build with each feature of the run;
+#   5. a decomposed nested run has the nest layout of the suite's decomposed nest cases: max_dom 2, feedback 1,
+#      smooth_option 2 (no nest of a nest, siblings, one-way nest or other smoother in tiles / MPI ranks).
 # Otherwise the model stops unless cppwrf.allow_unverified = true (then it runs, and its files carry
 # CPPWRF_UNVERIFIED_OPTIONS).
 
