@@ -827,7 +827,10 @@ std::vector<NestDomainSpec> parse_nest_specs(const io::Config& root_cfg) {
         return;  // the same within rounding: the exact parent's dt / ratio (time.dt above) is kept
       else if (sub == "dt" || sub == "time_step_sound")
         ov.push_back("time." + sub + "=" + val);
-      else if (sub == "out_interval" || sub == "diag_interval" || sub == "format" || sub == "out_dir" || sub == "restart_interval")
+      else if (sub == "out_interval" || sub == "diag_interval" || sub == "format" || sub == "out_dir" ||
+               sub == "restart_interval" || sub == "auxhist22_interval" || sub == "auxhist23_interval")
+        // auxhist22 / 23_interval: this domain's z / p_lev_diags interval (tools/wrf2cppwrf.py writes it when it
+        // differs from domain 1's)
         ov.push_back("output." + (sub == "out_dir" ? std::string("dir") : sub) + "=" + val);
       else if (sub == "nx" || sub == "ny" || sub == "nz" || sub == "dx" || sub == "dy")
         ov.push_back("domain." + sub + "=" + val);
@@ -1193,7 +1196,9 @@ void med_nest_initial(const io::Config& parent_cfg, Model& parent,
   // LU_INDEX and ISWATER, share/interp_fcn.F:4075); the nest's NoahmpSnowInit (start_domain) then sets the slots from
   // its top snow layer down and leaves the ones above it (NoahmpSnowInitMod.F90:108-111; TSNO, SNICE and SNLIQ it
   // zeroes). The child's own init left those slots as they were (zero): they take the parent's interpolated values
-  // here. The parent's LU_INDEX is its IVGTYP (NINT(LU_INDEX); Noah-MP refuses NLCD40); the nest's is not yet its
+  // here. The parent's LU_INDEX is its IVGTYP (NINT(LU_INDEX); Noah-MP refuses NLCD40; the one place they part, the
+  // parent's lakeini making a lake point with XICE > 0.5 and LU_INDEX /= ISWATER water, is refused on nested runs by
+  // phy_init_after_feedback, which runs on the parent too, before any step); the nest's is not yet its
   // input's but med_interp_domain's (interp_fcnm_lu, earlier in the list): the parent's at the coarse cell holding
   // the nest point (checked against WRF -r8 at the 31 mixed land / water points of NMPSN). ZSNSO is on the input
   // stream (Registry zsnsoxy i02rhd): when the nest's wrfinput has it (real.exe and cppwrf-real write it with

@@ -9,7 +9,9 @@
 //   2. each scheme of the run (a selector's non-zero value) appears in a domain of a row of the build, and of a row
 //      of the build with each feature of the run (the scheme has run in this build, nested, restarted, decomposed,
 //      ...: a build changes each scheme's arithmetic and kernels),
-//   3. the run's features are a subset of one row's features of the build (the features have run together).
+//   3. the run's features are a subset of one row's features of the build (the features have run together),
+//   4. a domain with sf_urban_physics 2 / 3 (BEP, BEP+BEM: their terms and restart fields are coupled to the PBL
+//      scheme's) has its (urban, pbl) pair in a domain of a row of the build with each feature of the run.
 // Otherwise the run stops at start-up unless cppwrf.allow_unverified = true (the switch of the verification tiers,
 // io/option_tiers.hpp); with it the run logs a warning and every wrfout / wrfrst file carries the combination in
 // CPPWRF_UNVERIFIED_OPTIONS. tools/verified_combos.py combination_verdict is the same rule in Python.

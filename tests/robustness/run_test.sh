@@ -67,7 +67,7 @@ expect_fail ranks_member_alone "run.ranks = 2x1 needs 2 MPI ranks, but this proc
 # hrrr_cycling = false (tools/wrf2cppwrf.py writes it to [stoch]) with a seeded scheme: a resumed run is refused before
 # any input is read (the restart file need not exist)
 HRRR="hrrr_cycling = false with skebs / sppt / rand_perturb in a resumed run (run.restart_file) is not supported"
-for k in skebs sppt rand_perturb; do
+for k in skebs stoch_force_opt sppt rand_perturb; do
   expect_fail "hrrr_${k}" "$HRRR" "${SQ[@]}" --set stoch.$k=1 --set stoch.hrrr_cycling=false \
     --set run.restart_file="$W/wrfrst_d01_2000-01-01_00:00:00"
 done

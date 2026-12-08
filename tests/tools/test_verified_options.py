@@ -145,7 +145,7 @@ class Domains(unittest.TestCase):
         c = {"domains.max_dom": "3", "phys.radt": "10", "dyn.km_opt": "4", "domains.feedback": "0",
              "d02.phys_radt": "5", "d02.km_opt": "2", "d02.time_step_sound": "6", "d02.time_target_cfl": "1.1",
              "d02.fdda_grid_fdda": "1", "d02.dt": "20", "d02.parent_grid_ratio": "3", "d02.wrfinput": "wrfinput_d02",
-             "d02.smooth_option": "1", "domains.d03_phys_radt": "2", "d03.feedback": "1",
+             "d02.smooth_option": "1", "d02.auxhist23_interval": "15", "domains.d03_phys_radt": "2", "d03.feedback": "1",
              "domains.d03_feedback": "0", "d03.stoch.sppt": "1"}
         d1, d2, d3 = vo.domain_configs(c)
         self.assertEqual(d1, {"phys.radt": "10", "dyn.km_opt": "4"})

@@ -12,7 +12,9 @@
 #   1. each domain's selectors equal those of one domain of a row of any build (the schemes have run together);
 #   2. each scheme of the run (a selector's non-zero value) is in a domain of a row of the build, and of a row of the
 #      build with each feature of the run (the scheme has run in this build: nested, restarted, decomposed, ...);
-#   3. the run's features are a subset of one row's of the build (the features have run together).
+#   3. the run's features are a subset of one row's of the build (the features have run together);
+#   4. a domain with sf_urban_physics 2 / 3 (BEP, BEP+BEM: coupled to the PBL scheme) has its (urban, pbl) pair in a
+#      domain of a row of the build with each feature of the run.
 # Otherwise the model stops unless cppwrf.allow_unverified = true (then it runs, and its files carry
 # CPPWRF_UNVERIFIED_OPTIONS).
 

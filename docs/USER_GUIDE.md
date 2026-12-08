@@ -705,7 +705,10 @@ The rule (`src/io/verified_combos.cpp`; `tools/verified_combos.py` is the same i
 1. each domain's ten selectors are those of a domain of some suite run, in any build (the schemes have run together);
 2. each scheme of the run (a selector's non-zero value) has run in this build, and in this build with each feature of
    the run (for example Thompson nested and restarted on the GPU);
-3. the run's features have run together in this build (for example a nested, decomposed, restarted run).
+3. the run's features have run together in this build (for example a nested, decomposed, restarted run);
+4. a domain with a multi-layer urban scheme (`sf_urban_physics` 2 BEP, 3 BEP+BEM), whose terms and restart fields
+   are coupled to the PBL scheme's, has run with its PBL scheme in this build with each feature of the run (BEP with
+   BouLac resumed from a restart file is not verified by BEP and BouLac each having been resumed).
 
 A run the gate accepts is not itself compared with WRF and need not be one of the suite's runs: the gate accepts a
 combination whose parts the suite's cases have covered by these rules. Bit identity at tolerance 0 is the result of
@@ -859,11 +862,11 @@ an error, never silently:
 | `restart = .true.` in a direct `wrf2cppwrf.py` translation | Use `cppwrf-wrf` or `cppwrf-run` to resume from WRF's NetCDF restart files. See [Restart Files](#restart-files--resuming-simulations) for the INI interface. |
 | `non_hydrostatic = .false.`, `rk_ord` 2, `use_theta_m = 0`, `h_sca_adv_order` / `v_sca_adv_order` different from `h_mom_adv_order` / `v_mom_adv_order` on any domain, `spec_exp` != 0 | not ported |
 | `km_opt` 5 (SMS-3DTKE) on nests, with run.tiles / run.ranks, with the adaptive time step, with `zadvect_implicit` > 0, with sf_sfclay_physics 0 or 91 | not verified (refused) |
-| BEP and BEP+BEM (`sf_urban_physics` 2, 3) with run.tiles / run.ranks, `fractional_seaice = 1` or `sf_sfclay_physics` other than 1, on a wrfinput with NUDAPT morphology at an urban point (HEIGHT_HISTOGRAMS, BUILD_AREA_FRACTION, BUILD_SURF_RATIO or BUILD_HEIGHT > 0) or with the urban classes 1 / 3 (the cases run class 2 only) | not verified (refused; the input checks by the model only) |
+| BEP and BEP+BEM (`sf_urban_physics` 2, 3) with run.tiles / run.ranks, `fractional_seaice = 1` or `sf_sfclay_physics` other than 1, on a wrfinput with NUDAPT morphology at an urban point (HEIGHT_HISTOGRAMS, BUILD_AREA_FRACTION, BUILD_SURF_RATIO or BUILD_HEIGHT > 0), with the urban classes 1 / 3 or with an URBPARM.TBL whose class 2 street directions / widths or building heights differ from WRF 4.8.0's (the cases run class 2 of that table only) | not verified (refused; the input checks by the model only) |
 | `sf_ocean_physics = 1` with `fractional_seaice = 1` | not verified (refused) |
 | `zadvect_implicit` > 0 (IEVA) with the adaptive time step, WENO advection (`moist_adv_opt` / `scalar_adv_opt` 3, 4, `momentum_adv_opt` 3), `moist_adv_opt` or `scalar_adv_opt` 0, `km_opt` 2 / 3 or passive tracers | not verified (refused) |
 | `zadvect_implicit` > 0 (IEVA) with `km_opt` 1 or 5 (suite cases IEV / IEVK run `km_opt` 4) | not verified (refused unless `allow_unverified`; the files then carry `zadvect_implicit:km_opt=N:unverified`) |
-| `hrrr_cycling = .false.` with `restart = .true.` and `skebs`, `sppt` or `rand_perturb` | not ported (WRF then draws new seeds from the namelist; CPPWRF keeps the restart file's; refused by the translator, and by the model when a run translated with `hrrr_cycling = .false.` (`[stoch] hrrr_cycling = false`) is resumed with `run.restart_file`) |
+| `hrrr_cycling = .false.` with `restart = .true.` and `skebs` (or its alias `stoch_force_opt = 1`), `sppt` or `rand_perturb` | not ported (WRF then draws new seeds from the namelist; CPPWRF keeps the restart file's; refused by the translator, and by the model when a run translated with `hrrr_cycling = .false.` (`[stoch] hrrr_cycling = false`) is resumed with `run.restart_file`) |
 | `mp_physics` other than 0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 14, 16, 17, 18, 28, 50, 51 (97: the legacy Goddard 3-ice scheme, 9: Milbrandt-Yau, 15: Ferrier-Aligo with advected rime factor, 95: the old Eta Ferrier, 19 / 21 / 22: NSSL single-moment and without hail, 24: WSM7, 26: WDM7, 40: Morrison with aerosols, 52 / 53: P3 with two ice categories / three-moment ice, 106: WSM6R) | not ported |
 | `sf_surface_physics = 3` with `mosaic_lu` / `mosaic_soil` 1, `fractional_seaice = 1`, `sst_update = 1`, `sf_sfclay_physics = 5`, nests with 6 soil levels / MYJSFC / the MYJ PBL, or input from `cppwrf_real` | not ported (RUC's mosaic and fractional sea-ice branches, MYNNSFC's RUC branches, the nest interpolation of its fields, cppwrf_real's RUC soil levels) |
 | `mp_physics = 2` (Lin) with `do_radar_ref = 1` or `nwp_diagnostics = 1`, `progn = 1`, with the MYNN or ACM2 PBL or in the ideal cases | not ported (refl10cm_lin is DOUBLE PRECISION, quad in a -r8 WRF; Liu's autoconversion with QNDROP) |
@@ -1188,7 +1191,7 @@ nested; a `[d0N]` key reaches that domain's configuration and is checked there.
 | `[diags]` | `p_lev_diags`, `press_levels`, `use_tot_or_hyd_p`, `extrap_below_grnd`, `p_lev_missing` | int / list / int / int / double | `0`, -, `2`, `1`, `-999` | WRF's pressure-level diagnostics (module_diag_pld.F): P_PL, U_PL, V_PL, T_PL, RH_PL, GHT_PL, S_PL, TD_PL, Q_PL at `press_levels` (Pa) on the auxhist23 stream (with `output.auxhist23`); the namelist's `p_lev_diags` and `num_press_levels` must agree | `&diags` options of the same names |
 | `[dfi]` | `opt`, `nfilter`, `cutoff_seconds`, `bckstop`, `fwdstop` | int / int / int / date / date | `0`, `7`, `3600`, -, - | Digital filter initialisation before the forecast (WRF's wrf_dfi, share/dfi.F): 2 DDFI (adiabatic backward integration to `bckstop`, filtered forward from there), 3 TDFI (the backward integration filtered too, forward from half its window); dates `YYYY-MM-DD_HH:MM:SS`. FP64 only. On a restart no filtering runs (`opt` only names the restart files' DFI fields) | `&dfi_control` (`dfi_opt`, `dfi_nfilter`, `dfi_cutoff_seconds`, `dfi_bckstop_*`, `dfi_fwdstop_*`), `moist_adv_dfi_opt` |
 | `[diags]` | `z_lev_diags`, `z_levels`, `z_lev_missing` | int / list / double | `0`, -, `-999` | WRF's height-level diagnostics (module_diag_zld.F): Z_ZL, U_ZL ... P_ZL at `z_levels` (m above sea level; below 1: \|z\| above the ground) on the auxhist22 stream (with `output.auxhist22`) | `&diags` options of the same names |
-| `[output]` | `auxhist22`, `auxhist23`, `auxhist22_interval`, `auxhist23_interval` | bool / int | `false`, `0` | The auxhist22 / auxhist23 files (`auxhistN_outname`, `frames_per_auxhistN` from the namelist; its variables: the Registry's and iofields_filename's `+:h:N:`) every interval minutes from the start (a nest: `[d0N] output.auxhistN_interval` when it differs), with `diags.z_lev_diags` / `diags.p_lev_diags`; need `format = wrfout` or `both` | `io_form_auxhistN = 2`, `auxhistN_interval` |
+| `[output]` | `auxhist22`, `auxhist23`, `auxhist22_interval`, `auxhist23_interval` | bool / int | `false`, `0` | The auxhist22 / auxhist23 files (`auxhistN_outname`, `frames_per_auxhistN` from the namelist; its variables: the Registry's and iofields_filename's `+:h:N:`) every interval minutes from the start (a nest: `[d0N] auxhistN_interval` when it differs), with `diags.z_lev_diags` / `diags.p_lev_diags`; need `format = wrfout` or `both` | `io_form_auxhistN = 2`, `auxhistN_interval` |
 | `[output]` | `wrf_dir` | string | `output.dir` (per domain) | Directory of the WRF files (wrfout, wrfrst, auxhist3) of every domain; `cppwrf-wrf` sets the run directory | the run directory |
 | `[output]` | `write_queue_mb` | integer | `1024` | The WRF-format files (wrfout, auxhist3, wrfrst) are written by a writer thread while the model steps on: the values of a record are copied from the model's fields first, then its NetCDF calls run in the background. At most this many MB of records (their values and precompressed chunks) wait; a new record waits for room (one record always goes). `0`: written in the model's thread, as before. The files are byte-identical either way; a writer error stops the run at the next step (or at the end) with the same message. A decomposed run (`run.tiles`, MPI ranks) writes in the model's thread ([PERF.md](PERF.md#netcdf-output-off-the-models-thread-measured-rtx-2060)). One value for the whole run: a nest or ensemble member with another value is refused | - |
 | `[output]` | `wrf_timing` | bool | `false` | Print WRF's `Timing for main` / `Timing for Writing` lines (the rsl logs of `cppwrf-wrf`) | - |
@@ -1258,9 +1261,18 @@ domain 1).
 every variable's stored values, the variables, dimensions, types and attributes (all but the global TITLE, which
 names the program), real\*8 and real\*4 (the NetCDF contents are compared, not the files' bytes; ctest `ndown_vs_wrf` on WRF's run_1way workflow on N3's domains; the fine run on them is suite case
 NDF). The verified configuration is that of those references: `parent_grid_ratio = 3`, `hypsometric_opt = 2`,
-`use_theta_m = 1`, `hybrid_opt = 2`, `sf_surface_physics = 2` (Noah) and MODIS land use with lakes
-(`MMINLU = "MODIFIED_IGBP_MODIS_NOAH"`, 21 categories) in both the coarse history and `wrfndi_d02`; cppwrf_ndown
-refuses every other value of these (ctest `ndown_guard`). Also refused: `vert_refine_fact` other than 1 (vertical
+`use_theta_m = 1`, `hybrid_opt = 2`, `spec_bdy_width = 5`, `blend_width = 5`, `fractional_seaice = 0` and on both
+domains `mp_physics = 6`, `cu_physics = 1`, `bl_pbl_physics = 1`, `sf_sfclay_physics = 1`, `sf_surface_physics = 2`
+(Noah), `ra_lw_physics = ra_sw_physics = 4`, no lake and no urban model. Any other value of these is unverified:
+cppwrf_ndown stops naming it, and runs with one warning per value when namelist.input has
+`&cppwrf allow_unverified = .true. /` (ctest `ndown_guard`). MODIS land use with lakes
+(`MMINLU = "MODIFIED_IGBP_MODIS_NOAH"`, 21 categories) in both the coarse history and `wrfndi_d02` is required. The
+`DT` attribute of both files is the nest's step as WRF's set_timekeeping computes it
+(`(time_step + time_step_fract_num / time_step_fract_den) / parent_time_step_ratio`). An `iofields_filename` is read
+as WRF's modify_io_masks reads it (WRF's stop on a warning without `ignore_iofields_warning` included); one that
+changes domain 1's history stream `h:0` or the nest's input streams `i:0` / `i:2` is refused, other streams do not
+reach ndown's files. Also refused: `io_form_history`, `io_form_input`, `io_form_boundary` or `io_form_auxinput2`
+other than 2 (NetCDF), `vert_refine_fact` other than 1 (vertical
 refinement), `vert_refine_method`, chemistry and tracers, a nest whose levels differ from the coarse run's, a nest
 within two coarse cells of the coarse grid's edge, land use from LANDUSEF / SOILCTOP only (land_percentages), the
 fields WRF interpolates with interp_mask_land_field (urban canopy, Noah mosaic and Noah-MP state and accumulations)

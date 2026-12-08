@@ -303,7 +303,8 @@ _DOM_KEY = re.compile(r'(?:d(\d\d)\.|domains\.d(\d\d)_)(.+)')
 _STRUCT = ("config", "parent_id", "i_parent_start", "j_parent_start", "parent_grid_ratio", "parent_time_step_ratio",
            "fine_input_stream", "spec_bdy_width", "blend_width", "wrfinput", "wrfbdy", "dir", "bdy_interval", "nested",
            "e_we", "e_sn", "e_vert", "wrflowinp", "wrffdda", "wrfsfdda", "dt", "out_interval", "diag_interval",
-           "format", "out_dir", "restart_interval", "nx", "ny", "nz", "dx", "dy")
+           "format", "out_dir", "restart_interval", "auxhist22_interval", "auxhist23_interval", "nx", "ny", "nz", "dx",
+           "dy")
 # [d0N] entries of the moving nests (src/cases/nest_move.cpp): the domain's domains.<key> (NEST_KEYS)
 _MOVE = ("corral_dist", "vortex_interval", "max_vortex_speed", "time_to_move")
 # the run-wide [domains] keys a nest's configuration carries (parse_nest_specs: one value for the run)

@@ -58,7 +58,9 @@ HEADER = """\
 #   1. each domain's selectors equal those of one domain of a row of any build (the schemes have run together);
 #   2. each scheme of the run (a selector's non-zero value) is in a domain of a row of the build, and of a row of the
 #      build with each feature of the run (the scheme has run in this build: nested, restarted, decomposed, ...);
-#   3. the run's features are a subset of one row's of the build (the features have run together).
+#   3. the run's features are a subset of one row's of the build (the features have run together);
+#   4. a domain with sf_urban_physics 2 / 3 (BEP, BEP+BEM: coupled to the PBL scheme) has its (urban, pbl) pair in a
+#      domain of a row of the build with each feature of the run.
 # Otherwise the model stops unless cppwrf.allow_unverified = true (then it runs, and its files carry
 # CPPWRF_UNVERIFIED_OPTIONS).
 """
@@ -313,7 +315,7 @@ def describe(t):
 
 def combination_verdict(rows, build, features, domains):
     """None when verified, else (the reasons, a list of sentences; the nearest row of the build)."""
-    mine = [r for r in rows if r[0] in LOOKUP[build]]
+    mine = [r for r in rows if r[0] in LOOKUP.get(build, (build,))]  # another build (hip_dp): its own rows (none)
     if not mine:
         return [f"no suite case runs the {build} build"], None
     reasons = []
@@ -333,6 +335,12 @@ def combination_verdict(rows, build, features, domains):
             for v in sorted({t[k] for t in domains} - have - {0}):
                 reasons.append(f"{s}={v} has not run in the {build} build" if f is None else
                                f"{s}={v} has not run with feature {f} in the {build} build")
+    # 4. the multi-layer urban schemes (urban 2 BEP, 3 BEP+BEM) with their PBL scheme (coupled: BEP's terms in YSU /
+    # BouLac, restart fields of both): the pair (urban, pbl) has run in this build with each feature of the run
+    for f in sorted(features, key=FEATURES.index):
+        for t in domains:
+            if t[7] >= 2 and not any(u[7] == t[7] and u[2] == t[2] for r in mine if f in r[1] for u in r[2]):
+                reasons.append(f"urban={t[7]} with pbl={t[2]} has not run with feature {f} in the {build} build")
     # 3. the features have run together in this build
     if features and not any(features <= r[1] for r in mine):
         reasons.append(f"the features {fmt_features(features)} have not run together in the {build} build")

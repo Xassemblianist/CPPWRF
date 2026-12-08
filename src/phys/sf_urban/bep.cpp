@@ -2,6 +2,7 @@
 #include "phys/sf_urban/bep.hpp"
 
 #include <cmath>
+#include <cstdio>
 
 #include <stdexcept>
 #include <string>
@@ -193,6 +194,32 @@ std::vector<BepClass> bep_classes(const urban::UrbanTables& t, const BepTable& b
     for (int id = 0; id < c.nd; ++id) view_factors(c, c.nzu, id, c.strd[id], c.ws[id]);
   }
   return out;
+}
+
+std::string verified_class2_difference(const BepTable& bt) {
+  const int iu = 1;  // class 2
+  auto num = [](double v) {
+    char b[32];
+    std::snprintf(b, sizeof b, "%g", v);
+    return std::string(b);
+  };
+  if (bt.numdir[iu] != 2) return "street directions " + std::to_string(bt.numdir[iu]) + " (verified: 2)";
+  const double dir[2] = {0.0, 90.0};
+  for (int i = 0; i < 2; ++i) {
+    if (double(bt.street_direction[iu][i]) != dir[i])
+      return "street direction " + num(double(bt.street_direction[iu][i])) + " (verified: " + num(dir[i]) + ")";
+    if (double(bt.street_width[iu][i]) != 25.0)
+      return "street width " + num(double(bt.street_width[iu][i])) + " (verified: 25)";
+    if (double(bt.building_width[iu][i]) != 17.0)
+      return "building width " + num(double(bt.building_width[iu][i])) + " (verified: 17)";
+  }
+  if (bt.numhgt[iu] != 4) return "building height bins " + std::to_string(bt.numhgt[iu]) + " (verified: 4)";
+  const double h[4] = {5.0, 10.0, 15.0, 20.0}, pc[4] = {0.0, 20.0, 60.0, 20.0};
+  for (int i = 0; i < 4; ++i)
+    if (double(bt.height_bin[iu][i]) != h[i] || double(bt.hpercent_bin[iu][i]) != pc[i])
+      return "building height " + num(double(bt.height_bin[iu][i])) + " m at " +
+             num(double(bt.hpercent_bin[iu][i])) + " % (verified: " + num(h[i]) + " m at " + num(pc[i]) + " %)";
+  return "";
 }
 
 }  // namespace cppwrf::phys::bep

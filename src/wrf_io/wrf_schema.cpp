@@ -691,8 +691,10 @@ void apply_iofields_option(WrfSchema& s, const WrfConfig& c, const std::string& 
                              " (WRF stops: set ignore_iofields_warning to true in namelist to ignore)");
   for (const auto& [bit, name] : r.changed)
     if (std::find(input_bits.begin(), input_bits.end(), bit) != input_bits.end())
-      throw std::runtime_error("iofields_filename " + io + ": " + name + " on input stream i:" +
-                               std::to_string(bit - 25) + " is not supported (CPPWRF reads its input files whole)");
+      throw std::runtime_error("iofields_filename " + io + ": " + name +
+                               (bit >= 25 ? " on input stream i:" + std::to_string(bit - 25)
+                                          : " on history stream h:" + std::to_string(bit)) +
+                               " is not supported (CPPWRF reads and writes these files whole)");
 }
 
 const SchemaVar* WrfSchema::find(const std::string& varname) const {

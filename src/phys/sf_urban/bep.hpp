@@ -13,6 +13,7 @@
 // Statement order, parenthesisation and constants as WRF's; a REAL ** REAL exponent is pow (gfortran calls pow for
 // x**.5, x**3., x**4.; x**2. is x*x), an INTEGER exponent a product (powi). gfortran vectorises upward_rad's roof and
 // wall loops (the -r8 build: _ZGVbN2vv_pow for tr**4. / tw**4.; the real*4 build: _ZGVbN4vv_powf): wall_pow below.
+#include <string>
 #include <vector>
 
 #include "core/backend.hpp"
@@ -710,5 +711,11 @@ struct BepTable {
 // The class parameters (init_para, icBEP, param, icBEP_XY) of the nurbm classes of the table (host). Throws where WRF
 // stops and where the class is beyond this port (the URBPARM categories other than nurbm)
 std::vector<BepClass> bep_classes(const urban::UrbanTables& t, const BepTable& bt, int nurbm);
+
+// The urban class the suite cases verify, class 2 of WRF 4.8.0's run/URBPARM.TBL: its street directions (2: 0 and 90
+// degrees, street width 25 m, building width 17 m) and building heights (5, 10, 15, 20 m at 0, 20, 60, 20 %). These
+// set BEP's trip counts (nd, nz_u: the vectorised loops' lanes, bep.hpp loop_pow) and BEM's floors. Returns the first
+// entry of bt's class 2 that differs ("" when none does).
+std::string verified_class2_difference(const BepTable& bt);
 
 }  // namespace cppwrf::phys::bep
