@@ -6,6 +6,49 @@ part of the `cppwrf` Python package ([PYTHON.md](PYTHON.md)) and need only `nump
 option. A bash completion for all the tools is installed in `share/bash-completion/completions`; from a source tree,
 `source tools/completion/cppwrf.bash`.
 
+## cppwrf-check --suggest: from your namelist to a verified configuration
+
+```bash
+cppwrf-check namelist.input --suggest                       # for the CPU FP64 build (cpu_dp)
+cppwrf-check namelist.input --suggest --build cuda_sp_id    # for the CUDA FP32 identity build
+cppwrf-check namelist.input --suggest --build cpu_sp --write namelist.verified --pick 1
+```
+
+A build runs a namelist only when its combination of physics schemes and composition features (nests, restart, DFI,
+adaptive time step, ...) is verified: a suite case of that build runs it against WRF. The FP32 builds also need a
+real\*4 case for each other option value. The tables are `data/verified_combos.txt` and `data/verified_options.txt`
+([USER_GUIDE.md](USER_GUIDE.md), "Verified combinations"). `--suggest` lists the smallest sets of namelist edits
+that turn your namelist into one that the build verifies. For each set it prints the edits (group, key, domains,
+old value -> new value) and the suite cases that verify the result.
+
+How it searches:
+
+- options that CPPWRF does not port at all (WRF's Goddard radiation, `kfeta_trigger = 2`, the adaptive time step
+  on more than two domains, ...) are set to a value that the translator ports. Unported physics schemes are
+  replaced by the search below;
+- the physics on each domain is replaced by a set of schemes that has run together in a suite case, using only
+  schemes that the build has run with the run's features. WRF's own rules between domains are kept: microphysics,
+  surface layer, land surface and radiation are the same on every domain, and PBL and cumulus are d01's or off on a
+  nest. Urban, ocean and lake models are never switched on, because they need input data of their own;
+- a feature can be dropped by one edit: `dfi_opt = 0`, `use_adaptive_time_step = .false.`, `num_moves = 0`,
+  `restart = .false.` or `max_dom = 1`. These cost more than a scheme change;
+- for an FP32 build, each option value without a real\*4 case is set to the model's default or to a value that a
+  case of the build runs;
+- each candidate namelist is translated again and checked with the build's rules. Only candidates that pass are
+  listed.
+
+Ranking: changing a physics scheme costs most (microphysics, cumulus, PBL, land surface 10; radiation 8; surface
+layer and urban 6). The same change on further domains adds 1 each, and switching a scheme off adds 5. A set that
+contains another listed set and more is not shown.
+
+`--count N` lists N sets (default 3). `--decomposed` checks a run with tiles or MPI ranks. `--json` prints the
+result as JSON. `--write OUT --pick K` writes your namelist with set K applied. Every edited line keeps its place and
+ends with a `! was ...` comment; the other lines are unchanged. The exit status is 0 when the namelist is already
+verified in the build or a set was found, 1 when none was found, and 2 when the file cannot be read.
+
+An edited namelist is a different configuration from yours. The suite cases verify the edited run against WRF;
+they say nothing about the physics you had. Choose the set whose physics fits your case.
+
 ## cppwrf-compare: two sets of output files
 
 ```bash

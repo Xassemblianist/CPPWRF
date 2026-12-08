@@ -13,7 +13,7 @@ _cppwrf_tool() {
     cppwrf-run) opts="--mode --exe --threads --met-dir --real --set --dir --native-restart --vortex-following --echo
       --dry-run --version --help" ;;
     cppwrf-realexe) opts="--exe --dir --met-dir --precision --echo --version --help" ;;
-    cppwrf-check) opts="--verbose --json --version --help" ;;
+    cppwrf-check) opts="--verbose --json --suggest --build --count --decomposed --write --pick --version --help" ;;
     cppwrf-compare) opts="--variables --exact --json --no-metadata --all --version --help" ;;
     cppwrf-bench) opts="--modes --size --steps --threads --work --keep --json --save --no-save --version --help" ;;
     cppwrf-fit) opts="--grid --steps --dt --physics --radt --modes --bench --json --version --help" ;;
@@ -28,6 +28,9 @@ _cppwrf_tool() {
     --modes) COMPREPLY=($(compgen -W "$_cppwrf_modes" -- "${cur##*,}")); return ;;
     --precision) COMPREPLY=($(compgen -W "double float" -- "$cur")); return ;;
     --real) COMPREPLY=($(compgen -W "auto always never" -- "$cur")); return ;;
+    --build) COMPREPLY=($(compgen -W "cpu_dp cuda_dp cpu_sp cuda_sp_id cuda_fast" -- "$cur")); return ;;
+    --write) COMPREPLY=($(compgen -f -- "$cur")); return ;;
+    --count|--pick) return ;;
     --obs-source) COMPREPLY=($(compgen -W "isd iem file" -- "$cur")); return ;;
     --interpolation) COMPREPLY=($(compgen -W "bilinear nearest" -- "$cur")); return ;;
     --obs-file) COMPREPLY=($(compgen -f -- "$cur")); return ;;

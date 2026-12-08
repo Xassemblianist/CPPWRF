@@ -91,3 +91,12 @@ set_tests_properties(maxlit_tool PROPERTIES LABELS unit ENVIRONMENT "CPPWRF_TEST
 add_test(NAME varmax_tool COMMAND python3 -m unittest discover -v -s tests/tools -p test_varmax.py
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(varmax_tool PROPERTIES LABELS unit ENVIRONMENT "CPPWRF_TEST_DIR=${CMAKE_BINARY_DIR}")
+# cppwrf-check --suggest (python/cppwrf/suggest.py): the suggestions for the WRF namelists of tests/tools/suggest_namelists
+# in each build, every one checked by an independent Python check and by this build's cppwrf --check-combination; mutants
+add_test(NAME suggest_tool COMMAND python3 -m unittest discover -v -s tests/tools -p test_suggest.py
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+set(_suggest_env "CPPWRF_TEST_DIR=${CMAKE_BINARY_DIR}")
+if(TARGET cppwrf)
+  list(APPEND _suggest_env "CPPWRF_BIN=$<TARGET_FILE:cppwrf>")
+endif()
+set_tests_properties(suggest_tool PROPERTIES LABELS unit ENVIRONMENT "${_suggest_env}")

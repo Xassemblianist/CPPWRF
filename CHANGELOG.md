@@ -8,6 +8,14 @@ resumes across versions from WRF's wrfrst files.
 ## 1.8.2 (2026-12-07)
 
 ### Added
+- `cppwrf-check NAMELIST --suggest [--build B] [--write OUT]` (`python/cppwrf/suggest.py`): the smallest sets of
+  namelist edits that reach a configuration the build verifies (`data/verified_combos.txt`, and for FP32 builds
+  `data/verified_options.txt`), ranked by cost (physics schemes before features before secondary options), each with
+  the suite cases that verify it; WRF's rules between domains kept, unported values replaced by ported ones, every
+  candidate translated and checked again; `--write` keeps the namelist's layout and marks each edited line. ctest
+  `suggest_tool` (`tests/tools/test_suggest.py`): 13 WRF namelists (`tests/tools/suggest_namelists`: WRF 4.8.0
+  test/em_real ones, tutorial and forum-style ones), every suggestion checked by the model's `--check-combination`,
+  with selector, option and tool mutants.
 - N3E5: the three-domain nest N3T20 with epssm 0.1 / 0.1 / 0.5 (d03's acoustic off-centring away from its default)
   against WRF real\*4 (CPU FP32, CUDA FP32 identity) and real\*8 (CPU and CUDA FP64), 3 steps and 1 h, every domain at
   tolerance 0 (`tests/verify/cases/61_nest3.py`, references `tests/verify/refs/epssm32_refs.txt`, data
