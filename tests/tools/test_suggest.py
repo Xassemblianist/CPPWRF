@@ -257,9 +257,16 @@ class Behaviour(SuggestCase):
         self.assertEqual(s.state.features, frozenset({"restart"}))
         s = result(os.path.join(d, "forum_kessler_kf_shinhong.input"), "cpu_dp").suggestions[0]
         self.assertIn(("kfeta_trigger", 1), {(e.key, e.new) for e in s.edits})
-        # a nest's auxhist23_interval the model cannot read (a [d02] dotted key): the intervals made equal
-        s = result(os.path.join(d, "em_real_diags.input"), "cpu_dp").suggestions[0]
-        self.assertIn(("auxhist23_interval", 2, 30), {(e.key, e.domain, e.new) for e in s.edits})
+        # per-domain auxhist23_interval (WRF's namelist.input.diags): the translation writes [d02] auxhist23_interval,
+        # a key the model reads, so no suggestion changes the intervals
+        p = os.path.join(d, "em_real_diags.input")
+        tr = nlm.translate(nlm.parse(text_of(p)), namelist_path=p, output_format="wrfout")
+        self.assertEqual(sg.ini_errors(tr.ini), [])
+        s = result(p, "cpu_dp").suggestions[0]
+        self.assertNotIn("auxhist23_interval", {e.key for e in s.edits})
+        # a key the model's configuration reader refuses (a dotted key in a domain section) is still reported
+        self.assertEqual(len(sg.ini_errors("[d02]\noutput.auxhist23_interval = 15\n")), 1)
+        self.assertEqual(sg.ini_errors("[d02]\nauxhist23_interval = 15\n"), [])
 
     def test_cli(self):
         p = os.path.join(REPO, "tests", "tools", "suggest_namelists", "em_real_conus.input")
