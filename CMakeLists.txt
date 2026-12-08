@@ -585,12 +585,15 @@ if(TARGET cppwrf)
            $<TARGET_FILE:cppwrf> ${CMAKE_BINARY_DIR}/fp32_guard WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
   set_tests_properties(fp32_guard PROPERTIES LABELS unit SKIP_RETURN_CODE 77
                        ENVIRONMENT "OMP_NUM_THREADS=2;OMP_WAIT_POLICY=passive")
-  # SPP's spectral coefficients SPFORCC2..4 / SPFORCS2..4 from wrfinput at a cold start (WRF's input stream; FP32
-  # builds: tests/verify/stoch_input_test.py; P4, skipped without ${CPPWRF_WRF_RUNS}/run_P4_r8/steps or in FP64)
-  add_test(NAME stoch_input COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/verify/stoch_input_test.py
-           $<TARGET_FILE:cppwrf> ${CMAKE_BINARY_DIR}/stoch_input WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
-  set_tests_properties(stoch_input PROPERTIES LABELS unit SKIP_RETURN_CODE 77
-                       ENVIRONMENT "OMP_NUM_THREADS=2;OMP_WAIT_POLICY=passive")
+  # SPP's spectral coefficients SPFORCC2..4 / SPFORCS2..4 from wrfinput at a cold start (WRF's input stream;
+  # tests/verify/stoch_input_test.py; P4, skipped without ${CPPWRF_WRF_RUNS}/run_P4_r8/steps). FP32 builds only: the
+  # FP64 build refuses &stoch (src/cases/stoch_setup.cpp: no WRF -r8 reference), so it has no such test
+  if(NOT CPPWRF_DOUBLE)
+    add_test(NAME stoch_input COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/verify/stoch_input_test.py
+             $<TARGET_FILE:cppwrf> ${CMAKE_BINARY_DIR}/stoch_input WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+    set_tests_properties(stoch_input PROPERTIES LABELS unit SKIP_RETURN_CODE 77
+                         ENVIRONMENT "OMP_NUM_THREADS=2;OMP_WAIT_POLICY=passive")
+  endif()
   # option combinations refused by the model as by tools/wrf2cppwrf.py (aer_opt / swint_opt with the adaptive time
   # step, spp_pbl with gwd_opt 3, ...); the plain adaptive run starts; BEP / BEP+BEM, the ocean mixed layer and IEVA
   # combinations without a WRF reference: NUDAPT morphology in the wrfinput (HEIGHT_HISTOGRAMS, BUILD_AREA_FRACTION,
