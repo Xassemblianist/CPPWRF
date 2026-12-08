@@ -293,14 +293,18 @@ class DropIn(unittest.TestCase):
         self.assertIn("wrfout_d01_0001-01-01_00:01:12", os.listdir(d2))  # WRF: no frame at the restart time
 
     def test_restart_timers_refused(self):
-        # WRF's override_restart_timers / write_hist_at_0h_rst change a resumed run's alarms: not ported, refused
+        # WRF's override_restart_timers / write_hist_at_0h_rst change a resumed run's alarms: unverified, the
+        # translator stops on them before the model starts (the model's own refusal: restart_resume_test)
         for k in ("override_restart_timers", "write_hist_at_0h_rst"):
             d = make_dir(f"rst_{k}", restart=".true.", extra_tc=f"{k} = .true.,")
             r = run(WRF, d, "--exe", BIN)
             self.assertEqual(r.returncode, 1, k)
             err = text(os.path.join(d, "rsl.error.0000"))
             self.assertIn("FATAL CALLED", err)
-            self.assertIn(f"{k} = .true. with restart = .true. is not supported", err)
+            self.assertIn(f"NOT PORTED  &time_control.{k} = .true.", err)
+            self.assertIn(f"WRF {k} = .true. in a resumed run is unverified in CPPWRF", err)
+            self.assertIn("set &cppwrf allow_unverified = .true. to run it", err)
+            self.assertFalse([f for f in os.listdir(d) if f.startswith("wrfout")], k)
 
     def test_outnames(self):
         d = make_dir("outnames", extra_tc="history_outname = 'hist_d<domain>_<date>.nc', "
