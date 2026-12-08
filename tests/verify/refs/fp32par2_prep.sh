@@ -9,7 +9,7 @@
 #   PXMET: base_PXMET = run_P4_r8's met_em files at 00 and 06 UTC with IMPERV and CANFRA (tests/verify/refs/px_prep.sh,
 #          real_exe_data.tar) for WRF real*4's real.exe (Pleim-Xiu and RUC with 2 and 6 soil levels)
 #   X4:    base_CX4R4 = run_NMP1 (suite_data.tar) with run_P4_cpu_sp's namelist (fp32cov2_prep.sh's X4)
-#   MY:    base_CMYR4 = run_MYNN_cpu_sp (fp32id3_data.tar)
+#   MY:    base_CMYR4 = run_MYNN_cpu_sp (fp32id3_data.tar);  P6: base_CP6R4 = run_P6_cpu_sp (fp32id2_data.tar)
 #   OML:   base_COMLR4 = run_OML1_r4 (ocean_data.tar);   PWP: base_CPWPR4 = run_PWP1_r4 (pwp_data.tar)
 #   SF:    base_CSF1R4 = run_SF1_r4 (sfdda_data.tar);    LK:  base_CLK1R4 = run_LK1_r4 (v17fp32lu_data.tar)
 #   IDEAL: WRF's idealized cases initialised by WRF real*4's ideal.exe: the r4 build tree compiled once more (in a
@@ -80,6 +80,7 @@ for b in $BASES; do
         cp -L $D/run_P4_cpu_sp/namelist.input base_CX4R4/namelist.input
         test -f base_CX4R4/NoahmpTable.TBL ;;
     MY) copy_base $D/run_MYNN_cpu_sp base_CMYR4 ;;
+    P6) copy_base $D/run_P6_cpu_sp base_CP6R4 ;;
     OML) copy_base $D/run_OML1_r4 base_COMLR4 ;;
     PWP) copy_base $D/run_PWP1_r4 base_CPWPR4 ;;
     SF) copy_base $D/run_SF1_r4 base_CSF1R4; test -f base_CSF1R4/wrffdda_d01; test -f base_CSF1R4/wrfsfdda_d01 ;;

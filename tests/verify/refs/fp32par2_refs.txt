@@ -62,3 +62,16 @@ OBZ_r4 /w/wrf_runs/base_CP4R4 r4 fdda.obs_nudge_opt=1 fdda.max_obs=1000 fdda.fdd
 # 3-D nudging (guv = gt = gq = 0), both ending at 1 h with ramping (dtramp_min -30); 100 min
 FDX_r4 /w/wrf_runs/base_CSF1R4 r4 fdda.fgdt=2 fdda.fgdtzero=1 time_control.run_seconds=3600 time_control.history_interval_s=600
 FDY_r4 /w/wrf_runs/base_CSF1R4 r4 fdda.guv=0. fdda.gt=0. fdda.gq=0. fdda.gfdda_end_h=1 fdda.sgfdda_end_h=1 fdda.if_ramping=1 fdda.dtramp_min=-30. time_control.run_seconds=6000 time_control.history_interval_s=600
+#
+# Dispatch 5 (flavor r4, data fp32id_data.tar,fp32id2_data.tar,real_exe_data.tar, prep BASES="P4 P6 PXMET"): 1 h,
+# history every 10 min. P4D6C: WDM6 with ccn_conc 3e8 on P4. G3L: Grell-3D with cugd_avedx 3 and lightning_option
+# 11 on P4. LT1 / LT1B / LT2 / LT3: the lightning parameterizations on P6 (run_P6_cpu_sp's real*4 inputs; Morrison,
+# no cumulus and no radiation; LT1 / LT1B / LT2 with do_radar_ref 1, as the FP64 cases' configs/real_radt_r8.ini):
+# lightning_option 1 with its defaults, 1 with the IC:CG and timing options, 2 and 3. PXM: PXR with pxlsm_modis_veg 1
+P4D6C_r4 /w/wrf_runs/base_CP4R4 r4 physics.mp_physics=16 physics.ccn_conc=3.e8 time_control.run_seconds=3600 time_control.history_interval_s=600
+G3L_r4 /w/wrf_runs/base_CP4R4 r4 physics.cu_physics=5 physics.cugd_avedx=3 physics.lightning_option=11 time_control.run_seconds=3600 time_control.history_interval_s=600
+LT1_r4 /w/wrf_runs/base_CP6R4 r4 physics.do_radar_ref=1 physics.lightning_option=1 time_control.run_seconds=3600 time_control.history_interval_s=600
+LT1B_r4 /w/wrf_runs/base_CP6R4 r4 physics.do_radar_ref=1 physics.lightning_option=1 physics.iccg_method=2 physics.iccg_prescribed_num=2. physics.iccg_prescribed_den=3. physics.flashrate_factor=0.5 physics.lightning_dt=120. physics.lightning_start_seconds=300. time_control.run_seconds=3600 time_control.history_interval_s=600
+LT2_r4 /w/wrf_runs/base_CP6R4 r4 physics.do_radar_ref=1 physics.lightning_option=2 time_control.run_seconds=3600 time_control.history_interval_s=600
+LT3_r4 /w/wrf_runs/base_CP6R4 r4 physics.lightning_option=3 time_control.run_seconds=3600 time_control.history_interval_s=600
+PXM_r4 /w/wrf_runs/base_CP4R4 r4 physics.sf_sfclay_physics=7 physics.bl_pbl_physics=7 physics.sf_surface_physics=7 physics.num_soil_layers=2 physics.pxlsm_modis_veg=1 time_control.run_seconds=3600 time_control.history_interval_s=600 run.real=WRF-4.8.0-r4/main/real.exe:/w/wrf_runs/base_PXMET
