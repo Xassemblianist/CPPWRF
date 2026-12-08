@@ -111,7 +111,7 @@ resumes across versions from WRF's wrfrst files.
   C4 -1.7 %; CUDA FP64 C4 -1.0 %, P4 0.0 %), and M15 / L15 showed no measurable change (the ranges of the runs
   overlap). The output files of both forms were byte-identical (M15, L15, P4, C4, 5 runs each, both builds).
 
-## 1.8.1 (2026-12-06)
+## 1.8.1 (2026-12-07)
 
 ### Changed
 - The FP32 builds (CPU FP32, CUDA FP32 identity, fast CUDA FP32) check the option values of a run against the values

@@ -14,7 +14,7 @@ Aynı kaynak ağacından dört derleme türü (*flavour*) çıkar. İstediğiniz
 | `cpu-fp64` | `-DCPPWRF_ENABLE_CUDA=OFF -DCPPWRF_DOUBLE=ON` | CPU'da FP64. [STATUS.md](../STATUS.md)'deki doğrulanmış yapılandırmalarda WRF v4.8.0 real*8 ile tolerans 0'da bit bit özdeş. GPU gerekmez. |
 | `gpu-fp64` | `-DCPPWRF_ENABLE_CUDA=ON -DCPPWRF_DOUBLE=ON` | Bir NVIDIA GPU'da FP64. Doğrulanmış yapılandırmalarda WRF v4.8.0 real*8 ve `cpu-fp64` ile tolerans 0'da bit bit özdeş. |
 | `gpu-fp32` | `-DCPPWRF_ENABLE_CUDA=ON -DCPPWRF_DOUBLE=OFF` | `cpu-fp32` ile, [FP32_IDENTITY.md](../FP32_IDENTITY.md)'deki doğrulanmış vakalarda da WRF v4.8.0 real*4 ile tolerans 0'da bit bit özdeş. Tek bir NVIDIA GPU'da çalışır. |
-| `gpu-fp32` (hızlı, isteğe bağlı) | `-DCPPWRF_ENABLE_CUDA=ON -DCPPWRF_DOUBLE=OFF -DCPPWRF_CUDA_FP32_IDENTITY=OFF` | Hızlı FP32 kipi (FMA, CUDA matematik kitaplığı). 1.8.0'da kullanımdan kalkmıştır, 1.9.0'da kaldırılacaktır; 1.8.0'ın GPU kanıtına dahil değildir. WRF ile bitlerle değil hata normlarıyla karşılaştırılır; çoğu yapılandırmada WRF real*8'den sapması stok WRF real*4 düzeyindedir ([FP32_ACCURACY.md](../FP32_ACCURACY.md)). `gpu-fp32` adıyla kurulur. |
+| `gpu-fp32` (hızlı, isteğe bağlı) | `-DCPPWRF_ENABLE_CUDA=ON -DCPPWRF_DOUBLE=OFF -DCPPWRF_CUDA_FP32_IDENTITY=OFF` | Hızlı FP32 kipi (FMA, CUDA matematik kitaplığı). 1.8.0'da kullanımdan kalkmıştır, 1.9.0'da kaldırılacaktır; 1.8.0 ve 1.8.1'in GPU kanıtlarına dahil değildir. WRF ile bitlerle değil hata normlarıyla karşılaştırılır; çoğu yapılandırmada WRF real*8'den sapması stok WRF real*4 düzeyindedir ([FP32_ACCURACY.md](../FP32_ACCURACY.md)). `gpu-fp32` adıyla kurulur. |
 | `cpu-fp32` | `-DCPPWRF_ENABLE_CUDA=OFF -DCPPWRF_DOUBLE=OFF` | [FP32_IDENTITY.md](../FP32_IDENTITY.md)'deki doğrulanmış vakalarda WRF v4.8.0 real*4 ile tolerans 0'da bit bit özdeş. GPU gerekmez. |
 
 Doğrulanmış FP64 koşuları, tek süreçli WRF v4.8.0 ile (`gfortran` 14.2, glibc 2.41, `-r8` ve gerektiğinde
@@ -195,7 +195,7 @@ sürümünden etkilenmez.
 
 - **Sürüm paketleri.** GitHub sürümlerine şimdilik hazır `.tar.gz` paketleri eklenmiyor. Paket bir derlemeden, her
   derleme türü için ayrı yapılır: `cmake --build build-cpu --target package` komutu `build-cpu` içinde ör.
-  `cppwrf-1.8.0-cpu-fp64-linux-x86_64.tar.gz` üretir (`tools/release/make_release.sh SÜRÜM` bütün türleri sürüm
+  `cppwrf-1.8.2-cpu-fp64-linux-x86_64.tar.gz` üretir (`tools/release/make_release.sh SÜRÜM` bütün türleri sürüm
   etiketinden derler). Paketi herhangi bir yere açıp `bin/` dizinini kullanmanız yeterlidir; öz denetim
   `share/cppwrf/examples/selftest/run.sh` ile çalışır. Başka makinelerde çalışacak ikililer için `-DCPPWRF_NATIVE=OFF`
   ile yapılandırın. Debian 13'te derlenen ikililer şunları ister:

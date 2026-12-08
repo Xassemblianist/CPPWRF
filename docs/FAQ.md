@@ -7,10 +7,14 @@ match WRF v4.8.0 default real*4 (gfortran 14.2, glibc 2.41, one process) in the 
 The comparison is exact: signed zeros must match (-0 and +0 differ), and NaN must be in the same places. WRF's output can vary with its own compiler
 flags or MPI layout.
 
-For v1.7.0 at `1884e3fa`, CPU CI passed 40/40 jobs
-([run 46543352972](https://github.com/Xassemblianist/cppwrf-data/actions/runs/46543352972)). On a Colab G4 (RTX PRO
-6000 Blackwell, sm_120, nvcc 13.1.115) the same commit passed 533/533 CUDA FP64 checks and 95/95 CUDA FP32 identity
-checks at tolerance 0, and 47/47 fast CUDA FP32 checks at their suite tolerances. Most suite runs last 3 steps to 1 h;
+For v1.8.1 (`62a5e233`), the full CPU CI of the release commit passed (GitLab pipeline 3162090268: 1,037 suite
+checks, 58 differential tests, 94 / 96 ctest tests of the CPU FP64 / FP32 builds), and so did the documented install
+routes on clean machines (`install_clean.yml` run 47743927524, 5 of 5 jobs).
+On GPUs, the 33 CUDA FP64 cases that reach 1.8.1's changed device `atan2` passed on an RTX PRO 6000 Blackwell
+(sm_120; 18 of them also on a Colab T4, sm_75), and 22/22 CUDA FP32 identity cases on a Colab T4 (NWP1 1 h also on
+sm_120), at tolerance 0; the v1.8.0 release suite's 695/695 CUDA FP64 and 248/248 CUDA FP32 identity checks on a
+Colab A100 (sm_80) hold for the device code 1.8.1 did not change. Fast CUDA FP32 is not part of the 1.8.0 or 1.8.1
+GPU proofs. Details: [1.8.1 verification](RELEASE_NOTES.md#181-verification). Most suite runs last 3 steps to 1 h;
 24 h and 72 h forecasts run separately. See [release notes](RELEASE_NOTES.md) and [verification status](STATUS.md).
 
 Run `examples/selftest/run.sh` to check your installation, then use `cppwrf-compare` to compare your own runs.
@@ -133,7 +137,7 @@ hide a wrong index, sign or initialization inside that spread when it is checked
 against a fixed WRF build, such a defect shows up in the first steps where it acts. It also lets every later change be
 checked the same way. The price on the GPU is small in FP64 and, in FP32, 2.1 to 18.0 % longer steady stepping than
 fast mode in the v1.3.0 benchmark cases. Fast mode (`-DCPPWRF_CUDA_FP32_IDENTITY=OFF`) is available when WRF's exact
-real*4 bits are not needed; it is deprecated in 1.8.0 and will be removed in 1.9.0 (not part of the 1.8.0 GPU proof).
+real*4 bits are not needed; it is deprecated in 1.8.0 and will be removed in 1.9.0 (not part of the 1.8.0 or 1.8.1 GPU proofs).
 
 ### Does it match WRF built with Intel Fortran, or WRF run with MPI?
 
@@ -145,14 +149,19 @@ and tile runs give the same bits as its single-process runs in the tested layout
 
 ### How fair is the GPU speed-up?
 
-The figures compare one RTX PRO 6000 Blackwell with GNU WRF v4.8.0 on the same Colab G4 machine type's 24 cores
-(48 vCPUs), at WRF's fastest of eight screened MPI / OpenMP layouts, with stock flags and with a tuned real*4 build
-(`-O3 -march=native`): 5.3x to 10.0x against the tuned build for FP32 identity in CPPWRF 1.6.1. They are not a
-comparison with a full two-socket CPU node, and Intel or NVIDIA Fortran compilers, WRF's I/O quilting and parallel
-NetCDF were not measured. The 1.6.1 GPU times are divided into WRF times measured in an earlier session; the v1.3.0
-benchmark measured both in one session. The cases are 15 km domains, two of them with radiation every minute, not the
-community CONUS benchmarks. [PERF.md](PERF.md) and `tools/bench/PROTOCOL.md` give the protocol and the absolute times,
-so you can compare them with your own machine; `cppwrf-bench` measures this machine.
+The headline figures (benchmark of 2026-12-07, CPPWRF 1.8.1) compare one NVIDIA RTX PRO 6000 Blackwell (on Modal)
+with GNU WRF v4.8.0 (gfortran 14.2, MPICH 4.2.1) on a full two-socket CPU node: a Google Cloud `c3-highcpu-176`,
+2 x Intel Xeon Platinum 8481C, 88 cores / 176 vCPUs. WRF ran at its fastest of eight screened MPI / OpenMP layouts
+over the whole node, and each WRF column takes the faster of its stock (`-O2 -ftree-vectorize -funroll-loops`) and
+tuned (`-O3 -march=native -funroll-loops`) builds. In steady stepping (history off) CUDA FP32 identity ran 4.4x to
+8.1x faster than WRF real\*4 and CUDA FP64 1.8x to 3.1x faster than WRF real\*8 on six real-data cases; whole runs
+with hourly NetCDF-4 history: 4.1x to 7.8x and 2.2x to 4.6x. Intel, AMD and NVIDIA Fortran compilers, WRF's I/O
+quilting, parallel NetCDF and runs over several nodes were not measured. The cases are 15 km domains (C4 with a 5 km
+nest), two of them with radiation every minute, not the community CONUS benchmarks. The conditions and absolute
+times are in the README's [Performance](../README.md#performance) section, with the tables of the earlier benchmarks
+(v1.6.1, v1.3.0), which compared one GPU with a 24-core / 48-vCPU slice of an AMD EPYC 9B45 (one Colab G4) rather
+than a full node. [PERF.md](PERF.md) has the v1.3.0 benchmark and older measurements in detail, and
+`tools/bench/PROTOCOL.md` the runner and timing protocol of the 24-core benchmarks. `cppwrf-bench` measures this machine.
 
 ### Is the CPU build faster than WRF?
 

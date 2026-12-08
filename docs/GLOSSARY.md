@@ -61,7 +61,10 @@ Short definitions of the WRF, floating-point and verification terms used in the 
   only), P1 to P4 (real data on a 119 x 89 x 44, 15 km domain, adding physics up to P4: WSM6, Kain-Fritsch, YSU, the
   revised MM5 surface layer, Noah and RRTMG), L (P4's physics on 359 x 269 x 44), N1 (one-way nest), N2 and N3
   (two-way nests, N3 with P4's physics), MV1 and VX1 (prescribed and vortex-following moving nests).
-- **C1 to C4:** the cases of the paper benchmark ([tools/bench/PROTOCOL.md](../tools/bench/PROTOCOL.md)).
+- **C1 to C4, M15, L15:** the benchmark cases. C1 to C4 are the cases of the paper benchmark
+  ([tools/bench/PROTOCOL.md](../tools/bench/PROTOCOL.md)); the full-node benchmark of 2026-12-07 adds M15 (239 x 179 x
+  44 at 15 km, 1.88 M cells) and L15 (359 x 269 x 44, 4.25 M cells), both with P4's physics
+  ([README.md](../README.md#performance)).
 - **`cpu_sp`, `cuda_sp_id`, `cuda_dp`:** the suite's names for CPU FP32, CUDA FP32 identity and CUDA FP64 cases.
 - **Column (differential) tests:** `ctest -L diff` runs one ported routine in C++ and in WRF's compiled Fortran object
   on the same inputs and compares the outputs bit for bit.
