@@ -28,6 +28,9 @@ class Config {
   double      get_double(const std::string& key) const;  double    get_double(const std::string& key, double def) const;
   bool        get_bool(const std::string& key) const;    bool      get_bool(const std::string& key, bool def) const; // true/false/1/0/yes/no
   std::vector<double> get_double_list(const std::string& key) const;     // comma separated
+  // get_double's checks, the value rounded once to float (def as given): get_wrf_real in FP32 builds (below)
+  double get_real4(const std::string& key) const;  double get_real4(const std::string& key, double def) const;
+  std::vector<double> get_real4_list(const std::string& key) const;
   std::vector<std::string> keys() const;                                 // sorted
   std::string to_json() const;  // {"domain":{"nx":"512",...},...}; values as JSON strings
   std::vector<std::string> unaccessed_keys() const;
@@ -52,5 +55,18 @@ class Config {
 };
 
 } // namespace cppwrf::io
+
+// get_wrf_real / get_wrf_real_list: a WRF REAL namelist value as the build's WRF reads it, held as a double. FP64
+// builds (CPPWRF_DOUBLE, set for cppwrf_core and its users): get_double / get_double_list, by name (the FP64 objects
+// stay the same byte for byte). FP32 builds: get_real4 / get_real4_list, the decimal rounded once to float as
+// gfortran's READ into a real*4 (strtof), not through double and then to float (twice: 60.000001907348633 -> 60.0,
+// WRF real*4 60.000004).
+#if defined(CPPWRF_DOUBLE)
+#define get_wrf_real get_double
+#define get_wrf_real_list get_double_list
+#else
+#define get_wrf_real get_real4
+#define get_wrf_real_list get_real4_list
+#endif
 
 #endif // CPPWRF_IO_CONFIG_HPP

@@ -101,9 +101,9 @@ static void init_ideal(const io::Config& cfg, Model& m, const std::string& cname
   g.nx = int(cfg.get_int("domain.nx"));
   g.ny = int(cfg.get_int("domain.ny", 1));
   g.nz = int(cfg.get_int("domain.nz"));
-  g.dx = cfg.get_double("domain.dx");
-  g.dy = cfg.get_double("domain.dy", g.dx);
-  g.ztop = cfg.get_double("domain.ztop");
+  g.dx = cfg.get_wrf_real("domain.dx");
+  g.dy = cfg.get_wrf_real("domain.dy", g.dx);
+  g.ztop = cfg.get_wrf_real("domain.ztop");
   g.bc_x = parse_bc(cfg.get_string("domain.bc_x", "periodic"));
   g.bc_y = parse_bc(cfg.get_string("domain.bc_y", "periodic"));
   g.dt = cfg.get_double("time.dt");
@@ -227,8 +227,8 @@ static void init_adaptive(const io::Config& cfg, Model& m, const std::string& cn
   if (cname != "real") throw std::runtime_error("time.adaptive: the adaptive time step is ported for real-data runs");
   Grid& g = m.g;
   AdaptOptions o;
-  o.target_cfl = real(cfg.get_double("time.target_cfl", 1.2));
-  o.target_hcfl = real(cfg.get_double("time.target_hcfl", 0.84));
+  o.target_cfl = real(cfg.get_wrf_real("time.target_cfl", 1.2));
+  o.target_hcfl = real(cfg.get_wrf_real("time.target_hcfl", 0.84));
   o.max_step_increase_pct = int(cfg.get_int("time.max_step_increase_pct", 5));
   o.starting_time_step = int(cfg.get_int("time.starting_time_step", -1));
   o.starting_time_step_den = int(cfg.get_int("time.starting_time_step_den", 0));
@@ -325,14 +325,14 @@ Model Model::build(const io::Config& cfg) {
   else if (wrf_ideal) init_wrf_ideal(cfg, m, cname);
   else init_ideal(cfg, m, cname);
   dyn::LargeStepParams& lp = m.lp;
-  lp.khdif = real(cfg.get_double("dyn.khdif", 0.0));
-  lp.kvdif = real(cfg.get_double("dyn.kvdif", 0.0));
+  lp.khdif = real(cfg.get_wrf_real("dyn.khdif", 0.0));
+  lp.kvdif = real(cfg.get_wrf_real("dyn.kvdif", 0.0));
   lp.pr_inv = real(cfg.get_double("dyn.pr_inv", 3.0));
   lp.top_lid = cfg.get_bool("dyn.top_lid", false);  // WRF default
   lp.h_adv_order = int(cfg.get_int("dyn.h_adv_order", 5));
   lp.v_adv_order = int(cfg.get_int("dyn.v_adv_order", 3));
   lp.w_damping = int(cfg.get_int("dyn.w_damping", 0));
-  lp.w_crit_cfl = real(cfg.get_double("dyn.w_crit_cfl", 1.0));
+  lp.w_crit_cfl = real(cfg.get_wrf_real("dyn.w_crit_cfl", 1.0));
   // implicit-explicit vertical advection (WRF zadvect_implicit; module_ieva_em.F, src/dyn/ieva.hpp): 0 or 1 (WRF
   // treats every value > 0 as 1: CHK_IEVA's other branches are commented out)
   lp.zadvect_implicit = int(cfg.get_int("dyn.zadvect_implicit", 0));
@@ -344,9 +344,9 @@ Model Model::build(const io::Config& cfg) {
                              "boundaries) only");
   if ((lp.h_adv_order != 5 && lp.h_adv_order != 6) || (lp.v_adv_order != 3 && lp.v_adv_order != 4))
     throw std::runtime_error("dyn.h_adv_order must be 5 or 6, dyn.v_adv_order 3 or 4");
-  m.ap.epssm = real(cfg.get_double("dyn.epssm", 0.1));
-  m.ap.smdiv = real(cfg.get_double("dyn.smdiv", 0.1));
-  m.ap.emdiv = real(cfg.get_double("dyn.emdiv", 0.01));
+  m.ap.epssm = real(cfg.get_wrf_real("dyn.epssm", 0.1));
+  m.ap.smdiv = real(cfg.get_wrf_real("dyn.smdiv", 0.1));
+  m.ap.emdiv = real(cfg.get_wrf_real("dyn.emdiv", 0.01));
   m.ap.top_lid = lp.top_lid;
   // WRF takes hypsometric_opt from the input file: ideal.exe writes 1, real.exe 2 (namelist default)
   // real and WRF ideal cases: from the input (init_*); ideal.exe writes the namelist value, default 2
@@ -354,8 +354,8 @@ Model Model::build(const io::Config& cfg) {
   if (m.ap.hypsometric_opt != 1 && m.ap.hypsometric_opt != 2) throw std::runtime_error("dyn.hypsometric_opt: 1 or 2");
   m.ap.damp_opt = int(cfg.get_int("dyn.damp_opt", 0));
   if (m.ap.damp_opt < 0 || m.ap.damp_opt > 3) throw std::runtime_error("dyn.damp_opt must be 0, 1, 2 or 3");
-  m.ap.zdamp = real(cfg.get_double("dyn.zdamp", 5000.0));
-  m.ap.dampcoef = real(cfg.get_double("dyn.dampcoef", 0.2));
+  m.ap.zdamp = real(cfg.get_wrf_real("dyn.zdamp", 5000.0));
+  m.ap.dampcoef = real(cfg.get_wrf_real("dyn.dampcoef", 0.2));
   dyn::ScalarParams& sp = m.sp;
   sp.moist_adv_opt = int(cfg.get_int("dyn.moist_adv_opt", 1));
   sp.scalar_adv_opt = int(cfg.get_int("dyn.scalar_adv_opt", 1));
@@ -394,15 +394,15 @@ Model Model::build(const io::Config& cfg) {
   dc.zdamp = m.ap.zdamp;
   dc.dampcoef = m.ap.dampcoef;
   dc.khdif = lp.khdif; dc.kvdif = lp.kvdif;
-  dc.c_s = real(cfg.get_double("dyn.c_s", 0.25));
-  dc.c_k = real(cfg.get_double("dyn.c_k", 0.15));
+  dc.c_s = real(cfg.get_wrf_real("dyn.c_s", 0.25));
+  dc.c_k = real(cfg.get_wrf_real("dyn.c_k", 0.15));
   dc.mix_isotropic = int(cfg.get_int("dyn.mix_isotropic", 0));
   dc.mix_full_fields = cfg.get_bool("dyn.mix_full_fields", false);
-  dc.mix_upper_bound = real(cfg.get_double("dyn.mix_upper_bound", 0.1));
+  dc.mix_upper_bound = real(cfg.get_wrf_real("dyn.mix_upper_bound", 0.1));
   dc.prandtl = real(1.0) / lp.pr_inv;
-  dc.tke_drag_coefficient = real(cfg.get_double("dyn.tke_drag_coefficient", 0.0));
-  dc.tke_heat_flux = real(cfg.get_double("dyn.tke_heat_flux", 0.0));
-  dc.tke_upper_bound = real(cfg.get_double("dyn.tke_upper_bound", 1000.0));
+  dc.tke_drag_coefficient = real(cfg.get_wrf_real("dyn.tke_drag_coefficient", 0.0));
+  dc.tke_heat_flux = real(cfg.get_wrf_real("dyn.tke_heat_flux", 0.0));
+  dc.tke_upper_bound = real(cfg.get_wrf_real("dyn.tke_upper_bound", 1000.0));
   dc.moist_mix2_off = cfg.get_bool("dyn.moist_mix2_off", false);
   dc.scalar_mix2_off = cfg.get_bool("dyn.scalar_mix2_off", false);
   dc.tke_mix2_off = cfg.get_bool("dyn.tke_mix2_off", false);
@@ -410,7 +410,7 @@ Model Model::build(const io::Config& cfg) {
   dc.scalar_mix6_off = cfg.get_bool("dyn.scalar_mix6_off", false);
   dc.tke_mix6_off = cfg.get_bool("dyn.tke_mix6_off", false);
   dc.diff_6th_opt = int(cfg.get_int("dyn.diff_6th_opt", 0));
-  dc.diff_6th_factor = real(cfg.get_double("dyn.diff_6th_factor", 0.12));
+  dc.diff_6th_factor = real(cfg.get_wrf_real("dyn.diff_6th_factor", 0.12));
   dc.pbl = cfg.get_int("phys.bl_pbl_physics", 0) != 0;
   dc.isfflx = int(cfg.get_int("phys.isfflx", 1));
   if (dc.isfflx != 0 && dc.isfflx != 1) throw std::runtime_error("phys.isfflx must be 0 or 1");
@@ -498,9 +498,9 @@ Model Model::build(const io::Config& cfg) {
     dyn::PhysicsParams pp;
     pp.mp_physics = int(cfg.get_int("phys.mp_physics", 0));
     pp.grid_id = int(cfg.get_int("real.grid_id", 1));  // the nest driver sets a nest's id (WRF grid%id)
-    pp.mp_tend_lim = real(cfg.get_double("phys.mp_tend_lim", 10.0));
+    pp.mp_tend_lim = real(cfg.get_wrf_real("phys.mp_tend_lim", 10.0));
     pp.hail_opt = int(cfg.get_int("phys.hail_opt", 0));
-    pp.ccn_conc = cfg.get_double("phys.ccn_conc", 1.0e8);
+    pp.ccn_conc = cfg.get_wrf_real("phys.ccn_conc", 1.0e8);
     pp.morr_rimed_ice = int(cfg.get_int("phys.morr_rimed_ice", 1));
     pp.table_dir = cfg.get_string("phys.table_dir", cfg.get_string("real.dir", ""));
     pp.force_read_thompson = cfg.get_bool("phys.force_read_thompson", false);
@@ -660,8 +660,8 @@ Model Model::build(const io::Config& cfg) {
       throw std::runtime_error("fdda.obs_nudge_opt = 1 without surface-layer, land-surface, PBL or cumulus physics is "
                                "not supported");
     // diagnostic_output_calc's buckets and prec_acc_dt sums are ported with the column physics suite (RAINC, T2, AC*)
-    if (!m.suite && (cfg.get_double("phys.bucket_mm", -1.0) > 0 || cfg.get_double("phys.bucket_j", -1.0) > 0 ||
-                     cfg.get_double("phys.prec_acc_dt", 0.0) > 0))
+    if (!m.suite && (cfg.get_wrf_real("phys.bucket_mm", -1.0) > 0 || cfg.get_wrf_real("phys.bucket_j", -1.0) > 0 ||
+                     cfg.get_wrf_real("phys.prec_acc_dt", 0.0) > 0))
       throw std::runtime_error("phys.bucket_mm / bucket_j / prec_acc_dt without surface-layer, land-surface, PBL or "
                                "cumulus physics are not supported");
     // clwrf_output_calc (output_diagnostics = 1): T2, Q2, U10, V10, TSK, RAINCV of the column physics suite
@@ -756,7 +756,7 @@ Model Model::build(const io::Config& cfg) {
       if (lo != 3 && iccg != 0 && iccg != 2)
         throw std::runtime_error("phys.iccg_method = " + std::to_string(iccg) + " is not ported (0 and 2 are; 3 = "
                                  "Price and Rind 1993, 4 = iccg_in_num / iccg_in_den input: not proven)");
-      const double num = cfg.get_double("phys.iccg_prescribed_num", 0.0), den = cfg.get_double("phys.iccg_prescribed_den", 1.0);
+      const double num = cfg.get_wrf_real("phys.iccg_prescribed_num", 0.0), den = cfg.get_wrf_real("phys.iccg_prescribed_den", 1.0);
       if (real(den) == real(0.) && real(num) == real(0.))
         throw std::runtime_error("lightning_init: iccg_prescribed cannot be 0.0/0.0");
       if (real(den) != real(0.) && real(num) / real(den) == real(-1.))

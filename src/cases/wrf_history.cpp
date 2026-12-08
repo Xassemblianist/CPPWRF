@@ -354,14 +354,14 @@ WrfHistory::WrfHistory(const io::Config& cfg, const Model& m, std::string out_di
   plz_.p_lev_diags = int(cfg.get_int("diags.p_lev_diags", 0));
   plz_.z_lev_diags = int(cfg.get_int("diags.z_lev_diags", 0));
   if (plz_.p_lev_diags == 1) {
-    plz_.press_levels = cfg.get_double_list("diags.press_levels");
+    plz_.press_levels = cfg.get_wrf_real_list("diags.press_levels");
     plz_.use_tot_or_hyd_p = int(cfg.get_int("diags.use_tot_or_hyd_p", 2));
     plz_.extrap_below_grnd = int(cfg.get_int("diags.extrap_below_grnd", 1));
-    plz_.p_lev_missing = cfg.get_double("diags.p_lev_missing", -999.);
+    plz_.p_lev_missing = cfg.get_wrf_real("diags.p_lev_missing", -999.);
   }
   if (plz_.z_lev_diags == 1) {
-    plz_.z_levels = cfg.get_double_list("diags.z_levels");
-    plz_.z_lev_missing = cfg.get_double("diags.z_lev_missing", -999.);
+    plz_.z_levels = cfg.get_wrf_real_list("diags.z_levels");
+    plz_.z_lev_missing = cfg.get_wrf_real("diags.z_lev_missing", -999.);
   }
   // check_a_mundo: p_lev_interval / z_lev_interval = auxhist23_interval / auxhist22_interval * 60 of this domain
   if (plz_.p_lev_diags == 1) plz_p_iv_s_ = double(cfg.get_int("output.auxhist23_interval", 0)) * 60.0;
@@ -465,7 +465,7 @@ WrfHistory::WrfHistory(const io::Config& cfg, const Model& m, std::string out_di
   // namelist's
   auto stepc = [&](const char* key, const char* opt) {
     if (!cfg.has(key)) return stepn(opt);
-    return step_of(cfg.get_double(key, 0.0));
+    return step_of(cfg.get_wrf_real(key, 0.0));  // REAL radt / bldt / cudt / fgdt
   };
   phy_init_["STEPRA"] = {stepc("phys.radt", "radt")};
   phy_init_["STEPBL"] = {m_.suite ? double(m_.suite->stepbl) : stepc("phys.bldt", "bldt")};

@@ -54,6 +54,16 @@ resumes across versions from WRF's wrfrst files.
   4-lane sinf for iterations 0 ... 4*(n/4)-1, the scalar sinf for the rest); the FP64 object is byte-identical.
   PWP2's real\*4 reference is WRF real\*4's real.exe and wrf.exe with 20 ocean levels (run_PWP2L_r4,
   fp32par2pwp_data.tar in data-v3).
+- FP32: the Pleim-Xiu LSM's fractional snow cover (PXSNOW) uses EXP(-SALP) as WRF real\*4 folds it (SALP = 2.6
+  rounded to REAL first: 0x3d981cc0, not exp(-2.6) rounded to float); SNOWC moved by up to 4 ulp on about 2% of the
+  inputs. Unit test test_px_snow checks PXSNOW bit for bit against WRF's subroutine compiled by gfortran 14.2 (real\*4
+  and real\*8) on 72000 snow / SNUP inputs; the real cases' snow (P4) has no point close enough to a rounding tie to
+  show it.
+- FP32: the REAL namelist values (87 keys: lightning_start_seconds, radt, khdif, the nudging coefficients, ...) are
+  rounded once from the decimal to float, as gfortran's READ into a real\*4, through `Config::get_wrf_real` (and
+  `get_wrf_real_list`), instead of to double and then to float: a decimal next to a midpoint of two floats gave the
+  neighbouring float (60.000001907348633 s: 60.0 instead of WRF real\*4's 60.000004, lightning one step early). The
+  FP64 objects of the readers are byte-identical. Unit test test_config_real.
 - `tools/gcp/wrf_ref_run.py`: `run.wrf=PATH` runs another wrf.exe than the flavour's (the 2-D idealized references:
   WRF builds them only without nesting).
 - `tests/verify/wrf_suite.py`: `suite.ignore_atts=ATT,...` in a case's --set list leaves those global attributes out

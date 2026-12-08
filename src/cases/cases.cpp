@@ -210,7 +210,7 @@ std::vector<double> make_eta_levels(const io::Config& cfg, const Grid& G, const 
     e[0] = 1.0;
     e[G.nz] = 0.0;
   } else if (mode == "list") {
-    e = cfg.get_double_list("domain.eta_levels");
+    e = cfg.get_wrf_real_list("domain.eta_levels");
   } else {
     throw std::runtime_error("domain.eta must be uniform_z, uniform_eta, stretched or list");
   }

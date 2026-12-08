@@ -196,4 +196,9 @@ double Namelist::get_real(const std::string& group, const std::string& key, doub
   return r ? std::strtod(fortran_real(*r).c_str(), nullptr) : def;
 }
 
+double Namelist::get_real4(const std::string& group, const std::string& key, double def, int dom) const {
+  auto r = raw(group, key, dom);
+  return r ? double(std::strtof(fortran_real(*r).c_str(), nullptr)) : def;
+}
+
 }  // namespace cppwrf::wrf_io
