@@ -341,8 +341,9 @@ int main() {
   // a value no FP32 case can have: the FP32 builds refuse it, however the table grows
   CHECK(misses(b, "cpu_sp", with("phys.sst_skin", "77")) == "phys.sst_skin=77");
   CHECK(misses(b, "cuda_sp_id", with("dyn.an_option_of_tomorrow", "1")) == "dyn.an_option_of_tomorrow=1");
-  // the review's findings: constant K, a ramp before end_h, tracers, the moving nests' and the boundary widths' other
-  // values are refused; the aliases of verified values pass (option_entries normalises them)
+  // the review's findings: constant K, tracers, the moving nests' and the boundary widths' other values are refused
+  // (a ramp before end_h, dtramp_min < 0, is FP32-verified since FP32 parity 2: real_fdy_fp32_cpu); the aliases of
+  // verified values pass (option_entries normalises them)
   // (constant K: km_opt 1 with diff_opt 1 and its khdif, whose default 0 no FP32 case runs with constant K; km_opt 1
   // itself, the default, is refused only while it has nodefault rows)
   for (const char* bld : {"cpu_sp", "cuda_fast"}) {
@@ -351,7 +352,13 @@ int main() {
     CHECK(b.nodefault.count({bld, "dyn.khdif"}));
     CHECK(misses(b, bld, with("dyn.km_opt", "1")) == std::string("dyn.khdif=0") + (km1 ? " dyn.km_opt=1" : ""));
   }
-  CHECK(misses(b, "cpu_sp", with("fdda.dtramp_min", "-30")) == "fdda.dtramp_min=-30");
+  {
+    OptionEntries ramp = with("fdda.dtramp_min", "-30");
+    ramp["fdda.grid_fdda"] = "1";
+    ramp["fdda.gfdda_end_h"] = "1";
+    ramp["fdda.gfdda_interval_m"] = "360";
+    CHECK(misses(b, "cpu_sp", ramp) == "" && misses(b, "cuda_sp_id", ramp) == "");
+  }
   CHECK(misses(b, "cpu_sp", with("tracers.names", "tr1")) == "tracers.names=tr1");
   CHECK(misses(b, "cpu_sp", with("domains.corral_dist", "28")) == "domains.corral_dist=28");
   CHECK(misses(b, "cpu_sp", with("domains.spec_bdy_width", "6")) == "domains.spec_bdy_width=6");

@@ -725,14 +725,12 @@ Model Model::build(const io::Config& cfg) {
       throw std::runtime_error("fdda.grid_sfdda = 1 with run.tiles or run.ranks is not supported (surface analysis "
                                "nudging is proven in one patch only)");
     // lightning_option (module_lightning_driver.F): lightning_init's checks, and what is proven against WRF -r8 /
-    // -r8d8 (suite cases LTN1, LTN2, LTN3, LTN11): one patch, fixed time step, FP64
+    // -r8d8 (suite cases LTN1, LTN2, LTN3, LTN11) and WRF real*4 (LT1, LT1B, LT2, LT3, G3L): one patch, fixed time step
     if (const int lo = int(cfg.get_int("phys.lightning_option", 0)); lo != 0) {
       const int mp = int(cfg.get_int("phys.mp_physics", 0));
       if (lo != 1 && lo != 2 && lo != 3 && lo != 11)
         throw std::runtime_error("phys.lightning_option = " + std::to_string(lo) + ": WRF's options are 1, 2, 3 and "
                                  "11 (lightning_init: invalid lightning_option)");
-      if (std::is_same_v<real, float>)
-        throw std::runtime_error("phys.lightning_option is supported in FP64 only (no real*4 reference)");
       if (!m.suite)
         throw std::runtime_error("phys.lightning_option without the column physics is not supported");
       if (m.adapt)

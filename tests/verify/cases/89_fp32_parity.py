@@ -16,6 +16,35 @@ References: WRF v4.8.0 real*4 runs of the wrfref workflow (tests/verify/refs/fp3
 fp32par1_prep.sh; data fp32par1_data.tar): run_QSS_r4 on the wrfinput of WRF real*4's ideal.exe (base_QSSR4), the
 others on run_P4_cpu_sp's real*4 inputs with the r4 build's RRTMG tables (base_CP4R4). run_NAME_r4/steps: 3 steps,
 history every step; run_NAME_r4: the long run.
+Part 2 (tests/verify/refs/fp32par2_refs.txt with fp32par2_prep.sh; data fp32par2_data.tar):
+  QK2   QSS with diff_opt 2 / km_opt 2 (TKE), isfflx 0 with tke_heat_flux 0.05 / tke_drag_coefficient 0.0015,
+        tke_adv_opt 0; 1 h;
+  SQX / SQY / GRV / HIL   WRF's em_squall2d_x / em_squall2d_y (Kessler, TKE, damp_opt 2, open boundaries; 10 min),
+        em_grav2d_x (15 min) and em_hill2d_x (1 h), each initialised by WRF real*4's ideal.exe with the namelist of
+        its FP64 case;
+  OPF   P4 (VAR_SSO = VAR**2) with momentum_adv_opt 3, top_lid, topo_wind 1, BMJ with bmj_rad_feedback, opt_thcnd 2,
+        z_lev_diags (z_lev_missing at its default; auxhist22 every 10 min); 1 h;
+  OPG   P4 with diff_opt 2 / km_opt 2, tke_adv_opt 2 (moist / scalar_adv_opt 2), Grell-Freitas clos_choice 1; 1 h;
+  OPH   P4 with diff_opt 2 / km_opt 2, tke_adv_opt 4 (moist / scalar 3), mix_isotropic, moist / scalar /
+        tke_mix2_off and _mix6_off with diff_6th_opt 2, Grell-Freitas clos_choice 4; 1 h;
+  OPI   P4 with the Dudhia shortwave and swrad_scat 1.5 (radt 10), Grell-Freitas clos_choice 7; 6 h;
+  OPJ   P4 with the QNSE surface layer and PBL (mfshconv 1), Grell-Freitas clos_choice 10; 1 h;
+  RUC6 / PXR   P4 with RUC on 6 soil levels / Pleim-Xiu (surface layer, PBL, LSM) on 2, inputs from WRF real*4's
+        real.exe; 1 h;
+  X4OC-X4OH   X4 (part 1's Noah-MP base, radt 10) with dveg 1 / 3 / 6 / 7 / 8 / 9 and opt_btr 3, opt_rad 2, opt_rsf 3 /
+        4, opt_runsrf / opt_runsub 2 / 6 / 7, opt_scf 2, opt_snf 3 / 5, opt_tksno 2-5, opt_compact 1, opt_gla 2,
+        opt_wetland 1, soiltstep 180; 6 h;
+  MYO3 / MYO4   MYNN with bl_mynn_cloudpdf -1 / -2, sf_mynn_sfcflux_land 1, sf_mynn_sfcflux_water 0 / 2; 1 h;
+  OML2 / PWP2 / LK2   the ocean mixed layer with oml_hml0 / oml_gamma / oml_relaxation_time (and isftcflx 1), PWP
+        with 20 levels and omdt 3, the lake model with lakedepth_default 10; 1 h;
+  OBX / OBY / OBZ   observation nudging with the options of the FP64 cases OB2 / OB3 / OB4; 1 h;
+  FDX / FDY   grid and surface nudging (SF1) with fgdt 2 / fgdtzero 1, and with guv = gt = gq = 0, gfdda_end_h 1,
+        ramping with dtramp_min -30 (1 h / 100 min);
+  P4D6C / G3L   P4 with WDM6 and ccn_conc 3e8; with Grell-3D, cugd_avedx 3 and lightning_option 11; 1 h;
+  LT1 / LT1B / LT2   P4 with do_radar_ref 1 (WSM6) and lightning_option 1 (defaults), 1 with iccg_method 2 and the
+        IC:CG / rate / timing options, and 2; LT3: P6 (Morrison, no cumulus, no radiation) with lightning_option 3 (LPI);
+        1 h;
+  PXM   PXR with pxlsm_modis_veg 1; 1 h.
 
 CASES: see tests/verify/cases/__init__.py."""
 from cases.common import WR  # noqa: F401
@@ -76,3 +105,117 @@ CASES += [
 ]
 
 DATA = {c[0]: "fp32par1_data.tar" for c in CASES}
+
+# Part 2
+_LND = _SFC + ("T2", "SMOIS", "TSLB", "SWDOWN", "GLW")
+_6HS = ["run.run_time=21600", "output.out_interval=60", "output.diag_interval=60"]
+_OPF = ["dyn.momentum_adv_opt=3", "dyn.top_lid=true", "phys.topo_wind=1", "phys.cu_physics=2",
+        "phys.bmj_rad_feedback=true", "phys.opt_thcnd=2", "diags.z_lev_diags=1",
+        "diags.z_levels=250,500,1000,2000,5000,10000", "output.auxhist22=true", "output.auxhist22_interval=10"]
+_OPG = ["dyn.diff_opt=2", "dyn.km_opt=2", "dyn.moist_adv_opt=2", "dyn.scalar_adv_opt=2", "dyn.tke_adv_opt=2",
+        "phys.cu_physics=3", "phys.clos_choice=1"]
+_OPH = ["dyn.diff_opt=2", "dyn.km_opt=2", "dyn.moist_adv_opt=3", "dyn.scalar_adv_opt=3", "dyn.tke_adv_opt=4",
+        "dyn.mix_isotropic=1", "dyn.moist_mix2_off=true", "dyn.scalar_mix2_off=true", "dyn.tke_mix2_off=true",
+        "dyn.diff_6th_opt=2", "dyn.diff_6th_factor=0.12", "dyn.moist_mix6_off=true", "dyn.scalar_mix6_off=true",
+        "dyn.tke_mix6_off=true", "phys.cu_physics=3", "phys.clos_choice=4"]
+_OPI = ["phys.ra_sw_physics=1", "phys.swrad_scat=1.5", "phys.radt=10", "phys.cu_physics=3", "phys.clos_choice=7"]
+_OPJ = ["phys.sf_sfclay_physics=4", "phys.bl_pbl_physics=4", "phys.cu_physics=3", "phys.clos_choice=10"]
+_RUC6 = ["phys.sf_surface_physics=3", "phys.num_soil_layers=6"]
+_PXR = ["phys.sf_sfclay_physics=7", "phys.bl_pbl_physics=7", "phys.sf_surface_physics=7", "phys.num_soil_layers=2"]
+_X4 = {"X4OC": ["phys.dveg=1", "phys.opt_btr=3", "phys.opt_rad=2", "phys.opt_rsf=3", "phys.opt_runsrf=2",
+                "phys.opt_runsub=2", "phys.opt_scf=2", "phys.opt_snf=3", "phys.opt_tksno=2", "phys.opt_compact=1"],
+       "X4OD": ["phys.dveg=3", "phys.opt_rsf=4", "phys.opt_runsrf=6", "phys.opt_runsub=6", "phys.opt_snf=5",
+                "phys.opt_tksno=3", "phys.opt_gla=2", "phys.opt_wetland=1"],
+       "X4OE": ["phys.dveg=6", "phys.opt_runsrf=7", "phys.opt_runsub=7", "phys.opt_tksno=4", "phys.soiltstep=180"],
+       "X4OF": ["phys.dveg=7", "phys.opt_tksno=5"],
+       "X4OG": ["phys.dveg=8"],
+       "X4OH": ["phys.dveg=9"]}
+_MY = _V + _MP + ("QNICE", "QNRAIN", "QKE") + _SFC
+_OCN = _V + ("TSK", "HFX", "LH", "T2", "Q2", "UST", "TML", "HML", "HUML", "HVML")
+_OB1 = "configs/real_ob1_r8.ini"
+_P2 = []
+for _tag, _ref, _cfg, _sets, _var, _long in (
+        ("opf", "OPF", _P4, _OPF, _V + _MP + _SFC + ("RAINC", "RAINNC", "TSLB", "SMOIS"), _1H),
+        ("opg", "OPG", _P4, _OPG, _V + _MP + _SFC + ("RAINC", "RAINNC", "TKE"), _1H),
+        ("oph", "OPH", _P4, _OPH, _V + _MP + _SFC + ("RAINC", "RAINNC", "TKE"), _1H),
+        ("opi", "OPI", _P4, _OPI, _V + _MP + _SFC + ("RAINC", "RAINNC", "GLW", "SWDOWN"), _6HS),
+        ("opj", "OPJ", _P4, _OPJ, _V + _MP + _SFC + ("RAINC", "RAINNC"), _1H),
+        ("ruc6", "RUC6", _P4, _RUC6, _V + _MP + _LND, _1H),
+        ("pxr", "PXR", _P4, _PXR, _V + _MP + _LND, _1H),
+        *((_r.lower(), _r, "configs/real_nmp4_r8.ini", _s, _V + _MP + _LND, _6HS) for _r, _s in _X4.items()),
+        ("p4d6c", "P4D6C", "configs/real_p4d6c_r8.ini", [], _V + _MP + ("QNCCN", "QNCLOUD", "QNRAIN", "RAINNC") + _SFC, _1H),
+        ("g3l", "G3L", _P4, ["phys.cu_physics=5", "phys.cugd_avedx=3", "phys.lightning_option=11"],
+         _V + _MP + _SFC + ("RAINC", "RAINNC", "IC_FLASHCOUNT", "CG_FLASHCOUNT"), _1H),
+        *((_t.lower(), _t, _P4, ["phys.do_radar_ref=1"] + _s,
+           _V + _MP + _SFC + ("RAINNC", "REFL_10CM", "IC_FLASHCOUNT", "CG_FLASHCOUNT"), _1H) for _t, _s in (
+            ("LT1", ["phys.lightning_option=1"]),
+            ("LT1B", ["phys.lightning_option=1", "phys.iccg_method=2", "phys.iccg_prescribed_num=2.",
+                      "phys.iccg_prescribed_den=3.", "phys.flashrate_factor=0.5", "phys.lightning_dt=120.",
+                      "phys.lightning_start_seconds=300."]),
+            ("LT2", ["phys.lightning_option=2"]))),
+        ("lt3", "LT3", "configs/real_p6_r8.ini", ["phys.lightning_option=3"],
+         _V + _MP + ("QNICE", "QNRAIN", "RAINNC", "IC_FLASHCOUNT", "CG_FLASHCOUNT"), _1H),
+        ("pxm", "PXM", _P4, _PXR + ["phys.pxlsm_modis_veg=1"], _V + _MP + _LND, _1H),
+        ("myo3", "MYO3", "configs/real_mynn_r8.ini",
+         ["phys.bl_mynn_cloudpdf=-1", "phys.sf_mynn_sfcflux_land=1", "phys.sf_mynn_sfcflux_water=0"], _MY, _1H),
+        ("myo4", "MYO4", "configs/real_mynn_r8.ini", ["phys.bl_mynn_cloudpdf=-2", "phys.sf_mynn_sfcflux_water=2"],
+         _MY, _1H),
+        ("oml2", "OML2", "configs/real_oml1_r8.ini",
+         ["phys.isftcflx=1", "phys.oml_hml0=20", "phys.oml_gamma=0.2", "phys.oml_relaxation_time=3600"], _OCN, _1H),
+        ("pwp2", "PWP2", "configs/real_pwp1_r8.ini", ["phys.isftcflx=1", "phys.omdt=3", "phys.ocean_levels=20"],
+         _OCN + ("OM_TMP", "OM_S", "OM_U", "OM_V", "OM_ML"), _1H),
+        ("lk2", "LK2", "configs/real_lk1_r8.ini", ["phys.lakedepth_default=10"],
+         _V + _SFC + ("T2", "Q2", "T_LAKE3D", "T_SOISNO3D", "LAKE_ICEFRAC3D"), _1H),
+        ("obx", "OBX", _OB1, ["fdda.obs_ionf=1", "fdda.obs_sfc_scheme_horiz=1", "fdda.obs_sfc_scheme_vert=1",
+                              "fdda.obs_no_pbl_nudge_uv=1", "fdda.obs_no_pbl_nudge_t=1", "fdda.obs_no_pbl_nudge_q=1",
+                              "fdda.obs_scl_neg_qv_innov=1", "fdda.obs_sfcfact=1.5", "fdda.obs_sfcfacr=0.8",
+                              "fdda.obs_dpsmx=5", "fdda.obs_max_sndng_gap=10"], _V + _MP, _1H),
+        ("oby", "OBY", _OB1, ["fdda.fdda_end=60", "fdda.obs_coef_wind=4.E-4", "fdda.obs_coef_temp=8.E-4",
+                              "fdda.obs_coef_mois=1.E-3", "fdda.obs_rinxy=150", "fdda.obs_twindo=1.0", "fdda.obs_ionf=3",
+                              "fdda.obs_idynin=1", "fdda.obs_dtramp=30", "fdda.obs_scl_neg_qv_innov=1",
+                              "fdda.obs_nudgezfullr1_uv=-4900", "fdda.obs_nudgezrampr1_t=-4800",
+                              "fdda.obs_nudgezfullr1_q=0", "fdda.obs_nudgezfullmin=0", "fdda.obs_nudgezmax=2000"],
+         _V + _MP, _1H),
+        ("obz", "OBZ", _OB1, ["fdda.obs_nudge_temp=0", "fdda.obs_coef_temp=0", "fdda.obs_nudge_mois=0",
+                              "fdda.obs_coef_mois=0", "fdda.obs_coef_wind=1.E-3", "fdda.obs_rinxy=300",
+                              "fdda.obs_twindo=0.5", "fdda.obs_ionf=1", "fdda.obs_sfc_scheme_horiz=1",
+                              "fdda.obs_sfcfacr=2"], _V + _MP, _1H)):
+    _P2 += _one(_tag, _ref, _cfg, _sets, _var, _long, 21600 if _long is _6HS else 3600,
+                "6h" if _long is _6HS else "1h")
+# FDX / FDY: drop-in runs of the references' namelists (as the SF1 cases), grid nudging's diagnostics compared too;
+# DROPIN_LIKE / DROPIN_SETS: SF1's FP64 configuration and the options the references add to it
+_FDS = {"fdx": ["fdda.fgdt=2", "fdda.fgdtzero=1"],
+        "fdy": ["fdda.guv=0", "fdda.gt=0", "fdda.gq=0", "fdda.gfdda_end_h=1", "fdda.sgfdda_end_h=1",
+                "fdda.if_ramping=1", "fdda.dtramp_min=-30"]}
+_FV = {v: 0.0 for v in _V + ("HFX_FDDA",)}
+for _tag, _ref, _t, _sfx in (("fdx", "FDX", 3600, "1h"), ("fdy", "FDY", 6000, "100m")):
+    _run = f"{WR}/run_{_ref}_r4"
+    _P2 += [(f"real_{_tag}_fp32_cpu", "cpu_sp", f"dropin:{_run}/steps", [], f"{_run}/steps/wrfout_d01_{_D}", 180, _FV),
+            (f"real_{_tag}_fp32_cpu_{_sfx}", "cpu_sp", f"dropin:{_run}", [], f"{_run}/wrfout_d01_{_D}", _t, _FV)]
+# the idealized cases: the sounding WRF real*4's ideal.exe read (the run directory's input_sounding), NTASKS_X /
+# NTASKS_Y aside (as QSS)
+_I = {"QK2": ("configs/wrf_quarter_ss.ini", 12, 3600, 600, ["dyn.diff_opt=2", "dyn.km_opt=2", "phys.isfflx=0",
+                                                          "dyn.tke_heat_flux=0.05", "dyn.tke_drag_coefficient=0.0015",
+                                                          "dyn.tke_adv_opt=0"],
+              ("U", "V", "W", "PH", "MU", "P", "THM", "QV", "QCLOUD", "QRAIN", "RAINNC")),
+      "SQX": ("configs/wrf_squall2d_x.ini", 3, 600, 60, [], ("U", "W", "PH", "MU", "P", "THM", "QV", "QCLOUD", "QRAIN")),
+      "SQY": ("configs/wrf_squall2d_y.ini", 3, 600, 60, [],
+              ("U", "V", "W", "PH", "MU", "P", "THM", "QV", "QCLOUD", "QRAIN")),
+      "GRV": ("configs/wrf_grav2d_x.ini", 1, 900, 300, [], ("U", "W", "PH", "MU", "P", "THM")),
+      "HIL": ("configs/wrf_hill2d_x.ini", 20, 3600, 600, [], ("U", "W", "PH", "MU", "P", "THM"))}
+_ICASE = {"QK2": "quarter_ss_k2", "SQX": "squall2d_x", "SQY": "squall2d_y", "GRV": "grav2d_x", "HIL": "hill2d_x"}
+for _ref, (_cfg, _dt, _t, _h, _sets, _var) in _I.items():
+    _run = f"{WR}/run_{_ref}_r4"
+    _n = f"ideal_{_ICASE[_ref]}_fp32_cpu"
+    _sfx = f"{_t // 60}m" if _t < 3600 else f"{_t // 3600}h"
+    _P2 += [(_n, "cpu_sp", _cfg, [f"case.sounding_file={_run}/steps/input_sounding", f"run.run_time={3 * _dt}",
+                                  "output.out_interval=1", "output.diag_interval=1", _QA] + _sets,
+             f"{_run}/steps/wrfout_d01_0001-01-01_00:00:00", 3 * _dt, {v: 0.0 for v in _var}),
+            (f"{_n}_{_sfx}", "cpu_sp", _cfg, [f"case.sounding_file={_run}/input_sounding", f"run.run_time={_t}",
+                                             f"output.out_interval={_h // _dt}", f"output.diag_interval={_h // _dt}",
+                                             _QA] + _sets,
+             f"{_run}/wrfout_d01_0001-01-01_00:00:00", _t, {v: 0.0 for v in _var})]
+CASES += _P2
+DATA.update({c[0]: "fp32par2_data.tar" for c in _P2})
+DROPIN_LIKE = {c[0]: "real_sf1_r8_fp64_cpu" for c in _P2 if c[0].startswith(("real_fdx", "real_fdy"))}
+DROPIN_SETS = {n: _FDS[n[len("real_"):len("real_fdx")]] for n in DROPIN_LIKE}

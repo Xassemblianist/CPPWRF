@@ -676,9 +676,6 @@ PhysicsSuite::PhysicsSuite(const Grid& g, const SuiteOptions& o)
       throw std::runtime_error("PhysicsSuite: the RUC LSM is ported with sf_sfclay_physics=1 or 2 only");
   }
   if (o.sf_surface_physics == 7) {  // Pleim-Xiu LSM (module_sf_pxlsm.F): the ported configuration
-    if (std::is_same_v<real, float>)
-      throw std::runtime_error("PhysicsSuite: the Pleim-Xiu LSM (sf_surface_physics=7) is supported in FP64 only (no "
-                               "real*4 reference)");
     if (o.num_soil_layers != 2)  // check_a_mundo: num_soil_layers = 2 for PXLSMSCHEME
       throw std::runtime_error("PhysicsSuite: the Pleim-Xiu LSM (sf_surface_physics=7) requires num_soil_layers=2");
     if (o.pxlsm_soil_nudge != 0)

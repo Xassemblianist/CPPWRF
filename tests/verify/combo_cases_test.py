@@ -6,7 +6,7 @@ the suite, and agrees with tools/verified_combos.py:
   resumed leg of each restarted case, the decomposed leg of each layout_restart case, the restart checks; a drop-in
   case by its DROPIN_LIKE suite case) through the model's own reading (cppwrf --check-combination --list: each
   domain's configuration as parse_nest_specs builds it, the features) is verified;
-- runs no suite case makes are refused (Kessler with the P1 physics, Pleim-Xiu in FP32, a resumed Kessler run,
+- runs no suite case makes are refused (Kessler with the P1 physics, Goddard in FP32, a resumed Kessler run,
   Morrison decomposed in FP32, a HIP build, BEP with BouLac resumed), by the model and by the Python rule, and the model's verdict equals the Python one on each leg with one
   selector changed.
 The FP32 builds' option values (data/verified_options.txt, src/io/verified_options.cpp, tools/verified_options.py):
@@ -132,14 +132,14 @@ def option_checks(binary, work, legs, runs):
         return r.returncode, r.stdout + r.stderr
     for build, sets, env_add, status, want in (
             ("cpu_sp", [], None, 0, "options verified: cpu_sp options"),
-            ("cpu_sp", ["dyn.momentum_adv_opt=3"], None, 1, "options not verified: cpu_sp options: dyn.momentum_adv_opt = 3 (the cpu_sp "
-                                                      "cases run 1 (the default))"),
+            ("cpu_sp", ["phys.ifsnow=0"], None, 1, "options not verified: cpu_sp options: phys.ifsnow = 0 (the cpu_sp "
+                                               "cases run 1 (the default))"),
             ("cuda_sp_id", ["phys.cldovrlp=2", "phys.sst_skin=1"], None, 0, "options verified: cuda_sp_id options"),
-            ("cuda_sp_id", ["phys.opt_thcnd=2", "phys.swrad_scat=2"], None, 1, "phys.opt_thcnd = 2 (the cuda_sp_id cases run 1 (the default)); phys.swrad_scat = 2"),
-            ("cuda_fast", ["phys.opt_thcnd=2"], None, 1, "options not verified: cuda_fast options: phys.opt_thcnd = 2"),
-            ("cpu_dp", ["dyn.momentum_adv_opt=3"], None, 0, "options not checked: cpu_dp options"),
-            ("cuda_dp", ["dyn.momentum_adv_opt=3"], None, 0, "options not checked: cuda_dp options"),
-            ("cpu_dp", ["dyn.momentum_adv_opt=3"], {"CPPWRF_OPTION_RULE_AS": "cpu_sp"}, 1, "options not verified: cpu_sp options: dyn.momentum_adv_opt = 3"),
+            ("cuda_sp_id", ["phys.ifsnow=0", "phys.kim_tofd=1"], None, 1, "phys.ifsnow = 0 (the cuda_sp_id cases run 1 (the default)); phys.kim_tofd = "),
+            ("cuda_fast", ["phys.ifsnow=0"], None, 1, "options not verified: cuda_fast options: phys.ifsnow = 0"),
+            ("cpu_dp", ["phys.ifsnow=0"], None, 0, "options not checked: cpu_dp options"),
+            ("cuda_dp", ["phys.ifsnow=0"], None, 0, "options not checked: cuda_dp options"),
+            ("cpu_dp", ["phys.ifsnow=0"], {"CPPWRF_OPTION_RULE_AS": "cpu_sp"}, 1, "options not verified: cpu_sp options: phys.ifsnow = 0"),
             ("cpu_dp", [], {"CPPWRF_OPTION_RULE_AS": "cpu_sp"}, 0, "options verified: cpu_sp options"),
             ("cpu_dp", [], {"CPPWRF_OPTION_RULE_AS": "cpu_dp"}, None, "CPPWRF_OPTION_RULE_AS=cpu_dp is not an FP32 build")):
         rc, out = one(build, sets, env_add)
@@ -149,12 +149,12 @@ def option_checks(binary, work, legs, runs):
     # an ensemble: each member is checked (member 2's value refused, member 1 verified)
     ens = os.path.join(work, "ensemble.ini")
     with open(os.path.join(REPO, p4)) as f, open(ens, "w") as g:
-        g.write(f.read() + "\n[ensemble]\nmembers = 2\nmode = sequential\nmember2 = dyn.momentum_adv_opt=3\n")
+        g.write(f.read() + "\n[ensemble]\nmembers = 2\nmode = sequential\nmember2 = phys.ifsnow=0\n")
     r = subprocess.run([binary, "--check-combination", "--build", "cpu_sp", ens], cwd=REPO, capture_output=True,
                        text=True)
     out = r.stdout + r.stderr
     if (r.returncode != 1 or "member 1: options verified: cpu_sp options" not in out or
-            "member 2: options not verified: cpu_sp options: dyn.momentum_adv_opt = 3" not in out):
+            "member 2: options not verified: cpu_sp options: phys.ifsnow = 0" not in out):
         bad.append(f"options: the ensemble's members: exit {r.returncode}: {out[-600:]}")
 
     # 8. mutants of the table ($CPPWRF_VERIFIED_OPTIONS_FILE): without a row, the first FP32 suite run that needs
@@ -217,7 +217,7 @@ def main():
     # 2. runs no suite case makes are refused
     p1, p4 = "configs/real_p1_r8.ini", "configs/real_p4_r8.ini"
     refused = [("cpu_dp", p1, ["phys.mp_physics=1"]),                      # never run together
-               ("cpu_sp", p4, ["phys.sf_surface_physics=7", "phys.sf_sfclay_physics=7", "phys.bl_pbl_physics=7"]),
+               ("cpu_sp", p4, ["phys.mp_physics=7"]),                      # Goddard: no FP32 case
                ("cuda_dp", "configs/wrf_quarter_ss.ini", [vc._RST]),        # Kessler resumed
                ("cpu_sp", p4, ["run.tiles=2x2", "phys.mp_physics=10"]),     # no FP32 decomposed Morrison case
                ("hip_dp", p1, []),                                          # no suite case on an AMD GPU

@@ -464,7 +464,7 @@ non-default value is an error unless it only concerns WPS / real.exe or I/O quil
 | `bl_mynn_*`, `tke_budget`, `icloud_bl` | `tkeadvect`, `cloudpdf` -2..2, `mixlength` 0..2, `closure` 2.5 / 2.6 / 3.0, `edmf` 0 / 1, `edmf_mom`, `edmf_tke`, `cloudmix`, `mixqt`, `ess`, `mixscalars`, `output` 0 / 1, `tke_budget` 0 / 1, `icloud_bl` 0 / 1 |
 | `sf_sfclay_physics` | 0, 1 (revised MM5; `isfflx` 0, 1, `isftcflx` 0-2, `iz0tlnd` 0-2, `kim_tofd`, `tofd_factor`), 2 (Eta), 4 (QNSE, with the QNSE PBL; `fractional_seaice` 0, `isfflx` 1), 5 (MYNN; `sf_mynn_sfcflux_land` 0-3, `sf_mynn_sfcflux_water` 0-4), 7 (Pleim-Xiu, with ACM2 over Noah or the Pleim-Xiu LSM, `fractional_seaice` 0, `isfflx` 1) |
 | `grav_settling` | 0, 1, 2 |
-| `sf_surface_physics`, `num_soil_layers` | 0 (not with a surface layer or PBL scheme: CPPWRF's column physics runs over a land surface model), 1 (5-layer thermal diffusion, 5 layers; `ifsnow`), 2 (Noah, 4 layers; `opt_thcnd` 1, 2), 3 (RUC, 6 or 9 levels: real data from WRF's real.exe, one domain or FP64 two-way nests with nine levels and revised MM5, `sf_sfclay_physics` 1 or 2 on one domain, a microphysics with cloud water, USGS or MODIS land use), 4 (Noah-MP v5.1.2 with the `&noah_mp` values of the `[phys]` table below, including two-way nests in FP64 and, on this branch, FP32 with crop and irrigation off), 7 (Pleim-Xiu, 2 layers: real data from WRF's real.exe, one domain, FP64 only, with `sf_sfclay_physics = 7` and ACM2; `pxlsm_smois_init` 0, 1, `pxlsm_modis_veg` 0, 1, `pxlsm_soil_nudge` 0; `num_land_cat` 20, 21, 61 (MODIS), 24, 28 (USGS), 40, 50 (NLCD), `num_soil_cat` 16); `num_soil_layers` is set from `sf_surface_physics` as WRF's check_a_mundo does (another namelist value: a translator note) |
+| `sf_surface_physics`, `num_soil_layers` | 0 (not with a surface layer or PBL scheme: CPPWRF's column physics runs over a land surface model), 1 (5-layer thermal diffusion, 5 layers; `ifsnow`), 2 (Noah, 4 layers; `opt_thcnd` 1, 2), 3 (RUC, 6 or 9 levels: real data from WRF's real.exe, one domain or FP64 two-way nests with nine levels and revised MM5, `sf_sfclay_physics` 1 or 2 on one domain, a microphysics with cloud water, USGS or MODIS land use), 4 (Noah-MP v5.1.2 with the `&noah_mp` values of the `[phys]` table below, including two-way nests in FP64 and, on this branch, FP32 with crop and irrigation off), 7 (Pleim-Xiu, 2 layers: real data from WRF's real.exe, one domain, with `sf_sfclay_physics = 7` and ACM2; `pxlsm_smois_init` 0, 1, `pxlsm_modis_veg` 0, 1, `pxlsm_soil_nudge` 0; `num_land_cat` 20, 21, 61 (MODIS), 24, 28 (USGS), 40, 50 (NLCD), `num_soil_cat` 16); `num_soil_layers` is set from `sf_surface_physics` as WRF's check_a_mundo does (another namelist value: a translator note) |
 | `sf_urban_physics`, `use_wudapt_lcz` | 0, 1 (single-layer urban canopy model with Noah, one domain or two-way nests with `use_wudapt_lcz = 0` and the same value on every domain, FP64 and FP32 (FP32 checked with `use_wudapt_lcz = 0` at night only, [FP32_IDENTITY.md](FP32_IDENTITY.md)), restarts with `use_wudapt_lcz = 0` (WRF's restart path of urban_var_init; suite cases U4R, UCN3R), not on moving nests; URBPARM.TBL / URBPARM_LCZ.TBL with their default options in the run directory), 2 (BEP, the multi-layer urban canopy model, with Noah and the YSU or BouLac PBL on one domain, `use_wudapt_lcz = 0`, FP64 and FP32 (BouLac: FP64); URBPARM.TBL in the run directory), 3 (BEP+BEM, BEP with the building energy model, with Noah and the YSU PBL on one domain, `use_wudapt_lcz = 0`, FP64 and FP32, without green roofs and roof photovoltaic panels; URBPARM.TBL in the run directory); 0, 1 |
 | `sf_lake_physics`, `use_lakedepth`, `lakedepth_default`, `lake_min_elev` | 0, 1 (CLM lake model with Noah or Noah-MP, one real-data domain or two-way nests with the same lake options on every domain (FP64, and FP32 with Noah), not on moving nests, fixed time step; verified against WRF: the suite cases LK1, LK2, LK3, LKV, LKN, restart_lk1, LKN3, LKN3R and LKN3M; in FP32 LK1, LKN3, LKN3R and LKN3M, [STATUS.md](STATUS.md)); 0, 1 (1 needs LAKE_DEPTH_FLAG = 1 in the input, and the model stops on such input: use 0); any; any (used only with LAKEFLAG = 0 input, which the model stops on) |
 | `sf_ocean_physics`, `oml_hml0`, `oml_gamma`, `oml_relaxation_time` | 0, 1 (1-D ocean mixed layer at the water points, module_sf_oml.F, with `sf_sfclay_physics = 1` and Noah or Noah-MP, one real-data domain, tiles (MPI ranks share the patch code, not run in the suite) or two-way nests (FP64, `oml_hml0` > 0), fixed time step, not with the lake model, `sst_update` or `sst_skin`; verified against WRF: the suite cases OML1, OML2, OML3, OML4, OMLV, OMLNM, OMLN3 and restart_oml1, in FP32 OML1, [STATUS.md](STATUS.md)), 2 (3-D PWP ocean, see `omdt`); any (> 0: that depth, 0: H0ML of the input, < 0: H0ML and TMOML of the input); any; any (<= 0: no relaxation) |
@@ -492,23 +492,24 @@ non-default value is an error unless it only concerns WPS / real.exe or I/O quil
 | Dynamics | symmetric lateral boundaries | `domain.bc_x=symmetric` | D G | - | - | - |
 | Dynamics | w_damping 1 | `dyn.w_damping=1` | D G S I F | D G S I | D G S I F | D G |
 | Dynamics | epssm per domain (N3E5: d03 epssm 0.5) | `d03.epssm=0.5` | - | - | D G S I | - |
-| Dynamics | damp_opt 1, 2, 3 | `dyn.damp_opt=1,2,3` | D G | - | - | - |
-| Dynamics | damp_opt 0, 1, 3 in FP32 | `dyn.damp_opt=0,1,3` | S I | - | - | - |
+| Dynamics | damp_opt 1, 2, 3 | `dyn.damp_opt=1,2,3` | D G S I | - | - | - |
+| Dynamics | damp_opt 0 in FP32 | `dyn.damp_opt=0` | S I | - | - | - |
 | Dynamics | h_adv_order 6 | `dyn.h_adv_order=6` | D G S I | - | - | - |
 | Dynamics | v_adv_order 4 | `dyn.v_adv_order=4` | D G S I | - | - | - |
 | Dynamics | positive-definite moisture and scalar advection | `dyn.moist_adv_opt=1`, `dyn.scalar_adv_opt=1` | D G S I F | D G S I | D G S I F | D G |
 | Dynamics | positive-definite advection with h_adv_order 6 | `dyn.moist_adv_opt=1`, `dyn.h_adv_order=6` | D G | - | - | - |
-| Dynamics | moist_adv_opt 2, 3, 4 | `dyn.moist_adv_opt=2,3,4` | D G | - | - | - |
-| Dynamics | scalar_adv_opt 2, 3, 4 | `dyn.scalar_adv_opt=2,3,4` | D G | - | - | - |
-| Dynamics | moist / scalar_adv_opt 0, 3, 4 in FP32 | `dyn.moist_adv_opt=0,3,4` | S I | - | - | - |
-| Dynamics | tke_adv_opt 2, 4 | `dyn.tke_adv_opt=2,4` | D G | - | - | - |
-| Dynamics | momentum_adv_opt 3 | `dyn.momentum_adv_opt=3` | D G F | - | D G | - |
+| Dynamics | moist_adv_opt 2, 3, 4 | `dyn.moist_adv_opt=2,3,4` | D G S I | - | - | - |
+| Dynamics | scalar_adv_opt 2, 3, 4 | `dyn.scalar_adv_opt=2,3,4` | D G S I | - | - | - |
+| Dynamics | moist / scalar_adv_opt 0 in FP32 | `dyn.moist_adv_opt=0`, `dyn.scalar_adv_opt=0` | S I | - | - | - |
+| Dynamics | tke_adv_opt 2, 4 | `dyn.tke_adv_opt=2,4` | D G S I | - | - | - |
+| Dynamics | tke_adv_opt 0 in FP32 | `dyn.tke_adv_opt=0` | S I | - | - | - |
+| Dynamics | momentum_adv_opt 3 | `dyn.momentum_adv_opt=3` | D G S I F | - | D G | - |
 | Diffusion | diff_opt 1 with km_opt 1, 3, 4 | `dyn.diff_opt=1`, `dyn.km_opt=1,3,4` | D G | - | - | - |
 | Diffusion | diff_opt 1 with km_opt 1 in FP32 | `dyn.diff_opt=1`, `dyn.km_opt=1` | S I | - | - | - |
-| Diffusion | diff_opt 2 with km_opt 2 | `dyn.diff_opt=2`, `dyn.km_opt=2` | D G F | D G | - | D G |
+| Diffusion | diff_opt 2 with km_opt 2 | `dyn.diff_opt=2`, `dyn.km_opt=2` | D G S I F | D G | - | D G |
 | Diffusion | diff_opt 2 with km_opt 5 (SMS-3DTKE) | `dyn.diff_opt=2`, `dyn.km_opt=5` | D G S I | D G S I | - | - |
 | Diffusion | km_opt 5 with sf_sfclay_physics 1, 5 | `dyn.km_opt=5`, `phys.sf_sfclay_physics=1,5` | D G | - | - | - |
-| Diffusion | diff_6th_opt 1, 2 | `dyn.diff_6th_opt=1,2` | D G | - | - | - |
+| Diffusion | diff_6th_opt 1, 2 | `dyn.diff_6th_opt=1,2` | D G S I | - | - | - |
 | Microphysics | Kessler (1) | `phys.mp_physics=1` | D G S I F | - | - | D G |
 | Microphysics | WSM6 (6) | `phys.mp_physics=6` | D G S I F | D G S I | D G S I | D G |
 | Microphysics | Thompson (8) | `phys.mp_physics=8` | D G S I F | D G | D G | D G |
@@ -534,12 +535,13 @@ non-default value is an error unless it only concerns WPS / real.exe or I/O quil
 | Cumulus | Grell-Freitas-Li (3) | `phys.cu_physics=3` | D G F | D G | D G | D G |
 | Cumulus | Tiedtke (6) | `phys.cu_physics=6` | D G S I | D | D G | D G |
 | Cumulus | New Tiedtke (16) | `phys.cu_physics=16` | D G S I F | D G | D G | - |
-| Cumulus | Betts-Miller-Janjic (2) | `phys.cu_physics=2` | D G F | D G | - | - |
-| Cumulus | bmj_rad_feedback | `phys.cu_physics=2`, `phys.bmj_rad_feedback=true` | D G | - | - | - |
+| Cumulus | Betts-Miller-Janjic (2) | `phys.cu_physics=2` | D G S I F | D G | - | - |
+| Cumulus | bmj_rad_feedback | `phys.cu_physics=2`, `phys.bmj_rad_feedback=true` | D G S I | - | - | - |
 | Cumulus | Grell-3D (5) | `phys.cu_physics=5` | D G F | D | D G | - |
 | Cumulus | Grell-3D ishallow 0, 1 | `phys.cu_physics=5`, `phys.ishallow=0,1` | D G | - | - | - |
-| Cumulus | Grell-3D cugd_avedx 3 | `phys.cu_physics=5`, `phys.cugd_avedx=3` | D G | - | - | - |
+| Cumulus | Grell-3D cugd_avedx 3 | `phys.cu_physics=5`, `phys.cugd_avedx=3` | D G S I | - | - | - |
 | Cumulus | Grell-3D clos_choice 1, 4, 7, 10 | `phys.cu_physics=5`, `phys.clos_choice=1,4,7,10` | D G | - | - | - |
+| Cumulus | Grell-Freitas-Li clos_choice 1, 4, 7, 10 in FP32 | `phys.cu_physics=3`, `phys.clos_choice=1,4,7,10` | S I | - | - | - |
 | PBL, surface layer, land surface | YSU (1) | `phys.bl_pbl_physics=1` | D G S I F | D G S I | D G S I | D G |
 | PBL, surface layer, land surface | MYJ (2) | `phys.bl_pbl_physics=2` | D G S I F | D G | D G | D G |
 | PBL, surface layer, land surface | ACM2 (7) over the surface layer 1, 7 | `phys.bl_pbl_physics=7`, `phys.sf_sfclay_physics=1,7` | D G | D | - | - |
@@ -547,7 +549,7 @@ non-default value is an error unless it only concerns WPS / real.exe or I/O quil
 | PBL, surface layer, land surface | MYNN over the surface layers 1, 2, 5 | `phys.bl_pbl_physics=5`, `phys.sf_sfclay_physics=1,2,5` | D G | D G | - | - |
 | PBL, surface layer, land surface | MYNN icloud_bl 0 | `phys.bl_pbl_physics=5`, `phys.icloud_bl=0` | D G | - | - | - |
 | PBL, surface layer, land surface | bl_mynn_tkeadvect | `phys.bl_mynn_tkeadvect=true` | D G | D G | D | D G |
-| PBL, surface layer, land surface | bl_mynn_cloudpdf -2, -1, 0, 1 | `phys.bl_mynn_cloudpdf=-2,-1,0,1` | D G | - | - | - |
+| PBL, surface layer, land surface | bl_mynn_cloudpdf -2, -1, 0, 1 | `phys.bl_mynn_cloudpdf=-2,-1,0,1` | D G S I | - | - | - |
 | PBL, surface layer, land surface | bl_mynn_mixlength 0, 2 | `phys.bl_mynn_mixlength=0,2` | D G | D G | - | - |
 | PBL, surface layer, land surface | bl_mynn_closure 2.5, 3.0 | `phys.bl_mynn_closure=2.5,3` | D G | D G | - | - |
 | PBL, surface layer, land surface | bl_mynn_edmf 0 | `phys.bl_mynn_edmf=0` | D G | D G | - | - |
@@ -559,8 +561,8 @@ non-default value is an error unless it only concerns WPS / real.exe or I/O quil
 | PBL, surface layer, land surface | bl_mynn_output 1 | `phys.bl_mynn_output=1` | D G | D G | - | D G |
 | PBL, surface layer, land surface | tke_budget 1 | `phys.tke_budget=1` | D G | D G | - | D G |
 | PBL, surface layer, land surface | MYNN WRF defaults (MYNN, MYNNSF1, MYNNSF2) | - | D G S I | D G | - | - |
-| PBL, surface layer, land surface | sf_mynn_sfcflux_land 1, 2, 3 | `phys.sf_mynn_sfcflux_land=1,2,3` | D G | - | - | - |
-| PBL, surface layer, land surface | sf_mynn_sfcflux_water 0, 2, 3, 4 | `phys.sf_mynn_sfcflux_water=0,2,3,4` | D G | - | - | - |
+| PBL, surface layer, land surface | sf_mynn_sfcflux_land 1, 2, 3 | `phys.sf_mynn_sfcflux_land=1,2,3` | D G S I | - | - | - |
+| PBL, surface layer, land surface | sf_mynn_sfcflux_water 0, 2, 3, 4 | `phys.sf_mynn_sfcflux_water=0,2,3,4` | D G S I | - | - | - |
 | PBL, surface layer, land surface | grav_settling 1, 2 | `phys.grav_settling=1,2` | D G | D G | - | - |
 | PBL, surface layer, land surface | revised MM5 (1), Eta (2), MYNN (5), Pleim-Xiu (7) surface layers | `phys.sf_sfclay_physics=1,2,5,7` | D G S I | D G | D | D G |
 | PBL, surface layer, land surface | 5-layer thermal diffusion (1) | `phys.sf_surface_physics=1` | D G S I | D G | - | - |
@@ -568,26 +570,26 @@ non-default value is an error unless it only concerns WPS / real.exe or I/O quil
 | PBL, surface layer, land surface | Noah (2) | `phys.sf_surface_physics=2` | D G S I F | D G S I | D G S I | D G |
 | PBL, surface layer, land surface | usemonalb, rdlai2d | `phys.usemonalb=true`, `phys.rdlai2d=true` | D G | D G | - | - |
 | PBL, surface layer, land surface | Noah-MP (4) | `phys.sf_surface_physics=4` | D G S I F | D G S I | D G S I | - |
-| PBL, surface layer, land surface | Noah-MP dveg 1-3, 5-9 | `phys.dveg=1,2,3,5,6,7,8,9` | D\* G\* | - | - | - |
-| PBL, surface layer, land surface | Noah-MP opt_runsrf 1, 2, 4, 6, 7 | `phys.opt_runsrf=1,2,4,6,7` | D\* G\* | - | - | - |
-| PBL, surface layer, land surface | Noah-MP opt_runsub 1, 2, 4, 6, 7 | `phys.opt_runsub=1,2,4,6,7` | D\* G\* | - | - | - |
-| PBL, surface layer, land surface | Noah-MP opt_crs 2, opt_btr 2 | `phys.opt_crs=2` | D\* G\* | - | - | - |
-| PBL, surface layer, land surface | Noah-MP opt_btr 2, 3 | `phys.opt_btr=2,3` | D\* G\* | - | - | - |
-| PBL, surface layer, land surface | Noah-MP opt_sfc 2 | `phys.opt_sfc=2` | D\* G\* | - | - | - |
-| PBL, surface layer, land surface | Noah-MP opt_frz 2 | `phys.opt_frz=2` | D\* G\* | - | - | - |
-| PBL, surface layer, land surface | Noah-MP opt_inf 2 | `phys.opt_inf=2` | D\* G\* | - | - | - |
-| PBL, surface layer, land surface | Noah-MP opt_rad 1, 2 | `phys.opt_rad=1,2` | D\* G\* | - | - | - |
-| PBL, surface layer, land surface | Noah-MP opt_alb 1 | `phys.opt_alb=1` | D\* G\* | - | - | - |
-| PBL, surface layer, land surface | Noah-MP opt_snf 2-5 | `phys.opt_snf=2,3,4,5` | D\* G\* | - | - | - |
-| PBL, surface layer, land surface | Noah-MP opt_tbot 1 | `phys.opt_tbot=1` | D\* G\* | - | - | - |
-| PBL, surface layer, land surface | Noah-MP opt_stc 2, 3 | `phys.opt_stc=2,3` | D\* G\* | - | - | - |
-| PBL, surface layer, land surface | Noah-MP opt_gla 2 | `phys.opt_gla=2` | D\* G\* | - | - | - |
-| PBL, surface layer, land surface | Noah-MP opt_rsf 2-4 | `phys.opt_rsf=2,3,4` | D\* G\* | - | - | - |
-| PBL, surface layer, land surface | Noah-MP opt_tksno 2-5 | `phys.opt_tksno=2,3,4,5` | D\* G\* | - | - | - |
-| PBL, surface layer, land surface | Noah-MP opt_compact 1 | `phys.opt_compact=1` | D\* G\* | - | - | - |
-| PBL, surface layer, land surface | Noah-MP opt_scf 2 | `phys.opt_scf=2` | D\* G\* | - | - | - |
-| PBL, surface layer, land surface | Noah-MP opt_wetland 1 | `phys.opt_wetland=1` | D G | D | - | - |
-| PBL, surface layer, land surface | Noah-MP soiltstep | `phys.soiltstep=180` | D\* G\* | D\* | - | - |
+| PBL, surface layer, land surface | Noah-MP dveg 1-3, 5-9 | `phys.dveg=1,2,3,5,6,7,8,9` | D\* G\* S I | - | - | - |
+| PBL, surface layer, land surface | Noah-MP opt_runsrf 1, 2, 4, 6, 7 | `phys.opt_runsrf=1,2,4,6,7` | D\* G\* S I | - | - | - |
+| PBL, surface layer, land surface | Noah-MP opt_runsub 1, 2, 4, 6, 7 | `phys.opt_runsub=1,2,4,6,7` | D\* G\* S I | - | - | - |
+| PBL, surface layer, land surface | Noah-MP opt_crs 2, opt_btr 2 | `phys.opt_crs=2` | D\* G\* S I | - | - | - |
+| PBL, surface layer, land surface | Noah-MP opt_btr 2, 3 | `phys.opt_btr=2,3` | D\* G\* S I | - | - | - |
+| PBL, surface layer, land surface | Noah-MP opt_sfc 2 | `phys.opt_sfc=2` | D\* G\* S I | - | - | - |
+| PBL, surface layer, land surface | Noah-MP opt_frz 2 | `phys.opt_frz=2` | D\* G\* S I | - | - | - |
+| PBL, surface layer, land surface | Noah-MP opt_inf 2 | `phys.opt_inf=2` | D\* G\* S I | - | - | - |
+| PBL, surface layer, land surface | Noah-MP opt_rad 1, 2 | `phys.opt_rad=1,2` | D\* G\* S I | - | - | - |
+| PBL, surface layer, land surface | Noah-MP opt_alb 1 | `phys.opt_alb=1` | D\* G\* S I | - | - | - |
+| PBL, surface layer, land surface | Noah-MP opt_snf 2-5 | `phys.opt_snf=2,3,4,5` | D\* G\* S I | - | - | - |
+| PBL, surface layer, land surface | Noah-MP opt_tbot 1 | `phys.opt_tbot=1` | D\* G\* S I | - | - | - |
+| PBL, surface layer, land surface | Noah-MP opt_stc 2, 3 | `phys.opt_stc=2,3` | D\* G\* S I | - | - | - |
+| PBL, surface layer, land surface | Noah-MP opt_gla 2 | `phys.opt_gla=2` | D\* G\* S I | - | - | - |
+| PBL, surface layer, land surface | Noah-MP opt_rsf 2-4 | `phys.opt_rsf=2,3,4` | D\* G\* S I | - | - | - |
+| PBL, surface layer, land surface | Noah-MP opt_tksno 2-5 | `phys.opt_tksno=2,3,4,5` | D\* G\* S I | - | - | - |
+| PBL, surface layer, land surface | Noah-MP opt_compact 1 | `phys.opt_compact=1` | D\* G\* S I | - | - | - |
+| PBL, surface layer, land surface | Noah-MP opt_scf 2 | `phys.opt_scf=2` | D\* G\* S I | - | - | - |
+| PBL, surface layer, land surface | Noah-MP opt_wetland 1 | `phys.opt_wetland=1` | D G S I | D | - | - |
+| PBL, surface layer, land surface | Noah-MP soiltstep | `phys.soiltstep=180` | D\* G\* S I | D\* | - | - |
 | PBL, surface layer, land surface | fractional_seaice 1 | `phys.fractional_seaice=1` | D G | D | D G | D G |
 | PBL, surface layer, land surface | sst_update 1 | `phys.sst_update=1` | D G | - | - | - |
 | PBL, surface layer, land surface | sst_skin 1 | `phys.sst_skin=1` | D G S I F | D S I | D G S I | D G |
@@ -596,20 +598,22 @@ non-default value is an error unless it only concerns WPS / real.exe or I/O quil
 | PBL, surface layer, land surface | gwd_opt 3, gwd_diags 0 / 1 | `dyn.gwd_opt=3`, `dyn.gwd_diags=0,1` | D G | - | - | - |
 | Land surface | RUC LSM (3) | `phys.sf_surface_physics=3` | D G S I F | D G S I | D G S I | - |
 | Land surface | RUC with MYJSFC + MYJ, 6 levels | `phys.sf_surface_physics=3`, `phys.sf_sfclay_physics=2`, `phys.num_soil_layers=6` | D G F | D | - | - |
+| Land surface | RUC with 6 levels in FP32 (RUC6, revised MM5 surface layer) | `phys.sf_surface_physics=3`, `phys.num_soil_layers=6` | S I | - | - | - |
 | Land surface | RUC on two-way nests (RUCN3, RUCN3R) | `phys.sf_surface_physics=3` | D G S I | D G S I | D G S I | - |
-| Land surface | Pleim-Xiu LSM (7) | `phys.sf_surface_physics=7` | D G | D G | - | D G |
-| Land surface | pxlsm_modis_veg 1 | `phys.sf_surface_physics=7`, `phys.pxlsm_modis_veg=1` | D G | D | - | - |
+| Land surface | Pleim-Xiu LSM (7) | `phys.sf_surface_physics=7` | D G S I | D G | - | D G |
+| Land surface | pxlsm_modis_veg 1 | `phys.sf_surface_physics=7`, `phys.pxlsm_modis_veg=1` | D G S I | D | - | - |
 | PBL | BouLac (8) | `phys.bl_pbl_physics=8` | D G F | D | - | - |
 | PBL | BouLac over the surface layer 1, 2 | `phys.bl_pbl_physics=8`, `phys.sf_sfclay_physics=1,2` | D G | - | - | - |
 | PBL | BouLac with BEP | `phys.bl_pbl_physics=8`, `phys.sf_urban_physics=2` | D G | - | - | - |
 | PBL | Shin-Hong (11) | `phys.bl_pbl_physics=11` | D G S I | D | - | D G |
 | PBL | Shin-Hong options (SHO) | `phys.bl_pbl_physics=11`, `phys.shinhong_scu_mixing=true`, `phys.shinhong_nonlocal_flux=false` | D G S I | - | - | D G |
 | PBL and surface layer | QNSE (4) with mfshconv 0, 1 | `phys.bl_pbl_physics=4`, `phys.sf_sfclay_physics=4`, `phys.mfshconv=0,1` | D G F | D | - | - |
+| PBL and surface layer | QNSE (4) with its default mfshconv 1 in FP32 (OPJ) | `phys.bl_pbl_physics=4`, `phys.sf_sfclay_physics=4` | S I | - | - | - |
 | Radiation | RRTMG LW and SW (4) | `phys.ra_lw_physics=4`, `phys.ra_sw_physics=4` | D G S I F | D G S I | D G S I | D G |
 | Radiation | RRTM LW (1) with RRTMG SW | `phys.ra_lw_physics=1`, `phys.ra_sw_physics=4` | D G | - | - | - |
 | Radiation | RRTM LW (1) with Dudhia SW | `phys.ra_lw_physics=1`, `phys.ra_sw_physics=1` | D G | - | - | - |
 | Radiation | Dudhia SW (1) with RRTMG LW | `phys.ra_sw_physics=1`, `phys.ra_lw_physics=4` | D G S I F | - | - | - |
-| Radiation | swrad_scat | `phys.swrad_scat=1.5` | D G | - | - | - |
+| Radiation | swrad_scat | `phys.swrad_scat=1.5` | D G S I | - | - | - |
 | Radiation | cldovrlp 0, 1, 3, 4, 5 | `phys.cldovrlp=0,1,3,4,5` | D G | - | - | - |
 | Radiation | cldovrlp 0, 4 in FP32 | `phys.cldovrlp=0,4` | S I | - | - | - |
 | Radiation | cu_rad_feedback with Kain-Fritsch, Grell-Freitas | `phys.cu_rad_feedback=true`, `phys.cu_physics=1,3` | D G | D G | - | - |
@@ -620,8 +624,7 @@ non-default value is an error unless it only concerns WPS / real.exe or I/O quil
 | Radiation | aer_opt 2 with aer_type 3 and the options 3 (AER2S) | `phys.aer_opt=2`, `phys.aer_type=3` | D G S I | D | - | - |
 | Radiation | aer_opt 3 with mp_physics 28 | `phys.aer_opt=3`, `phys.mp_physics=28` | D G | D | - | - |
 | Radiation | RRTM LW (1) with RRTMG SW in FP32 (RRTMP4) | `phys.ra_lw_physics=1`, `phys.ra_sw_physics=4` | S I | - | - | - |
-| Terrain options | topo_wind 1, 2 | `phys.topo_wind=1,2` | D G | D | D G | - |
-| Terrain options | topo_wind 2 in FP32 | `phys.topo_wind=2` | S I | - | - | - |
+| Terrain options | topo_wind 1, 2 | `phys.topo_wind=1,2` | D G S I | D | D G | - |
 | Terrain options | slope_rad 1 | `phys.slope_rad=1` | D G F | D G | D G | D G |
 | Terrain options | topo_shading 1 | `phys.topo_shading=1` | D G F | D G | D G | - |
 | Urban canopy | single-layer UCM (1) | `phys.sf_urban_physics=1` | D G S I F | D G S I | D G S I | - |
@@ -632,18 +635,21 @@ non-default value is an error unless it only concerns WPS / real.exe or I/O quil
 | Lake model | CLM lake (1) | `phys.sf_lake_physics=1` | D G S I F | D G S I | D G S I | - |
 | Lake model | lake with Noah-MP | `phys.sf_lake_physics=1`, `phys.sf_surface_physics=4` | D G | - | - | - |
 | Lake model | use_lakedepth 0, lakedepth_default | `phys.sf_lake_physics=1`, `phys.lakedepth_default=0` | D G | - | - | - |
+| Lake model | lakedepth_default 10 in FP32 (LK2) | `phys.sf_lake_physics=1`, `phys.lakedepth_default=10` | S I | - | - | - |
 | Ocean mixed layer | ocean mixed layer (1) | `phys.sf_ocean_physics=1` | D G S I | D G S I | D G | D G |
 | Ocean mixed layer | oml_hml0 > 0, 0, < 0 | `phys.sf_ocean_physics=1`, `phys.oml_hml0=20,0,-1` | D G | - | - | - |
 | Ocean mixed layer | OML with isftcflx 1, 2 | `phys.sf_ocean_physics=1`, `phys.isftcflx=1,2` | D G | - | - | - |
+| Ocean mixed layer | oml_hml0 > 0 with isftcflx 1, oml_gamma, oml_relaxation_time in FP32 (OML2) | `phys.sf_ocean_physics=1`, `phys.oml_hml0=20`, `phys.isftcflx=1` | S I | - | - | - |
 | Ocean mixed layer | OML with Noah-MP | `phys.sf_ocean_physics=1`, `phys.sf_surface_physics=4` | D G | - | - | - |
 | 3-D PWP ocean | 3-D PWP ocean (2) | `phys.sf_ocean_physics=2` | D G S I | D G S I | - | - |
-| 3-D PWP ocean | PWP omdt 3, 20 levels | `phys.sf_ocean_physics=2`, `phys.omdt=3`, `phys.ocean_levels=20` | D G | - | - | - |
-| 3-D PWP ocean | PWP isftcflx 1 | `phys.sf_ocean_physics=2`, `phys.isftcflx=1` | D G | - | - | - |
-| Nudging | grid nudging (grid_fdda 1) | `fdda.grid_fdda=1` | D G F | - | D G | D G |
+| 3-D PWP ocean | PWP omdt 3, 20 levels | `phys.sf_ocean_physics=2`, `phys.omdt=3`, `phys.ocean_levels=20` | D G S I | - | - | - |
+| 3-D PWP ocean | PWP isftcflx 1 | `phys.sf_ocean_physics=2`, `phys.isftcflx=1` | D G S I | - | - | - |
+| Nudging | grid nudging (grid_fdda 1) | `fdda.grid_fdda=1` | D G S I F | - | D G | D G |
 | Nudging | spectral nudging (SN4A-C, SN5A-C) | - | S I | - | - | - |
 | Nudging | surface analysis nudging (grid_sfdda 1) | `fdda.grid_sfdda=1` | D G | D | D G | - |
+| Nudging | grid nudging fgdt, fgdtzero, if_ramping with dtramp_min < 0 in FP32 (FDX, FDY against WRF real\*4, drop-in) | - | S I | - | - | - |
 | Nudging | surface analysis nudging in FP32 (SF1 against WRF real\*4, drop-in) | - | S I | - | - | - |
-| Nudging | observation nudging (obs_nudge_opt 1) | `fdda.obs_nudge_opt=1` | D G F | D | D G | - |
+| Nudging | observation nudging (obs_nudge_opt 1) | `fdda.obs_nudge_opt=1` | D G S I F | D | D G | - |
 | Nesting | two domains (max_dom 2) | `domains.max_dom=2` | D G S I F | D G S I | D G S I F | D G |
 | Nesting | one-way nests (feedback 0) | `domains.feedback=0` | D G S I F | - | D G S I F | - |
 | Nesting | smooth_option 0, 1, 2 | `domains.smooth_option=0,1,2` | D G | - | D G | - |
@@ -672,13 +678,13 @@ non-default value is an error unless it only concerns WPS / real.exe or I/O quil
 | Diagnostics | nwp_diagnostics 1 | `phys.nwp_diagnostics=1` | D G S I | D G | D G | D G |
 | Diagnostics | p_lev_diags 1 | `diags.p_lev_diags=1` | D G S I | D G | D G | - |
 | Diagnostics | z_lev_diags 1 | `diags.z_lev_diags=1` | D G S I | D G | D G | - |
-| Lightning | lightning_option 1, 2, 3, 11 | `phys.lightning_option=1,2,3,11` | D G | - | - | - |
+| Lightning | lightning_option 1, 2, 3, 11 | `phys.lightning_option=1,2,3,11` | D G S I | - | - | - |
 | Lightning | lightning_option 2 restarted (LTN2) | `phys.lightning_option=2` | D G | D | - | - |
 | I/O | the restart checks (`restart_<case>`: CPPWRF's own restart file; WRF's wrfrst where WRF's resumed run exists) | - | D G | D G | - | - |
 | I/O | cppwrf_real (cppwrf-run from met_em files) | - | D G | - | - | - |
 | Domain decomposition | tiles (run.tiles) | `run.tiles!=1x1` | D G | D | D G | D G |
-| Ideal cases | WRF ideal.exe cases | - | D G F | - | - | D G |
-| Ideal cases | em_quarter_ss in FP32 (WRF real*4 ideal.exe) | `run.case=em_quarter_ss` | D G S I | - | - | - |
+| Ideal cases | WRF ideal.exe cases | - | D G S I F | - | - | D G |
+| Ideal cases | em_quarter_ss, em_squall2d_x / y, em_grav2d_x, em_hill2d_x in FP32 (WRF real*4 ideal.exe) | `run.case=em_quarter_ss,em_squall2d_x,em_squall2d_y,em_grav2d_x,em_hill2d_x` | D G S I | - | - | - |
 
 Suite checks: the builds in which suite cases (tests/verify/cases) run the claim, generated from data/claims.tsv and checked by `tools/claims.py --check` in every CI run (a claim without a case fails): D CPU FP64, G CUDA FP64 (against WRF real\*8), S CPU FP32, I CUDA FP32 identity (against WRF real\*4), all at tolerance 0; F fast CUDA FP32 (relative L2 tolerances). Restarted, Nests, Tiles: cases of that build that also restart (from WRF's or CPPWRF's restart files), run more than one domain, or run as several tiles. \* (after a letter): backed by slow suite cases only (`suite.slow`, the long runs that `wrf_suite.py --slow` runs on request), which the per-merge CI leaves out.
 
@@ -829,7 +835,7 @@ A run with another value stops at start-up, after the specific refusals and the 
 
 ```
 cppwrf: error: this FP32 run sets option values that no suite case of the cuda_sp_id build compares with WRF real*4
-(data/verified_options.txt): dyn.momentum_adv_opt = 3 (the cuda_sp_id cases run 1 (the default)); use a value the build's
+(data/verified_options.txt): phys.ifsnow = 0 (the cuda_sp_id cases run 1 (the default)); use a value the build's
 cases run, run the FP64 build (it is not checked against this table), or set cppwrf.allow_unverified = true
 (namelist.input: &cppwrf allow_unverified = .true. /) to run it: the files then carry the values in
 CPPWRF_UNVERIFIED_OPTIONS
@@ -891,7 +897,7 @@ an error, never silently:
 | `sf_sfclay_physics` 7 without ACM2 or without Noah / the Pleim-Xiu LSM, with `fractional_seaice = 1` or `isfflx = 0` | not ported (the Pleim-Xiu surface layer is verified with ACM2 over Noah and the Pleim-Xiu LSM; its sea-ice wrapper is not ported) |
 | `sf_sfclay_physics = 4` without the QNSE PBL or with `fractional_seaice = 1` | not ported |
 | `sf_surface_physics` 5, 8 (CLM, SSiB) | not ported |
-| `sf_surface_physics = 7` with `pxlsm_soil_nudge = 1`, nests, the FP32 build, `fractional_seaice = 1`, `sst_update` / `sst_skin` / `tmn_update` 1, urban or lake physics, without `sf_sfclay_physics = 7` and ACM2, or input from `cppwrf_real` | not ported (the soil nudging's wrfsfdda analyses and SMASS, the nest interpolation of LANDUSEF / SOILCBOT / IMPERV / CANFRA, no real\*4 reference; cppwrf_real's 2-layer soil) |
+| `sf_surface_physics = 7` with `pxlsm_soil_nudge = 1`, nests, `fractional_seaice = 1`, `sst_update` / `sst_skin` / `tmn_update` 1, urban or lake physics, without `sf_sfclay_physics = 7` and ACM2, or input from `cppwrf_real` | not ported (the soil nudging's wrfsfdda analyses and SMASS, the nest interpolation of LANDUSEF / SOILCBOT / IMPERV / CANFRA; cppwrf_real's 2-layer soil) |
 | Noah-MP `opt_runsrf` / `opt_runsub` 5 (MMF groundwater) and 8 (dynamic VIC; WRF 4.8.0 reads an uninitialised local there), `opt_infdv`, `opt_alb` 3 (SNICAR), `opt_soil` 2-4 / `opt_pedo`, `opt_crop`, `opt_irr` / `opt_irrm`, `opt_tdrn`, `opt_wetland` 2, `dveg` 10 | not ported (their input fields: soil texture / composition, crop, irrigation and tile-drainage maps, groundwater and wetland parameters) |
 | MYNN with `fractional_seaice = 1`; `bl_mynn_edmf` 2, `bl_mynn_edmf_dd`, `bl_mynn_mixnumcon`, `bl_mynn_mixaerosols` 0, `bl_mynn_output` 2, other `bl_mynn_closure` values, `sf_mynn_sfcflux_land` 4 / `_water` 5 | not ported |
 | `mp_physics = 28` with `wif_input_opt = 2`, `use_aero_icbc`, `qna_update`, `dust_emis` or MYNN | not ported |
@@ -903,7 +909,7 @@ an error, never silently:
 | `p_lev_diags` / `z_lev_diags` with moving nests, run.tiles / run.ranks, in a resumed nested run or at a restart time that is not a multiple of `auxhistN_interval` | not ported |
 | `zadvect_implicit = 1` on nests or with run.tiles / run.ranks | not ported (IEVA runs one domain as one patch) |
 | `bl_pbl_physics = 0` on a nest under MYNN or EEPS, with the MYJ surface layer (`sf_sfclay_physics = 2`) or on a moving nest; a nest value other than domain 1's or 0 | refused (wrf.exe stops under MYNN / EEPS and for other values; MYJSFC reads TKE_PBL, which WRF does not allocate without the MYJ / BouLac PBL) |
-| `lightning_option` on nests, in the FP32 build, with run.tiles or in an MPI run (any rank count, with or without run.ranks) or with the adaptive time step; option 11 with cumulus other than Grell-3D; `iccg_method` 1 / 3 / 4 | not ported (WRF -r8 stops with iccg_method 1: its IC:CG message overflows 80 characters; proven on one patch of one domain against WRF -r8 / -r8d8: suite cases LTN1, LTN1B, LTN2, LTN3, LTN11; the CRM options count cells over WRF's patch) |
+| `lightning_option` on nests, with run.tiles or in an MPI run (any rank count, with or without run.ranks) or with the adaptive time step; option 11 with cumulus other than Grell-3D; `iccg_method` 1 / 3 / 4 | not ported (WRF -r8 stops with iccg_method 1: its IC:CG message overflows 80 characters; proven on one patch of one domain against WRF -r8 / -r8d8: suite cases LTN1, LTN1B, LTN2, LTN3, LTN11, and WRF real\*4: LT1, LT1B, LT2, LT3, G3L; the CRM options count cells over WRF's patch) |
 | `do_avgflx_em`, `do_avgflx_cugd` and the other diagnostic packages | not ported (the averaged fluxes) |
 | `iau`, `dyn_lightning_option`, `swint_opt = 2` (FARMS), `swint_opt = 1` without the RRTMG shortwave, on nests or with the adaptive time step, `seaice_thickness_opt`, `seaice_snowdepth_opt`, `ra_call_offset`, `shalwater_z0`, `scm_force_flux`, spectral nudging (`grid_fdda = 2`) in FP64 builds and on nests, FASDAS (`grid_sfdda = 2`), observation nudging (`obs_nudge_opt`) on grids other than Lambert conformal, with tiles or MPI ranks or with the adaptive time step, stochastic physics (`&stoch`) in FP64 builds, on nests, with tiles or MPI ranks, `multi_perturb`, `perturb_bdy`, `perturb_chem_bdy`, chemistry | not ported |
 | `cu_physics`, `ra_lw_physics` / `ra_sw_physics` or `bl_pbl_physics` without both a surface layer (`sf_sfclay_physics`) and a land surface model (`sf_surface_physics`); one of these two without the other | not ported (wrf.exe runs them: module_physics_init.F's sfclay_select and sfc_select do nothing for 0; CPPWRF's column physics runs its schemes over a surface layer and a land surface model) |

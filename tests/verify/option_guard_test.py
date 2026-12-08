@@ -8,16 +8,16 @@ P4 (configs/real_p4_r8.ini, ${CPPWRF_WRF_RUNS}/run_P4_r8/steps, one minute, wrfo
    dyn.hypsometric_opt = 2 set; on a table without the build's hypsometric_opt 1 rows while it has them, and accepted
    with the shipped table then) and a namelist.input with convtrans_avglen_m = 10: refused as values read from the
    input files;
- - P4 with a value no FP32 case runs (dyn.momentum_adv_opt = 3; phys.opt_thcnd = 2 and phys.swrad_scat = 2 together): the
+ - P4 with a value no FP32 case runs (phys.ifsnow = 0; phys.ifsnow = 0 and phys.kim_tofd = 1 together): the
    run stops at start-up, before any file, naming each option, its value, what the build's cases run and
    cppwrf.allow_unverified; with cppwrf.allow_unverified = true it runs, warns, and every wrfout / wrfrst file carries
    option=<build>:<key>=<value>:unverified in CPPWRF_UNVERIFIED_OPTIONS;
- - a specific refusal still comes first (phys.lightning_option in FP32: "supported in FP64 only");
- - an [ensemble] of two members, one with dyn.momentum_adv_opt = 3: refused naming the member; allowed, only that member's
+ - a specific refusal still comes first (BEP with BouLac in FP32: "supported in FP64 only");
+ - an [ensemble] of two members, one with phys.ifsnow = 0: refused naming the member; allowed, only that member's
    files carry the mark;
  - $CPPWRF_VERIFIED_OPTIONS_FILE (a test hook that replaces the table): a warning naming it, every file marked
    verified_options_file; a mutant table without P4's phys.radt row refuses P4.
-An FP32 build applies the rule of its own build. An FP64 build has no such rule: P4 with dyn.momentum_adv_opt = 3 runs
+An FP32 build applies the rule of its own build. An FP64 build has no such rule: P4 with phys.ifsnow = 0 runs
 there without a mark; the test then repeats the rows above with CPPWRF_OPTION_RULE_AS=cpu_sp (a test hook: the FP64
 build applies cpu_sp's rule), so that the CPU FP64 ctest job covers the gate's whole path.
 
@@ -109,11 +109,11 @@ def main():
               f"{len(m)} files, marks {sorted(set(m.values()))}")
 
     # refused: a value no FP32 case runs; nothing is written
-    d, out = run("momadv3_refused", ["dyn.momentum_adv_opt=3"],
-                 [refusal, f"dyn.momentum_adv_opt = 3 (the {rule} cases run 1 (the default))"] + how)
-    check("momadv3_refused files", not marks(d), f"files {sorted(marks(d))}")
-    d, out = run("two_options_refused", ["phys.opt_thcnd=2", "phys.swrad_scat=2"],
-                 [refusal, "phys.opt_thcnd = 2 (", "phys.swrad_scat = 2 ("] + how)
+    d, out = run("ifsnow0_refused", ["phys.ifsnow=0"],
+                 [refusal, f"phys.ifsnow = 0 (the {rule} cases run 1 (the default))"] + how)
+    check("ifsnow0_refused files", not marks(d), f"files {sorted(marks(d))}")
+    d, out = run("two_options_refused", ["phys.ifsnow=0", "phys.kim_tofd=1"],
+                 [refusal, "phys.ifsnow = 0 (", "phys.kim_tofd = "] + how)
     check("two_options_refused files", not marks(d), f"files {sorted(marks(d))}")
     # a default no FP32 case runs where it acts (a nodefault row: khdif 0 with constant K, km_opt 1), and a value the
     # model takes from namelist.input without a configuration key (convtrans_avglen_m), checked as if set
@@ -159,35 +159,36 @@ def main():
         check("hypsometric_attr_missing_proven files", files_ok(marks(d)) and refusal not in out,
               f"files {sorted(marks(d))}")
     # ... and run with the switch: a warning, every file marked with each value
-    d, out = run("momadv3_allowed", ["dyn.momentum_adv_opt=3"], None, allow=True)
+    d, out = run("ifsnow0_allowed", ["phys.ifsnow=0"], None, allow=True)
     m = marks(d)
-    check("momadv3_allowed files", files_ok(m) and all(f"option={rule}:dyn.momentum_adv_opt=3:unverified" in v for v in m.values())
-          and "run because cppwrf.allow_unverified = true is set" in out and "dyn.momentum_adv_opt = 3" in out,
+    check("ifsnow0_allowed files", files_ok(m) and all(f"option={rule}:phys.ifsnow=0:unverified" in v for v in m.values())
+          and "run because cppwrf.allow_unverified = true is set" in out and "phys.ifsnow = 0" in out,
           f"{len(m)} files, marks {sorted(set(m.values()))}")
-    d, out = run("two_options_allowed", ["phys.opt_thcnd=2", "phys.swrad_scat=2"], None, allow=True)
+    d, out = run("two_options_allowed", ["phys.ifsnow=0", "phys.kim_tofd=1"], None, allow=True)
     m = marks(d)
     check("two_options_allowed files", files_ok(m) and
-          all(f"option={rule}:phys.opt_thcnd=2:unverified" in v and f"option={rule}:phys.swrad_scat=2:unverified" in v
+          all(f"option={rule}:phys.ifsnow=0:unverified" in v and f"option={rule}:phys.kim_tofd=" in v
               for v in m.values()), f"{len(m)} files, marks {sorted(set(m.values()))}")
 
     # a specific refusal of the FP32 build comes before the gate's
     if fp32:
-        run("lightning_first", ["phys.lightning_option=1", "phys.do_radar_ref=1"], "supported in FP64 only (no real*4 reference)")
+        run("bep_boulac_first", ["phys.sf_urban_physics=2", "phys.bl_pbl_physics=8"],
+            "supported in FP64 only (no real*4 reference)")
 
     # an ensemble: the member with the value is named; allowed, its files alone carry the mark
     ens = os.path.join(work, "ensemble.ini")
     with open(P4) as f, open(ens, "w") as g:
-        g.write(f.read() + "\n[ensemble]\nmembers = 2\nmode = sequential\nmember2 = dyn.momentum_adv_opt=3\n")
-    run("ensemble_refused", [], ["ensemble member 2: " + refusal, "dyn.momentum_adv_opt = 3"], ini=ens)
+        g.write(f.read() + "\n[ensemble]\nmembers = 2\nmode = sequential\nmember2 = phys.ifsnow=0\n")
+    run("ensemble_refused", [], ["ensemble member 2: " + refusal, "phys.ifsnow = 0"], ini=ens)
     d, out = run("ensemble_allowed", [], None, ini=ens, allow=True)
     m1, m2 = marks(os.path.join(d, "member1")), marks(os.path.join(d, "member2"))
     check("ensemble_allowed files", m1 and m2 and not any("option=" in v for v in m1.values()) and
-          all(f"option={rule}:dyn.momentum_adv_opt=3:unverified" in v for v in m2.values()),
+          all(f"option={rule}:phys.ifsnow=0:unverified" in v for v in m2.values()),
           f"member1 {sorted(set(m1.values()))}, member2 {sorted(set(m2.values()))}")
 
     # an FP64 build without the hook has no rule: the value runs, unmarked
     if not fp32:
-        d, out = run("fp64_no_rule", ["dyn.momentum_adv_opt=3"], None, env={})
+        d, out = run("fp64_no_rule", ["phys.ifsnow=0"], None, env={})
         m = marks(d)
         check("fp64_no_rule files", files_ok(m) and not any(m.values()) and refusal not in out,
               f"{len(m)} files, marks {sorted(set(m.values()))}")

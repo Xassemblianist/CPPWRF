@@ -34,11 +34,31 @@ resumes across versions from WRF's wrfrst files.
 - The idealized initialisation (`src/cases/wrf_ideal.cpp`) has an FP32 path that computes as WRF real\*4's ideal.exe
   does (REAL constants, the vectorised exp of the eta levels, powf in the sounding, the base state in REAL); the FP64
   path is unchanged (its object file is byte-identical).
+- FP32 parity, part 2: 35 more CPU FP32 cases, 70 with their comparisons at other lengths (each with its CUDA FP32
+  identity twin), against WRF v4.8.0 real\*4 at tolerance 0 (`tests/verify/cases/89_fp32_parity.py`, references
+  `tests/verify/refs/fp32par2_refs.txt` with `fp32par2_prep.sh`, data fp32par2_data.tar in data-v3): em_quarter_ss
+  with TKE diffusion and tke_adv_opt 0 (QK2), em_squall2d_x / _y, em_grav2d_x and em_hill2d_x from WRF real\*4's
+  ideal.exe; on P4 momentum_adv_opt 3, top_lid, topo_wind 1, bmj_rad_feedback, opt_thcnd 2 (OPF), diff_opt 2 / km_opt
+  2 with tke_adv_opt 2 / 4, moist / scalar_adv_opt 2, mix_isotropic, the mix2 / mix6 switches and Grell-Freitas-Li's
+  clos_choice 1 / 4 / 7 / 10 (OPG, OPH, OPI, OPJ), swrad_scat (OPI), QNSE with mfshconv 1 (OPJ), RUC with 6 levels
+  (RUC6), the Pleim-Xiu LSM with 2 levels and pxlsm_modis_veg 1 (PXR, PXM), WDM6's ccn_conc (P4D6C) and lightning_option
+  1, 2, 3, 11 with iccg_method 2, flashrate_factor, lightning_dt, lightning_start_seconds and cugd_avedx 3 (LT1, LT1B,
+  LT2, LT3, G3L); Noah-MP dveg 1, 3, 6-9 and the other opt_\* values of the FP64 cases (X4OC-X4OH); MYNN's cloudpdf -1
+  / -2 and surface-flux options (MYO3, MYO4); the ocean mixed layer's and PWP's options (OML2, PWP2); lakedepth_default
+  (LK2); the observation-nudging options of OB2-OB4 (OBX, OBY, OBZ); grid nudging with fgdt / fgdtzero and a ramp
+  before gfdda_end_h (FDX, FDY, drop-in). The FP32 builds accept these values (313 value rows per FP32 identity build,
+  213 before); the option values that only FP64 cases prove went from 131 to 10 in CPU FP32 and CUDA FP32 identity,
+  and from 125 to 10 in the fast CUDA FP32 build (left: the vortex-following nest's options, obs_twindo 0, aer_opt 3,
+  ifsnow 0, kim_tofd, use_wudapt_lcz).
+- `tools/gcp/wrf_ref_run.py`: `run.wrf=PATH` runs another wrf.exe than the flavour's (the 2-D idealized references:
+  WRF builds them only without nesting).
 - `tests/verify/wrf_suite.py`: `suite.ignore_atts=ATT,...` in a case's --set list leaves those global attributes out
   of the comparison with WRF's history (attributes of the reference's WRF build, as the QSS cases' NTASKS_X /
   NTASKS_Y: WRF real\*4's dmpar build writes 1, CPPWRF's ideal history the serial ideal build's -1).
 
 ### Changed
+- The FP32 builds run the Pleim-Xiu LSM (`sf_surface_physics = 7`) and `lightning_option`; before, they refused them
+  as FP64 only (FP32 parity 2: PXR, PXM, LT1, LT1B, LT2, LT3, G3L). The FP64 objects are unchanged (byte-identical).
 - `examples/selftest/run.sh`: the FP32 self-tests no longer add `&cppwrf allow_unverified = .true.`; their
   em_quarter_ss namelist is within the FP32 builds' verified configurations.
 - `tools/colab/stage_data.py`: an ideal case's sounding is the one its --set list names (else its configuration's),
