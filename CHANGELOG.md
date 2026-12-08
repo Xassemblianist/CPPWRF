@@ -49,6 +49,36 @@ resumes across versions from WRF's wrfrst files.
   C4 -1.7 %; CUDA FP64 C4 -1.0 %, P4 0.0 %), and M15 / L15 showed no measurable change (the ranges of the runs
   overlap). The output files of both forms were byte-identical (M15, L15, P4, C4, 5 runs each, both builds).
 
+### Changed
+- Verified combinations, rule 4 (`src/io/verified_combos.cpp`, `tools/verified_combos.py`, `data/verified_combos.txt`
+  header): a domain with BEP or BEP+BEM (`sf_urban_physics` 2, 3) needs its (urban, PBL) pair to have run in the build
+  with each feature of the run. Before, BEP with BouLac resumed from a restart file was accepted because BEP and BouLac
+  had each been resumed; it is now refused (ctest `combo_cases`). All suite runs stay verified.
+- BEP and BEP+BEM refuse a class-2 urban point when URBPARM.TBL's class 2 street directions, street widths, building
+  widths or building height bins differ from WRF 4.8.0's `run/URBPARM.TBL` (they set BEP's loop lengths; the cases run
+  that table only; ctest `combo_guard`).
+- cppwrf_ndown: the values outside its verified configuration (now also both domains' physics selectors, lake,
+  urban, `fractional_seaice`, `spec_bdy_width`, `blend_width`) are unverified: refused unless namelist.input has
+  `&cppwrf allow_unverified = .true.`, which runs with one warning per value. Refused in every case: `io_form_history`,
+  `io_form_input`, `io_form_boundary` or `io_form_auxinput2` other than 2 and `time_step_fract_den` <= 0 (ctest
+  `ndown_guard`).
+
+### Fixed
+- Per-domain `auxhist22_interval` / `auxhist23_interval` (WRF's test/em_real `namelist.input.diags`): the translator
+  wrote `[d0N] output.auxhistN_interval`, a key the model's configuration reader refuses, so such a namelist did not
+  run; it now writes `[d0N] auxhistN_interval`, which the nest driver maps to the domain's output interval (ctest
+  `nest_guard` plev_d02_interval: d02 every minute, d01 every 3 minutes).
+- The translator refused `hrrr_cycling = .false.` with `restart = .true.` for `skebs`, `sppt` and `rand_perturb` but
+  not for `stoch_force_opt = 1` (WRF's alias of `skebs`); it is now refused the same way.
+- `&stoch` SPP (FP32 builds): a cold start reads SPFORCC2..4 / SPFORCS2..4 from wrfinput as WRF's input stream does
+  (before: not read), and a restart reads all three SPP patterns' coefficients from wrfrst whenever SPP is on
+  (ctest `stoch_input`: an edited wrfinput's coefficients reach the first frame and change step 1; no WRF reference
+  run of an edited wrfinput).
+- cppwrf_ndown: the `DT` attribute of `wrfinput_d02` / `wrfbdy_d02` includes `time_step_fract_num /
+  time_step_fract_den`, as WRF's set_timekeeping computes it (before: the whole seconds only); an `iofields_filename`
+  is read as WRF's modify_io_masks reads it, and one that changes domain 1's `h:0` or the nest's `i:0` / `i:2` is
+  refused (before: not read).
+
 ## 1.8.1 (2026-12-06)
 
 ### Changed
