@@ -12,6 +12,9 @@
   radt 2 min: STEPBL = STEPRA = 2 in its next wrfrst file, not the file's 1).
 - A moving frame (U_FRAME / V_FRAME not 0) in the wrfrst file of a resumed run or in the wrfinput file is refused
   with the file and the value; so is a wrfinput UOCE on the staggered grid (the bounded read checks the shape).
+- A wrfrst file whose ITIMESTEP x dt is not its Times (WRF resumes at the whole-second Times) and a resume with
+  restart.override_restart_timers / restart.write_hist_at_0h_rst = true are refused, and run with
+  cppwrf.allow_unverified with every wrfout file marked.
 
   restart_resume_test.py CPPWRF_BINARY WORK_DIR   (from the repository root; exit 77 without
                                                    ${CPPWRF_WRF_RUNS}/run_P1_r8/steps or without NetCDF)
@@ -125,6 +128,46 @@ def main():
     rc, out = run("wrfrst_frame", ["run.run_time=180", "restart.native=false", f"run.restart_file={fr}"], fail=True)
     check("wrfrst resume with U_FRAME = 5: refused, naming the file and the value",
           (rc != 0, f"{fr}: U_FRAME = 5, not 0" in out), (True, True))
+    def marks(d):
+        """CPPWRF_UNVERIFIED_OPTIONS of every wrfout file below d"""
+        out = []
+        for f in sorted(glob.glob(os.path.join(d, "wrfout_d01_*"))):
+            with netCDF4.Dataset(f) as ds:
+                out.append(str(getattr(ds, "CPPWRF_UNVERIFIED_OPTIONS", "")))
+        return out
+
+    # AUDFIX2 R-1: WRF resumes at the file's whole-second time (Times), CPPWRF's fixed-step clock at ITIMESTEP x dt; a
+    # file whose ITIMESTEP x dt is not its Times (here ITIMESTEP 2 at 00:01:00, dt 60 s: as after a change of dt or a
+    # restart time that is not whole seconds) is refused, run with cppwrf.allow_unverified and its files marked
+    it2 = os.path.join(work, "itimestep2", os.path.basename(wf))
+    os.makedirs(os.path.dirname(it2), exist_ok=True)
+    shutil.copy(wf, it2)
+    with netCDF4.Dataset(it2, "a") as ds:
+        ds["ITIMESTEP"][0] = 2
+    rc, out = run("wrfrst_itimestep2", ["run.run_time=180", "restart.native=false", f"run.restart_file={it2}"],
+                  fail=True)
+    check("wrfrst resume with ITIMESTEP x dt != Times: refused", (rc != 0, "is not ITIMESTEP (2) x dt" in out),
+          (True, True))
+    d = run("wrfrst_itimestep2_allowed", ["run.run_time=180", "restart.native=false", f"run.restart_file={it2}",
+                                          "cppwrf.allow_unverified=true"])
+    m = marks(d)
+    check("... with cppwrf.allow_unverified: every wrfout file marked restart_clock=itimestep_x_dt:unverified",
+          (len(m) > 0, all("restart_clock=itimestep_x_dt:unverified" in x for x in m)), (True, True))
+    # the intact file (ITIMESTEP 1 at 00:01:00) is not refused (run above: wrfrst_bldt2) and carries no such mark
+    check("the intact wrfrst resume carries no restart_clock mark",
+          any("restart_clock" in x for x in marks(r)), False)
+    # AUDFIX2 R-2: override_restart_timers / write_hist_at_0h_rst = true in a resumed run (WRF resets the file's alarms
+    # / writes a history frame at the restart time; CPPWRF neither): refused, run with cppwrf.allow_unverified, marked
+    for key in ("override_restart_timers", "write_hist_at_0h_rst"):
+        rc, out = run(f"wrfrst_{key}", ["run.run_time=180", "restart.native=false", f"run.restart_file={wf}",
+                                         f"restart.{key}=true"], fail=True)
+        check(f"wrfrst resume with restart.{key} = true: refused",
+              (rc != 0, f"restart.{key} = true in a resumed run" in out), (True, True))
+        d = run(f"wrfrst_{key}_allowed", ["run.run_time=180", "restart.native=false", f"run.restart_file={wf}",
+                                          f"restart.{key}=true", "cppwrf.allow_unverified=true"])
+        m = marks(d)
+        check(f"... with cppwrf.allow_unverified: every wrfout file marked restart.{key}=true:unverified",
+              (len(m) > 0, all(f"restart.{key}=true:unverified" in x for x in m)), (True, True))
     # the wrfinput's U_FRAME, V_FRAME, UOCE (one record, mass grid) in another shape or with a frame: refused before
     # anything is read (a staggered copy of the currents, two records of the frame value)
     import numpy

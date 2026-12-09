@@ -171,8 +171,18 @@ unsigned run_features(const Config& root, bool decomposed, bool dfi) {
   return f;
 }
 
+std::string nest_layout(const Config& root) {
+  const auto& e = root.entries();
+  auto get = [&](const char* k, long def) {
+    const auto it = e.find(k);
+    return it == e.end() || trim(it->second).empty() ? def : std::strtol(trim(it->second).c_str(), nullptr, 10);
+  };
+  return "max_dom=" + std::to_string(get("domains.max_dom", 1)) + " feedback=" + std::to_string(get("domains.feedback", 1)) +
+         " smooth_option=" + std::to_string(get("domains.smooth_option", 2));
+}
+
 ComboVerdict combination_verdict(const std::vector<ComboRow>& rows, const std::string& build, unsigned features,
-                                 const std::vector<DomainPhysics>& domains) {
+                                 const std::vector<DomainPhysics>& domains, const std::string& nest_layout) {
   ComboVerdict v;
   std::vector<const ComboRow*> mine;
   for (const ComboRow& r : rows)
@@ -232,6 +242,13 @@ ComboVerdict combination_verdict(const std::vector<ComboRow>& rows, const std::s
                             " has not run with feature " + kFeatureNames[i] + " in the " + build + " build");
     }
   }
+  // 5. a decomposed nested run (tiles, MPI ranks): the suite's decomposed nest cases run one layout (two domains,
+  // two-way feedback, smooth_option 2); more domains (a nest of a nest, siblings), a one-way nest or another smoother
+  // have run in one patch only
+  if ((features & kFeatNest) && (features & kFeatDecomposed) && !nest_layout.empty() &&
+      nest_layout != kDecomposedNestLayout)
+    v.reasons.push_back("the nest layout " + nest_layout + " has not run decomposed (the decomposed nest cases run " +
+                        kDecomposedNestLayout + ")");
   // 3. the features have run together in this build
   bool together = features == 0;
   for (const ComboRow* r : mine) together = together || (features & ~r->features) == 0;

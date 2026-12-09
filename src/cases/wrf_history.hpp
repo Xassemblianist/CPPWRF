@@ -14,6 +14,7 @@
 #include "cases/plz_diags.hpp"
 #include "core/wrf_time.hpp"
 #include "io/config.hpp"
+#include "io/verified_combos.hpp"
 #include "phys/driver/phy_prep.hpp"
 
 namespace cppwrf::wrf_io {
@@ -39,6 +40,11 @@ class WrfHistory {
   // the variables of stream h:N, Registry and iofields_filename)
   void write_auxhist(int stream, long step, double time_sec);
   void write_auxhist3(long step, double time_sec) { write_auxhist(3, step, time_sec); }
+  // a CPPWRF_UNVERIFIED_OPTIONS entry known only after the writer was built (a resumed run's restart file): the files
+  // written from now on carry it too
+  void add_unverified(const std::string& entry) {
+    if (unverified_.find(entry) == std::string::npos) unverified_ = io::join_attributes(unverified_, entry);
+  }
   // AUXHISTN_ALARM for the restart files (alarm N + 1): its interval and a time it rang, in seconds (interval 0: none)
   void set_auxhist_alarm(int stream, double interval_s, double ref_s);
   void set_auxhist3_alarm(double interval_s, double ref_s) { set_auxhist_alarm(3, interval_s, ref_s); }

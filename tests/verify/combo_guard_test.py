@@ -19,7 +19,10 @@ ported), each on P4's inputs (${CPPWRF_WRF_RUNS}/run_P4_r8/steps, one minute):
    URBPARM.TBL whose class 2 has other building heights or street widths than WRF 4.8.0's stops the run;
  - BEP in a decomposed run (run.tiles = 2x1), with fractional_seaice = 1 and with BouLac on the Eta surface layer
    (sf_sfclay_physics = 2; BP4, BPL4 and BM4 run sf_sfclay_physics = 1): refused;
- - the 1-D ocean mixed layer (sf_ocean_physics = 1) with fractional_seaice = 1: refused;
+ - the 1-D ocean mixed layer (sf_ocean_physics = 1) and the 3-D PWP ocean (2) with fractional_seaice = 1: refused; an
+   ocean model without the column physics suite: refused;
+ - icloud_bl = 2 with YSU (WRF keeps it and takes CLDFRA_BL for the clouds): refused; with the MYNN PBL (three steps)
+   icloud_bl = 2 writes icloud_bl = 1's wrfout fields (WRF tests icloud_bl > 0), icloud_bl = 0's differ;
  - IEVA (dyn.zadvect_implicit = 1, proven by IEV / IEVK with moist / scalar_adv_opt 1 and 2, km_opt 4 at a fixed
    step) with the adaptive time step, WENO scalar or momentum advection, moist_adv_opt 0, km_opt 3 or passive
    tracers: refused; km_opt 1: refused without cppwrf.allow_unverified, run with it; on P4 as it is (moist /
@@ -192,6 +195,38 @@ def main():
     # the ocean mixed layer with fractional sea ice
     expect("oml_seaice", P4, ["phys.sf_ocean_physics=1", "phys.fractional_seaice=1"],
            "sf_ocean_physics = 1 with fractional_seaice = 1 is not supported")
+    # AUDFIX2: the 3-D PWP ocean with fractional sea ice (PWP1, PWP2, PWPV have none), as the OML
+    expect("pwp_seaice", P4, ["phys.sf_ocean_physics=2", "phys.omdt=1", "phys.ocean_levels=30",
+                              "phys.fractional_seaice=1"],
+           "sf_ocean_physics = 2 with fractional_seaice = 1 is not supported")
+    # an ocean model without the column physics suite (it runs in its surface driver): refused, not silently dropped
+    expect("ocean_no_suite", P4, ["phys.sf_sfclay_physics=0", "phys.sf_surface_physics=0", "phys.bl_pbl_physics=0",
+                                  "phys.cu_physics=0", "phys.ra_lw_physics=0", "phys.ra_sw_physics=0",
+                                  "phys.sf_ocean_physics=1"],
+           "phys.sf_ocean_physics = 1 without surface-layer, land-surface, PBL or cumulus physics is not supported")
+    # icloud_bl > 1 without MYNN: WRF keeps it and takes CLDFRA_BL as the radiation's clouds (not ported): refused
+    expect("icloud_bl2_ysu", P4, ["phys.icloud_bl=2"], "phys.icloud_bl = 2 with bl_pbl_physics = 1 is not supported")
+    # icloud_bl > 1 with MYNN: WRF's radiation driver and MYNN test icloud_bl > 0, so 2 is 1 (CPPWRF tested == 1 and
+    # dropped the BL clouds): P4 with the MYNN PBL, three steps, icloud_bl = 2 writes icloud_bl = 1's fields bit for bit,
+    # and icloud_bl = 0's differ (the BL clouds reach the radiation in these runs)
+    mynn = ["phys.bl_pbl_physics=5", "run.run_time=180", "output.format=wrfout"]
+    fields = {}
+    for v in (0, 1, 2):
+        d, _ = expect(f"mynn_icloud_bl{v}", P4, mynn + [f"phys.icloud_bl={v}"], None)
+        fields[v] = {}
+        for root, _, names in os.walk(d):
+            for n in sorted(names):
+                if n.startswith("wrfout_d01"):
+                    with netCDF4.Dataset(os.path.join(root, n)) as nc:
+                        nc.set_auto_mask(False)
+                        for k, var in nc.variables.items():
+                            fields[v][f"{n}:{k}"] = var[:].tobytes()
+    same12 = bool(fields[1]) and fields[1] == fields[2]
+    differ01 = [k for k in fields[1] if fields[0].get(k) != fields[1][k]]
+    ok = same12 and bool(differ01)
+    print(f"{'ok  ' if ok else 'FAIL'} mynn_icloud_bl2_is_1: {len(fields[1])} fields, icloud_bl 2 == 1: {same12}, "
+          f"icloud_bl 0 differs in {len(differ01)} ({differ01[:4]})")
+    fails += not ok
     # IEVA's unproven combinations (refused before the input is read); P4 itself with IEVA runs
     iev = "dyn.zadvect_implicit = 1 (IEVA) with "
     for name, sets, msg in (

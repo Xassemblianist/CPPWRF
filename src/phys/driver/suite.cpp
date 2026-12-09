@@ -533,9 +533,10 @@ PhysicsSuite::PhysicsSuite(const Grid& g, const SuiteOptions& o)
     throw std::runtime_error("PhysicsSuite: sf_urban_physics = " + std::to_string(o.sf_urban_physics) +
                              (o.sf_urban_physics == 2 ? " (BEP)" : " (BEP+BEM)") +
                              " with fractional_seaice = 1 is not supported (not proven)");
-  if (o.sf_ocean_physics == 1 && o.fractional_seaice != 0)
-    throw std::runtime_error("PhysicsSuite: sf_ocean_physics = 1 with fractional_seaice = 1 is not supported (not "
-                             "proven against a WRF run)");
+  // the 3-D PWP ocean likewise (PWP1, PWP2, PWPV: no sea ice fractions)
+  if ((o.sf_ocean_physics == 1 || o.sf_ocean_physics == 2) && o.fractional_seaice != 0)
+    throw std::runtime_error("PhysicsSuite: sf_ocean_physics = " + std::to_string(o.sf_ocean_physics) +
+                             " with fractional_seaice = 1 is not supported (not proven against a WRF run)");
   if (o.sst_update != 0 && o.sst_update != 1) throw std::runtime_error("PhysicsSuite: sst_update must be 0 or 1");
   if (o.fractional_seaice == 1 || o.sst_update == 1) {
     sst = Field2(g, Stagger::M, "sst");
@@ -601,6 +602,23 @@ PhysicsSuite::PhysicsSuite(const Grid& g, const SuiteOptions& o)
     if (o.fdda.grid_fdda == 2 && o.fdda.gph < 0) throw std::runtime_error("In grid FDDA, Gph must be positive.");
     if (o.fdda.gq < 0) throw std::runtime_error("In grid FDDA, Gq must be positive.");
     if (o.fdda.interval_m <= 0) throw std::runtime_error("In grid FDDA, gfdda_interval_m must be > 0");
+    if (o.fdda.grid_fdda == 2) {
+      // fddaspnudginginit's fatal checks (module_fdda_spnudging.F:1228-1289); WRF's water vapour no-PBL branch tests
+      // dk_zfac_t, kept as WRF has it. kde = e_vert = nz + 1
+      const auto& f = o.fdda;
+      auto dk = [](int v, const char* name) {
+        if (v < 1)
+          throw std::runtime_error(std::string("In spectral nudging, ") + name + " must be greater or equal than 1.");
+      };
+      if (f.guv > 0 && (f.if_no_pbl_nudging_uv == 1 || f.if_zfac_uv == 1)) dk(f.dk_zfac_uv, "dk_zfac_uv");
+      if (f.gt > 0 && (f.if_no_pbl_nudging_t == 1 || f.if_zfac_t == 1)) dk(f.dk_zfac_t, "dk_zfac_t");
+      if (f.gph > 0 && (f.if_no_pbl_nudging_ph == 1 || f.if_zfac_ph == 1)) dk(f.dk_zfac_ph, "dk_zfac_ph");
+      if (f.gq > 0 && f.if_no_pbl_nudging_q == 1)
+        dk(f.dk_zfac_t, "dk_zfac_t");
+      else if (f.gq > 0 && f.if_zfac_q == 1)
+        dk(f.dk_zfac_q, "dk_zfac_q");
+      if (f.ktrop > g.nz + 1) throw std::runtime_error("KTROP is set above the model top.");
+    }
     for (auto [f, name] : std::initializer_list<std::pair<Field3*, const char*>>{
              {&u_ndg_old, "u_ndg_old"}, {&v_ndg_old, "v_ndg_old"}, {&t_ndg_old, "t_ndg_old"}, {&q_ndg_old, "q_ndg_old"},
              {&ph_ndg_old, "ph_ndg_old"}, {&u_ndg_new, "u_ndg_new"}, {&v_ndg_new, "v_ndg_new"},
@@ -624,6 +642,10 @@ PhysicsSuite::PhysicsSuite(const Grid& g, const SuiteOptions& o)
     if (o.fdda.grid_fdda != 1)
       throw std::runtime_error("--- ERROR: If grid_sfdda >= 1, then grid_fdda must also = 1 for that domain");
     // sfddagd's fatal checks
+    // fddagdinit's fatal checks of the surface coefficients (module_fdda_psufddagd.F:1461-1486)
+    if (o.fdda.guv_sfc < 0) throw std::runtime_error("In grid FDDA, Guv_sfc must be positive.");
+    if (o.fdda.gt_sfc < 0) throw std::runtime_error("In grid FDDA, Gt_sfc must be positive.");
+    if (o.fdda.gq_sfc < 0) throw std::runtime_error("In grid FDDA, Gq_sfc must be positive.");
     if (o.fdda.sinterval_m <= 0) throw std::runtime_error("In grid sfc FDDA, sgfdda_interval_m must be > 0");
     if (real(o.fdda.rinblw) < real(0.001))
       throw std::runtime_error("Error in rinblw, please specify a reasonable value *** (In grid FDDA)");
@@ -2142,8 +2164,10 @@ void PhysicsSuite::part1(dyn::State& s, const dyn::BaseState& b, dyn::Tendencies
     ri.qr = q(s.P_QR);  // Dudhia SW
     ri.qg = q(s.P_QG);
     ri.ht = &b.ht;
-    // check_a_mundo: icloud_bl = 1 needs the MYNN PBL (reset to 0 otherwise)
-    if (o_.icloud_bl == 1 && o_.bl_pbl_physics == 5) {
+    // check_a_mundo: icloud_bl = 1 needs the MYNN PBL (reset to 0 otherwise); the radiation driver tests
+    // icloud_bl > 0 (module_radiation_driver.F:1404), so 2, 3, ... with MYNN are 1 (another PBL with them: refused in
+    // init_real_physics)
+    if (o_.icloud_bl > 0 && o_.bl_pbl_physics == 5) {
       ri.cldfra_bl = &cldfra_bl;
       ri.qc_bl = &qc_bl;
       ri.qi_bl = &qi_bl;

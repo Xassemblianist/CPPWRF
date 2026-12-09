@@ -2189,7 +2189,9 @@ class TestWrfNamelistSemantics(unittest.TestCase):
                            ("sf_ocean_physics = 1, sf_lake_physics = 1, use_lakedepth = 0", "sf_lake_physics = 1"),
                            ("sf_ocean_physics = 1, sst_update = 1", "sst_update = 1"),
                            ("sf_ocean_physics = 1, sst_skin = 1", "sst_skin = 1"),
-                           ("sf_ocean_physics = 1, fractional_seaice = 1", "sf_ocean_physics = 1 with fractional_seaice = 1")):
+                           ("sf_ocean_physics = 1, fractional_seaice = 1", "sf_ocean_physics = 1 with fractional_seaice = 1"),
+                           ("sf_ocean_physics = 2, omdt = 1., fractional_seaice = 1",
+                            "sf_ocean_physics = 2 with fractional_seaice = 1")):
             errs = self.errors(complete(noah.replace("&physics ", "&physics " + extra + ", ")))
             self.assertTrue(any(msg in e for e in errs), (extra, errs))
         slab = self.FULL.replace("sf_sfclay_physics = 0, sf_surface_physics = 0", "sf_sfclay_physics = 1, "
@@ -2701,7 +2703,11 @@ class TestWrfNamelistSemantics(unittest.TestCase):
                 (", rinblw = 0., 250.", "rinblw"),
                 (", rinblw = -1, -1", "rinblw needs to be set"),
                 (", io_form_sgfdda = 0", "io_form_sgfdda = 2"),
-                (", sgfdda_inname = 'sfc'", "without <domain>")]:
+                (", sgfdda_inname = 'sfc'", "without <domain>"),
+                # fddagdinit (module_fdda_psufddagd.F:1461-1486): negative surface coefficients
+                (", guv_sfc = -0.1, 0.0008", "Guv_sfc must be positive"),
+                (", gt_sfc = 0.0005, -0.1", "Gt_sfc must be positive"),
+                (", gq_sfc = -1e-4, 0.0005", "Gq_sfc must be positive")]:
             t, _ = self.translate(self.NEST + self.FDDA_PHYS + self.SFDDA.replace(" X", extra))
             self.assertTrue(any(expected in e for e in t.errors), (extra, t.errors))
         # sgfdda_interval_m not a multiple of the time step (70 s): the AUXINPUT9 alarm finds no record (WRF stops)
@@ -2729,9 +2735,24 @@ class TestWrfNamelistSemantics(unittest.TestCase):
         self.assertEqual((f["if_no_pbl_nudging_ph"], f["dk_zfac_uv"], f["dk_zfac_t"], f["dk_zfac_q"], f["k_zfac_ph"]),
                          (1, 3, 1, 2, 6))
         self.assertFalse(any("xwavenum" in n or "gph" in n for n in t.notices), t.notices)
-        for extra, expected in [(", gph = -1.", "Gph must be positive"), (", dk_zfac_t = 0", "divides by zero")]:
+        for extra, expected in [(", gph = -1.", "Gph must be positive"), (", dk_zfac_t = 0", "divides by zero"),
+                                # fddaspnudginginit (module_fdda_spnudging.F:1228-1289): dk_zfac < 1 where it ramps;
+                                # the water vapour no-PBL branch tests dk_zfac_t (WRF's own)
+                                (", if_zfac_uv = 1, k_zfac_uv = 5, dk_zfac_uv = -1",
+                                 "dk_zfac_uv must be greater or equal than 1"),
+                                (", if_no_pbl_nudging_q = 1, dk_zfac_t = -2",
+                                 "dk_zfac_t must be greater or equal than 1")]:
             t, _ = self.translate(text[:-3] + extra + " /\n")
             self.assertTrue(any(expected in e for e in t.errors), (extra, t.errors))
+        # dk_zfac < 1 where no ramp uses it: WRF runs
+        t, _ = self.translate(text[:-3] + ", dk_zfac_t = -2 /\n")
+        self.assertEqual(t.errors, [])
+        # ktrop above e_vert (KTROP is set above the model top)
+        e_vert = int(re.search(r"e_vert *= *(\d+)", text).group(1))
+        t, _ = self.translate(text.replace("ktrop = 30", f"ktrop = {e_vert + 1}"))
+        self.assertTrue(any("KTROP is set above the model top" in e for e in t.errors), t.errors)
+        t, _ = self.translate(text.replace("ktrop = 30", f"ktrop = {e_vert}"))
+        self.assertEqual(t.errors, [])
         t, _ = self.translate(self.NEST + self.FDDA_PHYS + (
             "&fdda grid_fdda = 2, 0, gfdda_inname = 'wrffdda_d<domain>', gfdda_interval_m = 360, 360,"
             " gfdda_end_h = 6, 6 /\n"))
@@ -3578,6 +3599,9 @@ class TestWrfNamelistSemantics(unittest.TestCase):
         t, sec = self.translate(real_case(noah.format(sfc=5, pbl=5, val=0)))
         self.assertEqual(t.errors, [])
         self.assertEqual(sec["phys"]["icloud_bl"], 0)
+        # icloud_bl > 1 without MYNN: WRF keeps it (no reset) and its radiation driver takes CLDFRA_BL: refused
+        t, _ = self.translate(real_case(noah.format(sfc=1, pbl=1, val=2)))
+        self.assertTrue(any("icloud_bl = 2 with bl_pbl_physics = 1 is not supported" in e for e in t.errors), t.errors)
 
     def test_lagday_ignored_when_tmn_update_0(self):
         # check_a_mundo:2325-2330: lagday only checked/used when tmn_update = 1
@@ -3824,6 +3848,19 @@ class TestWrfNamelistSemantics(unittest.TestCase):
         self.assertTrue(any("restart = .true. is not translated" in e for e in t.errors), t.errors)
         t, _ = self.translate(rst, resuming=True)
         self.assertEqual(t.errors, [])
+        # override_restart_timers / write_hist_at_0h_rst = .true. in the resumed run: WRF resets the file's alarms /
+        # writes a history frame at the restart time, CPPWRF does neither: refused, allowed (and passed on to the model,
+        # which marks the files) with &cppwrf allow_unverified
+        for key in ("override_restart_timers", "write_hist_at_0h_rst"):
+            on = rst.replace("restart = .true., ", f"restart = .true., {key} = .true., ")
+            t, _ = self.translate(on, resuming=True)
+            self.assertTrue(any(f"{key} = .true. in a resumed run is unverified" in e for e in t.errors), t.errors)
+            t, sec = self.translate(on + "&cppwrf allow_unverified = .true. /\n", resuming=True)
+            self.assertEqual(t.errors, [])
+            self.assertIs(sec["restart"][key], True)
+            t, sec = self.translate(on.replace(f"{key} = .true.", f"{key} = .false."), resuming=True)
+            self.assertEqual(t.errors, [])
+            self.assertNotIn(key, sec.get("restart", {}))
         # hrrr_cycling = .false. with seeded stochastic schemes on a restart: WRF re-seeds, refused in the drop-in path
         msg = "hrrr_cycling = .false. with restart = .true."
         for k in ("skebs = 1", "sppt = 1", "rand_perturb = 1"):

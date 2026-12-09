@@ -7,7 +7,8 @@ the suite, and agrees with tools/verified_combos.py:
   case by its DROPIN_LIKE suite case) through the model's own reading (cppwrf --check-combination --list: each
   domain's configuration as parse_nest_specs builds it, the features) is verified;
 - runs no suite case makes are refused (Kessler with the P1 physics, Goddard in FP32, a resumed Kessler run,
-  Morrison decomposed in FP32, a HIP build, BEP with BouLac resumed), by the model and by the Python rule, and the model's verdict equals the Python one on each leg with one
+  Morrison decomposed in FP32, a HIP build, BEP with BouLac resumed, N3 as tiles one-way, with smooth_option 1 or with a
+  third domain), by the model and by the Python rule, and the model's verdict equals the Python one on each leg with one
   selector changed.
 The FP32 builds' option values (data/verified_options.txt, src/io/verified_options.cpp, tools/verified_options.py):
 - every suite run of every build passes the model's check (cppwrf --check-combination --options --list; the FP64
@@ -222,14 +223,25 @@ def main():
                ("cpu_sp", p4, ["run.tiles=2x2", "phys.mp_physics=10"]),     # no FP32 decomposed Morrison case
                ("hip_dp", p1, []),                                          # no suite case on an AMD GPU
                # BEP with BouLac resumed: BEP and BouLac each ran restarted, the pair did not (rule 4)
-               ("cpu_dp", "configs/real_bp4_r8.ini", ["phys.bl_pbl_physics=8", vc._RST])]
+               ("cpu_dp", "configs/real_bp4_r8.ini", ["phys.bl_pbl_physics=8", vc._RST]),
+               # a decomposed nest in another layout than the decomposed nest cases' (rule 5): one-way, smooth_option
+               # 1, a nest of a nest (N3 itself as tiles is a suite run, verified above)
+               ("cpu_dp", "configs/real_n3_steps.ini", ["run.tiles=2x2", "domains.feedback=0"]),
+               ("cpu_dp", "configs/real_n3_steps.ini", ["run.tiles=2x2", "domains.smooth_option=1"]),
+               ("cpu_sp", "configs/real_n3_steps.ini", ["run.tiles=2x2", "time.dt=20", "d02.dt=6.666666666666667",
+                                                  "domains.max_dom=3", "d03.parent_id=2", "d03.i_parent_start=10",
+                                                  "d03.j_parent_start=10", "d03.parent_grid_ratio=3",
+                                                  "d03.parent_time_step_ratio=3", "d03.wrfinput=/nonexistent"])]
     for (ok, text), run in zip(check(binary, work, refused, "refused"), refused):
         if ok:
             bad.append(f"accepted {run}: {text}")
         if run[1] == "configs/real_bp4_r8.ini" and "urban=2 with pbl=8 has not run with feature restart" not in text:
             bad.append(f"{run}: no urban / pbl pair reason: {text}")
+        if "run.tiles=2x2" in run[2] and "real_n3" in run[1] and "has not run decomposed" not in text:
+            bad.append(f"{run}: no nest layout reason: {text}")
         c = _cfg(run[1], run[2])
-        if vc.combination_verdict(vc.load_table(), run[0], frozenset(vc.run_features(c)), vc.domain_tuples(c)) is None:
+        if vc.combination_verdict(vc.load_table(), run[0], frozenset(vc.run_features(c)), vc.domain_tuples(c),
+                                  vc.nest_layout(c)) is None:
             bad.append(f"tools/verified_combos.py accepts {run}")
 
     # 3. the model's verdict is the Python one, each leg with one selector changed (the first domain's)
@@ -247,7 +259,8 @@ def main():
         seen.add(m)
         c = vc.configuration(cfg, [s.replace("${CPPWRF_SCRATCH:-/nonexistent}", "/nonexistent") for s in m[2]])
         mutated.append(m)
-        expect.append(vc.combination_verdict(rows, b, frozenset(vc.run_features(c)), vc.domain_tuples(c)) is None)
+        expect.append(vc.combination_verdict(rows, b, frozenset(vc.run_features(c)), vc.domain_tuples(c),
+                                             vc.nest_layout(c)) is None)
     got = check(binary, work, mutated, "mutated")
     # (a change the model refuses for its own reason first, e.g. a nested Shin-Hong PBL: "N error: ...", not compared)
     differ = [(m, t) for m, e, (ok, t) in zip(mutated, expect, got) if ok != e and " error: " not in t]

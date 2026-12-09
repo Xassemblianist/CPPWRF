@@ -733,7 +733,10 @@ The rule (`src/io/verified_combos.cpp`; `tools/verified_combos.py` is the same i
 3. the run's features have run together in this build (for example a nested, decomposed, restarted run);
 4. a domain with a multi-layer urban scheme (`sf_urban_physics` 2 BEP, 3 BEP+BEM), whose terms and restart fields
    are coupled to the PBL scheme's, has run with its PBL scheme in this build with each feature of the run (BEP with
-   BouLac resumed from a restart file is not verified by BEP and BouLac each having been resumed).
+   BouLac resumed from a restart file is not verified by BEP and BouLac each having been resumed);
+5. a nested run with tiles or MPI ranks has the nest layout the suite's decomposed nest cases run: two domains,
+   two-way feedback (`feedback = 1`), `smooth_option = 2` (a nest of a nest, siblings, a one-way nest or another
+   smoother has run in one patch only).
 
 A run the gate accepts is not itself compared with WRF and need not be one of the suite's runs: the gate accepts a
 combination whose parts the suite's cases have covered by these rules. Bit identity at tolerance 0 is the result of
@@ -760,7 +763,10 @@ real_morr_fp32_cuda_id (features -, physics 10.1.1.1.2.4.4.0.0.0); set cppwrf.al
 
 With `cppwrf.allow_unverified = true` (`&cppwrf allow_unverified = .true. /` in `namelist.input`) the run goes on with
 a warning, and every wrfout / wrfrst file carries `combination=<build>:<features>:<physics>:unverified` in its
-`CPPWRF_UNVERIFIED_OPTIONS` attribute. `cppwrf-check` prints the verdict per build (the line `Verified combinations
+`CPPWRF_UNVERIFIED_OPTIONS` attribute. A run with the RUC LSM (`sf_surface_physics = 3`) carries
+`ruc_thin_snow_ilnb:wrf_undefined` there: for snow thinner than RUC's SNTH, WRF's SFCTMP reads an uninitialised
+local (ILNB) for the snow temperature TSNAV and the next step's snow compaction, so WRF's own result is undefined at
+those points; CPPWRF starts ILNB at 0 (`src/phys/lsm_ruc/ruc.hpp`). `cppwrf-check` prints the verdict per build (the line `Verified combinations
 (...): verified in ...; not in ...`) and exits with status 1 when the combination is verified in no build and
 `allow_unverified` is not set; `wrf2cppwrf.py` names the builds in which a translated namelist is not verified (the
 build is the model's). `cppwrf-check` counts `restart = .true.` as the resumed run `cppwrf-wrf` makes of it; a resume

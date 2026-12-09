@@ -612,6 +612,20 @@ if(TARGET cppwrf)
            $<TARGET_FILE:cppwrf> ${CMAKE_BINARY_DIR}/option_guard WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
   set_tests_properties(option_guard PROPERTIES LABELS unit SKIP_RETURN_CODE 77
                        ENVIRONMENT "OMP_NUM_THREADS=2;OMP_WAIT_POLICY=passive")
+  # observation nudging takes WRF's grid%z from the model's diff_opt (1 when khdif / kvdif > 0 and no dyn.diff_opt):
+  # P4 with OB1's nudging, the INI without dyn.diff_opt writes the same fields as with diff_opt = 1
+  # (tests/verify/obs_diff_opt_test.py; P4, skipped without ${CPPWRF_WRF_RUNS}/run_P4_r8/steps)
+  add_test(NAME obs_diff_opt COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/verify/obs_diff_opt_test.py
+           $<TARGET_FILE:cppwrf> ${CMAKE_BINARY_DIR}/obs_diff_opt WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+  set_tests_properties(obs_diff_opt PROPERTIES LABELS unit SKIP_RETURN_CODE 77
+                       ENVIRONMENT "OMP_NUM_THREADS=2;OMP_WAIT_POLICY=passive")
+  # grid / spectral / surface analysis nudging values WRF stops on (negative guv_sfc / gt_sfc / gq_sfc, dk_zfac_* < 1
+  # where a ramp uses it, ktrop > e_vert) refused at start-up (tests/verify/fdda_guard_test.py; P4, skipped without
+  # ${CPPWRF_WRF_RUNS}/run_P4_r8/steps)
+  add_test(NAME fdda_guard COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/verify/fdda_guard_test.py
+           $<TARGET_FILE:cppwrf> ${CMAKE_BINARY_DIR}/fdda_guard WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+  set_tests_properties(fdda_guard PROPERTIES LABELS unit SKIP_RETURN_CODE 77
+                       ENVIRONMENT "OMP_NUM_THREADS=2;OMP_WAIT_POLICY=passive")
   # the verified combinations (data/verified_combos.txt): the model's gate accepts every suite run of every build and
   # agrees with tools/verified_combos.py; the FP32 builds' option values (data/verified_options.txt) likewise, with
   # mutants of the runs and of the table (tests/verify/combo_cases_test.py; no data, no run: cppwrf --check-combination)

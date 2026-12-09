@@ -11,7 +11,9 @@
 //      ...: a build changes each scheme's arithmetic and kernels),
 //   3. the run's features are a subset of one row's features of the build (the features have run together),
 //   4. a domain with sf_urban_physics 2 / 3 (BEP, BEP+BEM: their terms and restart fields are coupled to the PBL
-//      scheme's) has its (urban, pbl) pair in a domain of a row of the build with each feature of the run.
+//      scheme's) has its (urban, pbl) pair in a domain of a row of the build with each feature of the run,
+//   5. a decomposed nested run has the nest layout of the suite's decomposed nest cases (two domains, feedback 1,
+//      smooth_option 2: kDecomposedNestLayout).
 // Otherwise the run stops at start-up unless cppwrf.allow_unverified = true (the switch of the verification tiers,
 // io/option_tiers.hpp); with it the run logs a warning and every wrfout / wrfrst file carries the combination in
 // CPPWRF_UNVERIFIED_OPTIONS. tools/verified_combos.py combination_verdict is the same rule in Python.
@@ -61,6 +63,11 @@ std::string domains_text(const std::vector<DomainPhysics>& domains);  // "8.1.1.
 // the features of a run of the root configuration: nest, moving, restart, adaptive from its keys; decomposed and dfi
 // as the caller determined them (tile::options, MPI ranks; cases::dfi_opt)
 unsigned run_features(const Config& root, bool decomposed, bool dfi);
+// the nest layout of the root configuration, "max_dom=N feedback=F smooth_option=S" (WRF's defaults 1 and 2; a
+// domain's own feedback / smooth_option differing from [domains] is refused by cases::parse_nest_specs), and the one
+// layout the decomposed nest cases of the suite run (N3, OMLN3, TN3 as tiles; rule 5 of the header comment)
+std::string nest_layout(const Config& root);
+inline constexpr const char* kDecomposedNestLayout = "max_dom=2 feedback=1 smooth_option=2";
 
 struct ComboVerdict {
   bool verified = false;
@@ -68,8 +75,9 @@ struct ComboVerdict {
   const ComboRow* nearest = nullptr; // the build's row closest to the run
 };
 // the rule (header comment) for `build`; the fast CUDA FP32 build is also checked against cuda_sp_id's rows
+// (nest_layout: the run's, io::nest_layout; empty: not known, rule 5 not applied)
 ComboVerdict combination_verdict(const std::vector<ComboRow>& rows, const std::string& build, unsigned features,
-                                 const std::vector<DomainPhysics>& domains);
+                                 const std::vector<DomainPhysics>& domains, const std::string& nest_layout = "");
 
 // The gate: a verified run passes (returns ""); otherwise ConfigError (the reasons, the nearest verified combination
 // and the switch) without allow, else one warning on stderr and the run's CPPWRF_UNVERIFIED_OPTIONS entry returned:

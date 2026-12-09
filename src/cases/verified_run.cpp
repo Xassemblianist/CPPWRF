@@ -40,6 +40,7 @@ RunCombination run_combination(const io::Config& root, bool decomposed, const st
   c.features = io::run_features(root, decomposed, dfi_opt(root) != 0);
   const io::OptionTable& t = io::verified_options();
   if (has_nests(root)) {
+    c.nest_layout = io::nest_layout(root);
     for (const NestDomainSpec& sp : parse_nest_specs(root)) {
       c.domains.push_back(io::domain_physics(sp.cfg));
       c.options.push_back(io::option_entries(t, sp.cfg));
@@ -112,7 +113,8 @@ std::optional<Armed> g_armed;  // under g_armed_m
 // both gates of a run: the combination's entry and the options' entries
 std::string enforce_run(const RunCombination& c, bool allow, const std::string& context) {
   const std::string combo =
-      io::enforce_combination(io::combination_verdict(io::verified_combos(), c.build, c.features, c.domains), allow,
+      io::enforce_combination(io::combination_verdict(io::verified_combos(), c.build, c.features, c.domains,
+                                                      c.nest_layout), allow,
                               c.build, c.features, c.domains, context);
   const std::string ob = option_rule_build(c.build);
   if (!ob.empty() && ob != c.build) {

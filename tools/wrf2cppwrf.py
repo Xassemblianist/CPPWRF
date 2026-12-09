@@ -1336,11 +1336,27 @@ class WrfTranslator:
                 self.get_dom_opt("fdda", "sgfdda_interval", d, 0, fallback_d0=False)  # ignored: _m > 0
                 if dv("sgfdda_interval_m") <= 0:  # sfddagd
                     self.error(f"In grid sfc FDDA, sgfdda_interval_m must be > 0 (WRF stops; domain {d + 1}).")
+                # fddagdinit (module_fdda_psufddagd.F:1461-1486)
+                for k, name in (("guv_sfc", "Guv_sfc"), ("gt_sfc", "Gt_sfc"), ("gq_sfc", "Gq_sfc")):
+                    if float(dv(k, 0.0)) < 0.0:
+                        self.error(f"In grid FDDA, {name} must be positive (WRF stops; domain {d + 1}).")
             if gf[d] == 2:
                 for k in ("dk_zfac_uv", "dk_zfac_t", "dk_zfac_ph", "dk_zfac_q"):
                     if dv(k, 1) == 0:  # float(k - kpbl) / float(dk_zfac) in spectral_nudging
                         self.error(f"WRF {k} = 0 with grid_fdda = 2 divides by zero in spectral_nudging (domain "
                                    f"{d + 1}).")
+                # fddaspnudginginit's fatal checks (module_fdda_spnudging.F:1228-1289; the water vapour no-PBL branch
+                # tests dk_zfac_t, as WRF's does)
+                for gk, sk, dk in (("guv", "uv", "dk_zfac_uv"), ("gt", "t", "dk_zfac_t"), ("gph", "ph", "dk_zfac_ph"),
+                                  ("gq", "q", "dk_zfac_t" if dv("if_no_pbl_nudging_q") == 1 else "dk_zfac_q")):
+                    if float(dv(gk, 0.0)) > 0.0 and (dv(f"if_no_pbl_nudging_{sk}") == 1 or dv(f"if_zfac_{sk}") == 1) \
+                            and dv(dk, 1) < 1:
+                        self.error(f"In spectral nudging, {dk} must be greater or equal than 1 (WRF stops; domain "
+                                   f"{d + 1}).")
+                e_vert = self.get_dom_opt("domains", "e_vert", d, None)
+                if e_vert is not None and self.get_opt("fdda", "ktrop", 0) > e_vert:
+                    self.error(f"KTROP is set above the model top (ktrop = {self.get_opt('fdda', 'ktrop', 0)} > e_vert "
+                               f"= {e_vert}; WRF stops; domain {d + 1}).")
         fd: Dict[str, Any] = {"grid_fdda": gf[0]}
         for k, df in FDDA_OPTIONS:
             fd[k] = self.get_dom_opt("fdda", k, 0, df, fallback_d0=False)
@@ -3635,6 +3651,10 @@ class WrfTranslator:
                     self.notice(f"Option &physics.icloud_bl = {icb}: treated as 1 (radiation_driver tests icloud_bl > 0).")
             elif icb == 1:
                 self.notice("Need MYNN PBL for icloud_bl = 1, resetting to 0")
+            elif isinstance(icb, int) and not isinstance(icb, bool) and icb > 1:
+                # check_a_mundo resets icloud_bl = 1 only; radiation_driver then takes CLDFRA_BL for the clouds
+                self.error(f"WRF icloud_bl = {icb} with bl_pbl_physics = {bl_pbl} is not supported by CPPWRF (WRF keeps "
+                           "it and its radiation driver takes CLDFRA_BL for the clouds; not ported).")
             elif icb != 0:
                 self.notice(f"Option &physics.icloud_bl = {icb}: no effect without MYNN PBL (bl_pbl_physics = 5).")
 
@@ -4170,9 +4190,9 @@ class WrfTranslator:
             if self.get_opt("domains", "use_adaptive_time_step", False):
                 self.error(f"WRF sf_ocean_physics = {ocean} with use_adaptive_time_step is not supported by CPPWRF.")
                 ok = False
-            # the OML cases have no sea ice fractions (the model refuses the pair too)
-            if ocean == 1 and ph0.get("fractional_seaice", self.get_opt("physics", "fractional_seaice", 0)) not in (0, False):
-                self.error("WRF sf_ocean_physics = 1 with fractional_seaice = 1 is not supported by CPPWRF (not "
+            # the OML and PWP cases have no sea ice fractions (the model refuses the pair too)
+            if ph0.get("fractional_seaice", self.get_opt("physics", "fractional_seaice", 0)) not in (0, False):
+                self.error(f"WRF sf_ocean_physics = {ocean} with fractional_seaice = 1 is not supported by CPPWRF (not "
                            "proven).")
                 ok = False
             hml0 = float(self.get_opt("physics", "oml_hml0", 50.0))
@@ -4451,6 +4471,24 @@ class WrfTranslator:
             sections["restart"] = {
                 "interval": int(restart_s)
             }
+
+        # a resumed run (restart = .true., cppwrf-wrf): WRF's override_restart_timers = .true. resets the restart file's
+        # alarms from the namelist intervals (share/input_wrf.F:259-287) and write_hist_at_0h_rst = .true. writes a history
+        # frame at the restart time (share/mediation_integrate.F:94-109); CPPWRF keeps the file's alarms and writes no
+        # such frame: unverified, the model stops on them unless &cppwrf allow_unverified = .true.
+        if restart_on and self.resuming:
+            allow = self.get_opt("cppwrf", "allow_unverified", False) is True
+            for key, what in (("override_restart_timers", "resets the restart file's alarms from the namelist "
+                                                          "intervals; CPPWRF keeps the file's alarms"),
+                              ("write_hist_at_0h_rst", "writes a history frame at the restart time; CPPWRF does not")):
+                if self.get_opt("time_control", key, False) is True:
+                    sections.setdefault("restart", {})[key] = True
+                    if allow:
+                        self.warn(f"WRF {key} = .true. in a resumed run: WRF {what} (unverified); runs because "
+                                  "&cppwrf allow_unverified = .true.")
+                    else:
+                        self.error(f"WRF {key} = .true. in a resumed run is unverified in CPPWRF: WRF {what}; set "
+                                   "&cppwrf allow_unverified = .true. to run it.")
 
         # 14. Nested Domains [domains] and [d02]..[d0N]
         # moving nests: prescribed moves (WRF built with "preset moves", -DMOVE_NESTS) are translated below; vortex
@@ -5007,11 +5045,12 @@ class WrfTranslator:
             flat["run.restart_file"] = "wrfrst_d01"
         try:
             feats, doms = frozenset(_vc.run_features(flat)), _vc.domain_tuples(flat)
+            layout = _vc.nest_layout(flat) if "nest" in feats else None
         except ValueError:
             return
         bad = {}
         for b in _vc.BUILDS:
-            v = _vc.combination_verdict(VERIFIED_COMBOS, b, feats, doms)
+            v = _vc.combination_verdict(VERIFIED_COMBOS, b, feats, doms, layout)
             if v is not None:
                 bad[b] = v[0][0]
         what = f"Verified combinations (data/verified_combos.txt; features {_vc.fmt_features(feats)}, physics " \
