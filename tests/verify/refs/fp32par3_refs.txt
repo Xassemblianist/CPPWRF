@@ -23,12 +23,14 @@ U4L_r4 /w/wrf_runs/base_CU4R4 r4 physics.sf_urban_physics=1 physics.use_wudapt_l
 # land-use category ISICE and soil category 16 in wrfinput_d01) and opt_gla 2; 1 h
 X4GL_r4 /w/wrf_runs/base_CX4GL r4 physics.sf_surface_physics=4 physics.radt=10 noah_mp.opt_gla=2 time_control.run_seconds=3600 time_control.history_interval_s=600
 #
-# Dispatch 2 (branch wrfref-mnp, flavors "r4dmmove r4dmvortex", data matrix_nest.tar,fp32id4_data.tar, portable,
-# restart_refs none, no prep): the FP64 MV2 / VX2 moving nests (movenest_refs.txt, vortexnest_refs.txt) on
-# run_N3_cpu_sp's real*4 inputs, WRF real*4 dmpar with one MPI rank built with preset moves / vortex following.
+# Dispatch 2 (branch wrfref-mnp, flavors "r8dm r8dmmove r8dmvortex r4dmmove r4dmvortex" (the r8 builds for the
+# workflow's N3 reproduction check), data matrix_nest.tar,fp32id4_data.tar, portable, restart_refs none, prep
+# fp32par3_prep.sh with BASES="N3" R4=/w/wrf/WRF-4.8.0-r4dmmove before it): the FP64 MV2 / VX2 moving nests
+# (movenest_refs.txt, vortexnest_refs.txt) on run_N3_cpu_sp's real*4 inputs with the r4 tables (base_CN3R4), WRF
+# real*4 dmpar with one MPI rank built with preset moves / vortex following.
 # MV2: the corral (d02's corral_dist 39) cancels the x part of the move at 1 min and the move at 2 min; steps/ is the
 # reference (the run_NAME run as short)
-MV2_cpu_sp run_N3_cpu_sp wrf_r4_move.exe time_control.run_seconds=180 time_control.history_interval_s=60,60 domains.num_moves=2 domains.move_id=2,2 domains.move_interval=1,2 domains.move_cd_x=-1,1 domains.move_cd_y=1,0 domains.corral_dist=8,39
+MV2_cpu_sp base_CN3R4 wrf_r4_move.exe time_control.run_seconds=180 time_control.history_interval_s=60,60 domains.num_moves=2 domains.move_id=2,2 domains.move_interval=1,2 domains.move_cd_x=-1,1 domains.move_cd_y=1,0 domains.corral_dist=8,39
 # VX2: vortex_interval 1, max_vortex_speed 20, track_level 70000, time_to_move 2, corral_dist 28 for d02; 10 min,
 # history every minute (no steps/ run)
-VX2_cpu_sp run_N3_cpu_sp wrf_r4_vortex.exe time_control.run_seconds=600 time_control.history_interval_s=60,60 domains.vortex_interval=15,1 domains.max_vortex_speed=40,20 domains.track_level=70000 domains.time_to_move=0,2 domains.corral_dist=8,28 run.steps=0
+VX2_cpu_sp base_CN3R4 wrf_r4_vortex.exe time_control.run_seconds=600 time_control.history_interval_s=60,60 domains.vortex_interval=15,1 domains.max_vortex_speed=40,20 domains.track_level=70000 domains.time_to_move=0,2 domains.corral_dist=8,28 run.steps=0

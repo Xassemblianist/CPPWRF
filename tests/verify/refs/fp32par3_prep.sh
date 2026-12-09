@@ -5,7 +5,7 @@
 # tests/verify/refs/fp32par2_prep.sh):
 #   P4:   base_CP4R4 = run_P4_cpu_sp (P4's real*4 inputs, fp32id_data.tar) with WRF's CCN_ACTIVATE.BIN (the
 #         aerosol-aware Thompson's activation table, which run_P4_cpu_sp lacks)
-#   N3:   base_CN3R4 = run_N3_cpu_sp (N3's real*4 inputs, fp32id4_data.tar)
+#   N3:   base_CN3R4 = run_N3_cpu_sp (N3's real*4 inputs, fp32id4_data.tar; it has no RRTMG tables of its own)
 #   U4:   base_CU4R4 = run_U4_r4 (U4's real*4 inputs, v17fp32lu_data.tar) with WRF's URBPARM_LCZ.TBL
 #   X4GL: base_CX4GL = fp32par2_prep.sh's base_CX4R4 (run_NMP1 of suite_data.tar with run_P4_cpu_sp's namelist) with
 #         glacier cells in wrfinput_d01: the 60 highest land points (LANDMASK 1, not urban / lake) get IVGTYP =
@@ -14,7 +14,7 @@
 #         no glacier cells of its own
 set -e
 D=/w/data/wrf_runs
-R4=/w/wrf/WRF-4.8.0-r4
+R4=${R4:-/w/wrf/WRF-4.8.0-r4}  # the tree whose run/ tables the bases take (dispatch 2: the r4dmmove build)
 copy_base() {  # copy_base SRC DEST: the run directory's files but outputs, logs, executables and steps/
   rm -rf "$2"; mkdir "$2"
   for f in "$1"/*; do
