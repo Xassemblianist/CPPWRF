@@ -345,3 +345,6 @@ fp32par2_data.tar
 # PWP2 in FP32 (89_fp32_parity.py): run_PWP2L_r4, WRF real*4's real.exe and wrf.exe with 20 ocean levels, wrfref flavor
 # r4, tests/verify/refs/fp32par2_refs.txt; on data-v3
 fp32par2pwp_data.tar
+# FP32NOMINAL (89_fp32_parity.py: OPK / OPL, WDM6 with scalar_mix2_off / scalar_mix6_off; OBW, OBX with PBL nudging; OBV,
+# OBY with obs_nudgezmax 500): run_<CASE>_r4, wrfref flavor r4, tests/verify/refs/fp32nominal_refs.txt; on data-v3
+fp32nominal_data.tar

@@ -32,8 +32,8 @@ Part 2 (tests/verify/refs/fp32par2_refs.txt with fp32par2_prep.sh; data fp32par2
   RUC6 / PXR   P4 with RUC on 6 soil levels / Pleim-Xiu (surface layer, PBL, LSM) on 2, inputs from WRF real*4's
         real.exe; 1 h;
   X4OC-X4OH   X4 (part 1's Noah-MP base, radt 10) with dveg 1 / 3 / 6 / 7 / 8 / 9 and opt_btr 3, opt_rad 2, opt_rsf 3 /
-        4, opt_runsrf / opt_runsub 2 / 6 / 7, opt_scf 2, opt_snf 3 / 5, opt_tksno 2-5, opt_compact 1, opt_gla 2,
-        opt_wetland 1, soiltstep 180; 6 h;
+        4, opt_runsrf / opt_runsub 2 / 6 / 7, opt_scf 2, opt_snf 3 / 5, opt_tksno 2-5, opt_compact 1, opt_wetland
+        1 (X4OD's reference also ran opt_gla 2, inert there: no glacier cells), soiltstep 180; 6 h;
   MYO3 / MYO4   MYNN with bl_mynn_cloudpdf -1 / -2, sf_mynn_sfcflux_land 1, sf_mynn_sfcflux_water 0 / 2; 1 h;
   OML2 / PWP2 / LK2   the ocean mixed layer with oml_hml0 / oml_gamma / oml_relaxation_time (and isftcflx 1), PWP
         with 20 levels and omdt 3, the lake model with lakedepth_default 10; 1 h;
@@ -45,6 +45,12 @@ Part 2 (tests/verify/refs/fp32par2_refs.txt with fp32par2_prep.sh; data fp32par2
         IC:CG / rate / timing options, and 2; LT3: P6 (Morrison, no cumulus, no radiation) with lightning_option 3 (LPI);
         1 h;
   PXM   PXR with pxlsm_modis_veg 1; 1 h.
+FP32NOMINAL (tests/verify/refs/fp32nominal_refs.txt with fp32par2_prep.sh; data fp32nominal_data.tar): values whose
+rows had come from cases that never reached their code (tools/verified_options.py ACTS_WHEN / DATA_ACTIVE):
+  OPK / OPL   P4D6C (WDM6: QNN, QNC, QNR are WRF scalars) with diff_6th_opt 2 and scalar_mix2_off / scalar_mix6_off
+        (OPH's WSM6 has no scalars); 1 h;
+  OBW   OBX with the PBL nudged (obs_no_pbl_nudge_* 0): obs_sfc_scheme_vert 1, obs_sfcfact, obs_dpsmx act; 1 h;
+  OBV   OBY with obs_nudgezmax 500 (OBY's 2000 m is above every PBL top of its run: the cap never acts); 1 h.
 
 CASES: see tests/verify/cases/__init__.py."""
 from cases.common import WR  # noqa: F401
@@ -124,8 +130,11 @@ _RUC6 = ["phys.sf_surface_physics=3", "phys.num_soil_layers=6"]
 _PXR = ["phys.sf_sfclay_physics=7", "phys.bl_pbl_physics=7", "phys.sf_surface_physics=7", "phys.num_soil_layers=2"]
 _X4 = {"X4OC": ["phys.dveg=1", "phys.opt_btr=3", "phys.opt_rad=2", "phys.opt_rsf=3", "phys.opt_runsrf=2",
                 "phys.opt_runsub=2", "phys.opt_scf=2", "phys.opt_snf=3", "phys.opt_tksno=2", "phys.opt_compact=1"],
-       "X4OD": ["phys.dveg=3", "phys.opt_rsf=4", "phys.opt_runsrf=6", "phys.opt_runsub=6", "phys.opt_snf=5",
-                "phys.opt_tksno=3", "phys.opt_gla=2", "phys.opt_wetland=1"],
+       # (run_X4OD_r4 ran opt_gla 2, which acts only at glacier cells, IVGTYP == ISICE: X4's domain has none, so the
+       # case runs the default opt_gla 1 with the same outputs and opt_gla 2 stays unproven in the FP32 builds,
+       # tools/verified_options.py DATA_ACTIVE; the reference's global attribute OPT_GLA = 2 aside)
+       "X4OD": ["suite.ignore_atts=OPT_GLA", "phys.dveg=3", "phys.opt_rsf=4", "phys.opt_runsrf=6", "phys.opt_runsub=6", "phys.opt_snf=5",
+                "phys.opt_tksno=3", "phys.opt_wetland=1"],
        "X4OE": ["phys.dveg=6", "phys.opt_runsrf=7", "phys.opt_runsub=7", "phys.opt_tksno=4", "phys.soiltstep=180"],
        "X4OF": ["phys.dveg=7", "phys.opt_tksno=5"],
        "X4OG": ["phys.dveg=8"],
@@ -222,3 +231,22 @@ DATA.update({c[0]: "fp32par2_data.tar" for c in _P2})
 DATA.update({c[0]: "fp32par2pwp_data.tar" for c in _P2 if c[0].startswith("real_pwp2_")})
 DROPIN_LIKE = {c[0]: "real_sf1_r8_fp64_cpu" for c in _P2 if c[0].startswith(("real_fdx", "real_fdy"))}
 DROPIN_SETS = {n: _FDS[n[len("real_"):len("real_fdx")]] for n in DROPIN_LIKE}
+
+# FP32NOMINAL: the scalars' mix switches on WDM6, the surface observations with the PBL nudged, the VIH cap reached
+_D6 = ["dyn.diff_6th_opt=2", "dyn.diff_6th_factor=0.12"]
+_D6V = _V + _MP + ("QNCCN", "QNCLOUD", "QNRAIN", "RAINNC") + _SFC
+_OBXS = ["fdda.obs_ionf=1", "fdda.obs_sfc_scheme_horiz=1", "fdda.obs_sfc_scheme_vert=1", "fdda.obs_scl_neg_qv_innov=1",
+         "fdda.obs_sfcfact=1.5", "fdda.obs_sfcfacr=0.8", "fdda.obs_dpsmx=5", "fdda.obs_max_sndng_gap=10"]
+_OBYS = ["fdda.fdda_end=60", "fdda.obs_coef_wind=4.E-4", "fdda.obs_coef_temp=8.E-4", "fdda.obs_coef_mois=1.E-3",
+         "fdda.obs_rinxy=150", "fdda.obs_twindo=1.0", "fdda.obs_ionf=3", "fdda.obs_idynin=1", "fdda.obs_dtramp=30",
+         "fdda.obs_scl_neg_qv_innov=1", "fdda.obs_nudgezfullr1_uv=-4900", "fdda.obs_nudgezrampr1_t=-4800",
+         "fdda.obs_nudgezfullr1_q=0", "fdda.obs_nudgezfullmin=0", "fdda.obs_nudgezmax=500"]
+_P3 = []
+for _tag, _ref, _cfg, _sets, _var in (
+        ("opk", "OPK", "configs/real_p4d6c_r8.ini", _D6 + ["dyn.scalar_mix2_off=true"], _D6V),
+        ("opl", "OPL", "configs/real_p4d6c_r8.ini", _D6 + ["dyn.scalar_mix6_off=true"], _D6V),
+        ("obw", "OBW", _OB1, _OBXS, _V + _MP),
+        ("obv", "OBV", _OB1, _OBYS, _V + _MP)):
+    _P3 += _one(_tag, _ref, _cfg, _sets, _var, _1H, 3600, "1h")
+CASES += _P3
+DATA.update({c[0]: "fp32nominal_data.tar" for c in _P3})

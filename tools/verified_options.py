@@ -30,7 +30,11 @@ The table has two kinds of rows.
                                   default is refused in the build too, set or not, where the key acts (dyn.damp_opt 0:
                                   every FP32 real case runs 3)
   acts <key> <ctl>=<def> <vals>  the key's code runs only where the controller ctl (def without it) has one of the
-                                  values (!vals: none of them); a key acts where one of its acts rows holds (ACTS_WHEN)
+                                  values (!vals: none of them); a key acts where one of its acts rows holds (ACTS_WHEN);
+                                  a row of several terms (<c1>=<d1>&<c2>=<d2> <v1>&<v2>) holds where all of them hold.
+                                  A value away from the default gets a row of the build only from a case where the key
+                                  acts (and, for DATA_ACTIVE keys, only from the cases whose data are known to reach
+                                  the key's code)
 
 The rule, for a run of an FP32 build (the FP64 builds are not looked at): in each domain's configuration (one domain:
 the run's; nests: the run's with each domain's [d0N] entries, or a d0N.config file with them, as
@@ -112,6 +116,19 @@ TABLE_READ_KEYS = ((r"fdda\.obs_nudgezfullr4_(uv|t|q)", "quantity", -5000.0),
 # src/cases/model.cpp init_adaptive (the adaptive time step), src/cases/domain_runner.cpp (auxinput4).
 _ON = lambda k: ((k, 0.0, (0.0,), False),)  # noqa: E731  the controller is not 0
 _IS = lambda k, *v: ((k, 0.0, tuple(float(x) for x in v), True),)  # noqa: E731
+_NOT = lambda k, *v: ((k, 0.0, tuple(float(x) for x in v), False),)  # noqa: E731  none of the values
+
+
+def _AND(*parts):
+    """One acts entry of several terms (each a one-entry _ON / _IS / _NOT): it holds where every term holds."""
+    return (tuple(t for p in parts for t in p),)
+
+
+def _terms(entry):
+    """The terms (controller, default, values, inside) of an acts entry: one, or several (_AND)."""
+    return entry if isinstance(entry[0], tuple) else (entry,)
+
+
 _OBS = ("fdda.obs_nudge_wind", "fdda.obs_nudge_temp", "fdda.obs_nudge_mois", "fdda.obs_nudge_pstr",
         "fdda.obs_coef_wind", "fdda.obs_coef_temp", "fdda.obs_coef_mois", "fdda.obs_coef_pstr", "fdda.obs_rinxy",
         "fdda.obs_twindo", "fdda.obs_ionf", "fdda.obs_prt_freq", "fdda.obs_no_pbl_nudge_uv",
@@ -123,31 +140,76 @@ _OBS = ("fdda.obs_nudge_wind", "fdda.obs_nudge_temp", "fdda.obs_nudge_mois", "fd
 _ADAPT = ("time.target_cfl", "time.target_hcfl", "time.max_step_increase_pct", "time.starting_time_step",
           "time.starting_time_step_den", "time.max_time_step_den", "time.min_time_step", "time.min_time_step_den",
           "time.adaptation_domain")
+# observation nudging (src/phys/driver/obs_nudging.cpp; WRF phys/module_fddaobs_driver.F, module_fddaobs_rtfdda.F):
+# a variable's coefficient acts where the variable is nudged (obs_nudge_<v> = 1); the surface observations' options
+# (sfc_scheme_horiz / _vert, sfcfact, sfcfacr, dpsmx) act only inside `if (nudge_pbl)`, i.e. where some nudged
+# variable is nudged in the PBL (obs_no_pbl_nudge_<v> != 1); the vertical influence heights (nudgez*, compute_VIH)
+# act only with sfc_scheme_vert 0 there, per variable for the _uv / _t / _q ones; obs_dtramp only with obs_idynin 1;
+# obs_scl_neg_qv_innov only on moisture
+_OBV = (("wind", "uv"), ("temp", "t"), ("mois", "q"))
+_OBS_ON = _IS("fdda.obs_nudge_opt", 1)
+_PBL = {v: _AND(_OBS_ON, _IS(f"fdda.obs_nudge_{n}", 1), _NOT(f"fdda.obs_no_pbl_nudge_{v}", 1)) for n, v in _OBV}
+_PBL_ANY = _PBL["uv"] + _PBL["t"] + _PBL["q"]
+_VERT0 = _IS("fdda.obs_sfc_scheme_vert", 0)
+_VIH = {v: _AND(*(_PBL[v][0][i:i + 1] for i in range(3)), _VERT0) for v in ("uv", "t", "q")}
+_VIH_ANY = _VIH["uv"] + _VIH["t"] + _VIH["q"]
+# the microphysics schemes with species in WRF's `scalar` array (src/dyn/state.hpp wrf_scalar: number concentrations,
+# Thompson's aerosols, Ferrier's total condensate, P3's ice properties, NSSL's volumes): scalar_mix*_off act only there
+# (or with MYNN's advected QKE, bl_mynn_tkeadvect)
+SCALAR_MP = (5, 8, 9, 10, 14, 16, 17, 18, 19, 21, 22, 28, 38, 40, 50, 51, 52, 53, 55, 56)
+_SCALARS = _IS("phys.mp_physics", *SCALAR_MP) + _IS("phys.bl_mynn_tkeadvect", 1)
 ACTS_WHEN = {
     "phys.mfshconv": _IS("phys.bl_pbl_physics", 4),  # QNSE's EDKF: 0 unless bl_pbl_physics = 4
     "phys.radt": _ON("phys.ra_lw_physics") + _ON("phys.ra_sw_physics") + _ON("phys.topo_shading"),
-    **{k: _IS("fdda.obs_nudge_opt", 1) for k in _OBS},
+    **{k: _OBS_ON for k in _OBS},
+    **{f"fdda.obs_coef_{n}": _AND(_OBS_ON, _IS(f"fdda.obs_nudge_{n}", 1)) for n in ("wind", "temp", "mois", "pstr")},
+    **{k: _PBL_ANY for k in ("fdda.obs_sfc_scheme_horiz", "fdda.obs_sfc_scheme_vert", "fdda.obs_sfcfact",
+                             "fdda.obs_sfcfacr", "fdda.obs_dpsmx")},
+    **{k: _VIH_ANY for k in ("fdda.obs_nudgezfullmin", "fdda.obs_nudgezrampmin", "fdda.obs_nudgezmax")},
+    **{f"fdda.obs_nudgez{a}r{r}_{v}": _VIH[v] for a in ("full", "ramp") for r in (1, 2, 4) for v in ("uv", "t", "q")},
+    "fdda.obs_dtramp": _AND(_OBS_ON, _IS("fdda.obs_idynin", 1)),
+    "fdda.obs_scl_neg_qv_innov": _AND(_OBS_ON, _IS("fdda.obs_nudge_mois", 1)),
     **{k: _IS("diags.p_lev_diags", 1) for k in ("diags.p_lev_missing", "diags.use_tot_or_hyd_p",
                                                 "diags.extrap_below_grnd")},
     "diags.z_lev_missing": _IS("diags.z_lev_diags", 1),
     **{k: _ON("fdda.grid_fdda") for k in ("fdda.guv", "fdda.gt", "fdda.gq", "fdda.gfdda_interval_m",
-                                          "fdda.gfdda_end_h", "fdda.if_ramping", "fdda.dtramp_min")},
+                                          "fdda.gfdda_end_h", "fdda.if_ramping")},
     **{k: _IS("fdda.grid_fdda", 2) for k in ("fdda.gph", "fdda.xwavenum", "fdda.ywavenum")},
     **{k: _ON("fdda.grid_sfdda") for k in ("fdda.sgfdda_interval_m", "fdda.sgfdda_end_h", "fdda.guv_sfc",
                                            "fdda.gt_sfc", "fdda.gq_sfc", "fdda.rinblw")},
     **{k: _IS("phys.sf_surface_physics", 7) for k in ("phys.pxlsm_smois_init", "phys.pxlsm_modis_veg",
                                                       "fdda.pxlsm_soil_nudge")},
     "phys.auxinput4_interval": _IS("phys.sst_update", 1),
-    **{k: _ON("phys.lightning_option") for k in ("phys.lightning_dt", "phys.lightning_start_seconds",
-                                                 "phys.flashrate_factor", "phys.iccg_method",
-                                                 "phys.iccg_prescribed_num", "phys.iccg_prescribed_den",
-                                                 "phys.cellcount_method", "phys.cldtop_adjustment")},
+    **{k: _ON("phys.lightning_option") for k in ("phys.lightning_dt", "phys.lightning_start_seconds")},
+    # the IC:CG partition and flashrate_factor: skipped for lightning_option 3 (module_lightning_driver.F: GOTO 100);
+    # the cell count: the cloud-resolving schemes 1, 2; cldtop_adjustment: the CPM scheme 11
+    **{k: _NOT("phys.lightning_option", 0, 3) for k in ("phys.flashrate_factor", "phys.iccg_method",
+                                                        "phys.iccg_prescribed_num", "phys.iccg_prescribed_den")},
+    "phys.cellcount_method": _IS("phys.lightning_option", 1, 2),
+    "phys.cldtop_adjustment": _IS("phys.lightning_option", 11),
     "phys.nwp_history_interval": _ON("phys.nwp_diagnostics"),
     **{k: _ON("phys.sf_lake_physics") for k in ("phys.use_lakedepth", "phys.lakedepth_default",
                                                 "phys.lake_min_elev")},
     **{k: _IS("time.adaptive", 1) for k in _ADAPT},
     # max_time_step: the adaptive step's, and nwp_diagnostics' (cal_helicity)
     "time.max_time_step": _IS("time.adaptive", 1) + _ON("phys.nwp_diagnostics"),
+    # grid nudging's ramp: with if_ramping 1 only (module_fdda_psufddagd.F, fdda_driver.cpp)
+    "fdda.dtramp_min": _AND(_ON("fdda.grid_fdda"), _IS("fdda.if_ramping", 1)),
+    # the scalars' diffusion switches: only where the domain has WRF scalars; _mix2_off with diffusion (diff_opt not
+    # 0), _mix6_off with the 6th-order filter
+    "dyn.scalar_mix2_off": tuple(_AND((t,), _ON("dyn.diff_opt"))[0] for t in _SCALARS),
+    "dyn.scalar_mix6_off": tuple(_AND((t,), _ON("dyn.diff_6th_opt"))[0] for t in _SCALARS),
+}
+# keys whose code runs only where the input data reach it (no configuration condition says so): a value away from the
+# default gets a row only from the cases named here (the evidence the case reaches the code), none: never
+DATA_ACTIVE = {
+    # Noah-MP's glacier treatment: only at land-use cells IVGTYP == ISICE (NoahmpDriverMainMod.F90 198-201,
+    # noahmp.hpp NoahmpMainGlacier); the FP32 cases' X4 domain (Anatolia) has none
+    "phys.opt_gla": (),
+    # the cap of the vertical influence heights (module_fddaobs_driver.F 599-601): reached only where the PBL top
+    # (regime heights) passes obs_nudgezmax - obs_nudgezrampmin; OBV caps at 500 m (PBLH up to 977 m, run_OBY_r4)
+    "fdda.obs_nudgezmax": ("real_obv_fp32_cpu", "real_obv_fp32_cpu_1h", "real_obv_fp32_cuda_id",
+                           "real_obv_fp32_cuda_id_1h"),
 }
 # controllers outside the gated sections: one value for the run (the root configuration's), carried into each domain
 RUN_CONTROLLERS = ("time.adaptive",)
@@ -390,8 +452,8 @@ def acts(key, c, keys=None):
     rel = (ACTS_WHEN if rel is None else rel).get(key)
     if not rel:
         return True
-    for ctl, default, values, inside in rel:
-        if (canon(c.get(ctl, text(default))) in values) == inside:
+    for entry in rel:
+        if all((canon(c.get(ctl, text(default))) in values) == inside for ctl, default, values, inside in _terms(entry)):
             return True
     return False
 
@@ -571,7 +633,7 @@ def build_table():
                 if canon(raw) == default and not inert(k, raw, c) and acts(k, c, keys):
                     at_default[build].add(k)
             for k in sorted(c):
-                if inert(k, c[k], c):
+                if inert(k, c[k], c) or not acts(k, c, keys) or (k in DATA_ACTIVE and name not in DATA_ACTIVE[k]):
                     continue
                 v = proven_value(k, c[k], keys)
                 if v is not None and (build, k, v) not in seen:
@@ -604,9 +666,11 @@ def render(keys, rows, free):
     ac = [(k, r) for k in sorted(keys.acts) if k in opts for r in keys.acts[k]]
     out.append(f"\n# acts: {len(ac)} conditions of keys whose code runs only where another option switches it on "
                "(controller=default values; !values: none of them; a key acts where one of its rows holds)")
-    for k, (ctl, default, values, inside) in ac:
-        vals = ("" if inside else "!") + ",".join(text(x) for x in values)
-        out.append(f"acts {k:<{w}} {ctl}={text(default)} {vals}")
+    for k, entry in ac:
+        terms = _terms(entry)
+        ctls = "&".join(f"{ctl}={text(default)}" for ctl, default, _, _ in terms)
+        vals = "&".join(("" if inside else "!") + ",".join(text(x) for x in values) for _, _, values, inside in terms)
+        out.append(f"acts {k:<{w}} {ctls} {vals}")
     cur = None
     for b, k, v, name in rows:
         if b != cur:
@@ -642,13 +706,19 @@ def parse_table(txt, source="data/verified_options.txt"):
                 raise ValueError(f"{source}:{n}: unknown build '{f[1]}'")
             keys.nodefault.add((f[1], f[2]))
         elif f[0] == "acts":
-            ctl, eq, default = f[2].partition("=")
-            vals = f[3][1:] if f[3].startswith("!") else f[3]
-            if not eq or not ctl or not default or not vals:
+            ctls, valss = f[2].split("&"), f[3].split("&")
+            terms = []
+            for c2, v2 in zip(ctls, valss):
+                ctl, eq, default = c2.partition("=")
+                vals = v2[1:] if v2.startswith("!") else v2
+                if not eq or not ctl or not default or not vals:
+                    terms = None
+                    break
+                terms.append((ctl, canon(default), tuple(canon(x) for x in vals.split(",")), not v2.startswith("!")))
+            if not terms or len(ctls) != len(valss):
                 raise ValueError(f"{source}:{n}: an acts row is acts <key> <controller>=<default> <values>")
             keys.acts.setdefault(f[1], ())
-            keys.acts[f[1]] += ((ctl, canon(default), tuple(canon(x) for x in vals.split(",")),
-                                 not f[3].startswith("!")),)
+            keys.acts[f[1]] += (terms[0] if len(terms) == 1 else tuple(terms),)
         elif f[0] in BUILDS:
             rows.append((f[0], f[1], f[2] if f[2] in ("*", "-*") else canon(f[2]), f[3]))
         else:

@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <iterator>
 #include <sstream>
 
 #include "core/strings.hpp"
@@ -117,17 +118,34 @@ OptionTable parse_verified_options(const std::string& text, const std::string& s
       continue;
     }
     if (f[0] == "acts") {
-      OptionActs a;
-      const std::size_t eq = f[2].find('=');
-      std::string vals = f[3];
-      a.inside = vals.empty() || vals[0] != '!';
-      if (!a.inside) vals.erase(0, 1);
-      if (eq == std::string::npos || eq == 0 || eq + 1 == f[2].size() || vals.empty())
+      // terms joined by & (the same number in the controller and the values field): all of them hold
+      auto split = [](const std::string& x) {
+        std::vector<std::string> out;
+        std::istringstream ss(x);
+        for (std::string w; std::getline(ss, w, '&');) out.push_back(w);
+        if (!x.empty() && x.back() == '&') out.push_back("");
+        return out;
+      };
+      const std::vector<std::string> ctls = split(f[2]), valss = split(f[3]);
+      if (ctls.size() != valss.size())
         throw ConfigError(where + ": an acts row is acts <key> <controller>=<default> <values>");
-      a.controller = f[2].substr(0, eq);
-      a.def = f[2].substr(eq + 1);
-      std::istringstream vs(vals);
-      for (std::string v; std::getline(vs, v, ',');) a.values.push_back(v);
+      std::vector<OptionActs> terms;
+      for (std::size_t i = 0; i < ctls.size(); ++i) {
+        OptionActs a;
+        const std::size_t eq = ctls[i].find('=');
+        std::string vals = valss[i];
+        a.inside = vals.empty() || vals[0] != '!';
+        if (!a.inside) vals.erase(0, 1);
+        if (eq == std::string::npos || eq == 0 || eq + 1 == ctls[i].size() || vals.empty())
+          throw ConfigError(where + ": an acts row is acts <key> <controller>=<default> <values>");
+        a.controller = ctls[i].substr(0, eq);
+        a.def = ctls[i].substr(eq + 1);
+        std::istringstream vs(vals);
+        for (std::string v; std::getline(vs, v, ',');) a.values.push_back(v);
+        terms.push_back(std::move(a));
+      }
+      OptionActs a = std::move(terms.front());
+      a.also.assign(std::make_move_iterator(terms.begin() + 1), std::make_move_iterator(terms.end()));
       t.acts[f[1]].push_back(std::move(a));
       continue;
     }
@@ -217,15 +235,23 @@ void normalize_option_entries(OptionEntries& e) {
   }
 }
 
+namespace {
+bool act_term_holds(const OptionActs& a, const OptionEntries& e) {
+  const auto v = e.find(a.controller);
+  const Canon x = canon(v == e.end() ? a.def : v->second);
+  bool in = false;
+  for (const std::string& w : a.values) in = in || canon(w) == x;
+  return in == a.inside;
+}
+}  // namespace
+
 bool option_acts(const OptionTable& t, const std::string& key, const OptionEntries& e) {
   const auto it = t.acts.find(key);
   if (it == t.acts.end() || it->second.empty()) return true;
   for (const OptionActs& a : it->second) {
-    const auto v = e.find(a.controller);
-    const Canon x = canon(v == e.end() ? a.def : v->second);
-    bool in = false;
-    for (const std::string& w : a.values) in = in || canon(w) == x;
-    if (in == a.inside) return true;
+    bool all = act_term_holds(a, e);
+    for (const OptionActs& b : a.also) all = all && act_term_holds(b, e);
+    if (all) return true;
   }
   return false;
 }
@@ -252,7 +278,10 @@ bool option_inert(const std::string& key, const std::string& value, const Option
 OptionEntries option_entries(const OptionTable& t, const Config& cfg) {
   std::set<std::string> controllers;
   for (const auto& [k, rows] : t.acts)
-    for (const OptionActs& a : rows) controllers.insert(a.controller);
+    for (const OptionActs& a : rows) {
+      controllers.insert(a.controller);
+      for (const OptionActs& b : a.also) controllers.insert(b.controller);
+    }
   OptionEntries e;
   for (const auto& [k, v] : cfg.entries())
     if (gated(t, k) || is_selector(k) || controllers.count(k)) e[k] = v;
