@@ -269,16 +269,20 @@ for _tag, _ref, _cfg, _sets, _var, _date in (
         # (SNOWC > 0) and the input has none (SNOW < 10 kg m-2 everywhere: real.exe's SNOWC 0): the same outputs, ifsnow
         # 0 stays unproven in FP32 (tools/verified_options.py DATA_ACTIVE; GitLab 3175622699: a model without ifsnow
         # 0 passed this case)
-        ("slab0", "SLAB0", "configs/real_slab0_r8.ini", ["phys.ifsnow=1"], _V + _MP + _SFC + ("UST", "RAINC", "RAINNC", "TSLB",
+        ("slab0", "SLAB0", "configs/real_slab0_r8.ini", ["suite.namelist_waive=phys.ifsnow", "phys.ifsnow=1"], _V + _MP + _SFC + ("UST", "RAINC", "RAINNC", "TSLB",
                                                                              "SWDOWN", "GLW"), _D06),
         ("ktofd", "KTOFD", "configs/real_ktofd_r8.ini", [], _V + _MP + _SFC + ("UST", "ZNT", "SWDOWN"), _D06),
-        ("aer3", "AER3", "configs/real_aer3_r8d8.ini", [],
+        # AER3: aer_opt 3 stays unproven in FP32 (a mutant halving gt_aod's shortwave AOD passes it, GitLab
+        # 3176095261: tools/verified_options.py DATA_INERT); the case runs it with cppwrf.allow_unverified
+        ("aer3", "AER3", "configs/real_aer3_r8d8.ini", ["cppwrf.allow_unverified=true"],
          _V + ("QCLOUD", "QRAIN", "QICE", "QNWFA", "QNIFA", "CLDFRA", "SWDOWN", "GLW", "TSK", "HFX", "RAINNC",
                "TAOD5502D"), _D06),
         ("u4l", "U4L", "configs/real_p4ul_r8.ini", [],
          _V + ("QCLOUD", "QRAIN", "TSK", "HFX", "LH", "T2", "U10", "RAINNC"), _D),
-        # glacier cells (base_CX4GL) with opt_gla 2
-        ("x4gl", "X4GL", "configs/real_nmp4_r8.ini", ["phys.opt_gla=2"], _V + _MP + _LND + ("SNOW", "SNOWH"), _D)):
+        # glacier cells (base_CX4GL) with opt_gla 2, which stays unproven in FP32: the cells sit under snow below
+        # freezing and no opt_gla 2 branch is taken (tools/verified_options.py DATA_ACTIVE); run with
+        # cppwrf.allow_unverified (opt_gla 1 differs by a 1-ULP LH round trip, GitLab 3176095261)
+        ("x4gl", "X4GL", "configs/real_nmp4_r8.ini", ["phys.opt_gla=2", "cppwrf.allow_unverified=true"], _V + _MP + _LND + ("SNOW", "SNOWH"), _D)):
     _run = f"{WR}/run_{_ref}_r4"
     _tl = {v: 0.0 for v in _var}
     _P3B += [

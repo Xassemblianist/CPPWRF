@@ -692,7 +692,7 @@ pair cuda_fast  feature.restart=0            phys.lightning_option=0      real_r
 pair cuda_fast  feature.restart=0            run.case=em_squall2d_x       ideal_squall2d_x_fp32
 pair cuda_fast  feature.restart=0            run.case=real                real_r0_fp32_1h
 
-# cpu_sp: 321 rows
+# cpu_sp: 317 rows
 cpu_sp     diags.extrap_below_grnd       2            real_opd_fp32_cpu
 cpu_sp     diags.p_lev_diags             1            real_plz_fp32_cpu_1h
 cpu_sp     diags.p_lev_missing           *            real_opd_fp32_cpu
@@ -701,12 +701,10 @@ cpu_sp     diags.z_lev_diags             1            real_plz_fp32_cpu_1h
 cpu_sp     diags.z_lev_missing           *            real_plz_fp32_cpu_1h
 cpu_sp     domains.corral_dist           *            real_mv2_fp32_cpu
 cpu_sp     domains.feedback              0            real_n1_fp32_cpu
-cpu_sp     domains.max_vortex_speed      *            real_vx2_fp32_cpu
 cpu_sp     domains.smooth_option         0            real_n1_fp32_cpu
 cpu_sp     domains.smooth_option         1            real_ads_fp32_cpu
 cpu_sp     domains.time_to_move          *            real_vx2_fp32_cpu
 cpu_sp     domains.track_level           70000        real_vx2_fp32_cpu
-cpu_sp     domains.vortex_interval       *            real_vx2_fp32_cpu
 cpu_sp     dyn.damp_opt                  1            real_opd_fp32_cpu
 cpu_sp     dyn.damp_opt                  2            ideal_squall2d_x_fp32_cpu
 cpu_sp     dyn.damp_opt                  3            real_p1_fp32_cpu
@@ -830,7 +828,6 @@ cpu_sp     phys.aer_aod550_val           *            real_aer2s_fp32_cpu
 cpu_sp     phys.aer_asy_opt              3            real_aer2s_fp32_cpu
 cpu_sp     phys.aer_opt                  1            real_aer1_fp32_cpu
 cpu_sp     phys.aer_opt                  2            real_aer2_fp32_cpu
-cpu_sp     phys.aer_opt                  3            real_aer3_fp32_cpu
 cpu_sp     phys.aer_ssa_opt              3            real_aer2s_fp32_cpu
 cpu_sp     phys.aer_type                 3            real_aer2s_fp32_cpu
 cpu_sp     phys.auxhist3_interval        *            real_opc_fp32_cpu
@@ -928,7 +925,6 @@ cpu_sp     phys.opt_btr                  3            real_x4oc_fp32_cpu
 cpu_sp     phys.opt_compact              1            real_x4oc_fp32_cpu
 cpu_sp     phys.opt_crs                  2            real_x4oa_fp32_cpu
 cpu_sp     phys.opt_frz                  2            real_x4ob_fp32_cpu
-cpu_sp     phys.opt_gla                  2            real_x4gl_fp32_cpu
 cpu_sp     phys.opt_inf                  2            real_x4ob_fp32_cpu
 cpu_sp     phys.opt_rad                  1            real_x4oa_fp32_cpu
 cpu_sp     phys.opt_rad                  2            real_x4oc_fp32_cpu
@@ -1015,7 +1011,7 @@ cpu_sp     time.target_cfl               *            real_ads_fp32_cpu
 cpu_sp     time.target_hcfl              *            real_ads_fp32_cpu
 cpu_sp     time.time_step_sound          *            real_opa_fp32_cpu
 
-# cuda_sp_id: 321 rows
+# cuda_sp_id: 317 rows
 cuda_sp_id diags.extrap_below_grnd       2            real_opd_fp32_cuda_id
 cuda_sp_id diags.p_lev_diags             1            real_plz_fp32_cuda_id_1h
 cuda_sp_id diags.p_lev_missing           *            real_opd_fp32_cuda_id
@@ -1024,12 +1020,10 @@ cuda_sp_id diags.z_lev_diags             1            real_plz_fp32_cuda_id_1h
 cuda_sp_id diags.z_lev_missing           *            real_plz_fp32_cuda_id_1h
 cuda_sp_id domains.corral_dist           *            real_mv2_fp32_cuda_id
 cuda_sp_id domains.feedback              0            real_n1_fp32_cuda_id
-cuda_sp_id domains.max_vortex_speed      *            real_vx2_fp32_cuda_id
 cuda_sp_id domains.smooth_option         0            real_n1_fp32_cuda_id
 cuda_sp_id domains.smooth_option         1            real_ads_fp32_cuda_id
 cuda_sp_id domains.time_to_move          *            real_vx2_fp32_cuda_id
 cuda_sp_id domains.track_level           70000        real_vx2_fp32_cuda_id
-cuda_sp_id domains.vortex_interval       *            real_vx2_fp32_cuda_id
 cuda_sp_id dyn.damp_opt                  1            real_opd_fp32_cuda_id
 cuda_sp_id dyn.damp_opt                  2            ideal_squall2d_x_fp32_cuda_id
 cuda_sp_id dyn.damp_opt                  3            real_p4_fp32_cuda_id_1h_lwbs1
@@ -1153,7 +1147,6 @@ cuda_sp_id phys.aer_aod550_val           *            real_aer2s_fp32_cuda_id
 cuda_sp_id phys.aer_asy_opt              3            real_aer2s_fp32_cuda_id
 cuda_sp_id phys.aer_opt                  1            real_aer1_fp32_cuda_id_1h_swg1
 cuda_sp_id phys.aer_opt                  2            real_aer2_fp32_cuda_id
-cuda_sp_id phys.aer_opt                  3            real_aer3_fp32_cuda_id
 cuda_sp_id phys.aer_ssa_opt              3            real_aer2s_fp32_cuda_id
 cuda_sp_id phys.aer_type                 3            real_aer2s_fp32_cuda_id
 cuda_sp_id phys.auxhist3_interval        *            real_opc_fp32_cuda_id
@@ -1251,7 +1244,6 @@ cuda_sp_id phys.opt_btr                  3            real_x4oc_fp32_cuda_id
 cuda_sp_id phys.opt_compact              1            real_x4oc_fp32_cuda_id
 cuda_sp_id phys.opt_crs                  2            real_x4oa_fp32_cuda_id
 cuda_sp_id phys.opt_frz                  2            real_x4ob_fp32_cuda_id
-cuda_sp_id phys.opt_gla                  2            real_x4gl_fp32_cuda_id
 cuda_sp_id phys.opt_inf                  2            real_x4ob_fp32_cuda_id
 cuda_sp_id phys.opt_rad                  1            real_x4oa_fp32_cuda_id
 cuda_sp_id phys.opt_rad                  2            real_x4oc_fp32_cuda_id

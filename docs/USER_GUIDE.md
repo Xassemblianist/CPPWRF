@@ -596,7 +596,7 @@ non-default value is an error unless it only concerns WPS / real.exe or I/O quil
 | PBL, surface layer, land surface | Noah-MP opt_snf 2-5 | `phys.opt_snf=2,3,4,5` | D\* G\* S I† | - | - | - |
 | PBL, surface layer, land surface | Noah-MP opt_tbot 1 | `phys.opt_tbot=1` | D\* G\* S I | - | - | - |
 | PBL, surface layer, land surface | Noah-MP opt_stc 2, 3 | `phys.opt_stc=2,3` | D\* G\* S I | - | - | - |
-| PBL, surface layer, land surface | Noah-MP opt_gla 2 | `phys.opt_gla=2` | D\* G\* S I | - | - | - |
+| PBL, surface layer, land surface | Noah-MP opt_gla 2 | `phys.opt_gla=2` | D\* G\* | - | - | - |
 | PBL, surface layer, land surface | Noah-MP opt_rsf 2-4 | `phys.opt_rsf=2,3,4` | D\* G\* S I† | - | - | - |
 | PBL, surface layer, land surface | Noah-MP opt_tksno 2-5 | `phys.opt_tksno=2,3,4,5` | D\* G\* S I† | - | - | - |
 | PBL, surface layer, land surface | Noah-MP opt_compact 1 | `phys.opt_compact=1` | D\* G\* S I† | - | - | - |
@@ -635,7 +635,7 @@ non-default value is an error unless it only concerns WPS / real.exe or I/O quil
 | Radiation | aer_opt 1 | `phys.aer_opt=1` | D G S I | D | - | - |
 | Radiation | aer_opt 2 | `phys.aer_opt=2` | D G S I | D | - | - |
 | Radiation | aer_opt 2 with aer_type 3 and the options 3 (AER2S) | `phys.aer_opt=2`, `phys.aer_type=3` | D G S I | D | - | - |
-| Radiation | aer_opt 3 with mp_physics 28 | `phys.aer_opt=3`, `phys.mp_physics=28` | D G S I | D | - | - |
+| Radiation | aer_opt 3 with mp_physics 28 | `phys.aer_opt=3`, `phys.mp_physics=28` | D G | D | - | - |
 | Radiation | RRTM LW (1) with RRTMG SW in FP32 (RRTMP4) | `phys.ra_lw_physics=1`, `phys.ra_sw_physics=4` | S I | - | - | - |
 | Terrain options | topo_wind 1, 2 | `phys.topo_wind=1,2` | D G S I† | D | D G | - |
 | Terrain options | slope_rad 1 | `phys.slope_rad=1` | D G F | D G | D G | D G |

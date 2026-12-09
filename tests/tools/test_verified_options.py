@@ -54,8 +54,13 @@ def suite_runs():
     for build, name, cfg, sets, _ in legs:
         if build in vo.BUILDS:
             c = vc.configuration(cfg, [s.replace("${CPPWRF_SCRATCH:-/nonexistent}", "/nonexistent") for s in sets])
+            if vo.canon(c.get("cppwrf.allow_unverified", "0")) == 1.0:
+                ALLOW_UNVERIFIED.add(name)
             out.append((build, name, vo.domain_configs(c)))
     return out
+
+
+ALLOW_UNVERIFIED = set()  # the FP32 runs with cppwrf.allow_unverified (suite_runs)
 
 
 class Values(unittest.TestCase):
@@ -326,8 +331,20 @@ class Table(unittest.TestCase):
         builds = {b for b, _, _ in self.runs}
         self.assertEqual(builds, set(vo.BUILDS))
         self.assertGreater(len(self.runs), 400)
+        allowed = 0
         for build, name, doms in self.runs:
-            self.assertEqual(vo.option_misses(self.table, build, doms), [], f"{name} ({build})")
+            miss = vo.option_misses(self.table, build, doms)
+            if name in ALLOW_UNVERIFIED:
+                # a case that runs its reference's unproven values with cppwrf.allow_unverified: only the keys its data
+                # do not prove (DATA_ACTIVE / DATA_INERT)
+                allowed += 1
+                self.assertNotEqual(miss, [], f"{name} ({build}) needs no cppwrf.allow_unverified")
+                for k, _, _ in miss:
+                    self.assertTrue(name in vo.DATA_INERT.get(k, ()) or (k in vo.DATA_ACTIVE
+                                                                         and name not in vo.DATA_ACTIVE[k]), (name, k))
+                continue
+            self.assertEqual(miss, [], f"{name} ({build})")
+        self.assertEqual(allowed, 10)  # real_{aer3,x4gl}_fp32_{cpu,cuda_id}{,_1h}, real_vx2_fp32_{cpu,cuda_id}
 
     def test_every_row_is_needed(self):
         """Mutants of the table: without any one row, a suite run of the row's build is refused."""
@@ -358,7 +375,8 @@ class Table(unittest.TestCase):
         t = self.table
         for b in ("cpu_sp", "cuda_sp_id"):
             for k, v in (("dyn.smdiv", "0.2"), ("dyn.emdiv", "0.02"), ("phys.tofd_factor", "0.004"), ("phys.ifsnow", "0"),
-                         ("phys.bl_mynn_closure", "2.7"), ("dyn.diff_6th_opt", "3"), ("phys.sst_skin", "2")):
+                         ("phys.aer_opt", "3"), ("phys.bl_mynn_closure", "2.7"), ("dyn.diff_6th_opt", "3"),
+                         ("phys.sst_skin", "2")):
                 self.assertEqual(misses(t, b, {**P4, k: v}), [(k, v, [1])], (b, k))
             for k, v in (("phys.sst_skin", "1"), ("phys.tmn_update", "1"), ("phys.do_radar_ref", "1"),
                          ("phys.cldovrlp", "2"), ("phys.radt", "30"), ("run.case", "real"), ("phys.dveg", "4"),
@@ -368,7 +386,7 @@ class Table(unittest.TestCase):
                          ("phys.swrad_scat", "2"), ("phys.topo_wind", "1"), ("phys.opt_runsrf", "7"),
                          ("dyn.damp_opt", "2"), ("dyn.top_lid", "1"),
                          # the last FP64-only values, FP32 cases since FP32 parity 3 (KTOFD, U4L, AER3)
-                         ("phys.kim_tofd", "1"), ("phys.use_wudapt_lcz", "1"), ("phys.aer_opt", "3")):
+                         ("phys.kim_tofd", "1"), ("phys.use_wudapt_lcz", "1")):
                 self.assertEqual(misses(t, b, {**P4, k: v}), [], (b, k))
             # the idealized cases with the hybrid_opt and boundaries their FP32 cases run (PAIRED: test_paired)
             for k, v, bc in (("run.case", "em_quarter_ss", "periodic"), ("run.case", "em_squall2d_x", "open")):
@@ -505,14 +523,15 @@ class Table(unittest.TestCase):
         self.assertEqual(set(un), set(vo.BUILDS))
         ids = {(k, v) for k, v, _ in un["cuda_sp_id"]}
         self.assertEqual(ids, {(k, v) for k, v, _ in un["cpu_sp"]})
-        # the last FP64-only values have FP32 cases since FP32 parity 3; ifsnow 0 not (SLAB0's input has no snow
-        # cover: DATA_ACTIVE)
-        self.assertIn(("phys.ifsnow", "0"), ids)
+        # the last FP64-only values have FP32 cases since FP32 parity 3; five not: their cases' data do not reach
+        # them (a mutant without the value passes: DATA_ACTIVE / DATA_INERT)
+        for kv in (("phys.ifsnow", "0"), ("phys.aer_opt", "3"), ("phys.opt_gla", "2"),
+                   ("domains.vortex_interval", "*"), ("domains.max_vortex_speed", "*")):
+            self.assertIn(kv, ids)
         self.assertEqual(vo.DATA_ACTIVE["phys.ifsnow"], ())
-        for kv in (("phys.kim_tofd", "1"), ("phys.aer_opt", "3"), ("phys.use_wudapt_lcz", "1"),
-                   ("phys.opt_gla", "2"), ("fdda.obs_twindo", "0"), ("domains.track_level", "70000"),
-                   ("domains.corral_dist", "*"), ("domains.vortex_interval", "*"), ("domains.time_to_move", "*"),
-                   ("domains.max_vortex_speed", "*")):
+        self.assertEqual(vo.DATA_ACTIVE["phys.opt_gla"], ())
+        for kv in (("phys.kim_tofd", "1"), ("phys.use_wudapt_lcz", "1"), ("fdda.obs_twindo", "0"),
+                   ("domains.track_level", "70000"), ("domains.corral_dist", "*"), ("domains.time_to_move", "*")):
             self.assertNotIn(kv, ids)
         self.assertNotIn(("dyn.momentum_adv_opt", "3"), ids)
         self.assertNotIn(("run.case", "em_squall2d_x"), ids)

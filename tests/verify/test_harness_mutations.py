@@ -1021,6 +1021,11 @@ class ReferenceClockAndAttributes(unittest.TestCase):
                          ("NTASKS_X", "NTASKS_Y"))
         self.assertEqual(wrf_suite.ignored_atts(["run.run_time=36"]), ())
 
+    def test_namelist_waive_reads_the_set_list(self):
+        self.assertEqual(wrf_suite.namelist_waived(["phys.ifsnow=1", "suite.namelist_waive=phys.ifsnow"]),
+                         ("phys.ifsnow",))
+        self.assertEqual(wrf_suite.namelist_waived(["phys.ifsnow=1"]), ())
+
     def test_expect_mark_checks_every_file(self):
         # suite.expect_mark (RUC4: ruc_thin_snow_ilnb:wrf_undefined): every wrfout / wrfrst file must carry it
         mark = "ruc_thin_snow_ilnb:wrf_undefined"

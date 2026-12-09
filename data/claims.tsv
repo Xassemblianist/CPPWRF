@@ -131,7 +131,7 @@ claim	pbl-sfc-lsm	Noah-MP opt_alb 1	phys.opt_alb=1	-	DGSI
 claim	pbl-sfc-lsm	Noah-MP opt_snf 2-5	phys.opt_snf=2,3,4,5	-	DGSI
 claim	pbl-sfc-lsm	Noah-MP opt_tbot 1	phys.opt_tbot=1	-	DGSI
 claim	pbl-sfc-lsm	Noah-MP opt_stc 2, 3	phys.opt_stc=2,3	-	DGSI
-claim	pbl-sfc-lsm	Noah-MP opt_gla 2	phys.opt_gla=2	-	DGSI
+claim	pbl-sfc-lsm	Noah-MP opt_gla 2	phys.opt_gla=2	-	DG
 claim	pbl-sfc-lsm	Noah-MP opt_rsf 2-4	phys.opt_rsf=2,3,4	-	DGSI
 claim	pbl-sfc-lsm	Noah-MP opt_tksno 2-5	phys.opt_tksno=2,3,4,5	-	DGSI
 claim	pbl-sfc-lsm	Noah-MP opt_compact 1	phys.opt_compact=1	-	DGSI
@@ -182,7 +182,7 @@ claim	rad	swint_opt 1	phys.swint_opt=1	-	DGSI R:D
 claim	rad	aer_opt 1	phys.aer_opt=1	-	DGSI R:D
 claim	rad	aer_opt 2	phys.aer_opt=2	-	DGSI R:D
 claim	rad	aer_opt 2 with aer_type 3 and the options 3 (AER2S)	phys.aer_opt=2 & phys.aer_type=3	-	DGSI R:D
-claim	rad	aer_opt 3 with mp_physics 28	phys.aer_opt=3 & phys.mp_physics=28	-	DGSI R:D
+claim	rad	aer_opt 3 with mp_physics 28	phys.aer_opt=3 & phys.mp_physics=28	-	DG R:D
 claim	rad	RRTM LW (1) with RRTMG SW in FP32 (RRTMP4)	phys.ra_lw_physics=1 & phys.ra_sw_physics=4	rrtmp4	SI
 
 row	terrain	Terrain options	verified	YSU topographic wind correction (topo_wind 1: start_em's CTOPO / CTOPO2 from VAR_SSO and the terrain Laplacian, stops without VAR_SSO as WRF; 2: from VAR), slope-dependent surface shortwave (slope_rad 1, TOPO_RAD_ADJ_DRVR) and terrain shadows (topo_shading 1 with shadlen, toposhad); real data, one domain or two-way nests (FP64, the same terrain options and shadlen on every domain: start_em's CTOPO / CTOPO2, SLOPE and SLP_AZI on the nest's blended and the parent's fed-back terrain, fed back after every parent step; the nest's HGT_SHAD boundary rows from its own values, toposhad_init's nested branch), fixed time step; topo_shading not with tiles or MPI ranks: column test tests/phys/topo (radconst, toposhad, TOPO_RAD_ADJ_DRVR bit for bit with WRF's objects); suite cases TW1, TW2, TW4 (1 h), SR1-SR4 (5 h through sunrise), restarted at 30 / 150 min, tiles, and on nests TWN3, TWN3R, TW2N3, SRN3, SRN3R, TSN3, TSN3R
@@ -238,7 +238,7 @@ row	nest-move	Moving nests	verified	Prescribed moves (`num_moves`, `move_id`, `m
 claim	nest-move	prescribed moves (MV1, MV2, MNC, MNT)	domains.num_moves=2,4	-	DG N:DG
 claim	nest-move	MV1 and MV2 against WRF real*4	domains.num_moves=2,4	mv1,mv2	DGSI N:DGSI
 
-row	nest-vortex	Vortex-following nests	verified	`[domains] vortex_following = true` (`vortex_interval`, `max_vortex_speed`, `track_level`, `time_to_move`, `corral_dist`) with the limits of the moving-nests row, one nest (`max_dom = 2`) and no restart file written within the run. Compared with WRF dmpar built with `-DVORTEX_CENTER` (differential test `tests/nest/vortex`; VX1 and VX2 on both domains in CPU and CUDA FP64, VX1 and VX2 also in CPU FP32 against WRF real\*4).
+row	nest-vortex	Vortex-following nests	verified	`[domains] vortex_following = true` (`vortex_interval`, `max_vortex_speed`, `track_level`, `time_to_move`, `corral_dist`) with the limits of the moving-nests row, one nest (`max_dom = 2`) and no restart file written within the run. Compared with WRF dmpar built with `-DVORTEX_CENTER` (differential test `tests/nest/vortex`; VX1 and VX2 on both domains in CPU and CUDA FP64, VX1 and VX2 also in CPU FP32 against WRF real\*4; VX2's `vortex_interval` and `max_vortex_speed` do not change its moves, so the FP32 builds refuse values of those two other than the defaults).
 claim	nest-vortex	vortex following (VX1, VX2)	domains.vortex_following=true	-	DGSI N:DGSI
 
 row	namelist	Namelist	verified	physics_suite CONUS and tropical (the -1 options), in tools/wrf2cppwrf.py and in the WRF I/O schema

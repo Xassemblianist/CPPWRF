@@ -216,9 +216,13 @@ ACTS_WHEN = {
 DATA_ACTIVE = {
     # Noah-MP's glacier treatment: only at land-use cells IVGTYP == ISICE (NoahmpDriverMainMod.F90 198-201,
     # noahmp.hpp NoahmpMainGlacier); the FP32 cases' X4 domain (Anatolia) has none: X4GL's wrfinput has 60 (the
-    # highest land points set to ISICE, tests/verify/refs/fp32par3_prep.sh)
-    "phys.opt_gla": ("real_x4gl_fp32_cpu", "real_x4gl_fp32_cpu_1h", "real_x4gl_fp32_cuda_id",
-                     "real_x4gl_fp32_cuda_id_1h"),
+    # highest land points set to ISICE, tests/verify/refs/fp32par3_prep.sh), but at 00 UTC under a snow pack:
+    # SNOW >= 9.94, ISNOW < 0, TSK <= 270.7 K, TSLB <= 263.8 K, SH2O 0 on all 60 cells, so no opt_gla 2 branch
+    # (SurfaceEnergyFluxGlacierMod 148 / 188, GlacierPhaseChangeMod 130 / 186 / 417, SnowpackHydrologyGlacierMod
+    # 69 / 83, WaterMainGlacierMod 118-139) is taken; a mutant with opt_gla 1 (GitLab 3176095261) differs only by the
+    # 1-ULP LH round trip of WaterMainGlacierMod 141-144 (LH / EVB / ACLHF, at most 2e-6 W m-2 on 8 cells): no case
+    # reaches its physics
+    "phys.opt_gla": (),
     # the cap of the vertical influence heights (module_fddaobs_driver.F 599-601): reached only where the PBL top
     # (regime heights) passes obs_nudgezmax - obs_nudgezrampmin; OBV caps at 500 m (PBLH up to 977 m, run_OBY_r4)
     "fdda.obs_nudgezmax": ("real_obv_fp32_cpu", "real_obv_fp32_cpu_1h", "real_obv_fp32_cuda_id",
@@ -228,6 +232,22 @@ DATA_ACTIVE = {
     # (P4, 2026-10-12 06 UTC) has SNOWC 0 everywhere (SNOW at most 7.8 kg m-2), and a mutant without ifsnow 0
     # passes it (GitLab 3175622699): no case reaches the code
     "phys.ifsnow": (),
+}
+# keys whose values in these cases' data never reach the code (the cases prove the key's other values; a mutant
+# without the case's value passes it): key -> cases not counted for the key
+DATA_INERT = {
+    # aer_opt 3's shortwave aerosol (gt_aod -> calc_aerosol_rrtmg_sw): a mutant halving gt_aod's column AOD in the
+    # shortwave aerosol properties passes real_aer3_fp32_cpu{,_1h} (GitLab 3176095261): not shown to reach the
+    # compared outputs
+    "phys.aer_opt": ("real_aer3_fp32_cpu", "real_aer3_fp32_cpu_1h", "real_aer3_fp32_cuda_id",
+                     "real_aer3_fp32_cuda_id_1h"),
+    # the vortex search radius 60 * vortex_interval * max_vortex_speed / dx (mediation_nest_move.F 468-485,
+    # nest/vortex_center.hpp 111-115): VX2's first search (00:02) covers the whole domain whatever the values, and
+    # the later radii (0.24 cells; 0.48 at the defaults) give the same moves (-1, 0) at every minute; a mutant with
+    # vortex_interval 15 passes real_vx2_fp32_cpu (GitLab 3176096273). The max_vortex_speed mutant (GitLab
+    # 3176095611) has no result (its suite job did not run)
+    "domains.vortex_interval": ("real_vx2_fp32_cpu", "real_vx2_fp32_cuda_id"),
+    "domains.max_vortex_speed": ("real_vx2_fp32_cpu", "real_vx2_fp32_cuda_id"),
 }
 # controllers outside the gated sections: one value for the run (the root configuration's), carried into each domain
 RUN_CONTROLLERS = ("time.adaptive",)
@@ -736,7 +756,8 @@ def build_table():
                 if canon(raw) == default and not inert(k, raw, c) and acts(k, c, keys):
                     at_default[build].add(k)
             for k in sorted(c):
-                if inert(k, c[k], c) or not acts(k, c, keys) or (k in DATA_ACTIVE and name not in DATA_ACTIVE[k]):
+                if (inert(k, c[k], c) or not acts(k, c, keys) or (k in DATA_ACTIVE and name not in DATA_ACTIVE[k])
+                        or name in DATA_INERT.get(k, ())):
                     continue
                 v = proven_value(k, c[k], keys)
                 if v is not None and (build, k, v) not in seen:

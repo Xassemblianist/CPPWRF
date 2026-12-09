@@ -61,8 +61,13 @@ CASES = [
 DATA = {c[0]: 'vortexnest_data.tar' for c in CASES}
 
 # VX2 in FP32 against WRF real*4's run (tests/verify/refs/fp32par3_refs.txt, data fp32par3_data.tar): 10 min, history
-# every minute (d02's 00:10 frame in its second file, as VX2's FP64 reference)
+# every minute (d02's 00:10 frame in its second file, as VX2's FP64 reference). It proves track_level 70000,
+# time_to_move and corral_dist in FP32; its vortex_interval 1 and max_vortex_speed 20 do not change the moves (the
+# first search covers the domain, the later radii give the same moves; a mutant with vortex_interval 15 passes it,
+# GitLab 3176096273): they stay unproven in FP32 (tools/verified_options.py DATA_INERT) and the case runs them with
+# cppwrf.allow_unverified, as WRF's reference did
 _VX2_SP = [("real_vx2_fp32_cpu", "cpu_sp", "configs/real_n3_steps.ini",
-            _run("run_VX2_cpu_sp", _VX2, ("run.run_time=600",)), _refs(f"{WR}/run_VX2_cpu_sp"), 600, _TOL)]
+            _run("run_VX2_cpu_sp", _VX2, ("run.run_time=600", "cppwrf.allow_unverified=true")),
+            _refs(f"{WR}/run_VX2_cpu_sp"), 600, _TOL)]
 CASES += _VX2_SP
 DATA.update({c[0]: 'fp32par3_data.tar' for c in _VX2_SP})
