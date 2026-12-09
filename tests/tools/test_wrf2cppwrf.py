@@ -3475,7 +3475,8 @@ class TestWrfNamelistSemantics(unittest.TestCase):
             " aer_opt = 3 /\n"))
         self.assertEqual(t.errors, [])
         self.assertEqual(sec["phys"]["aer_opt"], 3)
-        self.assertTrue(any("aer_opt = 3: CPPWRF matches WRF in FP64 only" in w for w in t.warnings), t.warnings)
+        # FP32 against WRF real*4 since FP32 parity 3 (AER3): no FP64-only warning
+        self.assertFalse(any("aer_opt = 3" in w for w in t.warnings), t.warnings)
 
     def test_aer_keys_inactive_without_aer_opt_2(self):
         # calc_aerosol_rrtmg_sw reads aer_type / aer_*_opt / aer_*_val with aer_opt = 2 only (aer_opt = 3 passes its

@@ -215,8 +215,10 @@ ACTS_WHEN = {
 # default gets a row only from the cases named here (the evidence the case reaches the code), none: never
 DATA_ACTIVE = {
     # Noah-MP's glacier treatment: only at land-use cells IVGTYP == ISICE (NoahmpDriverMainMod.F90 198-201,
-    # noahmp.hpp NoahmpMainGlacier); the FP32 cases' X4 domain (Anatolia) has none
-    "phys.opt_gla": (),
+    # noahmp.hpp NoahmpMainGlacier); the FP32 cases' X4 domain (Anatolia) has none: X4GL's wrfinput has 60 (the
+    # highest land points set to ISICE, tests/verify/refs/fp32par3_prep.sh)
+    "phys.opt_gla": ("real_x4gl_fp32_cpu", "real_x4gl_fp32_cpu_1h", "real_x4gl_fp32_cuda_id",
+                     "real_x4gl_fp32_cuda_id_1h"),
     # the cap of the vertical influence heights (module_fddaobs_driver.F 599-601): reached only where the PBL top
     # (regime heights) passes obs_nudgezmax - obs_nudgezrampmin; OBV caps at 500 m (PBLH up to 977 m, run_OBY_r4)
     "fdda.obs_nudgezmax": ("real_obv_fp32_cpu", "real_obv_fp32_cpu_1h", "real_obv_fp32_cuda_id",

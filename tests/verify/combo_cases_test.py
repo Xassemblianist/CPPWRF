@@ -133,14 +133,14 @@ def option_checks(binary, work, legs, runs):
         return r.returncode, r.stdout + r.stderr
     for build, sets, env_add, status, want in (
             ("cpu_sp", [], None, 0, "options verified: cpu_sp options"),
-            ("cpu_sp", ["phys.ifsnow=0"], None, 1, "options not verified: cpu_sp options: phys.ifsnow = 0 (the cpu_sp "
-                                               "cases run 1 (the default))"),
+            ("cpu_sp", ["dyn.smdiv=0.2"], None, 1, "options not verified: cpu_sp options: dyn.smdiv = 0.2 (the cpu_sp "
+                                               "cases run 0.1 (the default))"),
             ("cuda_sp_id", ["phys.cldovrlp=2", "phys.sst_skin=1"], None, 0, "options verified: cuda_sp_id options"),
-            ("cuda_sp_id", ["phys.ifsnow=0", "phys.kim_tofd=1"], None, 1, "phys.ifsnow = 0 (the cuda_sp_id cases run 1 (the default)); phys.kim_tofd = "),
-            ("cuda_fast", ["phys.ifsnow=0"], None, 1, "options not verified: cuda_fast options: phys.ifsnow = 0"),
-            ("cpu_dp", ["phys.ifsnow=0"], None, 0, "options not checked: cpu_dp options"),
-            ("cuda_dp", ["phys.ifsnow=0"], None, 0, "options not checked: cuda_dp options"),
-            ("cpu_dp", ["phys.ifsnow=0"], {"CPPWRF_OPTION_RULE_AS": "cpu_sp"}, 1, "options not verified: cpu_sp options: phys.ifsnow = 0"),
+            ("cuda_sp_id", ["dyn.smdiv=0.2", "dyn.emdiv=0.02"], None, 1, "dyn.emdiv = 0.02 (the cuda_sp_id cases run 0.01 (the default)); dyn.smdiv = "),
+            ("cuda_fast", ["dyn.smdiv=0.2"], None, 1, "options not verified: cuda_fast options: dyn.smdiv = 0.2"),
+            ("cpu_dp", ["dyn.smdiv=0.2"], None, 0, "options not checked: cpu_dp options"),
+            ("cuda_dp", ["dyn.smdiv=0.2"], None, 0, "options not checked: cuda_dp options"),
+            ("cpu_dp", ["dyn.smdiv=0.2"], {"CPPWRF_OPTION_RULE_AS": "cpu_sp"}, 1, "options not verified: cpu_sp options: dyn.smdiv = 0.2"),
             ("cpu_dp", [], {"CPPWRF_OPTION_RULE_AS": "cpu_sp"}, 0, "options verified: cpu_sp options"),
             ("cpu_dp", [], {"CPPWRF_OPTION_RULE_AS": "cpu_dp"}, None, "CPPWRF_OPTION_RULE_AS=cpu_dp is not an FP32 build")):
         rc, out = one(build, sets, env_add)
@@ -150,12 +150,12 @@ def option_checks(binary, work, legs, runs):
     # an ensemble: each member is checked (member 2's value refused, member 1 verified)
     ens = os.path.join(work, "ensemble.ini")
     with open(os.path.join(REPO, p4)) as f, open(ens, "w") as g:
-        g.write(f.read() + "\n[ensemble]\nmembers = 2\nmode = sequential\nmember2 = phys.ifsnow=0\n")
+        g.write(f.read() + "\n[ensemble]\nmembers = 2\nmode = sequential\nmember2 = dyn.smdiv=0.2\n")
     r = subprocess.run([binary, "--check-combination", "--build", "cpu_sp", ens], cwd=REPO, capture_output=True,
                        text=True)
     out = r.stdout + r.stderr
     if (r.returncode != 1 or "member 1: options verified: cpu_sp options" not in out or
-            "member 2: options not verified: cpu_sp options: phys.ifsnow = 0" not in out):
+            "member 2: options not verified: cpu_sp options: dyn.smdiv = 0.2" not in out):
         bad.append(f"options: the ensemble's members: exit {r.returncode}: {out[-600:]}")
 
     # 8. mutants of the table ($CPPWRF_VERIFIED_OPTIONS_FILE): without a row, the first FP32 suite run that needs

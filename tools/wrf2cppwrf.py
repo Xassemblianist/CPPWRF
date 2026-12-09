@@ -3964,9 +3964,6 @@ class WrfTranslator:
                 self.error(f"WRF aer_opt = {aer_opt} with use_adaptive_time_step is not supported by CPPWRF.")
             elif aer_opt != 0:
                 sections.setdefault("phys", {})["aer_opt"] = aer_opt
-                if aer_opt == 3:  # src/phys/driver/radiation.cpp: proven against WRF -r8 only
-                    self.warn("WRF aer_opt = 3: CPPWRF matches WRF in FP64 only (the FP32 build refuses it: no real*4 "
-                              "reference).")
             if aer_opt == 2:
                 aod_opt = self.get_opt("physics", "aer_aod550_opt", 1)
                 if aod_opt != 1:

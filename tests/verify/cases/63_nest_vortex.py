@@ -12,7 +12,7 @@ tests/verify/refs/vortexnest_refs.txt, data vortexnest_data.tar), at tolerance 0
   10 min, history every minute. WRF writes d02's eleven frames to two files: frames_per_outfile is 10000 for d01
   only, so d02 has the Registry default 10 (registry.io_boilerplate:28; med_hist_out closes the file after the 00:09
   frame) and its 00:10 frame is wrfout_d02_2026-10-12_00:10:00, compared as part of the reference's stream
-  (wrf_suite.reference_stream).
+  (wrf_suite.reference_stream); in FP32 against WRF real*4's run (data fp32par3_data.tar).
 A resumed run with moving nests is refused by CPPWRF (no restart cases).
 
 CASES: see tests/verify/cases/__init__.py."""
@@ -59,3 +59,10 @@ CASES = [
 
 # the data tars (tests/verify/vm_data.txt) each case reads, in that file's order
 DATA = {c[0]: 'vortexnest_data.tar' for c in CASES}
+
+# VX2 in FP32 against WRF real*4's run (tests/verify/refs/fp32par3_refs.txt, data fp32par3_data.tar): 10 min, history
+# every minute (d02's 00:10 frame in its second file, as VX2's FP64 reference)
+_VX2_SP = [("real_vx2_fp32_cpu", "cpu_sp", "configs/real_n3_steps.ini",
+            _run("run_VX2_cpu_sp", _VX2, ("run.run_time=600",)), _refs(f"{WR}/run_VX2_cpu_sp"), 600, _TOL)]
+CASES += _VX2_SP
+DATA.update({c[0]: 'fp32par3_data.tar' for c in _VX2_SP})

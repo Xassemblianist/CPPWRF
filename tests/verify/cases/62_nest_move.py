@@ -7,7 +7,7 @@ tests/verify/refs/movenest_refs.txt, data movenest_data.tar), at tolerance 0 on 
   and 1 h, on the CPU and in CUDA FP64; in FP32 against WRF real*4's run of the same moves (CPU, and on the GPU as the
   derived cuda_sp_id case);
 - MV2: the corral (d02's corral_dist 39): the x part of the move at 1 min and the whole move at 2 min are cancelled
-  ("MOAD can not move").
+  ("MOAD can not move"); in FP32 against WRF real*4's run of the same moves (data fp32par3_data.tar).
 A resumed run with moving nests is refused by CPPWRF (no restart cases).
 
 CASES: see tests/verify/cases/__init__.py."""
@@ -57,3 +57,9 @@ STATUS = [
 
 # the data tars (tests/verify/vm_data.txt) each case reads, in that file's order
 DATA = {c[0]: 'movenest_data.tar' for c in CASES}
+
+# MV2 in FP32 against WRF real*4's run of the corral (tests/verify/refs/fp32par3_refs.txt, data fp32par3_data.tar)
+_MV2_SP = [("real_mv2_fp32_cpu", "cpu_sp", "configs/real_n3_steps.ini", _steps("run_MV2_cpu_sp", _MV2),
+            _refs(f"{WR}/run_MV2_cpu_sp/steps"), 180, _TOL)]
+CASES += _MV2_SP
+DATA.update({c[0]: 'fp32par3_data.tar' for c in _MV2_SP})
