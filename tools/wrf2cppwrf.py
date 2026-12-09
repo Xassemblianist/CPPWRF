@@ -1771,9 +1771,8 @@ class WrfTranslator:
             v = self.get_opt("physics", key, default)
             if not _same_value(v, default):
                 ph[key] = v
-        self.warn("WRF lightning_option: CPPWRF matches WRF in FP64 only (the FP32 build refuses it: no real*4 "
-                  "reference); one domain in one process: run.tiles and MPI runs (mpirun, run.ranks, CPPWRF_RANKS) are "
-                  "refused.")
+        self.warn("WRF lightning_option: CPPWRF matches WRF (FP64 and FP32) on one domain in one process: run.tiles "
+                  "and MPI runs (mpirun, run.ranks, CPPWRF_RANKS) are refused.")
 
     def translate_output_diagnostics(self, sections, dt: float, has_physics_suite: bool):
         """output_diagnostics = 1: [phys] output_diagnostics and d01's auxhist3_interval (the nests' entries: [d0N]
@@ -3554,8 +3553,8 @@ class WrfTranslator:
                     if self.get_opt("physics", "num_soil_cat", 16) != 16:
                         self.error("WRF sf_surface_physics = 7 needs num_soil_cat = 16 (SOILPROP reads 16 soil "
                                    "categories).")
-                    self.warn("WRF sf_surface_physics = 7 (Pleim-Xiu LSM): CPPWRF matches WRF in FP64 only (the FP32 "
-                              "build refuses it: no real*4 reference), on one domain.")
+                    self.warn("WRF sf_surface_physics = 7 (Pleim-Xiu LSM): CPPWRF matches WRF (FP64 and FP32) on one "
+                              "domain.")
                 if bl_pbl == 1 and sf_sfclay != 1:
                     self.error("WRF bl_pbl_physics = 1 (YSU) needs sf_sfclay_physics = 1 (module_physics_init: "
                                "'Use sf_sfclay_physics= 1 or 91 for this pbl option').")
@@ -5011,6 +5010,9 @@ class WrfTranslator:
         flat = {f"{sec}.{k}": (str(v).lower() if isinstance(v, bool) else str(v))
                 for sec, kv in sections.items() if isinstance(kv, dict) for k, v in kv.items()
                 if not isinstance(v, (list, tuple, dict))}
+        # a resumed run (cppwrf-wrf / cppwrf-check with restart = .true.): the feature restart of the pairs
+        if self.resuming and self.get_opt("time_control", "restart", False) is True:
+            flat["run.restart_file"] = "wrfrst_d01"
         try:
             doms = _vo.domain_configs(flat)
         except ValueError:

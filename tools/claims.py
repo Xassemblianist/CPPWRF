@@ -19,6 +19,7 @@ a claim that no case backs fails the check (ctest docs_claims_current, tests/ver
 data/claims.tsv (tab-separated; '#' lines and empty lines are comments):
   row    ID  COMPONENT  TIER  TEXT
   claim  ID  LABEL  OPTIONS  CASES  CHECKS
+  pending  CASES  WHY
 ID: the row the claim belongs to. LABEL: what the claim is about, as the generated blocks show it.
 OPTIONS: "-" or predicates joined by " & ": SECTION.KEY=VALUE (VALUE may list alternatives a|b: the case runs one of
 them; a key the case does not set never matches, so a claim of a default value names its cases instead), or
@@ -33,6 +34,10 @@ suite.layout_restart, whose case restarts nothing: it compares two layouts' rest
 more than one domain), T (tiles: run.tiles other than 1x1); none: any case. "RN:D" is a restarted nested CPU FP64 case.
 Slow cases (suite.slow: the long runs, left out of the per-merge CI) back a claim too; a build / composition backed by
 slow cases only is marked "*" in the generated blocks.
+pending: CUDA cases (fnmatch patterns joined by ",", cuda_dp / cuda_sp_id builds only) defined in the suite whose GPU
+run has not passed yet for this version (the GPU proof runs on a GPU host, not in the CPU CI); a CUDA build /
+composition backed by pending cases only is marked "\u2020" (GPU proof pending) in the generated blocks. Delete the
+line when the GPU run of its cases has passed.
 """
 import configparser
 import fnmatch
@@ -190,7 +195,7 @@ def _checks(spec):
 
 
 def read_tsv(path=TSV):
-    rows, claims = [], []
+    rows, claims, pending = [], [], []
     with open(path, encoding="utf-8") as f:
         for n, line in enumerate(f, 1):
             line = line.rstrip("\n")
@@ -205,8 +210,11 @@ def read_tsv(path=TSV):
                                "preds": _preds(p[3]), "sels": [] if p[4] in ("", "-") else
                                [s.strip() for s in p[4].split(",") if s.strip()],
                                "chk": _checks(p[5]), "where": where})
+            elif p[0] == "pending" and len(p) == 3:
+                pending += [{"pat": s.strip(), "where": where} for s in p[1].split(",") if s.strip()]
             else:
-                raise SystemExit(f"{where}: expected 'row' with 5 or 'claim' with 6 tab-separated fields")
+                raise SystemExit(f"{where}: expected 'row' with 5, 'claim' with 6 or 'pending' with 3 tab-separated "
+                                 "fields")
     ids = [r["id"] for r in rows]
     dup = sorted({i for i in ids if ids.count(i) > 1})
     if dup:
@@ -214,6 +222,7 @@ def read_tsv(path=TSV):
     for c in claims:
         if c["row"] not in ids:
             raise SystemExit(f"{c['where']}: claim of an unknown row {c['row']!r}")
+    read_tsv.pending = pending
     return rows, claims
 
 
@@ -250,18 +259,39 @@ def slow_only(claims, res, cases):
             for i in range(len(claims))}
 
 
-def _letter(b, star):
-    return b + ("\\*" if star else "")
+def pending_names(cases, pending=None):
+    """The names of the cases whose GPU run is pending; SystemExit on a pattern that matches no CUDA case or a CPU one."""
+    pending = read_tsv.pending if pending is None else pending
+    out = set()
+    for p in pending:
+        hit = [k for k in cases if fnmatch.fnmatchcase(k.name, p["pat"])]
+        if not hit:
+            raise SystemExit(f"{p['where']}: pending pattern {p['pat']!r} matches no suite case")
+        cpu = [k.name for k in hit if k.build not in ("cuda_dp", "cuda_sp_id")]
+        if cpu:
+            raise SystemExit(f"{p['where']}: pending pattern {p['pat']!r} matches non-GPU-proof cases {cpu[:3]}")
+        out |= {k.name for k in hit}
+    return out
 
 
-def _checks_text(c, so=frozenset()):
+def pending_only(claims, res, pend):
+    """{claim index: {(composition, build letter)}}: CUDA ones backed by pending cases only (some variant)."""
+    return {i: {(comp, b) for _, comp, b, names in res[i] if names and all(n in pend for n in names)}
+            for i in range(len(claims))}
+
+
+def _letter(b, star, dagger=False):
+    return b + ("\\*" if star else "") + ("\u2020" if dagger else "")
+
+
+def _checks_text(c, so=frozenset(), po=frozenset()):
     groups = {}
     for comp, b in c["chk"]:
         groups.setdefault(comp, [])
         groups[comp] += [x for x in b if x not in groups[comp]]
     parts = []
     for comp in sorted(groups, key=lambda x: (len(x), ["", "R", "N", "T"].index(x[0]) if x else 0)):
-        letters = " ".join(_letter(x, (comp, x) in so) for x in sorted(groups[comp], key="DGSIF".index))
+        letters = " ".join(_letter(x, (comp, x) in so, (comp, x) in po) for x in sorted(groups[comp], key="DGSIF".index))
         parts.append(f"{COMP_WORDS[comp]} {letters}" if comp else letters)
     return ", ".join(parts)
 
@@ -272,26 +302,28 @@ LEGEND = ("Suite checks: the builds in which suite cases (tests/verify/cases) ru
           "all at tolerance 0; F fast CUDA FP32 (relative L2 tolerances). \"restarted\", \"nests\", \"tiles\": cases "
           "of that build that also restart (from WRF's or CPPWRF's restart files), run more than one domain, or run "
           "as several tiles. \\* (after a letter): backed by slow suite cases only (`suite.slow`, the long runs that "
-          "`wrf_suite.py --slow` runs on request), which the per-merge CI leaves out.")
+          "`wrf_suite.py --slow` runs on request), which the per-merge CI leaves out. \u2020 (after G or I): GPU proof "
+          "pending: the CUDA cases are defined in the suite, but their GPU run for this version has not passed yet "
+          "(the CPU checks of the same claim have).")
 
 
-def status_block(rows, claims, so=None):
-    so = so or {}
+def status_block(rows, claims, so=None, po=None):
+    so, po = so or {}, po or {}
     out = [BEGIN, "", "| Component | WRF options | Tier | Suite checks |", "|---|---|---|---|"]
     for r in rows:
         cl = [(i, c) for i, c in enumerate(claims) if c["row"] == r["id"]]
-        chk = "<br>".join(f"{c['label']}: {_checks_text(c, so.get(i, set()))}" for i, c in cl) or "-"
+        chk = "<br>".join(f"{c['label']}: {_checks_text(c, so.get(i, set()), po.get(i, set()))}" for i, c in cl) or "-"
         out.append(f"| {r['component']} | {r['text']} | {r['tier']} | {chk} |")
     out += ["", LEGEND, "", END]
     return "\n".join(out)
 
 
-def guide_block(rows, claims, so=None):
-    so = so or {}
+def guide_block(rows, claims, so=None, po=None):
+    so, po = so or {}, po or {}
     comp = {r["id"]: r["component"] for r in rows}
     out = [BEGIN, "", "| Component | Claim | Options | Builds | Restarted | Nests | Tiles |", "|---|---|---|---|---|---|---|"]
     for i, c in enumerate(claims):
-        g, star = {}, set()
+        g, star, dag = {}, set(), set()
         for cm, b in c["chk"]:
             for x in b:
                 for k in (cm or "-"):
@@ -300,7 +332,9 @@ def guide_block(rows, claims, so=None):
                         g[k].append(x)
                     if (cm, x) in so.get(i, set()):
                         star.add((k, x))
-        f = lambda k: " ".join(_letter(x, (k, x) in star) for x in sorted(g.get(k, []), key="DGSIF".index)) or "-"  # noqa: E731
+                    if (cm, x) in po.get(i, set()):
+                        dag.add((k, x))
+        f = lambda k: " ".join(_letter(x, (k, x) in star, (k, x) in dag) for x in sorted(g.get(k, []), key="DGSIF".index)) or "-"  # noqa: E731
         opts = "-" if c["opts"] in ("", "-") else "`" + c["opts"].replace(" & ", "`, `") + "`"
         out.append(f"| {comp[c['row']]} | {c['label']} | {opts} | {f('-')} | {f('R')} | {f('N')} | {f('T')} |")
     out += ["", LEGEND.replace("\"restarted\", \"nests\", \"tiles\"", "Restarted, Nests, Tiles"), "", END]
@@ -338,7 +372,8 @@ def main(argv):
         return 1 if failures(claims, res) else 0
     bad = failures(claims, res)
     so = slow_only(claims, res, cases)
-    docs = [(STATUS, status_block(rows, claims, so)), (GUIDE, guide_block(rows, claims, so))]
+    po = pending_only(claims, res, pending_names(cases))
+    docs = [(STATUS, status_block(rows, claims, so, po)), (GUIDE, guide_block(rows, claims, so, po))]
     if "--check" in argv:
         rc = 0
         for line in bad:

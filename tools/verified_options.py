@@ -31,6 +31,15 @@ The table has two kinds of rows.
                                   every FP32 real case runs 3)
   acts <key> <ctl>=<def> <vals>  the key's code runs only where the controller ctl (def without it) has one of the
                                   values (!vals: none of them); a key acts where one of its acts rows holds (ACTS_WHEN)
+  paired <key>=<def> <ctl>=<def> <skip>
+                                  the key's value is proven only together with the controller's value it ran with
+                                  (PAIRED: a run's (ctl, key) values, defaults where unset, need a pair row of the
+                                  build; skip "-" or !v1,v2: controller values where the pair is not checked)
+  pair <build> <key>=<v> <ctl>=<w> <case>
+                                  a (key, controller) pair of values a suite run of the build has
+
+The keys feature.restart and feature.decomposed (no options: 1 when the run resumes from a restart file / runs as
+several patches, tools/verified_combos.py run_features) take part in the pairs only.
 
 The rule, for a run of an FP32 build (the FP64 builds are not looked at): in each domain's configuration (one domain:
 the run's; nests: the run's with each domain's [d0N] entries, or a d0N.config file with them, as
@@ -41,6 +50,8 @@ key of the sections GATED_SECTIONS and of EXTRA_KEYS that is set, and every key 
     by its acts rows), or
   - have a row of the build (cuda_fast: also cuda_sp_id's) with the same value (a quantity with a default: a * row; a
     signed quantity: * above zero, -* below).
+  and every PAIRED (key, controller) of the domain (but where the controller has a skip value) must have a pair row
+of the build with the same two values (each the domain's entry or the pair's default; cuda_fast: also cuda_sp_id's).
 A key the table does not list (the sources read it in a way the scan does not see) is a switch without a default. Keys
 that are no options (FREE_KEYS: paths, internal keys) and text or list values are not looked at. Values the model takes
 from its input files when the configuration has no key (dyn.hybrid_opt and dyn.hypsometric_opt from wrfinput,
@@ -151,6 +162,24 @@ ACTS_WHEN = {
 }
 # controllers outside the gated sections: one value for the run (the root configuration's), carried into each domain
 RUN_CONTROLLERS = ("time.adaptive",)
+# values proven only together with another option's value (each row (key, key's default, controller, controller's
+# default (run.case: the model needs one; real for a configuration without it) or None: no default, controller values
+# where the pair is not checked)): what the FP32 cases run on the
+# idealized cases (run.case em_*: WRF real*4's ideal.exe and its boundaries; their FP32 cases run hybrid_opt 0,
+# periodic / open boundaries, one patch, cold starts) and lightning (its FP32 cases are cold starts); the real-data
+# cases' values of the same keys say nothing of an idealized case's code. The feature.* keys are the run's
+# composition (FEATURE_KEYS)
+PAIRED = (("dyn.hybrid_opt", "2", "run.case", "real", ()),
+          ("domain.bc_x", "periodic", "run.case", "real", ("real",)),
+          ("domain.bc_y", "periodic", "run.case", "real", ("real",)),
+          ("feature.decomposed", "0", "run.case", "real", ()),
+          ("feature.restart", "0", "run.case", "real", ()),
+          ("feature.restart", "0", "phys.lightning_option", "0", ()))
+# the composition features of a run (tools/verified_combos.py run_features) as keys of a domain's configuration: "1"
+# when the run has the feature (no entry: 0)
+FEATURE_KEYS = {"restart": "feature.restart", "decomposed": "feature.decomposed"}
+# the keys a domain's configuration carries for the pairs besides the gated ones (domain.bc_x / bc_y: the run's)
+_PAIR_RUN_KEYS = ("domain.bc_x", "domain.bc_y")
 # the model's readers of a configuration key: Config's and the local helpers of src/cases (gi, gd, gf, sw, stepc)
 READERS = {"get_int": "int", "gi": "int", "sw": "int", "get_bool": "bool", "get_double": "real", "get_wrf_real": "real",
            "gd": "real", "gf": "real", "get_string": "text", "get_double_list": "list", "get_wrf_real_list": "list",
@@ -171,10 +200,17 @@ HEADER = """\
 #                                sources' readers name, and the options of other sections)
 # nodefault <build> <key> -      no case of the build runs the key's default where the key acts: refused there
 # acts <key> <ctl>=<def> <vals>  the key acts only where ctl (def without it) has one of vals (!vals: none of them)
+# paired <key>=<def> <ctl>=<def> <skip>
+#                                the key's value is proven only with the controller's value it ran with (? no default;
+#                                skip: - or !values, the controller values where the pair is not checked)
+# pair <build> <key>=<v> <ctl>=<w> <case>
+#                                a pair of values a suite run of the build has (feature.restart / feature.decomposed:
+#                                1 for a resumed / decomposed run)
 #
 # A run of an FP32 build (cpu_sp, cuda_sp_id, cuda_fast: also checked against cuda_sp_id's rows) is verified in its
 # options when every listed key that a domain's configuration sets has the key's default or a value with a row of the
-# build (src/io/verified_options.cpp; docs/USER_GUIDE.md "Verified combinations"). A key of the sections without a
+# build, and every paired (key, controller) has a pair row of the build (src/io/verified_options.cpp;
+# docs/USER_GUIDE.md "Verified combinations"). A key of the sections without a
 # key row is a switch without a default. Otherwise the model stops unless
 # cppwrf.allow_unverified = true (then it runs, and its files carry the values in CPPWRF_UNVERIFIED_OPTIONS). The FP64
 # builds are not checked against this table.
@@ -396,7 +432,26 @@ def acts(key, c, keys=None):
     return False
 
 
-def domain_configs(cfg):
+def _with_features(doms, cfg, features):
+    """The domains with the run's FEATURE_KEYS entries ("1"; features None: tools/verified_combos.py run_features of
+    cfg) and the run's _PAIR_RUN_KEYS entries."""
+    if features is None:
+        try:
+            features = vc.run_features(cfg)
+        except ValueError:
+            features = ()
+    extra = {FEATURE_KEYS[f]: "1" for f in sorted(features) if f in FEATURE_KEYS}
+    extra.update({k: cfg[k] for k in _PAIR_RUN_KEYS if k in cfg})
+    return [{**d, **extra} for d in doms]
+
+
+def domain_configs(cfg, features=None):
+    """Each domain's option entries (domain_configs_only) with the run's composition (FEATURE_KEYS: features, a set of
+    tools/verified_combos.py FEATURES, or None: run_features of cfg) and boundary keys for the pairs (PAIRED)."""
+    return _with_features(domain_configs_only(cfg), cfg, features)
+
+
+def domain_configs_only(cfg):
     """Each domain's option entries {key: value}, d01 first, normalised (normalize). One domain: the run's keys of the
     gated sections and EXTRA_KEYS (but the [domains] ones). Nests (as parse_nest_specs builds them): the run's keys,
     or the d0N.config file's (domains.d0N_config) for a domain with one, then the domain's [d0N] (or domains.d0N_*)
@@ -455,13 +510,16 @@ def domain_configs(cfg):
 class Keys(dict):
     """{key: (class, default or None)} of a table: classes switch, quantity, signed, word and free (no option value);
     sections: the sections whose every key is an option of the rule; nodefault: {(build, key)} of nodefault rows;
-    acts: {key: ((controller, default, values, inside), ...)} of acts rows (ACTS_WHEN)."""
+    acts: {key: ((controller, default, values, inside), ...)} of acts rows (ACTS_WHEN); paired: the PAIRED rows
+    (paired rows); pairs: {(build, key, value, controller, value)} of pair rows (canon values)."""
 
-    def __init__(self, *a, sections=GATED_SECTIONS, nodefault=(), acts=None, **kw):
+    def __init__(self, *a, sections=GATED_SECTIONS, nodefault=(), acts=None, paired=None, pairs=(), **kw):
         super().__init__(*a, **kw)
         self.sections = tuple(sections)
         self.nodefault = set(nodefault)
         self.acts = dict(ACTS_WHEN if acts is None else acts)
+        self.paired = tuple(PAIRED if paired is None else paired)
+        self.pairs = set(pairs)  # (build, key, value, controller, value) of the pair rows
 
 
 def gated(key, keys):
@@ -496,6 +554,33 @@ def _nodefault(keys, build):
     return sorted(k for b, k in nd if b == build)
 
 
+def _pair_value(c, key, default):
+    v = c.get(key)
+    return canon(v if v is not None else ("" if default is None else default))
+
+
+def pair_misses(table, build, domains):
+    """The pairs of the rule: {(key, value text): [domain numbers]} of the domains' (key, controller) values without a
+    pair row of the build; the value text is "<value>,<controller>=<value>"."""
+    keys = table[0]
+    pairs = getattr(keys, "paired", PAIRED)
+    have = getattr(keys, "pairs", None)
+    if have is None:
+        have = set()
+    have = {(k, v, ck, cv) for b, k, v, ck, cv in have if b in LOOKUP.get(build, (build,))}
+    miss = {}
+    for d, c in enumerate(domains, 1):
+        for key, kdef, ctl, cdef, skip in pairs:
+            cv = _pair_value(c, ctl, cdef)
+            if cv in tuple(canon(x) for x in skip):
+                continue
+            kv = _pair_value(c, key, kdef)
+            if (key, kv, ctl, cv) in have:
+                continue
+            miss.setdefault((key, f"{text(kv)},{ctl}={text(cv)}"), []).append(d)
+    return miss
+
+
 def option_misses(table, build, domains):
     """The rule: [(key, value text, [domain numbers])] of the entries of a run's domains (domain_configs) that the
     build has no row for; [] when the run's options are verified. table: (keys, rows) of load_table / build_table.
@@ -520,6 +605,8 @@ def option_misses(table, build, domains):
                 continue
             if (k, v) not in have:
                 miss.setdefault((k, str(raw).strip()), []).append(d)
+    for kv, ds in pair_misses(table, build, domains).items():
+        miss.setdefault(kv, []).extend(x for x in ds if x not in miss.get(kv, []))
     return [(k, v, ds) for (k, v), ds in sorted(miss.items())]
 
 
@@ -562,8 +649,17 @@ def build_table():
         keys.setdefault(k, ("free", None))
     seen, rows = set(), []
     at_default = {b: set() for b in BUILDS}  # keys a case of the build runs at their default, where they act
+    pair_rows = []
     for build, name, cfg in _fp32_legs():
         for c in domain_configs(cfg):
+            for key, kdef, ctl, cdef, skip in PAIRED:
+                cv = _pair_value(c, ctl, cdef)
+                if cv in tuple(canon(x) for x in skip):
+                    continue
+                item = (build, key, _pair_value(c, key, kdef), ctl, cv)
+                if item not in keys.pairs:
+                    keys.pairs.add(item)
+                    pair_rows.append(item + (name,))
             for k, (cls, default) in scanned.items():
                 if default is None:
                     continue
@@ -581,6 +677,7 @@ def build_table():
     rows.sort(key=lambda r: (order[r[0]], r[1], (isinstance(r[2], str), r[2])))
     keys.nodefault = {(b, k) for b in BUILDS for k, (_, d) in scanned.items()
                       if d is not None and not any(k in at_default[x] for x in LOOKUP[b])}
+    keys.pair_rows = sorted(pair_rows, key=lambda r: (order[r[0]], r[1], r[3], str(r[4]), str(r[2])))
     return keys, rows, free
 
 
@@ -607,6 +704,15 @@ def render(keys, rows, free):
     for k, (ctl, default, values, inside) in ac:
         vals = ("" if inside else "!") + ",".join(text(x) for x in values)
         out.append(f"acts {k:<{w}} {ctl}={text(default)} {vals}")
+    out.append(f"\n# paired: {len(keys.paired)} keys whose values are proven only with the controller's value they ran "
+               "with (key=default controller=default (? none) skip: - or !values where the pair is not checked)")
+    for key, kdef, ctl, cdef, skip in keys.paired:
+        out.append(f"paired {key}={kdef} {ctl}={'?' if cdef is None else cdef} "
+                   f"{'!' + ','.join(skip) if skip else '-'}")
+    pr = getattr(keys, "pair_rows", [])
+    out.append(f"\n# pairs: {len(pr)} (key, controller) values of the builds' runs")
+    for b, k, v, ctl, cv, name in pr:
+        out.append(f"pair {b:<10} {k + '=' + text(v):<28} {ctl + '=' + text(cv):<28} {name}")
     cur = None
     for b, k, v, name in rows:
         if b != cur:
@@ -618,7 +724,7 @@ def render(keys, rows, free):
 
 def parse_table(txt, source="data/verified_options.txt"):
     """(keys, rows) of a table text: keys a Keys (free keys with class free, the sections, the nodefault rows)."""
-    keys, rows = Keys(sections=(), acts={}), []
+    keys, rows = Keys(sections=(), acts={}, paired=()), []
     sections = None
     for n, line in enumerate(txt.splitlines(), 1):
         f = line.split("#", 1)[0].split()
@@ -626,6 +732,20 @@ def parse_table(txt, source="data/verified_options.txt"):
             continue
         if f[0] == "sections":
             sections = tuple(f[1:])
+            continue
+        if f[0] == "pair" and len(f) == 5:
+            k, eq1, v = f[2].partition("=")
+            ck, eq2, cv = f[3].partition("=")
+            if f[1] not in BUILDS or not eq1 or not eq2 or not k or not ck:
+                raise ValueError(f"{source}:{n}: a pair row is pair <build> <key>=<value> <controller>=<value> <case>")
+            keys.pairs.add((f[1], k, canon(v), ck, canon(cv)))
+            continue
+        if f[0] == "paired" and len(f) == 4:
+            k, eq1, kd = f[1].partition("=")
+            ck, eq2, cd = f[2].partition("=")
+            if not eq1 or not eq2 or not k or not ck or not (f[3] == "-" or f[3].startswith("!")):
+                raise ValueError(f"{source}:{n}: a paired row is paired <key>=<default> <controller>=<default> <skip>")
+            keys.paired += ((k, kd, ck, None if cd == "?" else cd, () if f[3] == "-" else tuple(f[3][1:].split(","))),)
             continue
         if len(f) != 4:
             raise ValueError(f"{source}:{n}: a row is key <key> <class> <default>, nodefault <build> <key> - or "
@@ -662,11 +782,12 @@ def load_table():
         return parse_table(f.read())
 
 
-def unproven():
+def unproven(pairs=False):
     """{build: [(key, value text, first FP64 case)]}: the option values an FP64 suite run has that the rule refuses
-    in the build."""
+    in the build (pairs: the PAIRED values instead, value text "<value>,<controller>=<value>")."""
     table = build_table()
     legs, _ = vc.suite_legs()
+    paired = {p[0] for p in PAIRED}
     out = {}
     for b in BUILDS:
         seen = {}
@@ -676,6 +797,11 @@ def unproven():
             cfg = vc.configuration(cfg_path, [s.replace("${CPPWRF_SCRATCH:-/nonexistent}", "/nonexistent") for s in sets])
             for k, v, _ in option_misses(table, b, domain_configs(cfg)):
                 g = gated(k, table[0])
+                if pairs != ("," in v and k in paired) or (g is None and not pairs):
+                    continue
+                if pairs:
+                    seen.setdefault((k, v), name)
+                    continue
                 pv = proven_value(k, v, table[0])
                 seen.setdefault((k, text(pv) if pv is not None else text(g[1])), name)
         out[b] = [(k, v, n) for (k, v), n in sorted(seen.items())]
@@ -686,6 +812,11 @@ def main(argv):
     if "--unproven" in argv:
         for b, items in unproven().items():
             print(f"# {b}: {len(items)} option values of the FP64 cases without a case of the build")
+            for k, v, n in items:
+                print(f"{b:<10} {k} = {v}   ({n})")
+        for b, items in unproven(pairs=True).items():
+            print(f"# {b}: {len(items)} paired values (key=value,controller=value) of the FP64 cases without a case "
+                  "of the build")
             for k, v, n in items:
                 print(f"{b:<10} {k} = {v}   ({n})")
         return 0

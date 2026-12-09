@@ -172,13 +172,40 @@ def _flat(sections: Dict[str, Any], lists: bool) -> Dict[str, str]:
             if lists or not isinstance(v, (list, tuple, dict))}
 
 
+# what the translator only warns about but the model refuses without &cppwrf allow_unverified: an option below the
+# verified tier (check_option_tiers), and in the FP32 builds another microphysics' radar reflectivity
+_TIER_REFUSAL = "CPPWRF stops on it unless &cppwrf allow_unverified = .true."
+_FP32_REFUSAL = ("in the FP32 build unverified", "stops unless [cppwrf] allow_unverified")
+
+
+def _strict(nml):
+    """A copy of the namelist without &cppwrf allow_unverified: a suggestion must be what the model runs without it
+    (the translator turns some refusals into warnings with it: the restart timers, IEVA's km_opt)."""
+    n = copy.deepcopy(nml)
+    grp = n.get("cppwrf")
+    if isinstance(grp, dict) and "allow_unverified" in grp:
+        del grp["allow_unverified"]
+        if not grp:
+            del n["cppwrf"]
+    return n
+
+
 def evaluate(tb: Tables, nml, path: str, build: str, decomposed: bool = False,
              vortex_following: bool = False) -> State:
-    """The namelist as cppwrf-check reads it (restart = .true.: resumed), checked with the build's rules."""
+    """The namelist as cppwrf-check reads it (restart = .true.: resumed), checked with the build's rules as the model
+    applies them without &cppwrf allow_unverified (_strict): the translator's errors, its warnings of what the model
+    refuses without the switch (_TIER_REFUSAL, _FP32_REFUSAL in an FP32 build), a decomposed run's refusals
+    (namelist.decomposed_errors), the verified combinations and, in an FP32 build, the option values with the run's
+    composition (tools/verified_options.py PAIRED)."""
     restart = bool(nlm.get(nml, "time_control", "restart", False))
-    tr = nlm.translate(copy.deepcopy(nml), namelist_path=path, output_format="wrfout",
+    tr = nlm.translate(_strict(nml), namelist_path=path, output_format="wrfout",
                        vortex_following=vortex_following, resuming=restart)
     errors = list(tr.errors) + ([e for e in nlm.restart_errors(nml) if e not in tr.errors] if restart else [])
+    if not errors:
+        fp32 = tb.vo is not None and tb.vo.applies(build)
+        errors = [w for w in tr.warnings if _TIER_REFUSAL in w or (fp32 and all(x in w for x in _FP32_REFUSAL))]
+        if decomposed:
+            errors += nlm.decomposed_errors(nml)
     if not errors:
         errors = ini_errors(tr.ini)
     flat = _flat(tr.sections or {}, True)
@@ -202,7 +229,7 @@ def evaluate(tb: Tables, nml, path: str, build: str, decomposed: bool = False,
     misses, odoms = [], []
     if tb.vo is not None and tb.options is not None and tb.vo.applies(build):
         try:
-            odoms = tb.vo.domain_configs(_flat(tr.sections, False))
+            odoms = tb.vo.domain_configs(_flat(tr.sections, False), features=feats)
         except ValueError as e:
             return State([str(e)])
         misses = tb.vo.option_misses(tb.options, build, odoms)
@@ -564,7 +591,12 @@ def evidence(tb: Tables, build: str, state: State, option_edits: Sequence[Edit] 
                 (c for b, k, v, c in rows if k == ckey and v == pv and b in tb.vo.LOOKUP[build]), None)
             out.append(f"{ckey} = {nlm._fortran(new)}: " + (f"run by suite case {case}" if case else
                                                             "the model's default (accepted without a case)"))
-        out.append(f"every other option value of the run has a {build} case (data/verified_options.txt)")
+        if build == "cuda_fast":
+            out.append("every other option value of the run has a cuda_fast case or a cuda_sp_id one "
+                       "(data/verified_options.txt; the fast build is checked against the identity build's rows too, "
+                       "and its results differ from WRF's within relative L2 tolerances, not bit for bit)")
+        else:
+            out.append(f"every other option value of the run has a {build} case (data/verified_options.txt)")
     return out
 
 
@@ -673,8 +705,13 @@ def format_result(res: Result, path: str) -> str:
         lines += [f"   {x}" for x in edit_lines(s.edits)]
         lines += [f"   verified by: {x}" for x in s.evidence]
     lines.append("")
-    lines.append("Note: an edited namelist is a different configuration: the suite cases above verify the edited run "
-                 "against WRF, not the physics of the original namelist.")
+    if res.build == "cuda_fast":
+        lines.append("Note: an edited namelist is a different configuration. The fast CUDA FP32 build (deprecated) "
+                     "is checked against WRF by relative L2 tolerances, and it accepts the option values of the CUDA "
+                     "FP32 identity build's cases: the suite cases above do not verify its edited run at tolerance 0.")
+    else:
+        lines.append("Note: an edited namelist is a different configuration: the suite cases above verify the edited "
+                     "run against WRF, not the physics of the original namelist.")
     return "\n".join(lines)
 
 

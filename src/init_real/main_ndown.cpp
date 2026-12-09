@@ -422,6 +422,9 @@ class Ndown {
   std::vector<T> c3h_c_, c4h_c_, c3f_c_, c4f_c_;
   // the boundary arrays
   std::unique_ptr<WrfBdyWriter<T>> bdy_;
+  // the unverified values run with &cppwrf allow_unverified = .true.: CPPWRF_UNVERIFIED_OPTIONS of wrfinput_d02 and
+  // wrfbdy_d02 ("ndown:<option>=<value>:unverified;...", as the model marks its files); "" when verified
+  std::string unverified_atts_;
 };
 
 template <class T>
@@ -1164,6 +1167,7 @@ void Ndown<T>::write_input(const std::string& date) {
   a.isoilwater = nl2_.isoilwater;
   a.have_julgmt = true;
   a.gmt = nl2_.gmt; a.julyr = nl2_.julyr; a.julday = nl2_.julday;
+  a.unverified_options = unverified_atts_;
   wrf_io::write_global_atts(nc, c2_, a, wrf_io::Stream::input);
   nc.enddef();
   nc.put_text("Times", date);
@@ -1212,11 +1216,13 @@ void Ndown<T>::run() {
   // fields of other physics packages, other boundary and blending widths) no WRF reference has run: they are
   // unverified, refused unless &cppwrf allow_unverified = .true. (then one warning each), as the model and cppwrf_real
   // treat their unverified options
-  std::vector<std::string> unverified;
+  std::vector<std::string> unverified, marks;
   auto verified = [&](const std::string& opt, int v, int ok) {
-    if (v != ok)
+    if (v != ok) {
       unverified.push_back(opt + " " + std::to_string(v) + " (verified against WRF: " + opt + " = " +
                            std::to_string(ok) + ")");
+      marks.push_back("ndown:" + opt + "=" + std::to_string(v) + ":unverified");
+    }
   };
   verified("parent_grid_ratio", o_.ratio, 3);
   verified("hypsometric_opt", o_.hypsometric_opt, 2);
@@ -1244,6 +1250,8 @@ void Ndown<T>::run() {
     }
     if (!allow)
       fail(all + ": not verified against WRF ndown.exe; &cppwrf allow_unverified = .true. in namelist.input runs it");
+    // the files carry them, as the model's wrfout / wrfrst carry its unverified options
+    for (const std::string& m : marks) unverified_atts_ += (unverified_atts_.empty() ? "" : ";") + m;
   }
   // iofields_filename (input_wrf / output_wrf: modify_io_masks of each domain's entry, looked up in the run
   // directory): WRF stops on a warning without ignore_iofields_warning; a file that changes the streams ndown reads or
@@ -1410,6 +1418,7 @@ void Ndown<T>::run() {
           o.att("JULYR", jy);
           o.att("JULDAY", jd);
         };
+        a.unverified_options = unverified_atts_;
         bdy_ = std::make_unique<WrfBdyWriter<T>>(out_ + "/wrfbdy_d02", d, a, sc_, c2_, w, first);
       }
       std::map<std::string, typename WrfBdyWriter<T>::Vars> vars;

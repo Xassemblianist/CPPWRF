@@ -1264,7 +1264,7 @@ class TestValidationAndWarnings(unittest.TestCase):
         self.assertEqual((p["sf_surface_physics"], p["num_soil_layers"]), (7, 2))
         self.assertNotIn("pxlsm_smois_init", p)
         self.assertNotIn("pxlsm_modis_veg", p)
-        self.assertIn("Pleim-Xiu LSM): CPPWRF matches WRF in FP64 only", " ".join(warn))
+        self.assertIn("Pleim-Xiu LSM): CPPWRF matches WRF (FP64 and FP32) on one domain", " ".join(warn))
         err, _, p = phys(", pxlsm_smois_init = 0, pxlsm_modis_veg = 1")
         self.assertEqual((err, p["pxlsm_smois_init"], p["pxlsm_modis_veg"]), ([], 0, 1))
         err, _, p = phys("", more="&fdda pxlsm_soil_nudge = 0 /")
@@ -3088,7 +3088,8 @@ class TestWrfNamelistSemantics(unittest.TestCase):
         self.assertEqual(t.errors, [])
         self.assertEqual(sec["phys"]["lightning_option"], 2)
         self.assertNotIn("lightning_dt", sec["phys"])
-        self.assertTrue(any("lightning_option" in w and "FP64 only" in w for w in t.warnings), t.warnings)
+        self.assertTrue(any("lightning_option" in w and "(FP64 and FP32)" in w and "FP64 only" not in w
+                            for w in t.warnings), t.warnings)
         t, sec = run("mp_physics = 8, do_radar_ref = 1, lightning_option = 1, iccg_method = 2, iccg_prescribed_num = 2.,"
                      " flashrate_factor = 0.5, lightning_dt = 120., lightning_start_seconds = 600.")
         self.assertEqual(t.errors, [])

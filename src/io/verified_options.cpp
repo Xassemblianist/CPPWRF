@@ -75,6 +75,14 @@ const OptionKey* gated(const OptionTable& t, const std::string& key) {
   return std::find(t.sections.begin(), t.sections.end(), section_of(key)) != t.sections.end() ? &unlisted : nullptr;
 }
 
+// a pair's value as tools/verified_options.py text(canon(v)) writes it: a whole number without a fraction, else the
+// lower-case word
+std::string pair_text(const std::string& v) {
+  const Canon c = canon(v);
+  if (c.number && c.x == std::floor(c.x) && std::fabs(c.x) < 1e15) return std::to_string((long long)c.x);
+  return c.word;
+}
+
 std::string dom_tag(int d) {
   char tag[16];
   std::snprintf(tag, sizeof(tag), "d%02d", d);
@@ -98,6 +106,32 @@ OptionTable parse_verified_options(const std::string& text, const std::string& s
     const std::string where = source + ":" + std::to_string(n);
     if (f[0] == "sections") {
       t.sections.assign(f.begin() + 1, f.end());
+      continue;
+    }
+    if (f[0] == "pair" && f.size() == 5) {
+      const std::size_t e1 = f[2].find('='), e2 = f[3].find('=');
+      if (std::find(std::begin(kOptionBuilds), std::end(kOptionBuilds), f[1]) == std::end(kOptionBuilds) ||
+          e1 == std::string::npos || e1 == 0 || e2 == std::string::npos || e2 == 0)
+        throw ConfigError(where + ": a pair row is pair <build> <key>=<value> <controller>=<value> <case>");
+      t.pairs.push_back({f[1], f[2].substr(0, e1), f[2].substr(e1 + 1), f[3].substr(0, e2), f[3].substr(e2 + 1)});
+      continue;
+    }
+    if (f[0] == "paired" && f.size() == 4) {
+      const std::size_t e1 = f[1].find('='), e2 = f[2].find('=');
+      if (e1 == std::string::npos || e1 == 0 || e2 == std::string::npos || e2 == 0 ||
+          !(f[3] == "-" || f[3][0] == '!'))
+        throw ConfigError(where + ": a paired row is paired <key>=<default> <controller>=<default> <skip>");
+      OptionPaired p;
+      p.key = f[1].substr(0, e1);
+      p.key_def = f[1].substr(e1 + 1);
+      p.controller = f[2].substr(0, e2);
+      p.ctl_def = f[2].substr(e2 + 1);
+      if (p.ctl_def == "?") p.ctl_def.clear();
+      if (f[3] != "-") {
+        std::istringstream vs(f[3].substr(1));
+        for (std::string v; std::getline(vs, v, ',');) p.skip.push_back(v);
+      }
+      t.paired.push_back(std::move(p));
       continue;
     }
     if (f.size() != 4)
@@ -253,6 +287,10 @@ OptionEntries option_entries(const OptionTable& t, const Config& cfg) {
   std::set<std::string> controllers;
   for (const auto& [k, rows] : t.acts)
     for (const OptionActs& a : rows) controllers.insert(a.controller);
+  for (const OptionPaired& p : t.paired) {
+    controllers.insert(p.key);
+    controllers.insert(p.controller);
+  }
   OptionEntries e;
   for (const auto& [k, v] : cfg.entries())
     if (gated(t, k) || is_selector(k) || controllers.count(k)) e[k] = v;
@@ -315,6 +353,45 @@ std::vector<OptionMiss> option_misses(const OptionTable& t, const std::string& b
         }
       for (const std::string& v : items) m.proven += (m.proven.empty() ? "" : ", ") + v;
       at[{key, value}] = out.size();
+      out.push_back(std::move(m));
+    }
+  }
+  // the pairs (tools/verified_options.py pair_misses)
+  for (std::size_t d = 0; d < domains.size(); ++d) {
+    const OptionEntries& e = domains[d];
+    auto val = [&](const std::string& k, const std::string& def) {
+      const auto it = e.find(k);
+      return it == e.end() ? def : it->second;
+    };
+    for (const OptionPaired& p : t.paired) {
+      const std::string cv = val(p.controller, p.ctl_def), kv = val(p.key, p.key_def);
+      bool skip = false;
+      for (const std::string& s : p.skip) skip = skip || canon(s) == canon(cv);
+      if (skip) continue;
+      bool have = false;
+      std::vector<std::string> ran;  // the key's values of the build's pair rows with this controller value
+      for (const OptionPair& r : t.pairs)
+        if (lookup_build(r.build, build) && r.key == p.key && r.controller == p.controller &&
+            canon(r.ctl_value) == canon(cv)) {
+          have = have || canon(r.value) == canon(kv);
+          if (std::find(ran.begin(), ran.end(), r.value) == ran.end()) ran.push_back(r.value);
+        }
+      if (have) continue;
+      const std::string value = pair_text(kv) + "," + p.controller + "=" + pair_text(cv);
+      const auto it = at.find({p.key, value});
+      if (it != at.end()) {
+        if (std::find(out[it->second].domains.begin(), out[it->second].domains.end(), int(d) + 1) ==
+            out[it->second].domains.end())
+          out[it->second].domains.push_back(int(d) + 1);
+        continue;
+      }
+      OptionMiss m;
+      m.key = p.key;
+      m.value = value;
+      m.domains.push_back(int(d) + 1);
+      for (const std::string& v : ran) m.proven += (m.proven.empty() ? "" : ", ") + v;
+      if (!m.proven.empty()) m.proven += " with " + p.controller + " = " + pair_text(cv);
+      at[{p.key, value}] = out.size();
       out.push_back(std::move(m));
     }
   }

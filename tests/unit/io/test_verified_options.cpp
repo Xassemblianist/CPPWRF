@@ -73,6 +73,15 @@ static std::string misses_of(const OptionTable& t, const std::string& build, con
   return s;
 }
 
+// the same without the pairs' misses (value "<value>,<controller>=<value>"): the rows' own rule
+static std::string plain_misses_of(const OptionTable& t, const std::string& build, const OptionEntries& e,
+                                   const std::string& key) {
+  std::string s;
+  for (const OptionMiss& m : option_misses(t, build, {e}))
+    if (m.key == key && m.value.find(',') == std::string::npos) s += (s.empty() ? "" : " ") + m.key + "=" + m.value;
+  return s;
+}
+
 int main() {
   // --- the parser
   const OptionTable t = parse_verified_options(kSmall, "small");
@@ -326,13 +335,13 @@ int main() {
     OptionEntries e = with(r.key, v);
     if (option_inert(r.key, v, e)) e["dyn.km_opt"] = "1";
     CHECK(!option_inert(r.key, v, e));
-    CHECK(misses_of(b, r.build, e, r.key) == "");
+    CHECK(plain_misses_of(b, r.build, e, r.key) == "");
     // the mutant without this row: refused (the fast build: unless the identity build has the value too)
     OptionTable m = b;
     m.rows.erase(m.rows.begin() + long(i));
-    const bool other = r.build == "cuda_fast" && misses_of(m, "cuda_sp_id", e, r.key).empty();
+    const bool other = r.build == "cuda_fast" && plain_misses_of(m, "cuda_sp_id", e, r.key).empty();
     if (!other) {
-      CHECK(misses_of(m, r.build, e, r.key) == r.key + "=" + v);
+      CHECK(plain_misses_of(m, r.build, e, r.key) == r.key + "=" + v);
       ++killed;
     }
   }
@@ -369,6 +378,61 @@ int main() {
   CHECK(misses(b, "cpu_sp", with("dyn.hypsometric_opt", "1")) == (hyp1 ? "" : "dyn.hypsometric_opt=1"));
   CHECK(misses(b, "cpu_sp", with("phys.convtrans_avglen_m", "30")) == "");
   CHECK(!b.keys.count("stoch.hrrr_cycling") || b.keys.at("stoch.hrrr_cycling").cls == OptionKey::kFree);
+
+  // --- the pairs (PRETAG182 1.1-1.4): an idealized case's hybrid_opt, boundaries, tiles and restart, and lightning on a
+  // resumed run, as the FP32 cases run them; each pair row is needed (a mutant table without it refuses its run)
+  CHECK(!b.paired.empty() && !b.pairs.empty());
+  {
+    const OptionEntries qss = {{"run.case", "em_quarter_ss"}, {"dyn.hybrid_opt", "0"}, {"domain.bc_x", "periodic"},
+                               {"domain.bc_y", "periodic"}, {"phys.mp_physics", "1"}};
+    auto q = [&](const std::string& k, const std::string& v) {
+      OptionEntries e = qss;
+      if (v.empty()) e.erase(k);
+      else e[k] = v;
+      return e;
+    };
+    for (const char* bld : {"cpu_sp", "cuda_sp_id", "cuda_fast"}) {
+      CHECK(misses_of(b, bld, qss, "dyn.hybrid_opt") == "" && misses_of(b, bld, qss, "domain.bc_x") == "");
+      CHECK(misses_of(b, bld, q("dyn.hybrid_opt", "2"), "dyn.hybrid_opt") == "dyn.hybrid_opt=2,run.case=em_quarter_ss");
+      CHECK(misses_of(b, bld, q("dyn.hybrid_opt", ""), "dyn.hybrid_opt") == "dyn.hybrid_opt=2,run.case=em_quarter_ss");
+      CHECK(misses_of(b, bld, q("domain.bc_x", "symmetric"), "domain.bc_x") ==
+            "domain.bc_x=symmetric,run.case=em_quarter_ss");
+      CHECK(misses_of(b, bld, q("feature.decomposed", "1"), "feature.decomposed") ==
+            "feature.decomposed=1,run.case=em_quarter_ss");
+      CHECK(misses_of(b, bld, q("feature.restart", "1"), "feature.restart") ==
+            "feature.restart=1,run.case=em_quarter_ss");
+      // real data: hybrid_opt 2, tiles and restarts have FP32 cases; its boundaries are not looked at; hybrid_opt 0 not
+      OptionEntries r = p4;
+      r["feature.decomposed"] = "1";
+      r["feature.restart"] = "1";
+      r["domain.bc_x"] = "symmetric";
+      CHECK(misses(b, bld, r) == "");
+      CHECK(misses(b, bld, with("dyn.hybrid_opt", "0")) == "dyn.hybrid_opt=0,run.case=real");
+      // lightning: cold starts only
+      OptionEntries lt = with("phys.lightning_option", "1");
+      CHECK(misses_of(b, bld, lt, "feature.restart") == "");
+      lt["feature.restart"] = "1";
+      CHECK(misses_of(b, bld, lt, "feature.restart") == "feature.restart=1,phys.lightning_option=1");
+    }
+    // each cpu_sp pair row: its values pass, and the table without it refuses them
+    int pair_killed = 0;
+    for (std::size_t i = 0; i < b.pairs.size(); ++i) {
+      const OptionPair& r = b.pairs[i];
+      if (r.build != "cpu_sp") continue;
+      OptionEntries e = p4;
+      e.erase("dyn.hybrid_opt");
+      e[r.key] = r.value;
+      e[r.controller] = r.ctl_value;
+      CHECK(misses_of(b, "cpu_sp", e, r.key).find(r.controller + "=") == std::string::npos);
+      OptionTable m = b;
+      m.pairs.erase(m.pairs.begin() + long(i));
+      CHECK(misses_of(m, "cpu_sp", e, r.key).find("," + r.controller + "=") != std::string::npos);
+      ++pair_killed;
+    }
+    CHECK(pair_killed > 10);
+    CHECK(has(error_of([] { parse_verified_options("pair cpu_sp a.b c.d=1 case\n", "bad"); }), "a pair row is"));
+    CHECK(has(error_of([] { parse_verified_options("paired a.b=1 c.d=0 x\n", "bad"); }), "a paired row is"));
+  }
 
   // --- the test hook: $CPPWRF_VERIFIED_OPTIONS_FILE marks the files
   setenv("CPPWRF_VERIFIED_OPTIONS_FILE", "/nonexistent/table.txt", 1);

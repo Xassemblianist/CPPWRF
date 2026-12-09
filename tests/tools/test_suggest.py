@@ -247,6 +247,83 @@ class Fixtures(SuggestCase):
         self.assert_refused(nlm.dumps(mut), p, "cpu_sp", "conus_cu6_mut")
 
 
+class ModelRefusals(SuggestCase):
+    """PRETAG182 1.6: a suggestion (and "already verified") is a run the model accepts without &cppwrf
+    allow_unverified: the restart timers that the switch turns into warnings, a decomposed run's refusals that the
+    verified combinations do not name (lightning, grid_sfdda, fine_input_stream = 2, ...), the FP32 pairs (lightning
+    resumed: tools/verified_options.py PAIRED, also in the model's --check-combination); the fast CUDA FP32 build's
+    output says what its rows are. Mutants: the tool without each of these checks declares the runs verified."""
+    P = os.path.join(REPO, "tests", "tools", "suggest_namelists", "em_real_jan00.input")
+    LTN = {("physics", "lightning_option"): [1], ("physics", "do_radar_ref"): [1], ("physics", "mp_physics"): [6]}
+
+    def nml(self, mod):
+        n = nlm.parse(text_of(self.P))
+        for (g, k), v in mod.items():
+            n.setdefault(g, {})[k] = v
+        return n
+
+    def strict_ok(self, n, build, decomposed=False, name="x"):
+        """The namelist without &cppwrf allow_unverified passes the independent check (and the model's with
+        CPPWRF_BIN), and has no decomposed refusal when decomposed."""
+        n = {g: dict(kv) for g, kv in n.items() if g != "cppwrf"}
+        if decomposed:
+            self.assertEqual(nlm.decomposed_errors(n), [], name)
+        self.assert_verified(nlm.dumps(n), self.P, build, name)
+
+    def test_allow_unverified_ignored(self):
+        mod = {("time_control", "restart"): [True], ("time_control", "override_restart_timers"): [True],
+               ("cppwrf", "allow_unverified"): [True]}
+        res = sg.suggest(self.P, "cpu_dp", nml=self.nml(mod))
+        self.assertFalse(res.original.verified)
+        self.assertTrue(res.suggestions)
+        for i, s in enumerate(res.suggestions):  # (without the switch: the timers off, or no resumed run)
+            self.assertFalse(nlm.get(s.namelist, "time_control", "override_restart_timers", False) is True and
+                             nlm.get(s.namelist, "time_control", "restart", False) is True)
+            self.strict_ok(s.namelist, "cpu_dp", name=f"timers_{i}")
+        with mock.patch.object(sg, "_strict", lambda n: n):  # mutant: the switch taken into account
+            self.assertTrue(sg.suggest(self.P, "cpu_dp", nml=self.nml(mod)).original.verified)
+
+    def test_decomposed_refusals(self):
+        for b in ("cpu_dp", "cpu_sp"):
+            res = sg.suggest(self.P, b, decomposed=True, nml=self.nml(self.LTN))
+            self.assertFalse(res.original.verified, b)
+            self.assertIn("lightning_option in a decomposed run", " ".join(sg.why_not(res.original)))
+            self.assertTrue(res.suggestions, b)
+            for i, s in enumerate(res.suggestions):
+                self.strict_ok(s.namelist, b, decomposed=True, name=f"ltn_dec_{b}_{i}")
+            # in one patch the same namelist is verified
+            self.assertTrue(sg.suggest(self.P, b, nml=self.nml(self.LTN)).original.verified, b)
+        with mock.patch.object(nlm, "decomposed_errors", lambda n: []):  # mutant
+            self.assertTrue(sg.suggest(self.P, "cpu_dp", decomposed=True, nml=self.nml(self.LTN)).original.verified)
+        # every mirrored refusal is still in the model's sources
+        for src, frag, _, _ in nlm.DECOMPOSED_REFUSALS:
+            self.assertIn(frag, text_of(os.path.join(REPO, src)), src)
+        for mod in ({("fdda", "grid_sfdda"): [1]}, {("dynamics", "km_opt"): [5]}, {("stoch", "sppt"): [1]}):
+            self.assertNotEqual(nlm.decomposed_errors(self.nml(mod)), [], mod)
+
+    def test_fp32_pairs(self):
+        mod = {**self.LTN, ("time_control", "restart"): [True]}
+        res = sg.suggest(self.P, "cpu_sp", nml=self.nml(mod))
+        self.assertFalse(res.original.verified)
+        self.assertIn("feature.restart = 1,phys.lightning_option=1", " ".join(sg.why_not(res.original)))
+        # the model's own rule refuses the original (the independent check and --check-combination)
+        self.assert_refused(nlm.dumps(self.nml(mod)), self.P, "cpu_sp", "ltn_rst")
+        self.assertTrue(res.suggestions)
+        for i, s in enumerate(res.suggestions):
+            self.strict_ok(s.namelist, "cpu_sp", name=f"ltn_rst_{i}")
+        self.assertTrue(sg.suggest(self.P, "cpu_dp", nml=self.nml(mod)).original.verified)  # FP64: no pairs
+
+    def test_cuda_fast_wording(self):
+        res = sg.suggest(self.P, "cuda_fast", nml=self.nml({("physics", "kim_tofd"): [True]}))
+        out = sg.format_result(res, self.P)
+        self.assertTrue(res.suggestions)
+        self.assertIn("relative L2", out)
+        self.assertNotIn("the suite cases above verify the edited run against WRF", out)
+        self.assertIn("a cuda_fast case or a cuda_sp_id one", " ".join(res.suggestions[0].evidence))
+        out = sg.format_result(sg.suggest(self.P, "cpu_sp", nml=self.nml({("physics", "kim_tofd"): [True]})), self.P)
+        self.assertIn("the suite cases above verify the edited run against WRF", out)
+
+
 class Behaviour(SuggestCase):
     def test_unported_values_replaced(self):
         """RRTM / Goddard radiation 5 (not ported) and kfeta_trigger 2 are replaced by values CPPWRF ports."""

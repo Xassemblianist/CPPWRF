@@ -11,6 +11,10 @@
 //   - has the key's default (and the build has no nodefault row of the key: no case of it runs that default), or
 //   - has a value with a row of the build (a quantity with a default: a row "*", the option away from its default;
 //     a signed quantity: "*" above zero, "-*" below).
+// And every paired (key, controller) of a domain (paired rows; each value the domain's entry or the pair's default)
+// must have a pair row of the build with the same two values, unless the controller has a skip value: an idealized
+// case's hybrid_opt, boundaries, tiles (feature.decomposed) and restart (feature.restart), lightning on a resumed run
+// are proven only as its cases run them (tools/verified_options.py PAIRED; the feature.* entries: run_combination).
 // A key of the table's sections without a key row is a switch without a default. Otherwise the run stops at start-up
 // unless cppwrf.allow_unverified = true; with it the run logs a warning and every wrfout / wrfrst file carries
 // "option=<build>:<key>=<value>:unverified" in CPPWRF_UNVERIFIED_OPTIONS. The FP64 builds are not checked against the
@@ -45,12 +49,24 @@ struct OptionActs {
   std::vector<std::string> values;
   bool inside = true;
 };
+// a paired row: the key's value (key_def without an entry) is proven only with the controller's value (ctl_def
+// without an entry; none: "") it ran with; skip: controller values where the pair is not checked
+struct OptionPaired {
+  std::string key, key_def, controller, ctl_def;
+  std::vector<std::string> skip;
+};
+// a pair row: (key, controller) values a suite run of the build has
+struct OptionPair {
+  std::string build, key, value, controller, ctl_value;
+};
 struct OptionTable {
   std::vector<std::string> sections;  // every key of these is an option of the rule
   std::map<std::string, OptionKey> keys;
   std::vector<OptionRow> rows;
   std::set<std::pair<std::string, std::string>> nodefault;  // (build, key): no case of the build runs the default
   std::map<std::string, std::vector<OptionActs>> acts;      // key -> its acts rows (tools/verified_options.py ACTS_WHEN)
+  std::vector<OptionPaired> paired;                         // tools/verified_options.py PAIRED
+  std::vector<OptionPair> pairs;
 };
 
 // the table of a text (data/verified_options.txt's format); throws ConfigError on a malformed line
@@ -67,7 +83,8 @@ bool option_values_equal(const std::string& a, const std::string& b);
 bool option_rule_applies(const std::string& build);
 
 // a domain's option entries: the keys of cfg (entries(): marks nothing accessed) that the rule looks at, normalised,
-// and the physics selectors and the acts rows' controllers (read by option_acts and the normalisation, not checked)
+// and the physics selectors, the acts rows' controllers and the paired keys and controllers (read by option_acts, the
+// normalisation and the pairs, not checked by themselves)
 using OptionEntries = std::map<std::string, std::string>;
 OptionEntries option_entries(const OptionTable& t, const Config& cfg);
 // WRF's aliases and derived values as the model reads them (tools/verified_options.py normalize): stoch_force_opt = 1
@@ -90,7 +107,8 @@ struct OptionMiss {
   std::string proven;        // what the build's cases run: "0 (the default), 2, 3"
 };
 // the rule for `build` (the fast CUDA FP32 build is also checked against cuda_sp_id's rows): the entries of the
-// run's domains (d01 first) without a row; empty: verified
+// run's domains (d01 first) without a row, and the pairs without a pair row (key the paired key, value
+// "<value>,<controller>=<value>"); empty: verified
 std::vector<OptionMiss> option_misses(const OptionTable& t, const std::string& build,
                                       const std::vector<OptionEntries>& domains);
 // "phys.cldovrlp = 4 (d01, d02; the cpu_sp cases run 2 (the default))" per miss, "; " between

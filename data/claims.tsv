@@ -6,6 +6,8 @@
 #
 # row	ID	COMPONENT	TIER	TEXT
 # claim	ID	LABEL	OPTIONS	CASES	CHECKS
+# pending	CASES	WHY  (CUDA cases whose GPU run has not passed yet for this version: their G / I letters are marked
+#   GPU proof pending in the generated blocks; delete the line once the GPU run of the cases has passed)
 
 row	dyn	Dynamics	verified	RK3 split-explicit, adaptive time step (use_adaptive_time_step, real-data runs on one domain or on a two-way nest with adaptation_domain 1 (ADN3, ADN3B, ADN3R): target_cfl, target_hcfl, max_step_increase_pct, starting / max / min_time_step per domain, step_to_output_time (WRF's default .true.; .false. has no suite case), restarts), hybrid_opt 0/2, hypsometric_opt 1/2, map factors, Coriolis and curvature, terrain, specified (spec_zone 1, relax_zone 4), open, periodic and symmetric lateral boundaries (symmetric: no wind across the walls), w_damping, damp_opt 1, 2 and 3, epssm per domain (the acoustic steps' off-centring; N3E5: 0.1 / 0.1 / 0.5 on a three-domain nest), h_adv_order 5/6, v_adv_order 3/4, positive-definite moisture, scalar and TKE advection (h_adv_order 5 and 6), monotonic (2) and WENO (3, 4) moist / scalar advection (moist_adv_opt, scalar_adv_opt), monotonic (2) and positive-definite WENO (4) TKE advection (tke_adv_opt; tke_adv_opt 3 has no suite case), WENO momentum advection (momentum_adv_opt 3)
 claim	dyn	adaptive time step	time.adaptive=true	-	DGSI R:DG N:DGSI RN:DG
@@ -283,3 +285,6 @@ claim	decomp	tiles (run.tiles)	run.tiles!=1x1	-	DG R:D N:DG T:DG
 row	ideal	Ideal cases	verified	WRF's ideal.exe for em_hill2d_x, em_quarter_ss, em_squall2d_x/y, em_grav2d_x; CPPWRF's own analytic tests (rest state, warm bubble, Straka, inertia-gravity wave, 2-D squall line: checked by tests/verify/verify.py against physical expectations, not suite cases against WRF)
 claim	ideal	WRF ideal.exe cases	-	ideal_*	DGSIF T:DG
 claim	ideal	em_quarter_ss, em_squall2d_x / y, em_grav2d_x, em_hill2d_x in FP32 (WRF real*4 ideal.exe)	run.case=em_quarter_ss,em_squall2d_x,em_squall2d_y,em_grav2d_x,em_hill2d_x	ideal_*	DGSI
+
+# 1.8.2: the CUDA twins added in 1.8.2 (N3E5, FP32 parity parts 1 and 2) have not run on a GPU yet
+pending	real_n3e5_r8_fp64_cuda*,ideal_*_fp32_cuda_id*,real_fdx_fp32_cuda_id*,real_fdy_fp32_cuda_id*,real_g3l_fp32_cuda_id*,real_lk2_fp32_cuda_id*,real_lt1_fp32_cuda_id*,real_lt1b_fp32_cuda_id*,real_lt2_fp32_cuda_id*,real_lt3_fp32_cuda_id*,real_myo3_fp32_cuda_id*,real_myo4_fp32_cuda_id*,real_n3e5_fp32_cuda_id*,real_obx_fp32_cuda_id*,real_oby_fp32_cuda_id*,real_obz_fp32_cuda_id*,real_oml2_fp32_cuda_id*,real_opc_fp32_cuda_id*,real_opd_fp32_cuda_id*,real_ope_fp32_cuda_id*,real_opf_fp32_cuda_id*,real_opg_fp32_cuda_id*,real_oph_fp32_cuda_id*,real_opi_fp32_cuda_id*,real_opj_fp32_cuda_id*,real_p4d6c_fp32_cuda_id*,real_pwp2_fp32_cuda_id*,real_pxm_fp32_cuda_id*,real_pxr_fp32_cuda_id*,real_ruc6_fp32_cuda_id*,real_x4oc_fp32_cuda_id*,real_x4od_fp32_cuda_id*,real_x4oe_fp32_cuda_id*,real_x4of_fp32_cuda_id*,real_x4og_fp32_cuda_id*,real_x4oh_fp32_cuda_id*	CUDA twins of the 1.8.2 cases: GPU proof pending

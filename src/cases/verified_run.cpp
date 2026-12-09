@@ -74,6 +74,15 @@ RunCombination run_combination(const io::Config& root, bool decomposed, const st
     for (auto it = c.options.back().begin(); it != c.options.back().end();)
       it = it->first.rfind("domains.", 0) == 0 ? c.options.back().erase(it) : std::next(it);
   }
+  // the run's composition for the paired rows (tools/verified_options.py FEATURE_KEYS) and the run's boundaries
+  for (io::OptionEntries& o : c.options) {
+    if (c.features & io::kFeatRestart) o["feature.restart"] = "1";
+    if (c.features & io::kFeatDecomposed) o["feature.decomposed"] = "1";
+    for (const char* k : {"domain.bc_x", "domain.bc_y"}) {
+      o.erase(k);
+      if (const auto it = root.entries().find(k); it != root.entries().end()) o[k] = it->second;
+    }
+  }
   return c;
 }
 

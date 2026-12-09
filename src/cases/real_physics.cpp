@@ -13,6 +13,8 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <initializer_list>
 #include <iostream>
@@ -652,6 +654,15 @@ void init_real_physics(const io::Config& cfg, Model& m) {
       // the model's diff_opt (model.cpp: 1 when khdif / kvdif > 0 and no dyn.diff_opt), which decides WRF's grid%z
       const int diff_opt = m.diff_opt;
       ob.diff_z = diff_opt == 1 || diff_opt == 2;
+      // a test hook (tests/verify/obs_diff_opt_test.py, its sensitivity control): CPPWRF_TEST_OBS_DIFF_Z=0 / 1 takes
+      // phy_prep's / compute_diff_metrics' height whatever diff_opt is; only with cppwrf.allow_unverified
+      if (const char* hz = std::getenv("CPPWRF_TEST_OBS_DIFF_Z"); hz && *hz) {
+        if (!cfg.get_bool("cppwrf.allow_unverified", false))
+          throw std::runtime_error("CPPWRF_TEST_OBS_DIFF_Z (a test hook) needs cppwrf.allow_unverified = true");
+        ob.diff_z = std::string(hz) != "0";
+        std::fprintf(stderr, "cppwrf: warning: CPPWRF_TEST_OBS_DIFF_Z=%s: observation nudging takes %s height (a "
+                     "test hook; not WRF's for this run)\n", hz, ob.diff_z ? "compute_diff_metrics'" : "phy_prep's");
+      }
       // options without data proving them stay errors (tools/wrf2cppwrf.py says the same)
       auto bad = [](const std::string& m) { throw std::runtime_error("obs nudging: " + m); };
       for (auto [v, n] : {std::pair{ob.nudge_wind, "obs_nudge_wind"}, std::pair{ob.nudge_temp, "obs_nudge_temp"},

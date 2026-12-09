@@ -365,10 +365,13 @@ class Table(unittest.TestCase):
                          ("phys.cldovrlp", "2"), ("phys.radt", "30"), ("run.case", "real"), ("phys.dveg", "4"),
                          ("dyn.diff_6th_opt", "0"), ("phys.usemonalb", "false"), ("phys.table_dir", "/anywhere"),
                          ("phys.kfeta_trigger", "3"), ("dyn.damp_opt", "0"), ("dyn.moist_adv_opt", "4"),
-                         ("run.case", "em_quarter_ss"), ("dyn.momentum_adv_opt", "3"), ("phys.opt_thcnd", "2"),
+                         ("dyn.momentum_adv_opt", "3"), ("phys.opt_thcnd", "2"),
                          ("phys.swrad_scat", "2"), ("phys.topo_wind", "1"), ("phys.opt_runsrf", "7"),
-                         ("run.case", "em_squall2d_x"), ("dyn.damp_opt", "2"), ("dyn.top_lid", "1")):
+                         ("dyn.damp_opt", "2"), ("dyn.top_lid", "1")):
                 self.assertEqual(misses(t, b, {**P4, k: v}), [], (b, k))
+            # the idealized cases with the hybrid_opt and boundaries their FP32 cases run (PAIRED: test_paired)
+            for k, v, bc in (("run.case", "em_quarter_ss", "periodic"), ("run.case", "em_squall2d_x", "open")):
+                self.assertEqual(misses(t, b, {**P4, k: v, "dyn.hybrid_opt": "0", "domain.bc_x": bc}), [], (b, k))
             # the review's findings: values no FP32 case runs (km_opt 1 without khdif: its default 0 where it acts,
             # the moving nests' and tracers' options, other boundary widths) are refused; damp_opt 2 and a ramp
             # before end_h (dtramp_min < 0) have FP32 cases since FP32 parity 2 (SQX, FDY)
@@ -444,6 +447,58 @@ class Table(unittest.TestCase):
             self.assertIn(k, t[0], k)
             for ctl, *_ in rel:
                 self.assertTrue(ctl in vo.SELECTOR_KEYS or vo._gated_key(ctl) or ctl in vo.RUN_CONTROLLERS, ctl)
+
+    def test_paired(self):
+        """PAIRED (PRETAG182 1.1-1.4): an idealized case's hybrid_opt, boundaries, tiles and restart, and lightning
+        on a resumed run, are proven only as the FP32 cases run them; the real cases' values do not count for an
+        idealized case. Each refusal is a pair miss; the cases' own configurations pass; a table without the pair row
+        that a suite run needs refuses it (the rows are no decoration)."""
+        t = self.table
+        cfg = lambda p, **kw: {**vc.configuration(p), **kw}  # noqa: E731
+        drop = lambda c, *ks: {k: v for k, v in c.items() if k not in ks}  # noqa: E731
+        qss, grv = cfg("configs/wrf_quarter_ss.ini"), cfg("configs/wrf_grav2d_x.ini")
+        lt1 = vc.configuration("configs/real_p4_r8.ini", ["phys.lightning_option=1", "phys.do_radar_ref=1"])
+        for b in ("cpu_sp", "cuda_sp_id", "cuda_fast"):
+            for c in (qss, grv, cfg("configs/wrf_squall2d_x.ini"), cfg("configs/wrf_hill2d_x.ini")):
+                self.assertEqual(vo.option_misses(t, b, vo.domain_configs(c)), [], (b, c["run.case"]))
+            # 1.1: hybrid_opt 2 (set, or the default without the key) on an idealized case
+            for c in ({**qss, "dyn.hybrid_opt": "2"}, drop(qss, "dyn.hybrid_opt")):
+                self.assertEqual(vo.option_misses(t, b, vo.domain_configs(c)),
+                                 [("dyn.hybrid_opt", "2,run.case=em_quarter_ss", [1])], b)
+            # ... and hybrid_opt 0 on a real-data case (only the idealized cases run 0 in FP32)
+            self.assertEqual(misses(t, b, {**P4, "dyn.hybrid_opt": "0"}), [("dyn.hybrid_opt", "0,run.case=real", [1])])
+            # 1.2: symmetric boundaries; open on a case whose FP32 case runs periodic
+            self.assertEqual(vo.option_misses(t, b, vo.domain_configs({**grv, "domain.bc_x": "symmetric"})),
+                             [("domain.bc_x", "symmetric,run.case=em_grav2d_x", [1])], b)
+            self.assertEqual(vo.option_misses(t, b, vo.domain_configs({**qss, "domain.bc_y": "open"})),
+                             [("domain.bc_y", "open,run.case=em_quarter_ss", [1])], b)
+            # a real-data case's boundaries are not looked at (skip real)
+            self.assertEqual(misses(t, b, {**P4, "domain.bc_x": "symmetric"}), [], b)
+            # 1.4: an idealized case decomposed or resumed (features from the configuration or given)
+            self.assertEqual(vo.option_misses(t, b, vo.domain_configs({**grv, "run.tiles": "2x2"})),
+                             [("feature.decomposed", "1,run.case=em_grav2d_x", [1])], b)
+            self.assertEqual(vo.option_misses(t, b, vo.domain_configs({**grv, "run.restart_file": "r.nc"})),
+                             [("feature.restart", "1,run.case=em_grav2d_x", [1])], b)
+            self.assertEqual(vo.option_misses(t, b, vo.domain_configs(grv, features={"decomposed"})),
+                             [("feature.decomposed", "1,run.case=em_grav2d_x", [1])], b)
+            # the real cases run tiled and resumed
+            self.assertEqual(misses(t, b, {**P4, "feature.decomposed": "1", "feature.restart": "1"}), [], b)
+            # 1.3: lightning resumed; cold, and a resumed run without lightning, pass
+            self.assertEqual(vo.option_misses(t, b, vo.domain_configs({**lt1, "run.restart_file": "r.nc"})),
+                             [("feature.restart", "1,phys.lightning_option=1", [1])], b)
+            self.assertEqual([m for m in vo.option_misses(t, b, vo.domain_configs(lt1)) if m[0].startswith("feature")],
+                             [], b)
+        # a mutant table without the pair row of a suite run refuses that run
+        txt = open(vo.TABLE).read()
+        for row, c in (("dyn.hybrid_opt=0             run.case=em_grav2d_x", grv),
+                       ("feature.restart=0            phys.lightning_option=1", lt1)):
+            line = next(x for x in txt.splitlines() if x.startswith("pair cpu_sp") and row in x)
+            nt = vo.parse_table(txt.replace(line + "\n", ""))
+            self.assertNotEqual(vo.option_misses(nt, "cpu_sp", vo.domain_configs(c)), [], row)
+        # parse / render round trip of the paired and pair rows
+        keys, _ = vo.parse_table(txt)
+        self.assertEqual(keys.paired, vo.PAIRED)
+        self.assertEqual(keys.pairs, vo.build_table()[0].pairs)
 
     def test_unproven_list(self):
         un = vo.unproven()

@@ -1,7 +1,8 @@
 # CPPWRF 1.8.2 release notes
 
 CPPWRF 1.8.2 makes the acoustic small steps of the dynamics and the Kain-Fritsch cumulus scheme faster with the
-same results; adds 39 CPU FP32 configurations (78 cases, each with a CUDA FP32 identity twin) against WRF real\*4,
+same results; adds 39 CPU FP32 configurations (78 cases, each with a CUDA FP32 identity twin; GPU twins owed: their GPU proof is
+pending, see [1.8.2 verification](#182-verification)) against WRF real\*4,
 among them the first FP32 idealized cases, initialised as WRF real\*4's `ideal.exe` does, so the FP32 builds accept
 the Pleim-Xiu LSM, the lightning options and all but 10 of the option values that only FP64 cases proved before; adds a three-domain nest with epssm set per domain (N3E5) against WRF real\*4 and real\*8; and adds
 `cppwrf-check --suggest`, which proposes the smallest namelist edits that reach a configuration the build verifies.
@@ -52,8 +53,8 @@ code that every verified configuration runs, and the Kain-Fritsch change runs in
   test/em_real ones, tutorial and forum-style ones) and checks every suggestion with the model's
   `--check-combination`, with selector, option and tool mutants. A suggestion is a configuration the suite covers,
   not a forecast-quality recommendation.
-- **FP32 parity, part 1**: eight CPU FP32 cases, each with its CUDA FP32 identity twin, against WRF v4.8.0 real\*4 at
-  tolerance 0, for option values that only FP64 cases ran before (`tests/verify/cases/89_fp32_parity.py`, data
+- **FP32 parity, part 1**: eight CPU FP32 cases, each with its CUDA FP32 identity twin (GPU proof pending), against
+  WRF v4.8.0 real\*4 at tolerance 0, for option values that only FP64 cases ran before (`tests/verify/cases/89_fp32_parity.py`, data
   fp32par1_data.tar in the tar release `data-v3`):
   - `ideal_quarter_ss_fp32_cpu` (3 steps) and `_2h`: em_quarter_ss (Kessler, `diff_opt = 1` / `km_opt = 1` with
     `khdif` / `kvdif`, `mix_full_fields`, `hybrid_opt = 0`, periodic) from WRF real\*4's own `ideal.exe`. The
@@ -70,8 +71,8 @@ code that every verified configuration runs, and the Kain-Fritsch change runs in
   only FP64 cases prove (`python3 tools/verified_options.py --unproven`) went from 164 to 131 in CPU FP32 and CUDA
   FP32 identity, and from 154 to 125 in the fast CUDA FP32 build.
 - **FP32 parity, part 2**: 35 more CPU FP32 configurations, each as a short case and a longer one (70 cases), each
-  with its CUDA FP32 identity twin, against WRF v4.8.0 real\*4 at tolerance 0 (`tests/verify/cases/89_fp32_parity.py`,
-  data fp32par2_data.tar and fp32par2pwp_data.tar in `data-v3`):
+  with its CUDA FP32 identity twin (GPU proof pending), against WRF v4.8.0 real\*4 at tolerance 0
+  (`tests/verify/cases/89_fp32_parity.py`, data fp32par2_data.tar and fp32par2pwp_data.tar in `data-v3`):
   - idealized, from WRF real\*4's own `ideal.exe`: em_quarter_ss with TKE diffusion and `tke_adv_opt = 0` (QK2),
     em_squall2d_x / _y with `damp_opt = 2`, em_grav2d_x, em_hill2d_x;
   - on P4: `momentum_adv_opt = 3`, `top_lid`, `topo_wind = 1`, `bmj_rad_feedback`, `opt_thcnd = 2` (OPF); `diff_opt =
@@ -92,8 +93,8 @@ code that every verified configuration runs, and the Kain-Fritsch change runs in
   EXP(-SALP) as gfortran folds it in real\*4 (unit test `test_px_snow`, against WRF's PXSNOW compiled by gfortran
   14.2, on 72000 inputs); the FP64 objects are byte-identical.
 - **N3E5**: the three-domain nest N3T20 with epssm 0.1 / 0.1 / 0.5 (d03's acoustic off-centring away from the
-  default) against WRF real\*4 (CPU FP32, CUDA FP32 identity) and WRF real\*8 (CPU and CUDA FP64), 3 steps and 1 h,
-  every domain at tolerance 0. The FP32 builds now accept epssm away from 0.1 (`dyn.epssm` rows of
+  default) against WRF real\*4 (CPU FP32) and WRF real\*8 (CPU FP64), 3 steps and 1 h, every domain at tolerance 0;
+  its CUDA FP64 and CUDA FP32 identity twins are defined, their GPU proof is pending. The FP32 builds now accept epssm away from 0.1 (`dyn.epssm` rows of
   `data/verified_options.txt`); 1.8.1 refused it. Data: epssm32_data.tar in the tar release `data-v3`.
 - `tests/verify/wrf_suite.py`: `suite.ignore_atts=ATT,...` leaves global attributes of the reference's WRF build out
   of a case's comparison (the em_quarter_ss FP32 cases' `NTASKS_X` / `NTASKS_Y`: WRF real\*4's dmpar build writes 1,
@@ -174,17 +175,16 @@ code that every verified configuration runs, and the Kain-Fritsch change runs in
 |---|---|
 | CPU CI | The release commit's full GitLab CI (its pipeline is linked in the GitHub release notes). |
 
-The GPU results of the release (the CUDA FP64 and CUDA FP32 identity suites, which run the changed acoustic step in
+GPU twins owed; GPU proof pending: no 1.8.2 GPU run has been made yet. The GPU results of the release (the CUDA FP64 and CUDA FP32 identity suites, which run the changed acoustic step in
 every case, the Kain-Fritsch cases, the four N3E5 GPU cases and the 78 new CUDA FP32 identity twins of FP32 parity 1 and 2) are added
 to this table when they have run. The 1.8.1 GPU results ([1.8.1 verification](#181-verification)) hold for the
 device code 1.8.2 did not change.
 
 ## Known issues and limitations
 
-- The FP32 option values that only FP64 cases prove (131 in CPU FP32 and CUDA FP32 identity, 125 in the fast CUDA
-  FP32 build) are still refused without `allow_unverified`; among them `damp_opt = 2`,
-  `momentum_adv_opt = 3`, `tke_adv_opt`, `topo_wind = 1`, `swrad_scat`, `mfshconv = 1`, several Noah-MP options, the
-  lightning options and the nudging values.
+- The FP32 builds still refuse, without `allow_unverified`, the option values that only FP64 cases prove
+  (`python3 tools/verified_options.py --unproven`; among them the vortex-following nest's options, `obs_twindo = 0`,
+  `aer_opt = 3`, `ifsnow = 0`, `kim_tofd = 1` and `use_wudapt_lcz = 1`).
 - The other limits of 1.8.1 still apply (see below), except that the FP32 self-test's idealized case is now a
   verified FP32 configuration.
 
@@ -194,6 +194,11 @@ device code 1.8.2 did not change.
   `cppwrf_ndown` run outside its verified configuration now stop at start-up; `cppwrf.allow_unverified` /
   `&cppwrf allow_unverified = .true.` runs the unverified ones (not the URBPARM.TBL refusal or ndown's I/O forms).
 - A namelist with per-domain `auxhist22_interval` / `auxhist23_interval` that 1.8.1 refused now runs.
+- FP32 builds (`data/verified_options.txt`, new `paired` / `pair` rows): an FP32 ideal run with `hybrid_opt = 2`,
+  with symmetric or open boundaries its case has not run, resumed or decomposed (`run.tiles`, MPI ranks), a real
+  run with `hybrid_opt = 0`, and lightning in a resumed run now stop at start-up (no FP32 case compares them with
+  WRF real\*4); `cppwrf.allow_unverified` runs them, marked. `cppwrf_ndown` run with `&cppwrf allow_unverified`
+  marks `wrfinput_d02` and `wrfbdy_d02` (`CPPWRF_UNVERIFIED_OPTIONS`, `ndown:<option>=<value>:unverified`).
 
 See [the 1.8.2 changelog](../CHANGELOG.md#182-2026-12-07). Cite with the
 [concept DOI 10.5281/zenodo.24442751](https://doi.org/10.5281/zenodo.24442751) for all versions.

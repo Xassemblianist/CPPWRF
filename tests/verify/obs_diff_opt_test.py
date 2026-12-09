@@ -10,6 +10,10 @@ dyn.diff_opt with default 0 and took phy_prep's z. On P4 with OB1's observation 
 without dyn.diff_opt and the run with dyn.diff_opt = 1 written out (both with khdif = kvdif = 1) must write the same
 wrfout fields bit for bit.
 
+Sensitivity control (PRETAG182 4.1): the run without dyn.diff_opt with the test hook CPPWRF_TEST_OBS_DIFF_Z=0 (the
+nudging takes phy_prep's height, as the code before the fix did) must differ from the run with dyn.diff_opt = 1: the
+comparison above can see the bug it guards against. Six one-minute steps (the nudging's height reaches the fields).
+
   obs_diff_opt_test.py CPPWRF_BINARY WORK_DIR   (from the repository root; exit 77 without
                                                 ${CPPWRF_WRF_RUNS}/run_P4_r8/steps/wrfinput_d01, without NetCDF or
                                                 without python3-netCDF4)
@@ -46,15 +50,18 @@ def main():
         f.write(text.replace("\ndiff_opt = 1\n", "\n"))
     obs = os.path.abspath("tests/data/obs/OBS_DOMAIN101_P4")
 
-    def run(name, ini):
+    def run(name, ini, env_add=None):
         d = os.path.join(work, name)
         os.makedirs(d)
-        cmd = [binary, ini, "--set", f"output.dir={d}", "--set", f"real.dir={data}", "--set", "run.run_time=180",
+        cmd = [binary, ini, "--set", f"output.dir={d}", "--set", f"real.dir={data}", "--set", "run.run_time=360",
                "--set", "output.format=wrfout", "--set", "dyn.khdif=1", "--set", "dyn.kvdif=1",
                "--set", f"fdda.obs_file={obs}", "--set", "cppwrf.allow_unverified=true"]
         for s in OB1:
             cmd += ["--set", s]
-        r = subprocess.run(cmd, capture_output=True, text=True)
+        env = dict(os.environ)
+        env.pop("CPPWRF_TEST_OBS_DIFF_Z", None)
+        env.update(env_add or {})
+        r = subprocess.run(cmd, capture_output=True, text=True, env=env)
         out = r.stdout + r.stderr
         if "require NetCDF" in out or "requires NetCDF" in out:
             print("skip: no NetCDF in this build")
@@ -65,20 +72,32 @@ def main():
 
     rc_a, fa = run("explicit", "configs/real_p4_r8.ini")
     rc_b, fb = run("legacy", legacy)
-    if rc_a or rc_b or not fa or [os.path.basename(x) for x in fa] != [os.path.basename(x) for x in fb]:
-        print("FAIL: the runs did not both end with the same files")
+    rc_c, fc = run("legacy_phy_prep_z", legacy, {"CPPWRF_TEST_OBS_DIFF_Z": "0"})
+    names = [os.path.basename(x) for x in fa]
+    if rc_a or rc_b or rc_c or not fa or names != [os.path.basename(x) for x in fb] or \
+            names != [os.path.basename(x) for x in fc]:
+        print("FAIL: the runs did not all end with the same files")
         return 1
-    differ = []
-    for x, y in zip(fa, fb):
-        with netCDF4.Dataset(x) as a, netCDF4.Dataset(y) as b:
-            a.set_auto_mask(False)
-            b.set_auto_mask(False)
-            for v in a.variables:
-                if v not in b.variables or a.variables[v][:].tobytes() != b.variables[v][:].tobytes():
-                    differ.append(f"{os.path.basename(x)}:{v}")
+
+    def differing(f1, f2):
+        out = []
+        for x, y in zip(f1, f2):
+            with netCDF4.Dataset(x) as a, netCDF4.Dataset(y) as b:
+                a.set_auto_mask(False)
+                b.set_auto_mask(False)
+                for v in a.variables:
+                    if v not in b.variables or a.variables[v][:].tobytes() != b.variables[v][:].tobytes():
+                        out.append(f"{os.path.basename(x)}:{v}")
+        return out
+
+    differ = differing(fa, fb)
     print(f"{'ok  ' if not differ else 'FAIL'} legacy INI vs dyn.diff_opt = 1: {len(differ)} differing fields "
           f"{differ[:8]}")
-    return 1 if differ else 0
+    control = differing(fa, fc)
+    print(f"{'ok  ' if control else 'FAIL'} sensitivity: phy_prep's height (the old code) vs dyn.diff_opt = 1: "
+          f"{len(control)} differing fields {control[:8]}" +
+          ("" if control else " (the test cannot see the bug: it needs a stronger probe)"))
+    return 1 if differ or not control else 0
 
 
 if __name__ == "__main__":

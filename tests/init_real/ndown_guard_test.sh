@@ -61,8 +61,24 @@ check mp_physics_d02 "mp_physics(2) 8 (verified against WRF: mp_physics(2) = 6)"
 check sf_lake_physics "sf_lake_physics 1 (verified against WRF" '/&physics/a\ sf_lake_physics = 1, 1,'
 check spec_bdy_width "spec_bdy_width 6 (verified against WRF" 's/^ *spec_bdy_width *=.*/ spec_bdy_width = 6,/'
 # with &cppwrf allow_unverified = .true.: runs, one warning per value (rebalance's hypsometric_opt 1 form)
+# and its wrfinput_d02 / wrfbdy_d02 carry the value in CPPWRF_UNVERIFIED_OPTIONS, as the model's files do (PRETAG182
+# 1.5); the verified run's files have no such attribute
+CHECK_PY='
+import sys, netCDF4
+for f in ("wrfinput_d02", "wrfbdy_d02"):
+    with netCDF4.Dataset(sys.argv[1] + "/" + f) as nc:
+        a = nc.getncattr("CPPWRF_UNVERIFIED_OPTIONS") if "CPPWRF_UNVERIFIED_OPTIONS" in nc.ncattrs() else ""
+    if a != "ndown:hypsometric_opt=1:unverified":
+        print(f, "CPPWRF_UNVERIFIED_OPTIONS", repr(a)); sys.exit(1)' \
 check hypsometric_opt1_allowed "OK:warning: hypsometric_opt 1 (verified against WRF: hypsometric_opt = 2) is not verified" \
   '/&domains/a\ hypsometric_opt = 1, 1,' '1i &cppwrf allow_unverified = .true. /'
+CHECK_PY='
+import sys, netCDF4
+for f in ("wrfinput_d02", "wrfbdy_d02"):
+    with netCDF4.Dataset(sys.argv[1] + "/" + f) as nc:
+        if "CPPWRF_UNVERIFIED_OPTIONS" in nc.ncattrs():
+            print(f, "marked unverified"); sys.exit(1)' \
+  check unchanged_unmarked ""
 # file formats other than NetCDF and a time step fraction of zero denominator: refused (not ported)
 check io_form_input "io_form_input 11 is not supported (2, NetCDF)" 's/^ *io_form_input *=.*/ io_form_input = 11,/'
 check fract_den0 "time_step_fract_den must be > 0" 's/^ *time_step_fract_den *=.*/ time_step_fract_den = 0,/'

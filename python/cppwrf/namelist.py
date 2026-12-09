@@ -142,6 +142,73 @@ def restart_errors(nml: Namelist) -> List[str]:
     return errs
 
 
+# What the model refuses in a decomposed run (run.tiles, CPPWRF_TILES, MPI ranks) at start-up, beyond the verified
+# combinations (data/verified_combos.txt tracks the physics selectors and the features only): (source file, a fragment
+# of its refusal there, what is refused, WRF namelist test). tests/tools/test_suggest.py checks that each fragment is still in its file.
+def _doms(nml: Namelist, group: str, key: str, default: Any = 0) -> List[Any]:
+    n = max(1, int(get(nml, "domains", "max_dom", 1) or 1))
+    return [get(nml, group, key, default, d) for d in range(n)]
+
+
+def _any(nml, group, key, test, default=0, nests_only=False):
+    vals = _doms(nml, group, key, default)
+    return any(test(v) for v in (vals[1:] if nests_only else vals))
+
+
+_nested = lambda n: int(get(n, "domains", "max_dom", 1) or 1) > 1  # noqa: E731
+DECOMPOSED_REFUSALS = (
+    ("src/cases/model.cpp", "phys.lightning_option with run.tiles or run.ranks is not supported", "lightning_option",
+     lambda n: _any(n, "physics", "lightning_option", lambda v: v not in (0, None))),
+    ("src/cases/model.cpp", "fdda.grid_sfdda = 1 with run.tiles or run.ranks is not supported", "grid_sfdda = 1",
+     lambda n: _any(n, "fdda", "grid_sfdda", lambda v: v == 1)),
+    ("src/cases/nest_driver.cpp", "fine_input_stream = 2 in a decomposed run", "fine_input_stream = 2",
+     lambda n: _any(n, "time_control", "fine_input_stream", lambda v: v == 2, nests_only=True)),
+    ("src/dyn/large_step.cpp", "zadvect_implicit = 1 (IEVA) with run.tiles or run.ranks", "zadvect_implicit (IEVA)",
+     lambda n: _any(n, "dynamics", "zadvect_implicit", lambda v: v not in (0, None))),
+    ("src/cases/domain_runner.cpp", " with run.tiles or run.ranks is not supported\");", "p_lev_diags / z_lev_diags",  # p_lev / z_lev_diags
+     lambda n: _any(n, "diags", "p_lev_diags", lambda v: v == 1) or _any(n, "diags", "z_lev_diags", lambda v: v == 1)),
+    ("src/cases/domain_runner.cpp", "throw std::runtime_error(sms + \" with run.tiles or run.ranks", "km_opt = 5 (SMS-3DTKE)",  # km_opt 5
+     lambda n: _any(n, "dynamics", "km_opt", lambda v: v == 5)),
+    ("src/cases/domain_runner.cpp", "obs nudging: decomposed runs (tiles, MPI) are not supported", "observation nudging",
+     lambda n: _any(n, "fdda", "obs_nudge_opt", lambda v: v == 1)),
+    ("src/phys/driver/fdda_driver.cpp", "grid_fdda = 2 (spectral nudging): decomposed runs", "grid_fdda = 2 (spectral nudging)",
+     lambda n: _any(n, "fdda", "grid_fdda", lambda v: v == 2)),
+    ("src/cases/stoch_setup.cpp", "run.tiles / MPI ranks are not supported (WRF's serial pattern generator", "stochastic physics (&stoch)",
+     lambda n: any(_any(n, "stoch", k, lambda v: v not in (0, None, False))
+                   for k in ("skebs", "stoch_force_opt", "sppt", "rand_perturb", "spp", "spp_conv", "spp_pbl",
+                             "spp_lsm"))),
+    ("src/cases/real_physics.cpp", "with run.tiles or run.ranks is not supported (not proven)", "sf_urban_physics = 2 / 3 (BEP, BEP+BEM)",  # BEP, BEP+BEM
+     lambda n: _any(n, "physics", "sf_urban_physics", lambda v: v in (2, 3))),
+    ("src/cases/real_physics.cpp", "sf_ocean_physics = 2 (the 3-D PWP ocean) with run.tiles or run.ranks", "sf_ocean_physics = 2 (3-D PWP ocean)",
+     lambda n: _any(n, "physics", "sf_ocean_physics", lambda v: v == 2)),
+    ("src/phys/driver/suite.cpp", "topo_shading = 1 with a decomposed domain", "topo_shading = 1",
+     lambda n: _any(n, "physics", "topo_shading", lambda v: v == 1)),
+    ("src/cases/real_physics.cpp", "topo_wind / slope_rad / topo_shading on nests are not supported in a decomposed", "topo_wind / slope_rad / topo_shading on nests",
+     lambda n: _nested(n) and any(_any(n, "physics", k, lambda v: v not in (0, None))
+                                  for k in ("topo_wind", "slope_rad", "topo_shading"))),
+    ("src/cases/nest_driver.cpp", "the lake model on a nest is not supported in a decomposed run", "the lake model on a nest",
+     lambda n: _any(n, "physics", "sf_lake_physics", lambda v: v not in (0, None), nests_only=True)),
+    ("src/cases/nest_driver.cpp", "Noah-MP on a nest is not supported in a decomposed run", "Noah-MP on a nest",
+     lambda n: _any(n, "physics", "sf_surface_physics", lambda v: v == 4, nests_only=True)),
+    ("src/cases/nest_driver.cpp", "with nests in a decomposed run (run.tiles, MPI", "the adaptive time step with nests",
+     lambda n: _nested(n) and bool(get(n, "domains", "use_adaptive_time_step", False))),
+)
+
+
+def decomposed_errors(nml: Namelist) -> List[str]:
+    """The model's refusals of a decomposed run of the namelist that the verified combinations do not name
+    (DECOMPOSED_REFUSALS): what cppwrf-check --suggest --decomposed must not take as verified."""
+    out = []
+    for src, _, what, test in DECOMPOSED_REFUSALS:
+        try:
+            hit = test(nml)
+        except (TypeError, ValueError):
+            hit = False
+        if hit:
+            out.append(f"{what} in a decomposed run (run.tiles, MPI ranks): the model refuses it ({src})")
+    return out
+
+
 def start_date(nml: Namelist, dom: int = 0) -> str:
     """The namelist's start date of a domain, WRF's YYYY-MM-DD_hh:mm:ss."""
     g = lambda k, d=0: int(get(nml, "time_control", k, d, dom))  # noqa: E731

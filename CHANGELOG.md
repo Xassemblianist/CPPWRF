@@ -7,6 +7,9 @@ resumes across versions from WRF's wrfrst files.
 
 ## 1.8.2 (2026-12-07)
 
+GPU twins owed; GPU proof pending: the CUDA twins of the cases added in 1.8.2 and the 1.8.2 CUDA suites have
+not run on a GPU yet (docs/RELEASE_NOTES.md, "1.8.2 verification").
+
 ### Added
 - `cppwrf-check NAMELIST --suggest [--build B] [--write OUT]` (`python/cppwrf/suggest.py`): the smallest sets of
   namelist edits that reach a configuration the build verifies (`data/verified_combos.txt`, and for FP32 builds
@@ -17,11 +20,12 @@ resumes across versions from WRF's wrfrst files.
   test/em_real ones, tutorial and forum-style ones), every suggestion checked by the model's `--check-combination`,
   with selector, option and tool mutants.
 - N3E5: the three-domain nest N3T20 with epssm 0.1 / 0.1 / 0.5 (d03's acoustic off-centring away from its default)
-  against WRF real\*4 (CPU FP32, CUDA FP32 identity) and real\*8 (CPU and CUDA FP64), 3 steps and 1 h, every domain at
-  tolerance 0 (`tests/verify/cases/61_nest3.py`, references `tests/verify/refs/epssm32_refs.txt`, data
+  against WRF real\*4 (CPU FP32) and real\*8 (CPU FP64), 3 steps and 1 h, every domain at tolerance 0; CUDA FP64 and
+  CUDA FP32 identity twins defined, GPU proof pending (`tests/verify/cases/61_nest3.py`, references `tests/verify/refs/epssm32_refs.txt`, data
   epssm32_data.tar in the second tar release data-v3). The FP32 builds accept epssm away from 0.1 (`dyn.epssm *` rows
   of `data/verified_options.txt`, now 416 value rows); before, they refused it.
-- FP32 parity, part 1: eight CPU FP32 cases (each with its CUDA FP32 identity twin) against WRF v4.8.0 real\*4 at
+- FP32 parity, part 1: eight CPU FP32 cases (each with its CUDA FP32 identity twin: GPU twins owed, GPU proof
+  pending) against WRF v4.8.0 real\*4 at
   tolerance 0, for option values that only FP64 cases ran (`tests/verify/cases/89_fp32_parity.py`, references
   `tests/verify/refs/fp32par1_refs.txt` with `fp32par1_prep.sh`, data fp32par1_data.tar in data-v3):
   `ideal_quarter_ss_fp32_cpu{,_2h}` (em_quarter_ss initialised as WRF real\*4's ideal.exe does: Kessler, diff_opt 1 /
@@ -35,8 +39,8 @@ resumes across versions from WRF's wrfrst files.
   does (REAL constants, the vectorised exp of the eta levels, powf in the sounding, the base state in REAL); the FP64
   path is unchanged (its object file is byte-identical).
 - FP32 parity, part 2: 35 more CPU FP32 cases, 70 with their comparisons at other lengths (each with its CUDA FP32
-  identity twin), against WRF v4.8.0 real\*4 at tolerance 0 (`tests/verify/cases/89_fp32_parity.py`, references
-  `tests/verify/refs/fp32par2_refs.txt` with `fp32par2_prep.sh`, data fp32par2_data.tar in data-v3): em_quarter_ss
+  identity twin: GPU twins owed, GPU proof pending), against WRF v4.8.0 real\*4 at tolerance 0
+  (`tests/verify/cases/89_fp32_parity.py`, references `tests/verify/refs/fp32par2_refs.txt` with `fp32par2_prep.sh`, data fp32par2_data.tar in data-v3): em_quarter_ss
   with TKE diffusion and tke_adv_opt 0 (QK2), em_squall2d_x / _y, em_grav2d_x and em_hill2d_x from WRF real\*4's
   ideal.exe; on P4 momentum_adv_opt 3, top_lid, topo_wind 1, bmj_rad_feedback, opt_thcnd 2 (OPF), diff_opt 2 / km_opt
   2 with tke_adv_opt 2 / 4, moist / scalar_adv_opt 2, mix_isotropic, the mix2 / mix6 switches and Grell-Freitas-Li's
@@ -66,7 +70,15 @@ resumes across versions from WRF's wrfrst files.
   NTASKS_Y: WRF real\*4's dmpar build writes 1, CPPWRF's ideal history the serial ideal build's -1).
 
 ### Changed
-- The FP32 builds run the Pleim-Xiu LSM (`sf_surface_physics = 7`) and `lightning_option`; before, they refused them
+- The FP32 builds' option rule (`data/verified_options.txt`, new `paired` / `pair` rows): an FP32 ideal run with
+  `hybrid_opt = 2`, with symmetric or open boundaries its case has not run, resumed or decomposed (`run.tiles`, MPI
+  ranks), a real run with `hybrid_opt = 0`, and lightning in a resumed run now stop at start-up (no FP32 case compares them with
+  WRF real\*4); `cppwrf.allow_unverified` runs them, marked. `cppwrf_ndown` run with `&cppwrf allow_unverified`
+  marks `wrfinput_d02` and `wrfbdy_d02` (`CPPWRF_UNVERIFIED_OPTIONS`, `ndown:<option>=<value>:unverified`).
+- `cppwrf-check --suggest` offers only runs the model accepts without `&cppwrf allow_unverified` (the switch is
+  ignored; a `--decomposed` run's refusals and the FP32 `pair` rows count); the fast CUDA FP32 build's wording says
+  its rows are the identity build's and its tolerance relative L2.
+- The FP32 builds run the Pleim-Xiu LSM (`sf_surface_physics = 7`) and `lightning_option` (not resumed); before, they refused them
   as FP64 only (FP32 parity 2: PXR, PXM, LT1, LT1B, LT2, LT3, G3L). The FP64 objects are unchanged (byte-identical).
 - `examples/selftest/run.sh`: the FP32 self-tests no longer add `&cppwrf allow_unverified = .true.`; their
   em_quarter_ss namelist is within the FP32 builds' verified configurations.
