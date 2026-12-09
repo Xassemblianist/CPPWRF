@@ -99,7 +99,7 @@ void init_real_case(const io::Config& cfg, Model& m) {
   g.nx = d.nx; g.ny = d.ny; g.nz = d.nz;
   // grid%dx / grid%dy are the namelist's (rconfig dx, dy; a nest's dx(1) / parent ratios from check_a_mundo):
   // input_wrf only compares the file's DX / DY with them (checked below)
-  g.dx = cfg.get_double("real.dx", d.dx); g.dy = cfg.get_double("real.dy", d.dy);
+  g.dx = cfg.get_wrf_real("real.dx", d.dx); g.dy = cfg.get_wrf_real("real.dy", d.dy);
   g.dt = cfg.get_double("time.dt", d.dt);
   set_wrf_dt(cfg, g);
   g.p_top = d.p_top;
@@ -208,11 +208,11 @@ void init_real_case(const io::Config& cfg, Model& m) {
   if (!cfg.has("dyn.hypsometric_opt") || !hypso_attr) note_input_option("dyn.hypsometric_opt", std::to_string(hypso));
   const BaseParams bp = read_base_params(dir + "/" + cfg.get_string("real.wrfinput", "wrfinput_d01"));
   // start_em / input_wrf: the namelist values must agree with the input file (wrf.exe stops otherwise)
-  if (cfg.has("real.p_top_requested") && cfg.get_double("real.p_top_requested") != d.p_top)
+  if (cfg.has("real.p_top_requested") && cfg.get_wrf_real("real.p_top_requested") != d.p_top)
     throw std::runtime_error("start_em: p_top from the namelist does not match p_top from the input file.");
   if (bp.t00 < 100. || bp.p00 < 10000.)
     throw std::runtime_error("start_em: did not find base state parameters in wrfinput.");
-  if (cfg.has("real.iso_temp") && cfg.get_double("real.iso_temp") != bp.tiso)
+  if (cfg.has("real.iso_temp") && cfg.get_wrf_real("real.iso_temp") != bp.tiso)
     throw std::runtime_error("start_em: namelist iso_temp is not equal to iso_temp in wrfinput.");
   if (d.attrs_int.count("USE_THETA_M") && d.attrs_int.at("USE_THETA_M") != 1)
     throw std::runtime_error("use_theta_m values must be consistent: input file use_theta_m = " +
@@ -244,11 +244,6 @@ void init_real_case(const io::Config& cfg, Model& m) {
       throw std::runtime_error("the Goddard 4-ice microphysics (mp_physics=7) is supported in FP64 only (no real*4 "
                                "reference)");
     const long lsm = cfg.get_int("phys.sf_surface_physics", 0), lsm_file = att("SF_SURFACE_PHYSICS", lsm);
-    // the Pleim-Xiu LSM is proven against WRF -r8 only (PX1, PX1M): refused before the input checks (PhysicsSuite
-    // refuses it too)
-    if (lsm == 7 && std::is_same_v<real, float>)
-      throw std::runtime_error("the Pleim-Xiu LSM (sf_surface_physics=7) is supported in FP64 only (no real*4 "
-                               "reference)");
     if (lsm != 0 && lsm_file != lsm && !(lsm == 2 && lsm_file == 4) && !(lsm == 4 && lsm_file == 2))
       mismatch("sf_surface_physics", lsm, lsm_file);  // Noah and Noah-MP inputs are interchangeable
     const long gwd = cfg.get_int("dyn.gwd_opt", 0);
@@ -425,7 +420,7 @@ void init_real_case(const io::Config& cfg, Model& m) {
         for (std::size_t n = 0; n < whole.size(); ++n) mx = std::max(mx, double(whole[n]));
       }
       // NSSL (mp_physics 18): nssl_2mom_init's ccn_is_ccna = 1 and start_em's ccn_conc = 0 for it
-      if (mx < 1.0) nn_fill = cfg.get_int("phys.mp_physics", 0) == 18 ? 0.0 : cfg.get_double("phys.ccn_conc", 1.0e8);
+      if (mx < 1.0) nn_fill = cfg.get_int("phys.mp_physics", 0) == 18 ? 0.0 : cfg.get_wrf_real("phys.ccn_conc", 1.0e8);
     }
     s.q_2[q].fill_host([&](int i, int j, int k) {
       if (nn_fill >= 0.0) return nn_fill;
@@ -512,7 +507,7 @@ void init_real_case(const io::Config& cfg, Model& m) {
   m.bc = std::make_unique<dyn::LateralBC>(g, g.dt, bd->bdy_width);
   // flow_dep_bdy_qnn (NSSL: start_em's ccn_conc = 0, the inflow of flow_dep_bdy)
   if (s.P_QNN >= 0)
-    m.bc->set_qnn(s.P_QNN, cfg.get_int("phys.mp_physics", 0) == 18 ? real(0) : real(cfg.get_double("phys.ccn_conc", 1.0e8)));
+    m.bc->set_qnn(s.P_QNN, cfg.get_int("phys.mp_physics", 0) == 18 ? real(0) : real(cfg.get_wrf_real("phys.ccn_conc", 1.0e8)));
   double interval = cfg.get_double("real.bdy_interval", 0.0);
   if (interval <= 0 && !bd->this_bdy_times.empty() && !bd->next_bdy_times.empty())
     interval = seconds_between(bd->this_bdy_times[0], bd->next_bdy_times[0]);

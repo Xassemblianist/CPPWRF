@@ -359,9 +359,9 @@ void init_wrf_ideal_f(const io::Config& cfg, Model& m, const std::string& name) 
   gr.nx = int(cfg.get_int("domain.nx"));
   gr.ny = int(cfg.get_int("domain.ny", 1));
   gr.nz = int(cfg.get_int("domain.nz"));
-  gr.dx = cfg.get_double("domain.dx");
-  gr.dy = cfg.get_double("domain.dy", gr.dx);
-  gr.ztop = cfg.get_double("domain.ztop");
+  gr.dx = cfg.get_wrf_real("domain.dx");
+  gr.dy = cfg.get_wrf_real("domain.dy", gr.dx);
+  gr.ztop = cfg.get_wrf_real("domain.ztop");
   gr.bc_x = parse_bc(cfg.get_string("domain.bc_x", "periodic"));
   gr.bc_y = parse_bc(cfg.get_string("domain.bc_y", "periodic"));
   gr.dt = cfg.get_double("time.dt");
@@ -373,7 +373,7 @@ void init_wrf_ideal_f(const io::Config& cfg, Model& m, const std::string& name) 
   if (std::fabs(m.nsteps * gr.clock_dt() - m.run_time) > 1e-9 * std::max(1.0, m.run_time))
     throw std::runtime_error("run.run_time must be a multiple of time.dt");
   const int hybrid_opt = int(cfg.get_int("dyn.hybrid_opt", 2));
-  const F etac = F(cfg.get_double("dyn.etac", 0.2));
+  const F etac = F(cfg.get_wrf_real("dyn.etac", 0.2));
   m.hybrid_opt = hybrid_opt;
   const int hypsometric_opt = 1;  // input_wrf.F: ideal cases always use hypsometric_opt = 1
   const std::string sounding = cfg.get_string("case.sounding_file", "input_sounding");
@@ -791,9 +791,9 @@ void init_wrf_ideal(const io::Config& cfg, Model& m, const std::string& name) {
   gr.nx = int(cfg.get_int("domain.nx"));
   gr.ny = int(cfg.get_int("domain.ny", 1));
   gr.nz = int(cfg.get_int("domain.nz"));
-  gr.dx = cfg.get_double("domain.dx");
-  gr.dy = cfg.get_double("domain.dy", gr.dx);
-  gr.ztop = cfg.get_double("domain.ztop");
+  gr.dx = cfg.get_wrf_real("domain.dx");
+  gr.dy = cfg.get_wrf_real("domain.dy", gr.dx);
+  gr.ztop = cfg.get_wrf_real("domain.ztop");
   gr.bc_x = parse_bc(cfg.get_string("domain.bc_x", "periodic"));
   gr.bc_y = parse_bc(cfg.get_string("domain.bc_y", "periodic"));
   gr.dt = cfg.get_double("time.dt");
@@ -805,7 +805,7 @@ void init_wrf_ideal(const io::Config& cfg, Model& m, const std::string& name) {
   if (std::fabs(m.nsteps * gr.clock_dt() - m.run_time) > 1e-9 * std::max(1.0, m.run_time))
     throw std::runtime_error("run.run_time must be a multiple of time.dt");
   const int hybrid_opt = int(cfg.get_int("dyn.hybrid_opt", 2));
-  const double etac = cfg.get_double("dyn.etac", 0.2);
+  const double etac = cfg.get_wrf_real("dyn.etac", 0.2);
   m.hybrid_opt = hybrid_opt;
   // share/input_wrf.F: "Ideal cases always use hypsometric_opt=1, regardless of namelist setting"
   const int hypsometric_opt = 1;

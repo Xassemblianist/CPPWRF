@@ -35,8 +35,9 @@ def extra_file() -> str:
     return p
 
 
-# values no FP32 suite case may run, tried in turn (km_opt = 1 in the tiny em_quarter_ss: tke_adv_opt acts on no field)
-FP64_ONLY_CANDIDATES = (("tke_adv_opt", "2"), ("momentum_adv_opt", "3"))
+# values no FP32 suite case may run, tried in turn (km_opt = 1 in the tiny em_quarter_ss: tke_adv_opt acts on no field;
+# tke_adv_opt 3 has no suite case of any build, the &dynamics values of the FP64 cases all FP32 cases since FP32 parity 2)
+FP64_ONLY_CANDIDATES = (("tke_adv_opt", "2"), ("momentum_adv_opt", "3"), ("tke_adv_opt", "3"))
 
 
 def fp64_only_option(build):

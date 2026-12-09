@@ -13,10 +13,17 @@ namespace cppwrf::dyn::diffusion {
 // Ported from WRF v4.8.0 dyn_em/module_big_step_utilities_em.F:
 //   rk_rayleigh_damp (lines 5836-6110, damp_opt = 2)
 
+// sin in rk_rayleigh_damp's vectorised k loops: WRF's real*8 build _ZGVbN2v_sin, its real*4 build _ZGVbN4v_sinf for
+// iterations 0 ... 4*(n/4)-1 from k1 and the scalar sinf for the rest
 CPPWRF_HD inline real vsin_rayleigh(real x, int lane_k, int nk) {
 #if defined(CPPWRF_HAVE_LIBMVEC) || defined(CPPWRF_GLIBC_MATH)
   if constexpr (std::is_same_v<real, double>) {
     return cppwrf::vm::sin(x, lane_k, nk);
+  }
+#endif
+#if defined(CPPWRF_MVEC_F4_PASS)
+  if constexpr (std::is_same_v<real, float>) {
+    if (cppwrf::vm::lane4(lane_k, nk)) return cppwrf::vm::sin(x, lane_k, nk);
   }
 #endif
   (void)lane_k;

@@ -22,6 +22,8 @@ prefix) the run directory goes there after each part and a new run continues aft
 run.copy=SRC:DEST,... copies the repository files SRC (paths from the repository root, e.g. an
 observation file of tests/data/obs) into run_NAME and run_NAME/steps as DEST (a copy, so that the reference's data
 tar carries it).
+run.wrf=PATH runs the wrf.exe at PATH instead of WRFEXE (e.g. a build of the same flavour without nesting, which WRF's
+2D idealized cases need).
 Prints one line per run: NAME[/steps] SUCCESS | WRF-FAILED [error lines] (NAME REAL-FAILED [error lines] when
 real.exe fails)."""
 import datetime
@@ -36,8 +38,9 @@ args = [a for a in sys.argv[1:] if a != "--prepare-only"]
 prepare_only = len(args) != len(sys.argv) - 1
 runs, dest, wrfexe, name, base = args[:5]
 sets = [a.split("=", 1) for a in args[5:]]
-special = {k: v for k, v in sets if k in ("run.real", "run.steps", "run.segment", "run.copy")}
+special = {k: v for k, v in sets if k in ("run.real", "run.steps", "run.segment", "run.copy", "run.wrf")}
 sets = [(k, v) for k, v in sets if k not in special]
+wrfexe_run = special.get("run.wrf", wrfexe)
 src = os.path.join(runs, base)
 INPUTS = r"(wrfinput.*|wrfbdy.*|wrflowinp.*|wrffdda.*)$"
 
@@ -200,7 +203,7 @@ def prepare(R, nl, inputs=src):
     for f in os.listdir(inputs) if inputs else []:
         if re.match(INPUTS, f):
             os.symlink(os.path.realpath(os.path.join(inputs, f)), os.path.join(R, f))
-    os.symlink(os.path.realpath(wrfexe), os.path.join(R, "wrf.exe"))
+    os.symlink(os.path.realpath(wrfexe_run), os.path.join(R, "wrf.exe"))
     open(os.path.join(R, "namelist.input"), "w").write(nl)
 
 

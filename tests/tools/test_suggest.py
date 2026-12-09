@@ -213,14 +213,14 @@ class Fixtures(SuggestCase):
         self.assertGreaterEqual(killed, 20)
 
     def test_option_mutant(self):
-        """An FP32 suggestion without one of its option edits (momentum_adv_opt back to 3) fails."""
-        p = os.path.join(REPO, "tests", "tools", "suggest_namelists", "forum_jan00_momentum_adv.input")
+        """An FP32 suggestion without one of its option edits (kim_tofd back to .true.) fails."""
+        p = os.path.join(REPO, "tests", "tools", "suggest_namelists", "forum_jan00_tofd.input")
         for b in ("cpu_sp", "cuda_sp_id"):
             s = result(p, b).suggestions[0]
-            self.assertIn(("dynamics", "momentum_adv_opt", 1), {(e.group, e.key, e.new) for e in s.edits})
+            self.assertIn(("physics", "kim_tofd", False), {(e.group, e.key, e.new) for e in s.edits})
             mut = {g: {k: list(x) for k, x in kv.items()} for g, kv in s.namelist.items()}
-            mut["dynamics"]["momentum_adv_opt"] = [3, 3, 3]
-            self.assert_refused(nlm.dumps(mut), p, b, f"jan00_madv_{b}_mut")
+            mut["physics"]["kim_tofd"] = [True, True, True]
+            self.assert_refused(nlm.dumps(mut), p, b, f"jan00_tofd_{b}_mut")
             self.assertEqual(result(p, "cpu_dp").suggestions, [])  # FP64: no option rule, verified already
 
     def test_tool_mutants(self):

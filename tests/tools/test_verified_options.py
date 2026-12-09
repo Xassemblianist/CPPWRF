@@ -357,25 +357,26 @@ class Table(unittest.TestCase):
         cases; the values the cases run and the defaults are accepted."""
         t = self.table
         for b in ("cpu_sp", "cuda_sp_id"):
-            for k, v in (("dyn.momentum_adv_opt", "3"), ("phys.opt_thcnd", "2"), ("phys.swrad_scat", "2"),
-                         ("phys.topo_wind", "1"), ("phys.opt_runsrf", "7"), ("phys.bl_mynn_closure", "2.7"),
-                         ("run.case", "em_squall2d_x"), ("dyn.diff_6th_opt", "3"), ("phys.sst_skin", "2")):
+            for k, v in (("phys.kim_tofd", "1"), ("phys.ifsnow", "0"), ("phys.use_wudapt_lcz", "1"),
+                         ("phys.aer_opt", "3"), ("phys.bl_mynn_closure", "2.7"), ("dyn.diff_6th_opt", "3"),
+                         ("phys.sst_skin", "2")):
                 self.assertEqual(misses(t, b, {**P4, k: v}), [(k, v, [1])], (b, k))
             for k, v in (("phys.sst_skin", "1"), ("phys.tmn_update", "1"), ("phys.do_radar_ref", "1"),
                          ("phys.cldovrlp", "2"), ("phys.radt", "30"), ("run.case", "real"), ("phys.dveg", "4"),
                          ("dyn.diff_6th_opt", "0"), ("phys.usemonalb", "false"), ("phys.table_dir", "/anywhere"),
                          ("phys.kfeta_trigger", "3"), ("dyn.damp_opt", "0"), ("dyn.moist_adv_opt", "4"),
-                         ("run.case", "em_quarter_ss")):
+                         ("run.case", "em_quarter_ss"), ("dyn.momentum_adv_opt", "3"), ("phys.opt_thcnd", "2"),
+                         ("phys.swrad_scat", "2"), ("phys.topo_wind", "1"), ("phys.opt_runsrf", "7"),
+                         ("run.case", "em_squall2d_x"), ("dyn.damp_opt", "2"), ("dyn.top_lid", "1")):
                 self.assertEqual(misses(t, b, {**P4, k: v}), [], (b, k))
-            # the review's findings: values no FP32 case runs (damp_opt 2, km_opt 1 without khdif: its default 0
-            # where it acts, a ramp before end_h, the moving nests' and tracers' options, other boundary widths) are
-            # refused
-            for extra, want in (({"dyn.damp_opt": "2"}, ("dyn.damp_opt", "2")),
-                                ({"dyn.km_opt": "1"}, ("dyn.khdif", "0")),
-                                ({"fdda.dtramp_min": "-30"}, ("fdda.dtramp_min", "-30")),
+            # the review's findings: values no FP32 case runs (km_opt 1 without khdif: its default 0 where it acts,
+            # the moving nests' and tracers' options, other boundary widths) are refused; damp_opt 2 and a ramp
+            # before end_h (dtramp_min < 0) have FP32 cases since FP32 parity 2 (SQX, FDY)
+            for extra, want in (({"dyn.km_opt": "1"}, ("dyn.khdif", "0")),
                                 ({"tracers.names": "tr1"}, ("tracers.names", "tr1"))):
                 self.assertIn(want + ([1],), misses(t, b, {**P4, **extra}), (b, extra))
             self.assertEqual(misses(t, b, {**P4, "fdda.dtramp_min": "30"}), [])
+            self.assertEqual(misses(t, b, {**P4, "fdda.dtramp_min": "-30"}), [])
             d1, d2 = vo.domain_configs({**P4, "domains.max_dom": "2", "domains.track_level": "70000",
                                         "d02.corral_dist": "28", "d02.time_to_move": "2", "domains.blend_width": "6"})
             got = {k for k, _, _ in misses(t, b, d1, d2)}
@@ -391,8 +392,8 @@ class Table(unittest.TestCase):
                 self.assertEqual(misses(t, b, vo.domain_configs({**P4, **extra})[0]), [], (b, extra))
         # a nest's value counts on its domain
         self.assertEqual(misses(t, "cpu_sp", {**P4, "phys.radt": "30"},
-                                {**P4, "phys.radt": "30", "dyn.momentum_adv_opt": "3"}),
-                         [("dyn.momentum_adv_opt", "3", [2])])
+                                {**P4, "phys.radt": "30", "phys.kim_tofd": "1"}),
+                         [("phys.kim_tofd", "1", [2])])
 
     def test_scheme_defaults_where_they_act(self):
         """A default credited only by cases where its scheme is off is refused where the scheme runs (REV181 H1), and
@@ -401,9 +402,14 @@ class Table(unittest.TestCase):
         cfg = lambda p, **kw: {**vc.configuration(p), **kw}  # noqa: E731
         drop = lambda c, *ks: {k: v for k, v in c.items() if k not in ks}  # noqa: E731
         for b in ("cpu_sp", "cuda_sp_id"):
-            # QNSE's EDKF (mfshconv 1): no FP32 case of the build runs it
-            self.assertEqual(vo.option_misses(t, b, vo.domain_configs(cfg("configs/real_q4m_r8.ini"))),
-                             [("phys.mfshconv", "1", [1])], b)
+            # the lake model's use_lakedepth at its default 1: the FP32 lake cases run 0 only (with the lake model
+            # off its default counts nowhere)
+            lk = cfg("configs/real_lk1_r8.ini")
+            self.assertEqual(vo.option_misses(t, b, vo.domain_configs(drop(lk, "phys.use_lakedepth"))),
+                             [("phys.use_lakedepth", "1", [1])], b)
+            self.assertEqual(vo.option_misses(t, b, vo.domain_configs(lk)), [], b)
+            # QNSE's EDKF (mfshconv 1, its default) and without it: FP32 cases run both (OPJ, Q4)
+            self.assertEqual(vo.option_misses(t, b, vo.domain_configs(cfg("configs/real_q4m_r8.ini"))), [], b)
             self.assertEqual(vo.option_misses(t, b, vo.domain_configs(cfg("configs/real_q4_r8.ini"))), [], b)
             # radiation every step (radt 0): refused; without radiation radt is no option of the run
             p4 = cfg("configs/real_p4_r8.ini")
@@ -411,17 +417,22 @@ class Table(unittest.TestCase):
                              [("phys.radt", "0", [1])], b)
             norad = {**drop(p4, "phys.radt"), "phys.ra_lw_physics": "0", "phys.ra_sw_physics": "0"}
             self.assertNotIn("phys.radt", [m[0] for m in vo.option_misses(t, b, vo.domain_configs(norad))], b)
-            # observation nudging at the defaults of obs_ionf / the nudging switches: refused
+            # observation nudging at the default of a nudging switch: refused; obs_ionf's default 1 has FP32 cases
+            # since FP32 parity 2 (OBX, OBZ)
             ob = cfg("configs/real_ob1_r8.ini")
             got = {m[0] for m in vo.option_misses(t, b, vo.domain_configs(
                 drop(ob, "fdda.obs_ionf", "fdda.obs_nudge_wind")))}
-            self.assertEqual(got, {"fdda.obs_ionf", "fdda.obs_nudge_wind"}, b)
-            # RUC: without num_soil_layers, or with 4 / 5 (replaced by 6), the model runs 6 layers
+            self.assertEqual(got, {"fdda.obs_nudge_wind"}, b)
+            # RUC: without num_soil_layers, or with 4 / 5 (replaced by 6), the model runs 6 layers, which an FP32
+            # case runs since FP32 parity 2 (RUC6); the rule names the layers the model runs, not the configured ones
             ruc = cfg("configs/real_ruc4_r8.ini")
             self.assertEqual(vo.option_misses(t, b, vo.domain_configs(ruc)), [], b)
             for c in (drop(ruc, "phys.num_soil_layers"), {**ruc, "phys.num_soil_layers": "4"},
                       {**ruc, "phys.num_soil_layers": "5"}):
-                self.assertEqual(vo.option_misses(t, b, vo.domain_configs(c)), [("phys.num_soil_layers", "6", [1])])
+                self.assertEqual(vo.option_misses(t, b, vo.domain_configs(c)), [], b)
+            nt = vo.parse_table(open(vo.TABLE).read().replace(f"{b:<10} phys.num_soil_layers          6", "#"))
+            for c in (drop(ruc, "phys.num_soil_layers"), {**ruc, "phys.num_soil_layers": "4"}):
+                self.assertEqual(vo.option_misses(nt, b, vo.domain_configs(c)), [("phys.num_soil_layers", "6", [1])])
         # cuda_fast has a 6-layer RUC case and a QNSE EDKF case
         self.assertEqual(vo.option_misses(t, "cuda_fast", vo.domain_configs(cfg("configs/real_q4m_r8.ini"))), [])
         self.assertEqual(vo.soil_layers({"phys.sf_surface_physics": "2", "phys.num_soil_layers": "9"}), "4")
@@ -439,8 +450,10 @@ class Table(unittest.TestCase):
         self.assertEqual(set(un), set(vo.BUILDS))
         ids = {(k, v) for k, v, _ in un["cuda_sp_id"]}
         self.assertEqual(ids, {(k, v) for k, v, _ in un["cpu_sp"]})
-        self.assertIn(("dyn.momentum_adv_opt", "3"), ids)
-        self.assertIn(("run.case", "em_squall2d_x"), ids)
+        self.assertIn(("phys.kim_tofd", "1"), ids)
+        self.assertIn(("phys.aer_opt", "3"), ids)
+        self.assertNotIn(("dyn.momentum_adv_opt", "3"), ids)
+        self.assertNotIn(("run.case", "em_squall2d_x"), ids)
         self.assertNotIn(("run.case", "em_quarter_ss"), ids)
         self.assertNotIn(("phys.sst_skin", "1"), ids)
         for k, v, _ in un["cpu_sp"]:
@@ -477,13 +490,12 @@ class Translator(unittest.TestCase):
         self.assertFalse(any("Verified option values" in n for n in t.notices), t.notices)
 
     def test_unproven_value_is_named(self):
-        t = self.translate(physics=", topo_wind = 1", dynamics=", momentum_adv_opt = 3")
-        self.assertIn("phys.topo_wind = 1", t.fp32_options)
-        self.assertIn("dyn.momentum_adv_opt = 3", t.fp32_options)
+        t = self.translate(physics=", kim_tofd = .true.")
+        self.assertIn("phys.kim_tofd = true", t.fp32_options)
         self.assertIn("an FP32 build's model stops on them unless &cppwrf allow_unverified = .true.", t.fp32_options)
         self.assertIn("the FP64 builds are not checked against this table", t.fp32_options)
         self.assertIn(t.fp32_options, t.notices)
-        t = self.translate(physics=", topo_wind = 1", more="&cppwrf allow_unverified = .true. /")
+        t = self.translate(physics=", kim_tofd = .true.", more="&cppwrf allow_unverified = .true. /")
         self.assertIn("runs there because &cppwrf allow_unverified = .true.", t.fp32_options)
 
     def test_review_cases(self):

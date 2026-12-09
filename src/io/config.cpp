@@ -374,4 +374,50 @@ std::string Config::to_json() const {
   return writer.str();
 }
 
+// get_wrf_real in the FP32 builds (config.hpp): get_double's checks, the decimal rounded once to float (std::from_chars:
+// correctly rounded, as strtof and gfortran's real*4 READ), held as a double
+namespace {
+double parse_real4_strict(const std::string& key, const std::string& val) {
+  (void)parse_double_strict(key, val);
+  std::string_view sv = val;
+  if (sv[0] == '+') sv.remove_prefix(1);
+  float res = 0.0f;
+  auto [ptr, ec] = std::from_chars(sv.data(), sv.data() + sv.size(), res);
+  if (ec != std::errc{} || ptr != sv.data() + sv.size() || std::isinf(res)) {
+    throw ConfigError("Key '" + key + "': invalid REAL (real*4) value '" + val + "'");
+  }
+  return double(res);
+}
+}  // namespace
+
+double Config::get_real4(const std::string& key) const {
+  note(key);
+  auto it = data_.find(key);
+  if (it == data_.end()) {
+    throw ConfigError("Key not found: '" + key + "'");
+  }
+  return parse_real4_strict(key, it->second);
+}
+
+double Config::get_real4(const std::string& key, double def) const {
+  note(key);
+  auto it = data_.find(key);
+  if (it == data_.end()) {
+    return def;
+  }
+  return parse_real4_strict(key, it->second);
+}
+
+std::vector<double> Config::get_real4_list(const std::string& key) const {
+  std::vector<double> list = get_double_list(key);  // its checks (an empty value: no items)
+  const std::string val = trim(data_.find(key)->second);
+  std::size_t start = 0;
+  for (double& x : list) {
+    const std::size_t comma = val.find(',', start);
+    x = parse_real4_strict(key, trim(val.substr(start, comma == std::string::npos ? std::string::npos : comma - start)));
+    start = comma == std::string::npos ? val.size() : comma + 1;
+  }
+  return list;
+}
+
 } // namespace cppwrf::io

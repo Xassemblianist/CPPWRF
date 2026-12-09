@@ -80,9 +80,15 @@ inline constexpr real rd = real(287.04), cpd = real(1004.67), rovcp = rd / cpd;
 inline constexpr real crankp = real(0.5), denw = real(1000.0), tauinv = real(1.0) / real(86400.0);
 inline constexpr real t2tfac = real(1.0) / real(10.0), pi = real(3.1415926), pr0 = real(0.95);
 inline constexpr real czo = real(0.032), ozo = real(1.E-4);
-// gfortran folds ALOG(10.0) and PXSNOW's EXP(-SALP) (correctly rounded): the double values; FP32 is refused
+// gfortran folds ALOG(10.0) and PXSNOW's EXP(-SALP) correctly rounded in the build's REAL kind. ALOG(10.0): 10 is
+// exact, so the double value rounded to float is real*4's 0x40135d8e. EXP(-SALP): real*4 rounds SALP = 2.6 to float
+// first (0x40266666), so real*4 folds exp(-2.5999999046325684) = 0x3d981cc0, not exp(-2.6) rounded (0x3d981cbf)
 inline constexpr real aln10 = real(2.302585092994046);
+#if defined(CPPWRF_DOUBLE)
 inline constexpr real exp_msalp = real(0.07427357821433388);
+#else
+inline constexpr real exp_msalp = 0x1.30398p-4f;  // 0x3d981cc0: gfortran 14.2 -O2 real*4 EXP(-SALP)
+#endif
 
 // gfortran's x**n for an integer constant n (powi_as_mults, GCC's power tree: x**3 = x**2 * x, x**4 = x**2 * x**2,
 // x**5 = x**2 * x**3)

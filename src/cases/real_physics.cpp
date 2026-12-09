@@ -412,7 +412,7 @@ void init_real_physics(const io::Config& cfg, Model& m) {
   o.mynn.mixqt = int(cfg.get_int("phys.bl_mynn_mixqt", 0));
   o.mynn.ess = int(cfg.get_int("phys.bl_mynn_ess", 1));
   o.mynn.tkeadvect = cfg.get_bool("phys.bl_mynn_tkeadvect", false);
-  o.mynn.closure = real(cfg.get_double("phys.bl_mynn_closure", 2.6));
+  o.mynn.closure = real(cfg.get_wrf_real("phys.bl_mynn_closure", 2.6));
   o.bl_mynn_mixscalars = int(cfg.get_int("phys.bl_mynn_mixscalars", 0));
   o.bl_mynn_output = int(cfg.get_int("phys.bl_mynn_output", 0));
   o.tke_budget = int(cfg.get_int("phys.tke_budget", 0));
@@ -433,8 +433,8 @@ void init_real_physics(const io::Config& cfg, Model& m) {
                 << " for sf_surface_physics = " << lsm << ", as wrf.exe does (set_physics_rconfigs)" << std::endl;
     o.num_soil_layers = wrf;
   }
-  o.bldt = cfg.get_double("phys.bldt", 0.0);
-  o.cudt = cfg.get_double("phys.cudt", 0.0);
+  o.bldt = cfg.get_wrf_real("phys.bldt", 0.0);
+  o.cudt = cfg.get_wrf_real("phys.cudt", 0.0);
   // check_a_mundo (module_check_a_mundo.F:2156-2174): the adaptive time step runs BMJ, the SAS schemes and Tiedtke
   // every step (cudt = 0)
   if (cfg.get_bool("time.adaptive", false) && (o.cu_physics == 2 || o.cu_physics == 6)) o.cudt = 0.0;
@@ -444,9 +444,9 @@ void init_real_physics(const io::Config& cfg, Model& m) {
   {
     const std::string nl_path = cfg.get_string("output.wrf_namelist", dir + "/namelist.input");
     const double nl_avg = std::filesystem::exists(nl_path)
-                              ? wrf_io::Namelist::read(nl_path).get_real("physics", "convtrans_avglen_m", 30.0)
-                              : 30.0;
-    o.convtrans_avglen_m = cfg.get_double("phys.convtrans_avglen_m", nl_avg);
+                              ? wrf_io::Namelist::read(nl_path).get_wrf_nml_real("physics", "convtrans_avglen_m", 30.0)
+                              : 30.0;  // REAL: rounded once to real*4 in the FP32 builds
+    o.convtrans_avglen_m = cfg.get_wrf_real("phys.convtrans_avglen_m", nl_avg);
     // the FP32 builds' option rule: a namelist.input value (cases/verified_run.hpp)
     if (!cfg.has("phys.convtrans_avglen_m")) {
       std::ostringstream v;
@@ -489,16 +489,16 @@ void init_real_physics(const io::Config& cfg, Model& m) {
   // (nest_driver)
   o.sf_lake_physics = int(cfg.get_int("phys.sf_lake_physics", 0));
   o.use_lakedepth = int(cfg.get_int("phys.use_lakedepth", 1));
-  o.lakedepth_default = cfg.get_double("phys.lakedepth_default", 50.);
-  o.lake_min_elev = cfg.get_double("phys.lake_min_elev", 5.);
+  o.lakedepth_default = cfg.get_wrf_real("phys.lakedepth_default", 50.);
+  o.lake_min_elev = cfg.get_wrf_real("phys.lake_min_elev", 5.);
   if (o.sf_lake_physics != 0 && cfg.get_bool("time.adaptive", false))
     throw std::runtime_error("sf_lake_physics = " + std::to_string(o.sf_lake_physics) +
                              " with the adaptive time step (use_adaptive_time_step) is not supported");
   // the 1-D ocean mixed layer (module_sf_oml.F); omlcall (its old name) stops WRF in check_a_mundo
   o.sf_ocean_physics = int(cfg.get_int("phys.sf_ocean_physics", 0));
-  o.oml_hml0 = cfg.get_double("phys.oml_hml0", 50.);
-  o.oml_gamma = cfg.get_double("phys.oml_gamma", 0.14);
-  o.oml_relaxation_time = cfg.get_double("phys.oml_relaxation_time", 0.);
+  o.oml_hml0 = cfg.get_wrf_real("phys.oml_hml0", 50.);
+  o.oml_gamma = cfg.get_wrf_real("phys.oml_gamma", 0.14);
+  o.oml_relaxation_time = cfg.get_wrf_real("phys.oml_relaxation_time", 0.);
   if (cfg.get_int("phys.omlcall", 0) != 0)
     throw std::runtime_error("phys.omlcall has been renamed: use phys.sf_ocean_physics (module_check_a_mundo.F)");
   if (o.sf_ocean_physics != 0 && cfg.get_bool("time.adaptive", false))
@@ -507,7 +507,7 @@ void init_real_physics(const io::Config& cfg, Model& m) {
   // the 3-D PWP ocean (module_sf_3dpwp.F): DPWP's time step (min) and the ocean levels of the OM_* fields of the
   // input (real.exe's ocean_z / ocean_t / ocean_s profile); WRF's serial build runs DPWP as one tile, whose
   // neighbour reads and radiation boundary loops depend on the patch: one patch only
-  o.omdt = cfg.get_double("phys.omdt", 1.);
+  o.omdt = cfg.get_wrf_real("phys.omdt", 1.);
   o.ocean_levels = int(cfg.get_int("phys.ocean_levels", 30));
   if (o.sf_ocean_physics == 2 && (tile::tiled() || tile::count() > 1))
     throw std::runtime_error("sf_ocean_physics = 2 (the 3-D PWP ocean) with run.tiles or run.ranks is not supported "
@@ -516,7 +516,7 @@ void init_real_physics(const io::Config& cfg, Model& m) {
   o.topo_wind = int(cfg.get_int("phys.topo_wind", 0));
   o.slope_rad = int(cfg.get_int("phys.slope_rad", 0));
   o.topo_shading = int(cfg.get_int("phys.topo_shading", 0));
-  o.shadlen = cfg.get_double("phys.shadlen", 25000.);
+  o.shadlen = cfg.get_wrf_real("phys.shadlen", 25000.);
   if ((o.slope_rad != 0 || o.topo_shading != 0) && cfg.get_bool("time.adaptive", false))
     throw std::runtime_error("slope_rad / topo_shading with the adaptive time step (use_adaptive_time_step) are not "
                              "supported");
@@ -552,15 +552,15 @@ void init_real_physics(const io::Config& cfg, Model& m) {
   o.fdda.k_zfac_t = int(cfg.get_int("fdda.k_zfac_t", 0));
   o.fdda.if_zfac_q = int(cfg.get_int("fdda.if_zfac_q", 0));
   o.fdda.k_zfac_q = int(cfg.get_int("fdda.k_zfac_q", 0));
-  o.fdda.guv = cfg.get_double("fdda.guv", 0.0);
-  o.fdda.gt = cfg.get_double("fdda.gt", 0.0);
-  o.fdda.gq = cfg.get_double("fdda.gq", 0.0);
+  o.fdda.guv = cfg.get_wrf_real("fdda.guv", 0.0);
+  o.fdda.gt = cfg.get_wrf_real("fdda.gt", 0.0);
+  o.fdda.gq = cfg.get_wrf_real("fdda.gq", 0.0);
   o.fdda.if_ramping = int(cfg.get_int("fdda.if_ramping", 0));
-  o.fdda.dtramp_min = cfg.get_double("fdda.dtramp_min", 0.0);
-  o.fdda.fgdt = cfg.get_double("fdda.fgdt", 0.0);
+  o.fdda.dtramp_min = cfg.get_wrf_real("fdda.dtramp_min", 0.0);
+  o.fdda.fgdt = cfg.get_wrf_real("fdda.fgdt", 0.0);
   o.fdda.fgdtzero = int(cfg.get_int("fdda.fgdtzero", 0));
   // spectral nudging (grid_fdda = 2)
-  o.fdda.gph = cfg.get_double("fdda.gph", 0.0);
+  o.fdda.gph = cfg.get_wrf_real("fdda.gph", 0.0);
   o.fdda.xwavenum = int(cfg.get_int("fdda.xwavenum", 0));
   o.fdda.ywavenum = int(cfg.get_int("fdda.ywavenum", 0));
   o.fdda.if_no_pbl_nudging_ph = int(cfg.get_int("fdda.if_no_pbl_nudging_ph", 0));
@@ -578,17 +578,17 @@ void init_real_physics(const io::Config& cfg, Model& m) {
   if (o.fdda.grid_sfdda != 0) {
     o.fdda.sinterval_m = int(cfg.get_int("fdda.sgfdda_interval_m", 0));
     o.fdda.send_h = int(cfg.get_int("fdda.sgfdda_end_h", 0));
-    o.fdda.guv_sfc = cfg.get_double("fdda.guv_sfc", 0.0);
-    o.fdda.gt_sfc = cfg.get_double("fdda.gt_sfc", 0.0);
-    o.fdda.gq_sfc = cfg.get_double("fdda.gq_sfc", 0.0);
-    o.fdda.rinblw = cfg.get_double("fdda.rinblw", 0.0);
+    o.fdda.guv_sfc = cfg.get_wrf_real("fdda.guv_sfc", 0.0);
+    o.fdda.gt_sfc = cfg.get_wrf_real("fdda.gt_sfc", 0.0);
+    o.fdda.gq_sfc = cfg.get_wrf_real("fdda.gq_sfc", 0.0);
+    o.fdda.rinblw = cfg.get_wrf_real("fdda.rinblw", 0.0);
   }
   if (o.fdda.grid_fdda != 0 && cfg.get_bool("time.adaptive", false))
     throw std::runtime_error("grid_fdda with the adaptive time step (use_adaptive_time_step) is not supported");
   {  // observation nudging (&fdda obs_*; max_domains entries this domain's, fdda.obs_* of [d0N] for a nest)
     auto& ob = o.obs;
     auto gi = [&](const char* k, int d) { return int(cfg.get_int(k, d)); };
-    auto gd = [&](const char* k, double d) { return cfg.get_double(k, d); };
+    auto gd = [&](const char* k, double d) { return cfg.get_wrf_real(k, d); };  // REAL namelist values
     ob.obs_nudge_opt = gi("fdda.obs_nudge_opt", 0);
     if (ob.obs_nudge_opt != 0) {
       if (ob.obs_nudge_opt != 1) throw std::runtime_error("obs_nudge_opt = " + std::to_string(ob.obs_nudge_opt) + " (0 or 1)");
@@ -660,9 +660,9 @@ void init_real_physics(const io::Config& cfg, Model& m) {
       if (ob.grid_id > 9) bad("more than 9 domains: OBS_DOMAIN<id>01 has one digit");
     }
   }
-  o.bucket_mm = cfg.get_double("phys.bucket_mm", -1.0);  // diagnostic_output_calc (module_diag_misc.F)
-  o.bucket_j = cfg.get_double("phys.bucket_j", -1.0);
-  o.prec_acc_dt = cfg.get_double("phys.prec_acc_dt", 0.0);  // this domain's entry (minutes)
+  o.bucket_mm = cfg.get_wrf_real("phys.bucket_mm", -1.0);  // diagnostic_output_calc (module_diag_misc.F)
+  o.bucket_j = cfg.get_wrf_real("phys.bucket_j", -1.0);
+  o.prec_acc_dt = cfg.get_wrf_real("phys.prec_acc_dt", 0.0);  // this domain's entry (minutes)
   o.prec_acc_opt = cfg.get_bool("phys.prec_acc_opt", o.prec_acc_dt > 0);  // check_a_mundo: some domain's > 0
   o.output_diagnostics = int(cfg.get_int("phys.output_diagnostics", 0));  // clwrf_output_calc (module_diag_cl.F)
   o.auxhist3_interval = int(cfg.get_int("phys.auxhist3_interval", 0));    // this domain's entry (minutes)
@@ -675,19 +675,19 @@ void init_real_physics(const io::Config& cfg, Model& m) {
   o.nwp_max_time_step = double(cfg.get_int("time.max_time_step", -1));
   // lightning_option (module_lightning_driver.F; model.cpp checks the combinations)
   o.lightning_option = int(cfg.get_int("phys.lightning_option", 0));
-  o.lightning_dt = cfg.get_double("phys.lightning_dt", 0.0);
-  o.lightning_start_seconds = cfg.get_double("phys.lightning_start_seconds", 0.0);
-  o.flashrate_factor = cfg.get_double("phys.flashrate_factor", 1.0);
+  o.lightning_dt = cfg.get_wrf_real("phys.lightning_dt", 0.0);
+  o.lightning_start_seconds = cfg.get_wrf_real("phys.lightning_start_seconds", 0.0);
+  o.flashrate_factor = cfg.get_wrf_real("phys.flashrate_factor", 1.0);
   o.iccg_method = int(cfg.get_int("phys.iccg_method", 0));
-  o.iccg_prescribed_num = cfg.get_double("phys.iccg_prescribed_num", 0.0);
-  o.iccg_prescribed_den = cfg.get_double("phys.iccg_prescribed_den", 1.0);
+  o.iccg_prescribed_num = cfg.get_wrf_real("phys.iccg_prescribed_num", 0.0);
+  o.iccg_prescribed_den = cfg.get_wrf_real("phys.iccg_prescribed_den", 1.0);
   o.cellcount_method = int(cfg.get_int("phys.cellcount_method", 0));
-  o.cldtop_adjustment = cfg.get_double("phys.cldtop_adjustment", 0.0);
+  o.cldtop_adjustment = cfg.get_wrf_real("phys.cldtop_adjustment", 0.0);
   o.gwd_opt = int(cfg.get_int("dyn.gwd_opt", 0));
-  o.gwd_dx_factor = cfg.get_double("dyn.gwd_dx_factor", 2.0);
+  o.gwd_dx_factor = cfg.get_wrf_real("dyn.gwd_dx_factor", 2.0);
   o.gwd_if_nonhyd = cfg.get_bool("dyn.gwd_if_nonhyd", true);
   o.gwd_diags = int(cfg.get_int("dyn.gwd_diags", 0));
-  o.tofd_factor = cfg.get_double("phys.tofd_factor", 0.003);
+  o.tofd_factor = cfg.get_wrf_real("phys.tofd_factor", 0.003);
   o.mminlu = in.att_str("MMINLU", o.mminlu);
   o.iswater = int(in.att_num("ISWATER", o.iswater));
   o.isice = int(in.att_num("ISICE", o.isice));
@@ -698,7 +698,7 @@ void init_real_physics(const io::Config& cfg, Model& m) {
     auto& r = o.rad;
     r.ra_lw_physics = int(cfg.get_int("phys.ra_lw_physics", 0));
     r.ra_sw_physics = int(cfg.get_int("phys.ra_sw_physics", 0));
-    r.radt = cfg.get_double("phys.radt", 0.0);
+    r.radt = cfg.get_wrf_real("phys.radt", 0.0);
     r.icloud = int(cfg.get_int("phys.icloud", 1));
     r.fer_mp = cfg.get_int("phys.mp_physics", 0) == 5;
     r.cldovrlp = int(cfg.get_int("phys.cldovrlp", 2));
@@ -718,10 +718,10 @@ void init_real_physics(const io::Config& cfg, Model& m) {
     r.aer_angexp_opt = int(cfg.get_int("phys.aer_angexp_opt", 1));
     r.aer_ssa_opt = int(cfg.get_int("phys.aer_ssa_opt", 1));
     r.aer_asy_opt = int(cfg.get_int("phys.aer_asy_opt", 1));
-    r.aer_aod550_val = phys::rb(cfg.get_double("phys.aer_aod550_val", 0.12));
-    r.aer_angexp_val = phys::rb(cfg.get_double("phys.aer_angexp_val", 1.3));
-    r.aer_ssa_val = phys::rb(cfg.get_double("phys.aer_ssa_val", 0.85));
-    r.aer_asy_val = phys::rb(cfg.get_double("phys.aer_asy_val", 0.90));
+    r.aer_aod550_val = phys::rb(cfg.get_wrf_real("phys.aer_aod550_val", 0.12));
+    r.aer_angexp_val = phys::rb(cfg.get_wrf_real("phys.aer_angexp_val", 1.3));
+    r.aer_ssa_val = phys::rb(cfg.get_wrf_real("phys.aer_ssa_val", 0.85));
+    r.aer_asy_val = phys::rb(cfg.get_wrf_real("phys.aer_asy_val", 0.90));
     r.aer_qnwfa = cfg.get_int("phys.mp_physics", 0) == 28;  // aer_opt = 3: F_QNWFA (aerosol-aware Thompson)
     r.swint_opt = int(cfg.get_int("phys.swint_opt", 0));
     // swint_opt = 1 is proven with the fixed time step (the adaptive one decides the radiation steps by time)
@@ -738,7 +738,7 @@ void init_real_physics(const io::Config& cfg, Model& m) {
       r.icloud = 1;
     }
     r.bmj_feedback = o.bmj_rad_feedback;  // module_radiation_driver.F:1578 (cu_physics == BMJSCHEME)
-    r.swrad_scat = cfg.get_double("phys.swrad_scat", 1.0);
+    r.swrad_scat = cfg.get_wrf_real("phys.swrad_scat", 1.0);
     r.warm_rain = o.warm_rain;
     r.julday = int(in.att_num("JULDAY", 1));
     r.julyr = int(in.att_num("JULYR", 0));
@@ -777,7 +777,7 @@ void init_real_physics(const io::Config& cfg, Model& m) {
     nm.opt_wetland = int(cfg.get_int("phys.opt_wetland", nm.opt_wetland));
     nm.sf_urban_physics = int(cfg.get_int("phys.sf_urban_physics", 0));
     nm.iz0tlnd = o.iz0tlnd;
-    nm.soiltstep = cfg.get_double("phys.soiltstep", 0.0);
+    nm.soiltstep = cfg.get_wrf_real("phys.soiltstep", 0.0);
   }
   m.suite = std::make_unique<PhysicsSuite>(g, o);
   PhysicsSuite& su = *m.suite;

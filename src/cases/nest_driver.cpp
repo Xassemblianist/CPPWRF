@@ -1566,8 +1566,8 @@ int run_nested(const io::Config& root_cfg, const std::string& out_dir) {
                                  "the Noah LSM (sf_surface_physics = 2) only");
       if (lake && (sp.cfg.get_int("phys.sf_lake_physics", 0) != c0.get_int("phys.sf_lake_physics", 0) ||
                    sp.cfg.get_int("phys.use_lakedepth", 1) != c0.get_int("phys.use_lakedepth", 1) ||
-                   sp.cfg.get_double("phys.lakedepth_default", 50.) != c0.get_double("phys.lakedepth_default", 50.) ||
-                   sp.cfg.get_double("phys.lake_min_elev", 5.) != c0.get_double("phys.lake_min_elev", 5.)))
+                   sp.cfg.get_wrf_real("phys.lakedepth_default", 50.) != c0.get_wrf_real("phys.lakedepth_default", 50.) ||
+                   sp.cfg.get_wrf_real("phys.lake_min_elev", 5.) != c0.get_wrf_real("phys.lake_min_elev", 5.)))
         throw std::runtime_error(sp.tag + ": the lake options (sf_lake_physics, use_lakedepth, lakedepth_default, "
                                  "lake_min_elev) with nests are supported the same on every domain only");
     }
@@ -1589,7 +1589,7 @@ int run_nested(const io::Config& root_cfg, const std::string& out_dir) {
         if (sp.cfg.get_int("phys.mp_physics", 0) == 5 || c0.get_int("phys.mp_physics", 0) == 5)
           throw std::runtime_error(sp.tag + ": sf_ocean_physics = 1 with nests and the Ferrier-Aligo microphysics "
                                    "(mp_physics = 5) is not supported (not proven)");
-        if (sp.cfg.get_double("phys.oml_hml0", 50.) <= 0.)
+        if (sp.cfg.get_wrf_real("phys.oml_hml0", 50.) <= 0.)
           throw std::runtime_error(sp.tag + ": sf_ocean_physics = 1 with nests is supported with oml_hml0 > 0 only");
         if (std::is_same_v<real, float>)
           throw std::runtime_error(sp.tag + ": sf_ocean_physics = 1 with nests is supported in FP64 only (no real*4 "
@@ -1615,7 +1615,7 @@ int run_nested(const io::Config& root_cfg, const std::string& out_dir) {
         any = any || sp.cfg.get_int(k, 0) != 0 || c0.get_int(k, 0) != 0;
         same = same && sp.cfg.get_int(k, 0) == c0.get_int(k, 0);
       }
-      same = same && sp.cfg.get_double("phys.shadlen", 25000.) == c0.get_double("phys.shadlen", 25000.);
+      same = same && sp.cfg.get_wrf_real("phys.shadlen", 25000.) == c0.get_wrf_real("phys.shadlen", 25000.);
       if (any && std::is_same_v<real, float>)
         throw std::runtime_error(sp.tag + ": phys.topo_wind / slope_rad / topo_shading with nests are supported in "
                                  "FP64 only (no real*4 reference)");
