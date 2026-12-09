@@ -123,13 +123,15 @@ observation nudging). `cppwrf-check namelist.input` checks a given case; the ful
 
 Version 1.8.2 makes the acoustic small steps and the Kain-Fritsch scheme faster with the same results (on an RTX
 PRO 6000 Blackwell, the acoustic steps up to 5.5 % less time per step in CUDA FP32 identity and up to 3.5 % in CUDA
-FP64; the Kain-Fritsch kernel 13-27 % less time). Eight new CPU FP32 cases with CUDA FP32 identity twins, among them
-em_quarter_ss initialised as WRF real\*4's `ideal.exe` does, let the FP32 builds run 33 more option values (damping,
-WENO and positive-definite advection, constant K diffusion, the 6th / 4th-order advection, pressure-level diagnostics
-and others), and a three-domain nest lets them run epssm away from 0.1. `cppwrf-check --suggest` proposes the
-smallest namelist edits that reach a configuration the build verifies. It also fixes `damp_opt = 1` in FP32,
-per-domain `auxhist22` / `auxhist23` intervals, SPP coefficients from the input files and `cppwrf_ndown`'s `DT` and
-`iofields_filename`, and refuses a few more unverified BEP and `cppwrf_ndown` configurations; see the
+FP64; the Kain-Fritsch kernel 13-27 % less time). 78 new CPU FP32 cases with CUDA FP32 identity twins, among them
+idealized cases initialised as WRF real\*4's `ideal.exe` does, let the FP32 builds run the Pleim-Xiu LSM, the
+lightning options and all but 10 of the option values that only FP64 cases proved before (164 in 1.8.1), and a
+three-domain nest lets them run epssm away from 0.1. `cppwrf-check --suggest` proposes the smallest namelist edits
+that reach a configuration the build verifies. It also fixes `damp_opt = 1` and the reading of REAL namelist values
+in FP32, per-domain `auxhist22` / `auxhist23` intervals, SPP coefficients from the input files, `cppwrf_ndown`'s `DT`
+and `iofields_filename`, observation nudging's diffusion switch and MYNN's `icloud_bl` > 1, and refuses more
+unverified configurations (decomposed nests outside the tested layout, values WRF stops on in grid and spectral
+nudging, BEP and `cppwrf_ndown` ones); see the
 [release notes](docs/RELEASE_NOTES.md) and the [changelog](CHANGELOG.md#182-2026-12-07).
 
 Version 1.8.1 is a fix release: the FP32 builds refuse option values that no suite case of the build runs (against

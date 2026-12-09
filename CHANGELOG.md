@@ -59,11 +59,6 @@ resumes across versions from WRF's wrfrst files.
   inputs. Unit test test_px_snow checks PXSNOW bit for bit against WRF's subroutine compiled by gfortran 14.2 (real\*4
   and real\*8) on 72000 snow / SNUP inputs; the real cases' snow (P4) has no point close enough to a rounding tie to
   show it.
-- FP32: the REAL namelist values (87 keys: lightning_start_seconds, radt, khdif, the nudging coefficients, ...) are
-  rounded once from the decimal to float, as gfortran's READ into a real\*4, through `Config::get_wrf_real` (and
-  `get_wrf_real_list`), instead of to double and then to float: a decimal next to a midpoint of two floats gave the
-  neighbouring float (60.000001907348633 s: 60.0 instead of WRF real\*4's 60.000004, lightning one step early). The
-  FP64 objects of the readers are byte-identical. Unit test test_config_real.
 - `tools/gcp/wrf_ref_run.py`: `run.wrf=PATH` runs another wrf.exe than the flavour's (the 2-D idealized references:
   WRF builds them only without nesting).
 - `tests/verify/wrf_suite.py`: `suite.ignore_atts=ATT,...` in a case's --set list leaves those global attributes out
@@ -89,6 +84,23 @@ resumes across versions from WRF's wrfrst files.
   `&cppwrf allow_unverified = .true.`, which runs with one warning per value. Refused in every case: `io_form_history`,
   `io_form_input`, `io_form_boundary` or `io_form_auxinput2` other than 2 and `time_step_fract_den` <= 0 (ctest
   `ndown_guard`).
+- Verified combinations, rule 5 (`src/io/verified_combos.cpp`, `tools/verified_combos.py`, `data/verified_combos.txt`
+  header): a nested run decomposed into tiles or MPI ranks is verified only in the layout of the decomposed nest cases
+  (N3, OMLN3, TN3: two domains, `feedback = 1`, `smooth_option = 2`); a one-way nest, another smoother or a third
+  domain decomposed is refused (before: verified when each domain was). All suite runs stay verified (ctest
+  `combo_cases`).
+- Refused, by the model and the translator, as WRF stops on them or as no case runs them: spectral nudging
+  (`grid_fdda = 2`) with nests; in spectral nudging a `dk_zfac_*` below 1 where a ramp uses it and `ktrop` above the
+  model top, and negative `guv_sfc` / `gt_sfc` / `gq_sfc` in grid nudging (WRF's messages, ctest `fdda_guard`);
+  `icloud_bl` > 1 with a PBL other than MYNN (WRF's radiation driver then takes CLDFRA_BL: not ported); PWP
+  (`sf_ocean_physics = 2`) with `fractional_seaice = 1`, as the slab ocean; `sf_ocean_physics` without its column
+  physics (ctest `combo_guard`).
+- Unverified (refused unless `allow_unverified`, then a warning and a mark in the output files' attributes): a
+  resumed run whose wrfrst ITIMESTEP x dt is not its Times (`restart_clock=itimestep_x_dt:unverified`), and
+  `override_restart_timers` / `write_hist_at_0h_rst` in a resumed run, in the model and in the drop-in translator
+  (ctests `restart_resume`, `dropin_tools`).
+- RUC runs mark `ruc_thin_snow_ilnb:wrf_undefined` in `CPPWRF_UNVERIFIED_OPTIONS` (the thin-snow layer index WRF
+  leaves undefined; see the User Guide); `tests/verify/wrf_suite.py`: `suite.expect_mark` checks a case's marks.
 
 ### Fixed
 - damp_opt 1 in the FP32 builds: cal_dampkm's cos now takes WRF real\*4's vectorised `_ZGVbN4v_cosf` in the first
@@ -118,6 +130,19 @@ resumes across versions from WRF's wrfrst files.
 - Documentation: README's results table gives the v1.8.1 results (it gave v1.8.0's), no longer says an option's
   default is always accepted (the FP32 builds' `nodefault` rows refuse some) or that every FP32 build's option rows
   come from real\*4 cases (the fast CUDA FP32 build's come from its relative-L2 cases).
+- FP32: the REAL namelist values (87 keys: lightning_start_seconds, radt, khdif, the nudging coefficients, ...) are
+  rounded once from the decimal to float, as gfortran's READ into a real\*4, through `Config::get_wrf_real` (and
+  `get_wrf_real_list`), instead of to double and then to float: a decimal next to a midpoint of two floats gave the
+  neighbouring float (60.000001907348633 s: 60.0 instead of WRF real\*4's 60.000004, lightning one step early). The
+  FP64 objects of the readers are byte-identical. Unit test test_config_real.
+- Moving nests with a per-domain `restart_interval` (`[d01]` / `[d0N]`): the moving-nest restart checks read domain 1's
+  interval, not the root key, so the moving-nest restart warning is no longer skipped (ctest `nest_guard`).
+- Observation nudging takes its vertical diffusion switch from the model's `diff_opt` (1 when khdif / kvdif are set
+  without `dyn.diff_opt`), as WRF; before, an unset `dyn.diff_opt` was read as 0 (ctest `obs_diff_opt`).
+- MYNN with `icloud_bl` 2, 3, ...: the boundary-layer clouds reach the radiation as with `icloud_bl = 1`, as WRF's
+  radiation driver tests `icloud_bl > 0`; before, only 1 did (ctest `combo_guard` mynn_icloud_bl2_is_1).
+- Nested resumed runs check each domain's restart file by content (a CPPWRF restart file renamed `wrfrst_d0N_*` is
+  refused with a clear message; ctest `nest_guard`).
 
 ### Performance
 - Acoustic small steps (`src/dyn/small_step.cpp`), the same results with less work: no calc_p_rho after the last
