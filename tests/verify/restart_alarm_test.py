@@ -181,8 +181,8 @@ def main():
     # (CPPWRF_UNVERIFIED_OPTIONS: the resumed run, a resumed Kessler run, is no suite case and carries the
     # combination's mark, the uninterrupted run is verified and has none; checked apart, the rest compared. An FP32
     # build's runs of em_quarter_ss also carry the option values no FP32 suite case runs (data/verified_options.txt:
-    # option=<build>:KEY=VALUE:unverified; at least the value set above), the same entries in both runs; an FP64
-    # build's none)
+    # option=<build>:KEY=VALUE:unverified; at least the value set above) in both runs, and the resumed run the pair
+    # feature.restart=1,run.case=em_quarter_ss besides (no FP32 suite case resumes an ideal run); an FP64 build's none)
     mark = "CPPWRF_UNVERIFIED_OPTIONS"
     fp32 = "float32" in prec.split()
     for f in sorted(glob.glob(os.path.join(dn, "wrfrst_d01_*"))):
@@ -198,9 +198,14 @@ def main():
                 marks[1] = "combination=<build>:restart:1.0.0.0.0.0.0.0.0.0:unverified"
             check(f"{os.path.basename(f)} {mark} (uninterrupted, native resume)", marks,
                   [None, "combination=<build>:restart:1.0.0.0.0.0.0.0.0.0:unverified"])
-            check(f"{os.path.basename(f)} {mark} option entries: the same in both runs, present in FP32 builds only",
-                  (opts[0] == opts[1], bool(opts[0]), all(re.fullmatch(r"option=\w+:[\w.]+=.*:unverified", p)
-                                                          for p in opts[0]),
+            # the resumed run's own entry: an FP32 build has no suite case of a resumed em_quarter_ss (the paired
+            # feature.restart / run.case row), so the native resume carries the uninterrupted run's entries plus
+            # exactly that pair; an FP64 build neither
+            resume_pair = [f"option={fp32_build}:feature.restart=1,run.case=em_quarter_ss:unverified"] if fp32 else []
+            check(f"{os.path.basename(f)} {mark} option entries: the uninterrupted run's in both runs, plus the "
+                  "resumed run's pair, present in FP32 builds only",
+                  (sorted(opts[0] + resume_pair) == sorted(opts[1]), bool(opts[0]),
+                   all(re.fullmatch(r"option=\w+:[\w.]+=.*:unverified", p) for p in opts[1]),
                    all(f"option={fp32_build}:{x}:unverified" in opts[0] for x in fp64_only)),
                   (True, fp32, True, True))
             atts = sorted(k for k in set(a.ncattrs()) | set(b.ncattrs()) if k != mark and
