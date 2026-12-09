@@ -51,10 +51,13 @@ def main():
         return r.returncode, out
 
     def expect(name, sets, message, absent=None):
-        """message: the run stops with it; absent: the run's output does not contain it (whatever else stops it)"""
+        """message: the run stops with it; absent: the run's output does not contain it and the run got past the
+        start-up checks: it ends cleanly or stops reading wrffdda (read_wrffdda's "grid_fdda: " errors, which come after
+        the physics suite's checks), not in an early crash or another error"""
         nonlocal fails
         rc, out = run(name, sets)
-        ok = (rc != 0 and message in out) if message else absent not in out
+        ok = (rc != 0 and message in out) if message else \
+            absent not in out and (rc == 0 or "cppwrf: error: grid_fdda: " in out)
         print(f"{'ok  ' if ok else 'FAIL'} {name}: exit {rc} {out.strip().splitlines()[-1:]}")
         fails += not ok
 
@@ -71,7 +74,7 @@ def main():
     expect("spnudging_q_nopbl", SPEC + ["fdda.if_no_pbl_nudging_q=1", "fdda.dk_zfac_t=-2"],
            "In spectral nudging, dk_zfac_t must be greater or equal than 1.")
     expect("spnudging_ktrop", SPEC + ["fdda.ktrop=999"], "KTROP is set above the model top.")
-    # no ramp uses dk_zfac_t: not refused for it (the run stops later, e.g. without P4's wrffdda_d01)
+    # no ramp uses dk_zfac_t: not refused for it (the run goes on to read wrffdda_d01, which P4 lacks)
     expect("spnudging_dk_unused", SPEC + ["fdda.dk_zfac_t=-2"], None, absent="must be greater or equal than 1")
     return 1 if fails else 0
 

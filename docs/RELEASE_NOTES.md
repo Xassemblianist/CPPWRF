@@ -4,7 +4,7 @@ CPPWRF 1.8.2 makes the acoustic small steps of the dynamics and the Kain-Fritsch
 same results; adds 43 CPU FP32 configurations (86 cases, each with a CUDA FP32 identity twin; GPU twins owed: their GPU proof is
 pending, see [1.8.2 verification](#182-verification)) against WRF real\*4,
 among them the first FP32 idealized cases, initialised as WRF real\*4's `ideal.exe` does, so the FP32 builds accept
-the Pleim-Xiu LSM, the lightning options and all but 10 of the option values that only FP64 cases proved before; adds a three-domain nest with epssm set per domain (N3E5) against WRF real\*4 and real\*8; and adds
+the Pleim-Xiu LSM, the lightning options and all but 11 of the option values that only FP64 cases proved before; adds a three-domain nest with epssm set per domain (N3E5) against WRF real\*4 and real\*8; and adds
 `cppwrf-check --suggest`, which proposes the smallest namelist edits that reach a configuration the build verifies.
 It also includes the fixes of two port audits (per-domain auxiliary history intervals, SPP coefficients from the
 input files, `cppwrf_ndown`, nudging and restart checks, decomposed nests) and FP32 fixes of the damping
@@ -84,10 +84,10 @@ code that every verified configuration runs, and the Kain-Fritsch change runs in
     mixed layer's and PWP's options (OML2, PWP2); `lakedepth_default` (LK2); observation-nudging options (OBX, OBY,
     OBZ); grid nudging with `fgdt` / `fgdtzero` and a ramp before `gfdda_end_h` (FDX, FDY, drop-in).
 
-  The FP32 identity builds now have 313 value rows each in `data/verified_options.txt` (213 before; 678 rows in all).
-  The option values that only FP64 cases prove went from 131 to 10 in CPU FP32 and CUDA FP32 identity, and from 125
-  to 10 in the fast CUDA FP32 build: the vortex-following nest's options, `obs_twindo = 0`, `aer_opt = 3`,
-  `ifsnow = 0`, `kim_tofd = 1` and `use_wudapt_lcz = 1`. The suite now defines 341 CPU FP32 and 346 CUDA FP32
+  The FP32 identity builds now have 312 value rows each in `data/verified_options.txt` (213 before; 676 rows in all).
+  The option values that only FP64 cases prove went from 131 to 11 in CPU FP32 and CUDA FP32 identity, and from 125
+  to 11 in the fast CUDA FP32 build: the vortex-following nest's options, `obs_twindo = 0`, `aer_opt = 3`,
+  `ifsnow = 0`, `kim_tofd = 1`, `opt_gla = 2` and `use_wudapt_lcz = 1`. The suite now defines 349 CPU FP32 and 354 CUDA FP32
   identity cases. Two FP32 computations were made to match WRF real\*4 on the way: `damp_opt = 2`'s sin in its
   vectorised loops (libmvec's 4-lane sinf, as `damp_opt = 1`'s cos), and the Pleim-Xiu fractional snow cover's
   EXP(-SALP) as gfortran folds it in real\*4 (unit test `test_px_snow`, against WRF's PXSNOW compiled by gfortran

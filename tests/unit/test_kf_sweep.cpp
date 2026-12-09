@@ -233,8 +233,11 @@ real at(const std::vector<unsigned char>& b, int c) {
 
 int main() {
 #if !defined(CPPWRF_KF_SWEEP_FORMS)
-  std::printf("skipped: this build has only the plain KF form\n");
-  return 0;
+  // CMakeLists.txt registers this test only in the builds with the sweep forms (not the fast CUDA FP32 build, not
+  // HIP): built without them here, its registration and kf.hpp disagree, which is a failure, not a pass
+  std::printf("FAIL: built without CPPWRF_KF_SWEEP_FORMS, but CMakeLists.txt registers test_kf_sweep only where kf.hpp "
+              "defines it\n");
+  return 1;
 #else
   static const char* names[] = {"w0avg", "raincv", "pratec", "nca", "cutop", "cubot", "shall", "rthcuten", "rqvcuten",
                                 "rqccuten", "rqrcuten", "rqicuten", "rqscuten", "cldfra_dp", "cldfra_sh", "qc_kf", "qi_kf"};

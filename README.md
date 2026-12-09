@@ -122,9 +122,9 @@ observation nudging). `cppwrf-check namelist.input` checks a given case; the ful
 
 Version 1.8.2 makes the acoustic small steps and the Kain-Fritsch scheme faster with the same results (on an RTX
 PRO 6000 Blackwell, the acoustic steps up to 5.5 % less time per step in CUDA FP32 identity and up to 3.5 % in CUDA
-FP64; the Kain-Fritsch kernel 13-27 % less time). 78 new CPU FP32 cases with CUDA FP32 identity twins, among them
+FP64; the Kain-Fritsch kernel 13-27 % less time). 86 new CPU FP32 cases with CUDA FP32 identity twins, among them
 idealized cases initialised as WRF real\*4's `ideal.exe` does, let the FP32 builds run the Pleim-Xiu LSM, the
-lightning options and all but 10 of the option values that only FP64 cases proved before (164 in 1.8.1), and a
+lightning options and all but 11 of the option values that only FP64 cases proved before (164 in 1.8.1), and a
 three-domain nest lets them run epssm away from 0.1. `cppwrf-check --suggest` proposes the smallest namelist edits
 that reach a configuration the build verifies. It also fixes `damp_opt = 1` and the reading of REAL namelist values
 in FP32, per-domain `auxhist22` / `auxhist23` intervals, SPP coefficients from the input files, `cppwrf_ndown`'s `DT`

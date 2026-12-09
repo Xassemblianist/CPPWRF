@@ -50,10 +50,10 @@ not run on a GPU yet (docs/RELEASE_NOTES.md, "1.8.2 verification").
   LT2, LT3, G3L); Noah-MP dveg 1, 3, 6-9 and the other opt_\* values of the FP64 cases (X4OC-X4OH); MYNN's cloudpdf -1
   / -2 and surface-flux options (MYO3, MYO4); the ocean mixed layer's and PWP's options (OML2, PWP2); lakedepth_default
   (LK2); the observation-nudging options of OB2-OB4 (OBX, OBY, OBZ); grid nudging with fgdt / fgdtzero and a ramp
-  before gfdda_end_h (FDX, FDY, drop-in). The FP32 builds accept these values (313 value rows per FP32 identity build,
-  213 before); the option values that only FP64 cases prove went from 131 to 10 in CPU FP32 and CUDA FP32 identity,
-  and from 125 to 10 in the fast CUDA FP32 build (left: the vortex-following nest's options, obs_twindo 0, aer_opt 3,
-  ifsnow 0, kim_tofd, use_wudapt_lcz).
+  before gfdda_end_h (FDX, FDY, drop-in). The FP32 builds accept these values (312 value rows per FP32 identity build,
+  213 before); the option values that only FP64 cases prove went from 131 to 11 in CPU FP32 and CUDA FP32 identity,
+  and from 125 to 11 in the fast CUDA FP32 build (left: the vortex-following nest's options, obs_twindo 0, aer_opt 3,
+  ifsnow 0, kim_tofd, opt_gla 2, use_wudapt_lcz).
 - FP32: damp_opt 2 (rk_rayleigh_damp) computes the sin of its vectorised k loops as WRF real\*4 does (libmvec's
   4-lane sinf for iterations 0 ... 4*(n/4)-1, the scalar sinf for the rest); the FP64 object is byte-identical.
   PWP2's real\*4 reference is WRF real\*4's real.exe and wrf.exe with 20 ocean levels (run_PWP2L_r4,

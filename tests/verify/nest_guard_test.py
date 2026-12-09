@@ -39,7 +39,9 @@ runs it; an FP64 build applies cpu_sp's rule through CPPWRF_OPTION_RULE_AS): the
 it run with the warning, the file's own allow_unverified does not.
 
   nest_guard_test.py CPPWRF_BINARY WORK_DIR   (from the repository root; exit 77 without
-                                              ${CPPWRF_WRF_RUNS}/run_N3s_r8/wrfinput_d01 or without NetCDF)
+                                              ${CPPWRF_WRF_RUNS}/run_N3s_r8/wrfinput_d01 or in a build without
+                                              NetCDF; the rows that read or write files need python's netCDF4 and
+                                              numpy and FAIL without them)
 """
 import os
 import re
@@ -109,7 +111,8 @@ def main():
               f"{sorted(set(marks))}")
         fails += not ok
     except ImportError:
-        print("skip move_restart's file check: no netCDF4")
+        print("FAIL move_restart: no python netCDF4 to read the files' marks (a skipped check is not a pass)")
+        fails += 1
     # AUDFIX2 MN-1: the restart interval given per domain ([d01] / [d02] restart_interval, no [restart] interval)
     # reaches the moving-nest restart checks too (they read the root's key only: the run wrote wrfrst unmarked)
     rc, out = run("move_restart_per_domain", MOVE + ["output.format=wrfout", "d01.restart_interval=60",
@@ -129,7 +132,8 @@ def main():
         expect("resume_not_wrfrst", [f"run.restart_file={fake}/wrfrst_d01_2026-10-12_00:01:00"],
                "nested runs resume from WRF restart files: ")
     except ImportError:
-        print("skip resume_not_wrfrst: no netCDF4")
+        print("FAIL resume_not_wrfrst: no python netCDF4 to write the files (a skipped check is not a pass)")
+        fails += 1
     # AUDFIX2 grid F1: spectral nudging (grid_fdda = 2) in a nested run, from [fdda] (every domain) or a nest's own
     # [d02] fdda_grid_fdda: refused by the model as by tools/wrf2cppwrf.py (no case runs it with nests)
     expect("spnudging_nest", ["fdda.grid_fdda=2"], "fdda.grid_fdda = 2 (spectral nudging) with nests")
@@ -196,7 +200,8 @@ def main():
         expect("lake_ice_lu", ["phys.sf_lake_physics=1", "phys.use_lakedepth=0"],
                "at a lake point whose LU_INDEX is not ISWATER is not supported", inputs=lki)
     except ImportError:
-        print("skip lake_ice_lu: no netCDF4")
+        print("FAIL lake_ice_lu: no python netCDF4 / numpy to edit the input (a skipped check is not a pass)")
+        fails += 1
 
     # a nest's own auxhist23 interval (WRF's test/em_real/namelist.input.diags: auxhist23_interval = 30, 15):
     # tools/wrf2cppwrf.py writes [d02] auxhist23_interval (the nest driver's output.auxhist23_interval; a dotted
@@ -231,13 +236,15 @@ def main():
                 with netCDF4.Dataset(f) as nc:
                     n += len(nc.dimensions["Time"])
             frames[dom] = n
-        # d01 at 0 and 3 min, d02 at 0, 1, 2 and 3 min (with d01's interval d02 had d01's count)
-        ok = rc == 0 and frames["d01"] >= 1 and frames["d02"] in (3 * frames["d01"] - 2, 3 * frames["d01"])
+        # d01 at 0 and 3 min, d02 at 0, 1, 2 and 3 min (with d01's interval d02 had d01's count); d01 >= 2: a run that
+        # wrote only t = 0 ({d01: 1, d02: 1}) is not the per-domain interval
+        ok = rc == 0 and frames["d01"] >= 2 and frames["d02"] in (3 * frames["d01"] - 2, 3 * frames["d01"])
         print(f"{'ok  ' if ok else 'FAIL'} plev_d02_interval: exit {rc}, auxhist23 frames {frames} "
               f"{out.strip().splitlines()[-1:] if rc and out.strip() else ''}")
         fails += not ok
     except ImportError:
-        print("skip plev_d02_interval: no netCDF4")
+        print("FAIL plev_d02_interval: no python netCDF4 to count the frames (a skipped check is not a pass)")
+        fails += 1
 
     # zero length: initialised, no time stepping, exit 0 (as WRF's integrate with the stop time at the start)
     for name, sets in (("zero_length", []), ("zero_length_tiles", ["run.tiles=2x1"])):

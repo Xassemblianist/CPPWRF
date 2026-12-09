@@ -479,6 +479,11 @@ endif()
 
 # Unit tests (tests/unit/*.cpp; tests/unit/io belongs to cppwrf_io)
 file(GLOB CPPWRF_UNIT_TESTS CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/tests/unit/*.cpp)
+# test_kf_sweep: the builds with KF's sweep forms only (src/phys/cu_kf/kf.hpp CPPWRF_KF_SWEEP_FORMS: not the fast CUDA
+# FP32 build, not HIP, which keep the plain form); it fails where it is built without them
+if(CPPWRF_ENABLE_HIP OR (CPPWRF_ENABLE_CUDA AND NOT CPPWRF_DOUBLE AND NOT CPPWRF_CUDA_FP32_IDENTITY))
+  list(FILTER CPPWRF_UNIT_TESTS EXCLUDE REGEX "/test_kf_sweep\\.cpp$")
+endif()
 foreach(src ${CPPWRF_UNIT_TESTS})
   get_filename_component(name ${src} NAME_WE)
   add_executable(${name} ${src})
