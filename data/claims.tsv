@@ -131,7 +131,7 @@ claim	pbl-sfc-lsm	Noah-MP opt_alb 1	phys.opt_alb=1	-	DGSI
 claim	pbl-sfc-lsm	Noah-MP opt_snf 2-5	phys.opt_snf=2,3,4,5	-	DGSI
 claim	pbl-sfc-lsm	Noah-MP opt_tbot 1	phys.opt_tbot=1	-	DGSI
 claim	pbl-sfc-lsm	Noah-MP opt_stc 2, 3	phys.opt_stc=2,3	-	DGSI
-claim	pbl-sfc-lsm	Noah-MP opt_gla 2	phys.opt_gla=2	-	DGSI
+claim	pbl-sfc-lsm	Noah-MP opt_gla 2	phys.opt_gla=2	-	DG
 claim	pbl-sfc-lsm	Noah-MP opt_rsf 2-4	phys.opt_rsf=2,3,4	-	DGSI
 claim	pbl-sfc-lsm	Noah-MP opt_tksno 2-5	phys.opt_tksno=2,3,4,5	-	DGSI
 claim	pbl-sfc-lsm	Noah-MP opt_compact 1	phys.opt_compact=1	-	DGSI
@@ -287,4 +287,4 @@ claim	ideal	WRF ideal.exe cases	-	ideal_*	DGSIF T:DG
 claim	ideal	em_quarter_ss, em_squall2d_x / y, em_grav2d_x, em_hill2d_x in FP32 (WRF real*4 ideal.exe)	run.case=em_quarter_ss,em_squall2d_x,em_squall2d_y,em_grav2d_x,em_hill2d_x	ideal_*	DGSI
 
 # 1.8.2: the CUDA twins added in 1.8.2 (N3E5, FP32 parity parts 1 and 2) have not run on a GPU yet
-pending	real_n3e5_r8_fp64_cuda*,ideal_*_fp32_cuda_id*,real_fdx_fp32_cuda_id*,real_fdy_fp32_cuda_id*,real_g3l_fp32_cuda_id*,real_lk2_fp32_cuda_id*,real_lt1_fp32_cuda_id*,real_lt1b_fp32_cuda_id*,real_lt2_fp32_cuda_id*,real_lt3_fp32_cuda_id*,real_myo3_fp32_cuda_id*,real_myo4_fp32_cuda_id*,real_n3e5_fp32_cuda_id*,real_obx_fp32_cuda_id*,real_oby_fp32_cuda_id*,real_obz_fp32_cuda_id*,real_oml2_fp32_cuda_id*,real_opc_fp32_cuda_id*,real_opd_fp32_cuda_id*,real_ope_fp32_cuda_id*,real_opf_fp32_cuda_id*,real_opg_fp32_cuda_id*,real_oph_fp32_cuda_id*,real_opi_fp32_cuda_id*,real_opj_fp32_cuda_id*,real_p4d6c_fp32_cuda_id*,real_pwp2_fp32_cuda_id*,real_pxm_fp32_cuda_id*,real_pxr_fp32_cuda_id*,real_ruc6_fp32_cuda_id*,real_x4oc_fp32_cuda_id*,real_x4od_fp32_cuda_id*,real_x4oe_fp32_cuda_id*,real_x4of_fp32_cuda_id*,real_x4og_fp32_cuda_id*,real_x4oh_fp32_cuda_id*	CUDA twins of the 1.8.2 cases: GPU proof pending
+pending	real_n3e5_r8_fp64_cuda*,ideal_*_fp32_cuda_id*,real_fdx_fp32_cuda_id*,real_fdy_fp32_cuda_id*,real_g3l_fp32_cuda_id*,real_lk2_fp32_cuda_id*,real_lt1_fp32_cuda_id*,real_lt1b_fp32_cuda_id*,real_lt2_fp32_cuda_id*,real_lt3_fp32_cuda_id*,real_myo3_fp32_cuda_id*,real_myo4_fp32_cuda_id*,real_n3e5_fp32_cuda_id*,real_obv_fp32_cuda_id*,real_obw_fp32_cuda_id*,real_obx_fp32_cuda_id*,real_oby_fp32_cuda_id*,real_obz_fp32_cuda_id*,real_oml2_fp32_cuda_id*,real_opc_fp32_cuda_id*,real_opd_fp32_cuda_id*,real_ope_fp32_cuda_id*,real_opf_fp32_cuda_id*,real_opg_fp32_cuda_id*,real_oph_fp32_cuda_id*,real_opi_fp32_cuda_id*,real_opj_fp32_cuda_id*,real_opk_fp32_cuda_id*,real_opl_fp32_cuda_id*,real_p4d6c_fp32_cuda_id*,real_pwp2_fp32_cuda_id*,real_pxm_fp32_cuda_id*,real_pxr_fp32_cuda_id*,real_ruc6_fp32_cuda_id*,real_x4oc_fp32_cuda_id*,real_x4od_fp32_cuda_id*,real_x4oe_fp32_cuda_id*,real_x4of_fp32_cuda_id*,real_x4og_fp32_cuda_id*,real_x4oh_fp32_cuda_id*	CUDA twins of the 1.8.2 cases: GPU proof pending

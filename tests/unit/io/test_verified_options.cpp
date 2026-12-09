@@ -211,7 +211,16 @@ int main() {
     CHECK(misses(a, "cpu_sp", {{"phys.ra_sw_physics", "1"}, {"phys.radt", "10"}}) == "");
     CHECK(option_acts(a, "phys.mf", {{"phys.bl_pbl_physics", "4"}}) && !option_acts(a, "phys.mf", {}) &&
           option_acts(a, "phys.other", {}));
-    for (const char* bad : {"acts phys.mf phys.bl_pbl_physics 4\n", "acts phys.mf =0 4\n", "acts phys.mf phys.x=0 !\n"})
+    // a row of two terms: both must hold
+    const OptionTable c2 = parse_verified_options(
+        "sections phys\nkey phys.k switch 0\nacts phys.k phys.a=0&phys.b=0 1&!0,2\n", "and");
+    CHECK(c2.acts.at("phys.k").size() == 1 && c2.acts.at("phys.k")[0].also.size() == 1 &&
+          !c2.acts.at("phys.k")[0].also[0].inside);
+    CHECK(option_acts(c2, "phys.k", {{"phys.a", "1"}, {"phys.b", "1"}}) &&
+          !option_acts(c2, "phys.k", {{"phys.a", "1"}}) && !option_acts(c2, "phys.k", {{"phys.a", "1"}, {"phys.b", "2"}}) &&
+          !option_acts(c2, "phys.k", {{"phys.b", "1"}}));
+    for (const char* bad : {"acts phys.mf phys.bl_pbl_physics 4\n", "acts phys.mf =0 4\n", "acts phys.mf phys.x=0 !\n",
+                            "acts phys.mf phys.x=0&phys.y=0 1\n", "acts phys.mf phys.x=0&phys.y=0 1&\n"})
       CHECK(has(error_of([&] { parse_verified_options(bad, "bad"); }), "an acts row"));
     // option_entries keeps the selectors and the controllers (read by the rule, not checked)
     const Config c = Config::from_string("[phys]\nbl_pbl_physics = 4\nra_lw_physics = 4\n[time]\nadaptive = true\n"
@@ -292,7 +301,7 @@ int main() {
         !b.keys.at(key).has_default || key == "dyn.km_opt" || key == "dyn.khdif" || key == "dyn.kvdif")
       continue;
     const auto a = b.acts.find(key);
-    if (a == b.acts.end() || a->second.empty()) continue;
+    if (a == b.acts.end() || a->second.empty() || !a->second.front().also.empty()) continue;
     const OptionActs& r = a->second.front();
     std::string on;
     if (r.inside) {

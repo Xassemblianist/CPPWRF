@@ -1,0 +1,14 @@
+# WRF v4.8.0 real*4 references of the FP32 cases that make four option values active where their rows had come from
+# cases that never reached their code (tests/verify/cases/89_fp32_parity.py, FP32NOMINAL; wrfref lines NAME BASE_RUN
+# FLAVOR section.key=value ..., tools/gcp/wrf_ref_run.py), prep tests/verify/refs/fp32par2_prep.sh with BASES="P4",
+# flavor r4, data fp32id_data.tar (data-v1). Each: run_NAME (1 h, history every 10 min) and run_NAME/steps (3 steps).
+# Data: fp32nominal_data.tar.
+# OPK / OPL: WDM6 (P4D6C_r4: QNN, QNC, QNR in WRF's scalar array) with the 6th-order filter (diff_6th_opt 2), OPK with
+# scalar_mix2_off (OPH's WSM6 has no scalars), OPL with scalar_mix6_off
+OPK_r4 /w/wrf_runs/base_CP4R4 r4 physics.mp_physics=16 physics.ccn_conc=3.e8 dynamics.diff_6th_opt=2 dynamics.diff_6th_factor=0.12 dynamics.scalar_mix2_off=.true. time_control.run_seconds=3600 time_control.history_interval_s=600
+OPL_r4 /w/wrf_runs/base_CP4R4 r4 physics.mp_physics=16 physics.ccn_conc=3.e8 dynamics.diff_6th_opt=2 dynamics.diff_6th_factor=0.12 dynamics.scalar_mix6_off=.true. time_control.run_seconds=3600 time_control.history_interval_s=600
+# OBW: OBX with the PBL nudged (obs_no_pbl_nudge_* at 0), so that the surface observations' obs_sfc_scheme_vert 1,
+# obs_sfcfact and obs_dpsmx act (OBX switches the surface branch off)
+OBW_r4 /w/wrf_runs/base_CP4R4 r4 fdda.obs_nudge_opt=1 fdda.max_obs=1000 fdda.fdda_end=360 fdda.obs_nudge_wind=1 fdda.obs_coef_wind=6.E-4 fdda.obs_nudge_temp=1 fdda.obs_coef_temp=6.E-4 fdda.obs_nudge_mois=1 fdda.obs_coef_mois=6.E-4 fdda.obs_rinxy=240. fdda.obs_twindo=0.6666667 fdda.obs_ionf=1 fdda.obs_sfc_scheme_horiz=1 fdda.obs_sfc_scheme_vert=1 fdda.obs_scl_neg_qv_innov=1 fdda.obs_sfcfact=1.5 fdda.obs_sfcfacr=0.8 fdda.obs_dpsmx=5. fdda.obs_max_sndng_gap=10 time_control.run_seconds=3600 time_control.history_interval_s=600 run.copy=tests/data/obs/OBS_DOMAIN101_P4:OBS_DOMAIN101
+# OBV: OBY with obs_nudgezmax 500 (OBY's 2000 m is above every PBL top of the run, max PBLH 977 m: the cap never acts)
+OBV_r4 /w/wrf_runs/base_CP4R4 r4 fdda.obs_nudge_opt=1 fdda.max_obs=1000 fdda.fdda_end=60 fdda.obs_nudge_wind=1 fdda.obs_coef_wind=4.E-4 fdda.obs_nudge_temp=1 fdda.obs_coef_temp=8.E-4 fdda.obs_nudge_mois=1 fdda.obs_coef_mois=1.E-3 fdda.obs_rinxy=150. fdda.obs_twindo=1.0 fdda.obs_ionf=3 fdda.obs_idynin=1 fdda.obs_dtramp=30. fdda.obs_scl_neg_qv_innov=1 fdda.obs_nudgezfullr1_uv=-4900. fdda.obs_nudgezrampr1_t=-4800. fdda.obs_nudgezfullr1_q=0. fdda.obs_nudgezfullmin=0. fdda.obs_nudgezmax=500. time_control.run_seconds=3600 time_control.history_interval_s=600 run.copy=tests/data/obs/OBS_DOMAIN101_P4:OBS_DOMAIN101

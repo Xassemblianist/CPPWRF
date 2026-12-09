@@ -115,6 +115,17 @@ not run on a GPU yet (docs/RELEASE_NOTES.md, "1.8.2 verification").
   leaves undefined; see the User Guide); `tests/verify/wrf_suite.py`: `suite.expect_mark` checks a case's marks.
 
 ### Fixed
+- FP32 verified options: a value away from its default is now proven only by a case where its code runs
+  (`tools/verified_options.py`: the acts conditions apply to the value rows too, and they may combine several
+  controllers: `acts <key> <c1>=<d1>&<c2>=<d2> <v1>&<v2>`, read by `src/io/verified_options.cpp`). The conditions are
+  now exact for the observation-nudging coefficients (the variable nudged), the surface observations' options (some
+  variable nudged in the PBL), the vertical influence heights (obs_sfc_scheme_vert 0), obs_dtramp (obs_idynin 1),
+  obs_scl_neg_qv_innov, dtramp_min (if_ramping 1), the lightning options and the scalars' mix switches (a scheme with
+  WRF scalars). opt_gla 2 (no glacier cells in any FP32 case) is unproven again in the FP32 builds, as are the
+  default obs_coef_temp / mois / pstr where the variable is nudged, obs_dtramp's default with obs_idynin 1 and
+  dtramp_min's default with if_ramping 1. New FP32 cases against WRF real\*4 make scalar_mix2_off / scalar_mix6_off
+  (OPK, OPL: WDM6), obs_sfc_scheme_vert 1, obs_sfcfact, obs_dpsmx (OBW: OBX with the PBL nudged) and obs_nudgezmax
+  (OBV: 500 m, below the PBL tops) active.
 - damp_opt 1 in the FP32 builds: cal_dampkm's cos now takes WRF real\*4's vectorised `_ZGVbN4v_cosf` in the first
   4\*(n/4) iterations of its i loops and the scalar cosf in the rest (it took the scalar cosf everywhere, which differs
   in the last bit for about 5% of the arguments); FP64 is unchanged (its object file is byte-identical).

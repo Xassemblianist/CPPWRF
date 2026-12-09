@@ -445,7 +445,7 @@ class Table(unittest.TestCase):
         # every acts row names a key of the table and a controller the domains carry
         for k, rel in t[0].acts.items():
             self.assertIn(k, t[0], k)
-            for ctl, *_ in rel:
+            for ctl, *_ in (t for e in rel for t in vo._terms(e)):
                 self.assertTrue(ctl in vo.SELECTOR_KEYS or vo._gated_key(ctl) or ctl in vo.RUN_CONTROLLERS, ctl)
 
     def test_paired(self):
@@ -515,8 +515,9 @@ class Table(unittest.TestCase):
             val = {"*": "12345.5", "-*": "-12345.5"}.get(v, v)
             base = P4 if not vo.inert(k, val, {**P4, k: val}) else {**P4, "dyn.km_opt": "1"}  # khdif: constant K
             if not vo.acts(k, {**base, k: val}, self.table[0]):  # a default refused where the key acts: switch it on
-                ctl, _, values, inside = self.table[0].acts[k][0]
-                base = {**base, ctl: vo.text(values[0]) if inside else "1"}
+                for ctl, _, values, inside in vo._terms(self.table[0].acts[k][0]):
+                    off = next(str(x) for x in (1, 0, 2) if float(x) not in values)
+                    base = {**base, ctl: vo.text(values[0]) if inside else off}
             self.assertIn(k, [m[0] for m in misses(self.table, "cpu_sp", {**base, k: val})], (k, v))
 
 

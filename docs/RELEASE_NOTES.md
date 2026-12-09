@@ -1,7 +1,7 @@
 # CPPWRF 1.8.2 release notes
 
 CPPWRF 1.8.2 makes the acoustic small steps of the dynamics and the Kain-Fritsch cumulus scheme faster with the
-same results; adds 39 CPU FP32 configurations (78 cases, each with a CUDA FP32 identity twin; GPU twins owed: their GPU proof is
+same results; adds 43 CPU FP32 configurations (86 cases, each with a CUDA FP32 identity twin; GPU twins owed: their GPU proof is
 pending, see [1.8.2 verification](#182-verification)) against WRF real\*4,
 among them the first FP32 idealized cases, initialised as WRF real\*4's `ideal.exe` does, so the FP32 builds accept
 the Pleim-Xiu LSM, the lightning options and all but 10 of the option values that only FP64 cases proved before; adds a three-domain nest with epssm set per domain (N3E5) against WRF real\*4 and real\*8; and adds

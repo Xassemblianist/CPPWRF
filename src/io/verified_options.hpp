@@ -43,11 +43,14 @@ struct OptionRow {
   int line = 0;
 };
 // an acts row: the key's code runs where the controller (its default when the domain has no entry) has one of the
-// values (inside) / none of them (!inside); a key acts where any of its rows holds, a key without rows everywhere
+// values (inside) / none of them (!inside); a key acts where any of its rows holds, a key without rows everywhere. A
+// row of several terms (acts <key> <c1>=<d1>&<c2>=<d2> <v1>&<v2>) holds where every term holds: the first term is
+// the row's controller / def / values / inside, the others are in also
 struct OptionActs {
   std::string controller, def;
   std::vector<std::string> values;
   bool inside = true;
+  std::vector<OptionActs> also;
 };
 // a paired row: the key's value (key_def without an entry) is proven only with the controller's value (ctl_def
 // without an entry; none: "") it ran with; skip: controller values where the pair is not checked
