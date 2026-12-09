@@ -357,7 +357,7 @@ class Table(unittest.TestCase):
         cases; the values the cases run and the defaults are accepted."""
         t = self.table
         for b in ("cpu_sp", "cuda_sp_id"):
-            for k, v in (("dyn.smdiv", "0.2"), ("dyn.emdiv", "0.02"), ("phys.tofd_factor", "0.004"),
+            for k, v in (("dyn.smdiv", "0.2"), ("dyn.emdiv", "0.02"), ("phys.tofd_factor", "0.004"), ("phys.ifsnow", "0"),
                          ("phys.bl_mynn_closure", "2.7"), ("dyn.diff_6th_opt", "3"), ("phys.sst_skin", "2")):
                 self.assertEqual(misses(t, b, {**P4, k: v}), [(k, v, [1])], (b, k))
             for k, v in (("phys.sst_skin", "1"), ("phys.tmn_update", "1"), ("phys.do_radar_ref", "1"),
@@ -367,9 +367,8 @@ class Table(unittest.TestCase):
                          ("dyn.momentum_adv_opt", "3"), ("phys.opt_thcnd", "2"),
                          ("phys.swrad_scat", "2"), ("phys.topo_wind", "1"), ("phys.opt_runsrf", "7"),
                          ("dyn.damp_opt", "2"), ("dyn.top_lid", "1"),
-                         # the last FP64-only values, FP32 cases since FP32 parity 3 (SLAB0, KTOFD, U4L, AER3)
-                         ("phys.kim_tofd", "1"), ("phys.ifsnow", "0"), ("phys.use_wudapt_lcz", "1"),
-                         ("phys.aer_opt", "3")):
+                         # the last FP64-only values, FP32 cases since FP32 parity 3 (KTOFD, U4L, AER3)
+                         ("phys.kim_tofd", "1"), ("phys.use_wudapt_lcz", "1"), ("phys.aer_opt", "3")):
                 self.assertEqual(misses(t, b, {**P4, k: v}), [], (b, k))
             # the idealized cases with the hybrid_opt and boundaries their FP32 cases run (PAIRED: test_paired)
             for k, v, bc in (("run.case", "em_quarter_ss", "periodic"), ("run.case", "em_squall2d_x", "open")):
@@ -506,8 +505,11 @@ class Table(unittest.TestCase):
         self.assertEqual(set(un), set(vo.BUILDS))
         ids = {(k, v) for k, v, _ in un["cuda_sp_id"]}
         self.assertEqual(ids, {(k, v) for k, v, _ in un["cpu_sp"]})
-        # the last FP64-only values have FP32 cases since FP32 parity 3
-        for kv in (("phys.kim_tofd", "1"), ("phys.aer_opt", "3"), ("phys.ifsnow", "0"), ("phys.use_wudapt_lcz", "1"),
+        # the last FP64-only values have FP32 cases since FP32 parity 3; ifsnow 0 not (SLAB0's input has no snow
+        # cover: DATA_ACTIVE)
+        self.assertIn(("phys.ifsnow", "0"), ids)
+        self.assertEqual(vo.DATA_ACTIVE["phys.ifsnow"], ())
+        for kv in (("phys.kim_tofd", "1"), ("phys.aer_opt", "3"), ("phys.use_wudapt_lcz", "1"),
                    ("phys.opt_gla", "2"), ("fdda.obs_twindo", "0"), ("domains.track_level", "70000"),
                    ("domains.corral_dist", "*"), ("domains.vortex_interval", "*"), ("domains.time_to_move", "*"),
                    ("domains.max_vortex_speed", "*")):

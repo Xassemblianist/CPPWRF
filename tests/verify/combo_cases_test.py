@@ -79,7 +79,10 @@ def option_checks(binary, work, legs, runs):
 
     # 6. the model's verdict is the Python one, each FP32 run with option values changed: a value an FP64 case runs
     # and no FP32 case does, a value of the build's own rows, a default, on d01 and (a nested run) in [d02]
+    # the values no FP32 case runs: tools/verified_options.py --unproven's, and two that act in every run (none of
+    # the builds may be left without one)
     un = vo.unproven()
+    un = {b: un[b] + [("dyn.smdiv", "0.2", None), ("dyn.emdiv", "0.02", None)] for b in vo.BUILDS}
     fp32 = [(b, cfg, sets) for b, cfg, sets in runs if b in vo.BUILDS]
     mutated, seen = [], set()
     for n, (b, cfg, sets) in enumerate(fp32):

@@ -54,7 +54,8 @@ rows had come from cases that never reached their code (tools/verified_options.p
 Part 3 (tests/verify/refs/fp32par3_refs.txt with fp32par3_prep.sh; data fp32par3_data.tar): the last values with
 FP64 cases only (the moving nests' MV2 / VX2 in FP32 are in 62_nest_move.py / 63_nest_vortex.py):
   SLAB0 / KTOFD / AER3   P4 in daylight (06 UTC, inputs from WRF real*4's real.exe): the 5-layer thermal diffusion
-        LSM with ifsnow 0; sfclayrev with kim_tofd; the aerosol-aware Thompson (mp_physics 28) with aer_opt 3; 1 h;
+        LSM (WRF ran ifsnow 0, inert without snow cover: the case runs the default 1 and ifsnow 0 stays unproven);
+        sfclayrev with kim_tofd; the aerosol-aware Thompson (mp_physics 28) with aer_opt 3; 1 h;
   U4L   U4 with use_wudapt_lcz 1 (URBPARM_LCZ.TBL); 1 h;
   X4GL  X4 with 60 glacier cells (the highest land points set to ISICE, soil category 16) and opt_gla 2; 1 h;
   OBN   N3 with observation nudging on both domains, d02 with obs_twindo 0 (domain 1's window); 1 h.
@@ -264,7 +265,11 @@ _D06 = "2026-10-12_06:00:00"
 _P3B = []
 for _tag, _ref, _cfg, _sets, _var, _date in (
         # in daylight (06 UTC, WRF real*4's real.exe on run_P4_r8's met_em files)
-        ("slab0", "SLAB0", "configs/real_slab0_r8.ini", [], _V + _MP + _SFC + ("UST", "RAINC", "RAINNC", "TSLB",
+        # SLAB0: the slab with the default ifsnow 1. WRF real*4 ran ifsnow 0, which acts only under snow cover
+        # (SNOWC > 0) and the input has none (SNOW < 10 kg m-2 everywhere: real.exe's SNOWC 0): the same outputs, ifsnow
+        # 0 stays unproven in FP32 (tools/verified_options.py DATA_ACTIVE; GitLab 3175622699: a model without ifsnow
+        # 0 passed this case)
+        ("slab0", "SLAB0", "configs/real_slab0_r8.ini", ["phys.ifsnow=1"], _V + _MP + _SFC + ("UST", "RAINC", "RAINNC", "TSLB",
                                                                              "SWDOWN", "GLW"), _D06),
         ("ktofd", "KTOFD", "configs/real_ktofd_r8.ini", [], _V + _MP + _SFC + ("UST", "ZNT", "SWDOWN"), _D06),
         ("aer3", "AER3", "configs/real_aer3_r8d8.ini", [],

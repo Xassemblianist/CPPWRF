@@ -114,7 +114,7 @@ claim	pbl-sfc-lsm	sf_mynn_sfcflux_water 0, 2, 3, 4	phys.sf_mynn_sfcflux_water=0,
 claim	pbl-sfc-lsm	grav_settling 1, 2	phys.grav_settling=1,2	-	DG R:DG
 claim	pbl-sfc-lsm	revised MM5 (1), Eta (2), MYNN (5), Pleim-Xiu (7) surface layers	phys.sf_sfclay_physics=1,2,5,7	-	DGSI R:DG N:D T:DG
 claim	pbl-sfc-lsm	5-layer thermal diffusion (1)	phys.sf_surface_physics=1	-	DGSI R:DG
-claim	pbl-sfc-lsm	slab ifsnow 0	phys.sf_surface_physics=1 & phys.ifsnow=0	-	DGSI
+claim	pbl-sfc-lsm	slab ifsnow 0	phys.sf_surface_physics=1 & phys.ifsnow=0	-	DG
 claim	pbl-sfc-lsm	Noah (2)	phys.sf_surface_physics=2	-	DGSIF R:DGSI N:DGSI T:DG RN:DGSI
 claim	pbl-sfc-lsm	usemonalb, rdlai2d	phys.usemonalb=true & phys.rdlai2d=true	-	DG R:DG
 claim	pbl-sfc-lsm	Noah-MP (4)	phys.sf_surface_physics=4	-	DGSIF R:DGSI N:DGSI RN:DGSI

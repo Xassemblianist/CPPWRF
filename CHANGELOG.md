@@ -11,8 +11,9 @@ GPU twins owed: the 14 `cuda_sp_id` twins of the FP32 cases below have not run o
 
 ### Added
 - FP32 cases against WRF real\*4 for the last option values that had FP64 cases only, so that the FP32 builds accept
-  them (`python3 tools/verified_options.py --unproven` lists no option value now, only pairs of values): SLAB0
-  (5-layer thermal diffusion LSM with `ifsnow = 0`), KTOFD (`kim_tofd`), AER3 (`aer_opt = 3` with `mp_physics = 28`),
+  them (`python3 tools/verified_options.py --unproven` lists only `ifsnow = 0` now, besides pairs of values): SLAB0
+  (5-layer thermal diffusion LSM; WRF ran `ifsnow = 0`, which acts only under snow cover and the input has none, so
+  `ifsnow = 0` stays unproven in FP32), KTOFD (`kim_tofd`), AER3 (`aer_opt = 3` with `mp_physics = 28`),
   each on P4 at 06 UTC from WRF real\*4's real.exe; U4L (`use_wudapt_lcz = 1`); X4GL (Noah-MP `opt_gla = 2` on an
   X4 input with glacier cells); OBN (observation nudging on N3, `obs_twindo = 0` on the nest); MV2 (`corral_dist`) and
   VX2 (`vortex_interval`, `max_vortex_speed`, `track_level = 70000`, `time_to_move`, `corral_dist`) against WRF

@@ -223,6 +223,11 @@ DATA_ACTIVE = {
     # (regime heights) passes obs_nudgezmax - obs_nudgezrampmin; OBV caps at 500 m (PBLH up to 977 m, run_OBY_r4)
     "fdda.obs_nudgezmax": ("real_obv_fp32_cpu", "real_obv_fp32_cpu_1h", "real_obv_fp32_cuda_id",
                            "real_obv_fp32_cuda_id_1h"),
+    # the slab's snow limit (module_sf_slab.F, lsm_slab/slab.hpp): only at points with SNOWC > 0 whose TSK / top
+    # soil layer pass 273.16 K; the slab never sets SNOWC, real.exe sets it 1 where SNOW >= 10 kg m-2. SLAB0's input
+    # (P4, 2026-10-12 06 UTC) has SNOWC 0 everywhere (SNOW at most 7.8 kg m-2), and a mutant without ifsnow 0
+    # passes it (GitLab 3175622699): no case reaches the code
+    "phys.ifsnow": (),
 }
 # controllers outside the gated sections: one value for the run (the root configuration's), carried into each domain
 RUN_CONTROLLERS = ("time.adaptive",)
