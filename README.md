@@ -182,6 +182,10 @@ WDM5/6, aerosol-aware Thompson, Noah-MP, RUC, NSSL and P3, and two-GPU runs veri
 
 ## How it is verified
 
+Known limitation of 1.8.2 (rule: verified = active case + failing mutant): 16 FP32 option values and 17 FP64 values
+that suite cases run without reaching their code are listed under the known limitation of
+[1.8.2](docs/RELEASE_NOTES.md#known-issues-and-limitations); the claims that name them are bound by it.
+
 - **Column and kernel tests** (`tests/phys`, `tests/dyn`, `tests/nest`): most schemes and kernels run on the same
   inputs in C++ and in WRF's own compiled Fortran objects, and the outputs must be bit-identical (the others, as
   RRTMG, are checked by the model runs).

@@ -400,6 +400,21 @@ C3 1.61 / 1.71, C4 3.32 / 3.80. The identity build is the default from 1.3.0.
 
 ## What is not identical yet
 
+- **Known limitation (rule: verified = active case + failing mutant).** A value counts as verified only when a suite
+  case reaches the code the value selects and a mutant of the value makes that case fail. A review of the 1.8.2 option
+  rows found values that suite cases set without reaching their code: the branch stays inactive in the cases' data, or
+  the value takes the same code as another one (`opt_runsub` 6 and 7 that of 3, `iccg_method = 2` that of 0;
+  `bl_mynn_mixscalars` has no physics reader, as in WRF). The CPU FP32 and CUDA FP32 identity builds (and the fast
+  CUDA FP32 build, which accepts the identity build's rows) accept these 16 values without an active suite case:
+  `w_damping = 1`; the adaptive time step's `target_cfl`, `min_time_step` and `target_hcfl`; `smooth_option = 0`;
+  `scalar_adv_opt` 0, 3 and 4; `opt_stc = 3`; `opt_runsub` 6 and 7; `p_lev_missing`; `dtramp_min` above 0;
+  `bl_mynn_mixscalars = 1`; `w_crit_cfl`; `iccg_method = 2`. In CPU FP64 and CUDA FP64 (which do not check option
+  values against a table) the "verified" wording of these values has no active case: `scalar_adv_opt = 4`,
+  `w_crit_cfl`, `min_time_step`, `target_cfl`, `target_hcfl`, `p_lev_missing`, `vortex_interval`, `max_vortex_speed`,
+  `bl_mynn_mixscalars = 1`, `ifsnow = 0`, `opt_runsub` 6 and 7, `iccg_method = 2`, `obs_dpsmx`, `obs_sfcfact`,
+  `obs_sfc_scheme_vert = 1` and `obs_nudgezmax` (`opt_gla = 2` in FP64 is still under review). In the next release
+  each of them either gets an active suite case with a failing mutant or returns to unproven (in the FP32
+  builds: refused without `allow_unverified`); 1.8.2 does not change the tables, the tools or the code.
 - The opt-in fast CUDA FP32 build (`-DCPPWRF_CUDA_FP32_IDENTITY=OFF`): FMA contraction and CUDA's math library; it
   stays measured in [FP32_ACCURACY.md](FP32_ACCURACY.md). The default identity build covers the cases above only; hypotf (no FP32
   code calls it) is CUDA's on its device (the optional radar reflectivity's complex logarithm is glibc's port there, as
