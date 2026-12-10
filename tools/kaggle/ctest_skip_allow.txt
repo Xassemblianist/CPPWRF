@@ -1,3 +1,8 @@
 # CTests that may skip (exit 77) or not run in the Kaggle proof without failing it: one "name reason" per line.
-# A skipped or not-run test that is not listed here fails its shard. Keep this list empty unless the reason is
-# understood (for example a test whose external input the public data release does not provide).
+# A skipped or not-run test that is not listed here fails its shard. List a test only when the reason is
+# understood (for example a test whose external input the public data release does not provide). The four below
+# skipped on the v1.8.2 L4 FP32 identity proof (ctest_id.log) for these reasons.
+test_libm_special the GPU runtime's glibc is not the reference glibc 2.41 whose libm the WRF references use: the test reports the differences and skips by design after its own checks
+restart_alarm WRF's em_quarter_ss input_sounding (wrf_ref/run_qss) is not in the staged ctest data: skips after its rule checks
+restart_guard WRF's em_quarter_ss input_sounding (wrf_ref/run_qss) is not in the staged ctest data
+test_wrf_readers the wrf_run reference input (wrf_runs/wrf_run/wrfinput_d01) is not in the staged ctest data
