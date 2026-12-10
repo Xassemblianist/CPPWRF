@@ -66,17 +66,13 @@ def _tokens(text):
     return out
 
 
-def option_checks(binary, work, legs, runs):
-    """The FP32 builds' option values (the module's text); returns the failures."""
-    bad = []
-    table = vo.load_table()
-    keys, rows = table
-
-    # 5. every suite run of every build passes the model's option check; a run with cppwrf.allow_unverified (it runs
-    # its reference's unproven values) is refused by the check, and only for the values tools/verified_options.py
-    # names, each of a key its data do not prove (DATA_ACTIVE / DATA_INERT)
-    allowed = 0
-    for (ok, text), (b, name, cfg, sets, _r) in zip(check(binary, work, runs, "options", options=True), legs):
+def suite_option_failures(verdicts, legs, table):
+    """Check 5 on the model's verdicts [(verified, text)] of the suite legs [(build, case, config, sets, _)]: every run
+    passes the option check, except a run with cppwrf.allow_unverified (it runs its reference's unproven values): that
+    one is refused, for exactly the values tools/verified_options.py names, each of a key its data do not prove
+    (DATA_ACTIVE / DATA_INERT). Returns (failures, the number of allow_unverified runs)."""
+    bad, allowed = [], 0
+    for (ok, text), (b, name, cfg, sets, _r) in zip(verdicts, legs):
         c = _cfg(cfg, sets)
         if b in vo.BUILDS and vo.canon(c.get("cppwrf.allow_unverified", "0")) == 1.0:
             allowed += 1
@@ -89,6 +85,18 @@ def option_checks(binary, work, legs, runs):
             continue
         if not ok:
             bad.append(f"options: {name} ({b}): {text}")
+    return bad, allowed
+
+
+def option_checks(binary, work, legs, runs):
+    """The FP32 builds' option values (the module's text); returns the failures."""
+    bad = []
+    table = vo.load_table()
+    keys, rows = table
+
+    # 5. every suite run of every build passes the model's option check (suite_option_failures)
+    fails, allowed = suite_option_failures(check(binary, work, runs, "options", options=True), legs, table)
+    bad += fails
     print(f"{len(runs)} suite runs' options checked ({allowed} with cppwrf.allow_unverified)")
 
     # 6. the model's verdict is the Python one, each FP32 run with option values changed: a value an FP64 case runs

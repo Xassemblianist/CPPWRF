@@ -21,6 +21,8 @@ sys.path.insert(0, os.path.join(REPO, "tools"))
 import verified_combos as vc  # noqa: E402
 import verified_options as vo  # noqa: E402
 import wrf2cppwrf as tr  # noqa: E402
+sys.path.insert(0, os.path.join(REPO, "tests", "verify"))
+import combo_cases_test as cc  # noqa: E402
 
 SMALL = """
 sections phys dyn fdda stoch diags
@@ -556,6 +558,65 @@ NAMELIST = """
 &bdy_control specified = .true. /
 {more}
 """
+
+
+class ComboCheck5(unittest.TestCase):
+    """tests/verify/combo_cases_test.py check 5 (suite_option_failures) on model verdicts made from the Python rule
+    (the model's list lines, as combo_cases check 6 compares them): the suite passes, and its mutants fail."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.table = vo.load_table()
+        cls.legs, missing = vc.suite_legs()
+        assert not missing, missing
+        cls.verdicts, cls.allow, cls.plain = [], [], []
+        for i, (b, name, cfg, sets, _) in enumerate(cls.legs):
+            c = cc._cfg(cfg, sets)
+            miss = vo.option_misses(cls.table, b, vo.domain_configs(c)) if b in vo.BUILDS else []
+            toks = " ".join(f"{k}={v}@{','.join(str(d) for d in ds)}" for k, v, ds in miss)
+            cls.verdicts.append((not miss, f"{i} not verified: {b} options: {toks}" if miss else f"{i} verified"))
+            if b in vo.BUILDS and vo.canon(c.get("cppwrf.allow_unverified", "0")) == 1.0:
+                cls.allow.append(i)
+            elif b in vo.BUILDS:
+                cls.plain.append(i)
+
+    def fails(self, verdicts):
+        return cc.suite_option_failures(verdicts, self.legs, self.table)
+
+    def test_suite_passes(self):
+        bad, allowed = self.fails(self.verdicts)
+        self.assertEqual(bad, [])
+        self.assertEqual(allowed, 10)
+        self.assertEqual(len(self.allow), 10)
+
+    def test_allow_unverified_refused_for_an_extra_value(self):
+        """Mutant (a): an allow_unverified run refused for one more value than option_misses lists."""
+        for i in self.allow:
+            v = list(self.verdicts)
+            v[i] = (False, v[i][1] + " dyn.smdiv=0.2@1")
+            bad, _ = self.fails(v)
+            self.assertEqual(len(bad), 1, (self.legs[i][1], bad))
+            self.assertIn("with cppwrf.allow_unverified", bad[0])
+
+    def test_allow_unverified_accepted(self):
+        """An allow_unverified run the model accepts: it needs no cppwrf.allow_unverified (or the model misses a value)."""
+        v = list(self.verdicts)
+        i = self.allow[0]
+        v[i] = (True, f"{i} verified")
+        self.assertEqual(len(self.fails(v)[0]), 1)
+
+    def test_plain_run_refused(self):
+        """Mutant (b): a run without cppwrf.allow_unverified refused (the first, the last and the AER2 / VX1 runs)."""
+        picks = {self.plain[0], self.plain[-1]} | {i for i in self.plain
+                                                    if self.legs[i][1] in ("real_aer2_fp32_cpu", "real_vx1_fp32_cpu")}
+        self.assertGreaterEqual(len(picks), 4)
+        for i in picks:
+            b = self.legs[i][0]
+            v = list(self.verdicts)
+            v[i] = (False, f"{i} not verified: {b} options: dyn.smdiv=0.2@1")
+            bad, _ = self.fails(v)
+            self.assertEqual(len(bad), 1, (self.legs[i][1], bad))
+            self.assertIn(f"options: {self.legs[i][1]} ({b}): ", bad[0])
 
 
 class Translator(unittest.TestCase):
