@@ -12,7 +12,8 @@ the suite, and agrees with tools/verified_combos.py:
   selector changed.
 The FP32 builds' option values (data/verified_options.txt, src/io/verified_options.cpp, tools/verified_options.py):
 - every suite run of every build passes the model's check (cppwrf --check-combination --options --list; the FP64
-  builds have no rule);
+  builds have no rule), except a run with cppwrf.allow_unverified: refused for exactly tools/verified_options.py's
+  values, each of a key DATA_ACTIVE / DATA_INERT does not credit to the case;
 - the model's verdict equals the Python one on each FP32 run with option values changed (on d01, and on a nest's
   [d0N] entries), value by value and domain by domain;
 - option values no FP32 case runs are refused for an FP32 build and not looked at for an FP64 one;
@@ -71,11 +72,24 @@ def option_checks(binary, work, legs, runs):
     table = vo.load_table()
     keys, rows = table
 
-    # 5. every suite run of every build passes the model's option check
-    for (ok, text), (b, name, *_r) in zip(check(binary, work, runs, "options", options=True), legs):
+    # 5. every suite run of every build passes the model's option check; a run with cppwrf.allow_unverified (it runs
+    # its reference's unproven values) is refused by the check, and only for the values tools/verified_options.py
+    # names, each of a key its data do not prove (DATA_ACTIVE / DATA_INERT)
+    allowed = 0
+    for (ok, text), (b, name, cfg, sets, _r) in zip(check(binary, work, runs, "options", options=True), legs):
+        c = _cfg(cfg, sets)
+        if b in vo.BUILDS and vo.canon(c.get("cppwrf.allow_unverified", "0")) == 1.0:
+            allowed += 1
+            want = {(k, v, tuple(ds)) for k, v, ds in vo.option_misses(table, b, vo.domain_configs(c))}
+            if ok or not want or _tokens(text) != want:
+                bad.append(f"options: {name} ({b}) with cppwrf.allow_unverified: {text} / {sorted(want)}")
+            for k, _, _ in want:
+                if not (name in vo.DATA_INERT.get(k, ()) or (k in vo.DATA_ACTIVE and name not in vo.DATA_ACTIVE[k])):
+                    bad.append(f"options: {name} ({b}) runs {k} with cppwrf.allow_unverified, a key its data prove")
+            continue
         if not ok:
             bad.append(f"options: {name} ({b}): {text}")
-    print(f"{len(runs)} suite runs' options checked")
+    print(f"{len(runs)} suite runs' options checked ({allowed} with cppwrf.allow_unverified)")
 
     # 6. the model's verdict is the Python one, each FP32 run with option values changed: a value an FP64 case runs
     # and no FP32 case does, a value of the build's own rows, a default, on d01 and (a nested run) in [d02]
