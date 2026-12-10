@@ -9,7 +9,8 @@ of its stock and `-O3 -march=native -funroll-loops` builds, on C1-C4, M15 and L1
 CUDA FP32 identity 4.4x to 8.1x faster than WRF real\*4, CUDA FP64 1.8x to 3.1x faster than WRF real\*8; whole runs
 with hourly NetCDF-4 history 4.1x to 7.8x and 2.2x to 4.6x. Conditions, cases and the ms-per-step table:
 [README.md](../README.md#performance). The earlier benchmarks below compared one GPU with a 24-core / 48-vCPU slice
-of an AMD EPYC 9B45 (one Colab G4), not a full node.
+of an AMD EPYC 9B45 (one Colab G4), not a full node. CPPWRF 1.8.2's acoustic-step and Kain-Fritsch speed-ups
+([RELEASE_NOTES.md](RELEASE_NOTES.md#performance)) are not in the 1.8.1 figures.
 
 ## v1.3.0 paper benchmark
 
@@ -48,7 +49,7 @@ below are from that run, with CPPWRF at main b30ec5b.
 - WRF has four builds: dmpar (option 34) and dm+sm (option 35), each in real*4 (the usual production build) and
   real*8 (`configure -r8`, the suite's reference build).
 - CPPWRF has three builds: fast CUDA FP32 (`-DCPPWRF_CUDA_FP32_IDENTITY=OFF`, the default before 1.3.0; deprecated in
-  1.8.0, removed in 1.9.0, not part of the 1.8.0 or 1.8.1 GPU proofs) and CUDA FP64,
+  1.8.0, removed in 1.9.0, not part of the 1.8.0, 1.8.1 or 1.8.2 GPU proofs) and CUDA FP64,
   and the CPU FP64 build with OpenMP (gcc 14.2, `-O3 -march=native`). The CPU build runs with 48 threads.
 
 **Cases.** Every run is 1 simulated hour. The same namelist goes to `wrf.exe` and to `tools/wrf2cppwrf.py`.
@@ -1210,7 +1211,8 @@ per build, the T4 is 3-6 times slower than the G4):
 | NMP1 FP64 | 4.317 | 4.378 | 1414 -> 1414 | 13232 (517) -> 13232 (517) |
 | NMP1 FP32 | 1.326 | 1.334 | 800 -> 800 | 5072 (198) -> 5072 (198) |
 
-Every suite configuration fits a 6 GB device in FP32 and FP64, the base too: the T4's reserve is small because it
+Every configuration of this table fits a 6 GB device in FP32 and FP64, the base too (larger domains, as L above, do
+not): the T4's reserve is small because it
 holds few threads, and the column scratch change / staged column physics / staged MYNN had removed the 64 KB frames this task was written for (the 19.8-21.5 GB
 on the G4 of an earlier profile). The gain here is on the larger GPUs: 4.7-15 GB less on the G4 with a cumulus
 scheme or MYJ in FP64 (3.7-7.8 GB in FP32 with Tiedtke, New Tiedtke or GF), 1.1-3.1 GB less on the L4. N3 FP64 on

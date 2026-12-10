@@ -27,25 +27,26 @@ matched with NaN) in the verified configurations of [docs/STATUS.md](docs/STATUS
 gfortran 14.2 and glibc 2.41 and run as one process. WRF's own last bits change with the compiler, its flags and the
 MPI layout.
 
-| Build | Compared with | v1.8.1 results |
+| Build | Compared with | v1.8.2 results |
 |---|---|---|
-| CPU and CUDA FP64 | WRF real\*8 (`-r8`, or `-r8 -fdefault-double-8` where noted) | bit-identical: the full CPU CI of the v1.8.1 release commit passed (its pipeline is linked in the GitHub release notes); CUDA FP64: the 33 cases that reach 1.8.1's changed device `atan2` on an RTX PRO 6000 Blackwell (sm_120; 18 of them also on a Colab T4, sm_75), and 695/695 checks of the v1.8.0 release suite on a Colab A100 (sm_80) |
-| CPU and CUDA FP32 identity (default FP32) | WRF real\*4 (default build) | bit-identical in the cases of [docs/FP32_IDENTITY.md](docs/FP32_IDENTITY.md): CPU FP32 in the CPU CI; CUDA FP32 identity: 1.8.1's 18 new cases and 4 existing ones (22/22) on a Colab T4 (sm_75), NWP1 1 h also on an RTX PRO 6000 Blackwell (sm_120), and 248/248 checks of the v1.8.0 release suite on a Colab A100 (sm_80) |
-| CUDA FP32 fast (opt-in, `-DCPPWRF_CUDA_FP32_IDENTITY=OFF`; deprecated in 1.8.0, removed in 1.9.0) | WRF, by relative L2 error | not part of the 1.8.0 or 1.8.1 GPU proofs; 1.7.4: 47/47 checks on a Colab G4 (sm_120) |
+| CPU and CUDA FP64 | WRF real\*8 (`-r8`, or `-r8 -fdefault-double-8` where noted) | CPU FP64 bit-identical: the full CPU CI at `8196fa7f` passed (GitLab pipeline 3177591354: 1,127 suite checks, 58 differential tests, 100 / 103 ctest tests of the CPU FP64 / FP32 builds). CUDA FP64: pending, the 1.8.2 CUDA FP64 suite (697 checks) has not run on a GPU yet; 1.8.2 changed device code that every configuration runs, so the earlier GPU results (695/695 checks of v1.8.0 on a Colab A100, sm_80; 1.8.1's 33 `atan2` cases on sm_120) do not cover it |
+| CPU and CUDA FP32 identity (default FP32) | WRF real\*4 (default build) | bit-identical in the cases of [docs/FP32_IDENTITY.md](docs/FP32_IDENTITY.md): CPU FP32 (349 cases) in the CPU CI above; CUDA FP32 identity: 354/354 checks of the 1.8.2 suite on a Colab L4 (sm_89, nvcc 13.1.115) at `8196fa7f` |
+| CUDA FP32 fast (opt-in, `-DCPPWRF_CUDA_FP32_IDENTITY=OFF`; deprecated in 1.8.0, removed in 1.9.0) | WRF, by relative L2 error | not part of the 1.8.0, 1.8.1 or 1.8.2 GPU proofs; 1.7.4: 47/47 checks on a Colab G4 (sm_120) |
 
-The A100 results hold for the device code that 1.8.1 did not change; the full GPU suite has not run on sm_120 for
-1.8.0 or 1.8.1 ([docs/RELEASE_NOTES.md](docs/RELEASE_NOTES.md#181-verification)).
+`8196fa7f` is the 1.8.2 release candidate these results were taken on. Details:
+[docs/RELEASE_NOTES.md](docs/RELEASE_NOTES.md#182-verification).
 
-Each scheme is also tested alone: its C++ port and WRF's own compiled Fortran object run on the same column inputs
-and must give the same bits (`ctest -L diff`). FP32 identity covers fewer configurations than FP64: only the cases listed
+Most schemes are also tested alone: the C++ port and WRF's own compiled Fortran object run on the same column inputs
+and must give the same bits (`ctest -L diff`, 58 tests; schemes without such a test, as RRTMG, are checked by the model
+runs). FP32 identity covers fewer configurations than FP64: only the cases listed
 in [docs/FP32_IDENTITY.md](docs/FP32_IDENTITY.md) are checked against WRF real\*4. The FP32 builds refuse a few
 options (among them Goddard microphysics, DFI, `nwp_diagnostics` with Thompson, `tslist` and some nest combinations), and every build stops on a combination of schemes and features that none of its suite cases runs
 (`data/verified_combos.txt`; `cppwrf-check` names the builds, `&cppwrf allow_unverified = .true.` runs it with a mark
 in the output files). An FP32 build also stops, with the same switch, on a value of any other option that none of its
 suite cases runs (`data/verified_options.txt`: cases against WRF real\*4 in CPU FP32 and CUDA FP32 identity; the
 deprecated fast CUDA FP32 build's rows come from its relative-L2 tolerance cases), and on a default that no case of
-the build runs where the option acts (the table's `nodefault` rows, for example constant K diffusion, `km_opt = 1`
-with diffusion). Terms are explained in the [glossary](docs/GLOSSARY.md).
+the build runs where the option acts (the table's `nodefault` rows, for example `khdif = 0` with constant K
+diffusion, `radt = 0` with radiation). Terms are explained in the [glossary](docs/GLOSSARY.md).
 
 ## Quick start
 
@@ -120,9 +121,10 @@ ported options are limited to certain combinations (for example moving nests, th
 observation nudging). `cppwrf-check namelist.input` checks a given case; the full lists are in
 [docs/STATUS.md](docs/STATUS.md#not-yet-implemented) and [docs/USER_GUIDE.md](docs/USER_GUIDE.md#rejected-options-and-why).
 
-Version 1.8.2 makes the acoustic small steps and the Kain-Fritsch scheme faster with the same results (on an RTX
-PRO 6000 Blackwell, the acoustic steps up to 5.5 % less time per step in CUDA FP32 identity and up to 3.5 % in CUDA
-FP64; the Kain-Fritsch kernel 13-27 % less time). 86 new CPU FP32 cases with CUDA FP32 identity twins, among them
+Version 1.8.2 makes the acoustic small steps and the Kain-Fritsch scheme faster with the same results (the old and new
+forms gave byte-identical outputs in the timed runs; the CPU CI and the CUDA FP32 identity suite pass at tolerance 0,
+the CUDA FP64 suite is pending). On an RTX PRO 6000 Blackwell, the acoustic steps take up to 5.5 % less time per step
+in CUDA FP32 identity and up to 3.5 % in CUDA FP64, the Kain-Fritsch kernel 13-27 % less time. 86 new CPU FP32 cases with CUDA FP32 identity twins, among them
 idealized cases initialised as WRF real\*4's `ideal.exe` does, let the FP32 builds run the Pleim-Xiu LSM, the
 lightning options and all but 11 of the option values that only FP64 cases proved before (164 in 1.8.1), and a
 three-domain nest lets them run epssm away from 0.1. `cppwrf-check --suggest` proposes the smallest namelist edits
@@ -180,8 +182,9 @@ WDM5/6, aerosol-aware Thompson, Noah-MP, RUC, NSSL and P3, and two-GPU runs veri
 
 ## How it is verified
 
-- **Column and kernel tests** (`tests/phys`, `tests/dyn`, `tests/nest`): each scheme runs on the same inputs in
-  C++ and in WRF's own compiled Fortran objects, and the outputs must be bit-identical.
+- **Column and kernel tests** (`tests/phys`, `tests/dyn`, `tests/nest`): most schemes and kernels run on the same
+  inputs in C++ and in WRF's own compiled Fortran objects, and the outputs must be bit-identical (the others, as
+  RRTMG, are checked by the model runs).
 - **Model runs and restart checks** (`tests/verify/wrf_suite.py`) cover real-data cases, idealized cases, nests
   and restarts. Most run for 3 steps to 1 h; 24 h and 72 h forecasts run separately (`--slow`). The release results
   and reference builds are in [STATUS.md](docs/STATUS.md). The exact suite comparisons use tolerance 0. Historical

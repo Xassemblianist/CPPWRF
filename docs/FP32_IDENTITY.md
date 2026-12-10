@@ -1,10 +1,10 @@
 # CPPWRF CPU FP32 identity with WRF real\*4
 
 The CPU FP32 and default CUDA FP32 identity builds match WRF v4.8.0 default real\*4 (gfortran 14.2, glibc 2.41, one process)
-at tolerance 0 for the verified cases listed here. Version 1.8.2: GPU twins owed; GPU proof pending. The cases added in
-1.8.2 (N3E5 and the FP32 parity cases, `cpu_sp`) match WRF real\*4 in the CPU FP32 build; their 88 CUDA FP32 identity
-twins have not run on a GPU yet, and neither has the rest of the 1.8.2 `cuda_sp_id` suite (1.8.2 changed device
-code), so the CUDA FP32 identity claim for 1.8.2 rests on the earlier versions' GPU runs until that proof has run.
+at tolerance 0 for the verified cases listed here. Version 1.8.2: the cases added in 1.8.2 (N3E5 and the FP32 parity
+cases, `cpu_sp`) match WRF real\*4 in the CPU FP32 build (CPU CI at `8196fa7f`), and the whole 1.8.2 `cuda_sp_id`
+suite, with their 88 CUDA FP32 identity twins, passed at tolerance 0 on a Colab L4 (sm_89, nvcc 13.1.115) at
+`8196fa7f` (354/354).
 Spectral nudging has both serial and one-rank dmpar
 references. See [STATUS.md](STATUS.md) for FP64 and [FP32_ACCURACY.md](FP32_ACCURACY.md) for fast CUDA FP32.
 
@@ -156,7 +156,7 @@ references. See [STATUS.md](STATUS.md) for FP64 and [FP32_ACCURACY.md](FP32_ACCU
 | `real_fis3_fp32_cpu_1h` | FIS3 | WRF real\*4 run_FIS3_r4 (1 h) | 14 frames x 394 variables | identical |
 | SN4A–C (short and 1 h) | Spectral nudging, serial water-vapor treatment | WRF real\*4 serial | history | identical |
 | SN5A–C (short and 1 h) | Spectral nudging, dmpar water-vapor treatment | WRF real\*4 dmpar with one rank | history | identical |
-| `dropin_au2dt_fp32_cpu` | Adaptive time step via the drop-in launcher | WRF real\*4, 3 min | history | CPU suite case |
+| `dropin_au2dt_fp32_cpu` | AU2DT: N3 (the P4 physics) with d01 dt = 20 s, so that d02's dt is real\*4's 20 / 3 s, via the drop-in launcher | WRF real\*4 run_AU2DT_cpu_sp (d01 and d02), 3 min | history | identical |
 | `real_d0_fp32_cpu{,_1h}` | D0: WRF's CONUS physics suite on P2 | WRF real\*4 run_D0_r4, 3 minutes and 1 h | history | identical |
 | `real_d0r_fp32_cpu_1h` | D0R: D0 restarted at 30 min | WRF real\*4 run_D0R_r4 (1 h without a break, wrfrst at 30 min) | history | identical |
 | `real_su1_fp32_cpu, real_su1_fp32_cpu_7h` | SU1: sst_update | WRF real\*4 run_SU1_r4, 3 minutes and 7 h | history | identical |
@@ -196,7 +196,7 @@ references. See [STATUS.md](STATUS.md) for FP64 and [FP32_ACCURACY.md](FP32_ACCU
 | `real_ruc6_fp32_cpu{,_1h}`, `real_pxr_fp32_cpu{,_1h}`, `real_pxm_fp32_cpu{,_1h}` | RUC6: P4 with RUC and 6 levels; PXR: P4 with the Pleim-Xiu surface layer, ACM2 and the Pleim-Xiu LSM (2 levels); PXM: PXR with pxlsm_modis_veg 1 (inputs from WRF real\*4's real.exe) | WRF real\*4 run_RUC6_r4, run_PXR_r4, run_PXM_r4, 3 steps and 1 h | history | identical |
 | `real_x4o{c,d,e,f,g,h}_fp32_cpu{,_6h}` | Noah-MP with the P4 physics (radt 10): dveg 1, 3, 6, 7, 8, 9 with opt_btr 3, opt_rad 2, opt_rsf 3 / 4, opt_runsrf / opt_runsub 2, 6, 7, opt_scf 2, opt_snf 3 / 5, opt_tksno 2-5, opt_compact 1, opt_wetland 1, soiltstep 180 (run_X4OD_r4 also ran opt_gla 2, which acts only at glacier cells and the domain has none: opt_gla 2 is not proven in FP32) | WRF real\*4 run_X4OC_r4 ... run_X4OH_r4, 3 steps and 6 h | history | identical |
 | `real_myo3_fp32_cpu{,_1h}`, `real_myo4_fp32_cpu{,_1h}` | MYNN with bl_mynn_cloudpdf -1 / -2, sf_mynn_sfcflux_land 1, sf_mynn_sfcflux_water 0 / 2 | WRF real\*4 run_MYO3_r4, run_MYO4_r4, 3 steps and 1 h | history | identical |
-| `real_oml2_fp32_cpu{,_1h}`, `real_pwp2_fp32_cpu{,_1h}`, `real_lk2_fp32_cpu{,_1h}` | OML2: the ocean mixed layer with isftcflx 1, oml_hml0 20, oml_gamma 0.2, oml_relaxation_time 3600; PWP2: the 3-D PWP ocean with isftcflx 1, omdt 3, ocean_levels 20; LK2: the lake with lakedepth_default 10 | WRF real\*4 run_OML2_r4, run_PWP2_r4, run_LK2_r4, 3 steps and 1 h | history | identical |
+| `real_oml2_fp32_cpu{,_1h}`, `real_pwp2_fp32_cpu{,_1h}`, `real_lk2_fp32_cpu{,_1h}` | OML2: the ocean mixed layer with isftcflx 1, oml_hml0 20, oml_gamma 0.2, oml_relaxation_time 3600; PWP2: the 3-D PWP ocean with isftcflx 1, omdt 3, ocean_levels 20; LK2: the lake with lakedepth_default 10 | WRF real\*4 run_OML2_r4, run_PWP2L_r4 (WRF real\*4's real.exe with 20 ocean levels), run_LK2_r4, 3 steps and 1 h | history | identical |
 | `real_ob{x,y,z}_fp32_cpu{,_1h}` | OB1 with the observation-nudging options of OB2, OB3 and OB4 | WRF real\*4 run_OBX_r4, run_OBY_r4, run_OBZ_r4, 3 steps and 1 h | history | identical |
 | `real_ob{w,v}_fp32_cpu{,_1h}` | OBW: OBX with the PBL nudged, so that obs_sfc_scheme_vert 1, obs_sfcfact and obs_dpsmx act (OBX switches the surface observations off); OBV: OBY with obs_nudgezmax 500, below the run's PBL tops | WRF real\*4 run_OBW_r4, run_OBV_r4, 3 steps and 1 h | history | identical |
 | `real_fdx_fp32_cpu{,_1h}`, `real_fdy_fp32_cpu{,_100m}` | grid nudging, drop-in runs of WRF's namelist: FDX with fgdt 2 and fgdtzero 1; FDY with if_ramping 1 and dtramp_min -30 before gfdda_end_h, sgfdda_end_h 1 | WRF real\*4 run_FDX_r4 (3 steps and 1 h), run_FDY_r4 (3 steps and 100 min) | history | identical |
@@ -211,8 +211,9 @@ references. See [STATUS.md](STATUS.md) for FP64 and [FP32_ACCURACY.md](FP32_ACCU
 
 The suite defines 349 `cpu_sp` cases, each with its `cuda_sp_id` twin; `cuda_sp_id` adds 5 cases that run P4, ICL3
 and AER1 with another form of the RRTMG kernels selected by a run-time switch (tests/verify/cases/87_gpu_switches.py),
-354 in all. Version 1.8.2: GPU twins owed; GPU proof pending (the 88 twins of the 1.8.2 cases and the 1.8.2
-`cuda_sp_id` suite have not run on a GPU yet; [STATUS.md](STATUS.md) marks the claims they back with †). The [1.8.1 release proof](RELEASE_NOTES.md#181-verification): a Colab T4 run at `db0d1a39` (sm_75, nvcc 13.1.115) passed 22/22 CUDA FP32 identity cases (the 18 new twins OPA, OPB, GFSH, ADS, MYO1, MYO2, X4L, X4OA, X4OB, and P4 3 steps and 1 h, NWP1 1 h, N3 3 minutes), and NWP1 1 h passed on an RTX PRO 6000 Blackwell (sm_120, nvcc 13.1.115, Modal) at `7c574eb9`; no device code changed after `db0d1a39`, and the 1.8.0 results hold for the device code 1.8.1 did not change. The [1.8.0 release proof](RELEASE_NOTES.md#180-verification): Colab A100 80 GB runs (sm_80, nvcc 13.1.115) at `de4a62d6` (241 cases), `fd22ab86` (80) and `f8bcafef` (10) passed all 248 CUDA FP32 identity checks of that version; the Colab G4 run at `0de58c78` (RTX PRO 6000 Blackwell, sm_120, nvcc 13.1.115), before the RRTMG longwave band-sweep default and the late FP32 and nest fixes, passed 228/228. The [1.7.4 release proof](RELEASE_NOTES.md#174-verification):
+354 in all. The [1.8.2 release proof](RELEASE_NOTES.md#182-verification): a Colab L4 run at `8196fa7f` (sm_89, nvcc
+13.1.115) passed all 354 CUDA FP32 identity checks at tolerance 0, among them the 88 twins of the 1.8.2 cases (ctest
+of the build: 103 tests, none failed, 4 skipped). The [1.8.1 release proof](RELEASE_NOTES.md#181-verification): a Colab T4 run at `db0d1a39` (sm_75, nvcc 13.1.115) passed 22/22 CUDA FP32 identity cases (the 18 new twins OPA, OPB, GFSH, ADS, MYO1, MYO2, X4L, X4OA, X4OB, and P4 3 steps and 1 h, NWP1 1 h, N3 3 minutes), and NWP1 1 h passed on an RTX PRO 6000 Blackwell (sm_120, nvcc 13.1.115, Modal) at `7c574eb9`; no device code changed after `db0d1a39`, and the 1.8.0 results hold for the device code 1.8.1 did not change. The [1.8.0 release proof](RELEASE_NOTES.md#180-verification): Colab A100 80 GB runs (sm_80, nvcc 13.1.115) at `de4a62d6` (241 cases), `fd22ab86` (80) and `f8bcafef` (10) passed all 248 CUDA FP32 identity checks of that version; the Colab G4 run at `0de58c78` (RTX PRO 6000 Blackwell, sm_120, nvcc 13.1.115), before the RRTMG longwave band-sweep default and the late FP32 and nest fixes, passed 228/228. The [1.7.4 release proof](RELEASE_NOTES.md#174-verification):
 the Colab G4 run at `027eeb3b` (RTX PRO 6000 Blackwell, sm_120, nvcc 13.1.115) passed all 176 CUDA FP32 identity
 checks of that version. The 1.7.3 proof (the Colab G4 run at `a0b976b5`, RTX PRO 6000 Blackwell, sm_120, nvcc 13.1.115)
 passed all 151 CUDA FP32 identity checks of that version. The 1.7.2 proof passed all 136 CUDA FP32 identity checks of that version.
@@ -327,7 +328,8 @@ The kernels, launches and their order are the fast build's. Proof:
   tests/unit/test_glibc_mathf.cpp repeats both checks on a sample in every build (the device part in CUDA builds).
 - The suite's backend `cuda_sp_id` (`tests/verify/wrf_suite.py --cuda-sp-id BIN`) runs every `cpu_sp` case on the
   GPU (names `..._cuda_id...`, e.g. `real_p4_fp32_cuda_id_1h`) against the same WRF real\*4 references at tolerance 0.
-  v1.8.2: GPU proof pending (not run yet; the 88 new twins and the suite). v1.8.1: the Colab T4 run at `db0d1a39` (sm_75, nvcc 13.1.115) passed 22/22 (the 18 new twins and 4 existing cases), and NWP1 1 h passed on an RTX PRO 6000 Blackwell (sm_120, Modal) at `7c574eb9`. v1.8.0: the Colab A100 runs at `de4a62d6`, `fd22ab86` and `f8bcafef` (sm_80, nvcc 13.1.115) passed all 248 checks; the Colab G4 run at `0de58c78` (sm_120), before the late fixes, passed 228/228. v1.7.4: the Colab G4 run at `027eeb3b` (RTX PRO 6000 Blackwell, sm_120, nvcc 13.1.115) passed all 176 checks. v1.7.3: the Colab G4 run at `a0b976b5` (RTX PRO 6000 Blackwell, sm_120, nvcc 13.1.115) passed all 151 checks. The v1.7.2 GCP G4 run at `2cfc7559` (RTX PRO 6000 Blackwell, sm_120, nvcc 13.1.115) passed all 136 checks; the v1.6.2
+  v1.8.2: the Colab L4 run at `8196fa7f` (sm_89, nvcc 13.1.115) passed all 354 checks (the 88 new twins and the
+  suite). v1.8.1: the Colab T4 run at `db0d1a39` (sm_75, nvcc 13.1.115) passed 22/22 (the 18 new twins and 4 existing cases), and NWP1 1 h passed on an RTX PRO 6000 Blackwell (sm_120, Modal) at `7c574eb9`. v1.8.0: the Colab A100 runs at `de4a62d6`, `fd22ab86` and `f8bcafef` (sm_80, nvcc 13.1.115) passed all 248 checks; the Colab G4 run at `0de58c78` (sm_120), before the late fixes, passed 228/228. v1.7.4: the Colab G4 run at `027eeb3b` (RTX PRO 6000 Blackwell, sm_120, nvcc 13.1.115) passed all 176 checks. v1.7.3: the Colab G4 run at `a0b976b5` (RTX PRO 6000 Blackwell, sm_120, nvcc 13.1.115) passed all 151 checks. The v1.7.2 GCP G4 run at `2cfc7559` (RTX PRO 6000 Blackwell, sm_120, nvcc 13.1.115) passed all 136 checks; the v1.6.2
   run at `bc9d2b4d` passed 63.
   Earlier verified cases on an RTX 2060 (sm_75) included: P1 and P4 (3 minutes with history every step, and 1 h), P2, P3, P9, NMP1
   (1 h), P6, MYNN and C01 (3 minutes and 1 h), and D6, D5, MORR, MORG, G2, N1, N3, MON3, KESSKF, ACM7, Q4, T6, P7,
@@ -414,7 +416,7 @@ C3 1.61 / 1.71, C4 3.32 / 3.80. The identity build is the default from 1.3.0.
   point) over lakes without snow (in LKIN / LKINO the input's sea ice at lake points, which the lake model turns into
   open water at its start), with the Noah LSM and the UCM's URBPARM.TBL. The UCM's daytime shortwave
   and shadow branches, the LCZ tables (use_wudapt_lcz = 1), frozen or snow-covered lakes (phase change, the snow
-  layers) and the lake model with Noah-MP are not checked against WRF real\*4 (the FP64 build checks them: U4L, LK2,
+  layers) and the lake model with Noah-MP are not checked against WRF real\*4 (the FP64 build checks them: U4L,
   LK3, LKV, LKN and the column tests). On nests the FP32 build refuses the lake model over an LSM other than Noah.
 - WSM6's radar reflectivity (do_radar_ref 1) in FP32 is compared with WRF real\*4 on P4's 44 mass levels only (NWP1):
   WRF real\*4 runs refl10cm_wsm6's final log10 loop four levels at a time (two 2-lane libmvec log10 calls) and the
@@ -423,4 +425,5 @@ C3 1.61 / 1.71, C4 3.32 / 3.80. The identity build is the default from 1.3.0.
   FP64 radar column test, tests/phys/mp_radar, covers 41 levels against WRF -r8 -double-8; no real\*4 radar column test
   runs in CI: it has no real\*4 WRF objects).
 - Other compilers or libm versions for WRF real\*4 (Intel, AVX2 builds use the 8-lane functions): not covered; the
-  references are WRF real\*4 built against glibc 2.41, and CPPWRF computes glibc 2.41's float functions on any host.
+  references are WRF real\*4 built against glibc 2.41, and CPPWRF computes glibc 2.41's float functions itself on any
+  x86-64 host (other architectures are not verified).

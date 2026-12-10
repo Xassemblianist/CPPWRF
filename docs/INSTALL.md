@@ -14,7 +14,7 @@ can be installed side by side, and `cppwrf-wrf --mode` (or `cppwrf-run --mode`) 
 | `cpu-fp64` | `-DCPPWRF_ENABLE_CUDA=OFF -DCPPWRF_DOUBLE=ON` | FP64 on the CPU with OpenMP. Bit-identical to WRF v4.8.0 real*8 in the verified configurations of [STATUS.md](STATUS.md). |
 | `gpu-fp64` | `-DCPPWRF_ENABLE_CUDA=ON -DCPPWRF_DOUBLE=ON` | FP64 on one NVIDIA GPU. Bit-identical to WRF real*8 and to `cpu-fp64` in the verified configurations. |
 | `gpu-fp32` | `-DCPPWRF_ENABLE_CUDA=ON -DCPPWRF_DOUBLE=OFF` | FP32 identity mode (the default) on one NVIDIA GPU. Bit-identical to `cpu-fp32`, and to WRF v4.8.0 real*4 in the verified cases of [FP32_IDENTITY.md](FP32_IDENTITY.md). |
-| `gpu-fp32` (fast) | `-DCPPWRF_ENABLE_CUDA=ON -DCPPWRF_DOUBLE=OFF -DCPPWRF_CUDA_FP32_IDENTITY=OFF` | Opt-in fast FP32: FMA contraction and CUDA's math library. Deprecated in 1.8.0, to be removed in 1.9.0; not part of the 1.8.0 or 1.8.1 GPU proofs. Compared with WRF by error norms, not bits ([FP32_ACCURACY.md](FP32_ACCURACY.md)). Installs as `gpu-fp32`. |
+| `gpu-fp32` (fast) | `-DCPPWRF_ENABLE_CUDA=ON -DCPPWRF_DOUBLE=OFF -DCPPWRF_CUDA_FP32_IDENTITY=OFF` | Opt-in fast FP32: FMA contraction and CUDA's math library. Deprecated in 1.8.0, to be removed in 1.9.0; not part of the 1.8.0, 1.8.1 or 1.8.2 GPU proofs. Compared with WRF by error norms, not bits ([FP32_ACCURACY.md](FP32_ACCURACY.md)). Installs as `gpu-fp32`. |
 | `cpu-fp32` | `-DCPPWRF_ENABLE_CUDA=OFF -DCPPWRF_DOUBLE=OFF` | FP32 on the CPU with OpenMP. Bit-identical to WRF v4.8.0 real*4 in the verified cases of [FP32_IDENTITY.md](FP32_IDENTITY.md). |
 
 See [STATUS.md](STATUS.md) and [FP32_IDENTITY.md](FP32_IDENTITY.md) for verified configurations and pinned WRF
@@ -93,7 +93,7 @@ GB per job on the large physics sources.
 | `CPPWRF_PORTABLE_LIBMVEC` | `ON` | See "The glibc-math options" below. |
 | `CPPWRF_LIBMVEC_VENDOR` | `intel` | `intel` or `amd`: see "The glibc-math options" below. |
 | `CPPWRF_CUDA_GLIBC_MATH` | `ON` | See "The glibc-math options" below. |
-| `CPPWRF_CUDA_FP32_IDENTITY` | `ON` | CUDA FP32 only. `ON` (default): the CPU FP32 build's results on the GPU, bit for bit (WRF real*4's on the cases of [FP32_IDENTITY.md](FP32_IDENTITY.md)). `OFF`: the opt-in fast FP32 build (FMA contraction, CUDA's math; [FP32_ACCURACY.md](FP32_ACCURACY.md)); deprecated in 1.8.0, to be removed in 1.9.0; not part of the 1.8.0 or 1.8.1 GPU proofs. Both install as `gpu-fp32`. |
+| `CPPWRF_CUDA_FP32_IDENTITY` | `ON` | CUDA FP32 only. `ON` (default): the CPU FP32 build's results on the GPU, bit for bit (WRF real*4's on the cases of [FP32_IDENTITY.md](FP32_IDENTITY.md)). `OFF`: the opt-in fast FP32 build (FMA contraction, CUDA's math; [FP32_ACCURACY.md](FP32_ACCURACY.md)); deprecated in 1.8.0, to be removed in 1.9.0; not part of the 1.8.0, 1.8.1 or 1.8.2 GPU proofs. Both install as `gpu-fp32`. |
 | `CMAKE_INSTALL_PREFIX` | `/usr/local` | Where `cmake --install` puts the files. |
 
 ### The glibc-math options and why they exist
@@ -104,7 +104,7 @@ rounding:
 - **`CPPWRF_PORTABLE_LIBMVEC`.** gfortran calls glibc's vector math library, libmvec, in vectorised loops. libmvec's
   `log` and `log10` use an approximate reciprocal instruction whose last bit differs between Intel and AMD CPUs. The
   WRF references were made on Intel. `ON` (default) computes these two functions as libmvec does on the vendor chosen
-  by `CPPWRF_LIBMVEC_VENDOR` (Intel by default), on every CPU, so the verified CPU cases reproduce the Intel-made
+  by `CPPWRF_LIBMVEC_VENDOR` (Intel by default), on every x86-64 CPU, so the verified CPU cases reproduce the Intel-made
   references on AMD CPUs too. `OFF` uses the machine's own libmvec for the CPU's double `log` / `log10`: it then
   matches a WRF built and run on the same machine, but not the Intel-made references.
 - **`CPPWRF_LIBMVEC_VENDOR`** (`intel` by default, or `amd`). This picks the vendor whose approximate-reciprocal
@@ -121,7 +121,7 @@ rounding:
   FMA contraction off in every kernel and runs glibc 2.41's float functions on the GPU, so `gpu-fp32` gives the same
   bits as `cpu-fp32`. `OFF` is the opt-in fast mode (FMA contraction, CUDA's math library; [FP32_ACCURACY.md](FP32_ACCURACY.md)).
 
-The FP32 builds do not call the host's libm for float functions: the executables carry glibc 2.41's (checked equal on
+On x86-64, the FP32 builds do not call the host's libm for float functions: the executables carry glibc 2.41's (checked equal on
 every float input, and on 2^32 argument pairs and the special values for powf and atan2f), so `cpu-fp32` gives WRF real*4's bits in the verified cases with other glibc versions too (checked with binaries
 built on Ubuntu 24.04, glibc 2.39).
 

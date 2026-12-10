@@ -1,8 +1,8 @@
 # CPPWRF 1.8.2 release notes
 
 CPPWRF 1.8.2 makes the acoustic small steps of the dynamics and the Kain-Fritsch cumulus scheme faster with the
-same results; adds 43 CPU FP32 configurations (86 cases, each with a CUDA FP32 identity twin; GPU twins owed: their GPU proof is
-pending, see [1.8.2 verification](#182-verification)) against WRF real\*4,
+same results; adds 43 CPU FP32 configurations (86 cases, each with a CUDA FP32 identity twin, which passed on a GPU, see
+[1.8.2 verification](#182-verification)) against WRF real\*4,
 among them the first FP32 idealized cases, initialised as WRF real\*4's `ideal.exe` does, so the FP32 builds accept
 the Pleim-Xiu LSM, the lightning options and all but 11 of the option values that only FP64 cases proved before; adds a three-domain nest with epssm set per domain (N3E5) against WRF real\*4 and real\*8; and adds
 `cppwrf-check --suggest`, which proposes the smallest namelist edits that reach a configuration the build verifies.
@@ -10,7 +10,8 @@ It also includes the fixes of two port audits (per-domain auxiliary history inte
 input files, `cppwrf_ndown`, nudging and restart checks, decomposed nests) and FP32 fixes of the damping
 (`damp_opt = 1`) and of how REAL namelist values are read. The acoustic step change is device and host
 code that every verified configuration runs, and the Kain-Fritsch change runs in every configuration with
-`cu_physics = 1`; [1.8.2 verification](#182-verification) lists what checks them.
+`cu_physics = 1`; [1.8.2 verification](#182-verification) lists what checks them (the CUDA FP64 suite is still
+pending).
 
 ## Performance
 
@@ -53,7 +54,7 @@ code that every verified configuration runs, and the Kain-Fritsch change runs in
   test/em_real ones, tutorial and forum-style ones) and checks every suggestion with the model's
   `--check-combination`, with selector, option and tool mutants. A suggestion is a configuration the suite covers,
   not a forecast-quality recommendation.
-- **FP32 parity, part 1**: eight CPU FP32 cases, each with its CUDA FP32 identity twin (GPU proof pending), against
+- **FP32 parity, part 1**: eight CPU FP32 cases, each with its CUDA FP32 identity twin, against
   WRF v4.8.0 real\*4 at tolerance 0, for option values that only FP64 cases ran before (`tests/verify/cases/89_fp32_parity.py`, data
   fp32par1_data.tar in the tar release `data-v3`):
   - `ideal_quarter_ss_fp32_cpu` (3 steps) and `_2h`: em_quarter_ss (Kessler, `diff_opt = 1` / `km_opt = 1` with
@@ -71,7 +72,7 @@ code that every verified configuration runs, and the Kain-Fritsch change runs in
   only FP64 cases prove (`python3 tools/verified_options.py --unproven`) went from 164 to 131 in CPU FP32 and CUDA
   FP32 identity, and from 154 to 125 in the fast CUDA FP32 build.
 - **FP32 parity, part 2**: 35 more CPU FP32 configurations, each as a short case and a longer one (70 cases), each
-  with its CUDA FP32 identity twin (GPU proof pending), against WRF v4.8.0 real\*4 at tolerance 0
+  with its CUDA FP32 identity twin, against WRF v4.8.0 real\*4 at tolerance 0
   (`tests/verify/cases/89_fp32_parity.py`, data fp32par2_data.tar and fp32par2pwp_data.tar in `data-v3`):
   - idealized, from WRF real\*4's own `ideal.exe`: em_quarter_ss with TKE diffusion and `tke_adv_opt = 0` (QK2),
     em_squall2d_x / _y with `damp_opt = 2`, em_grav2d_x, em_hill2d_x;
@@ -83,10 +84,16 @@ code that every verified configuration runs, and the Kain-Fritsch change runs in
   - Noah-MP `dveg` and the other `opt_*` values of the FP64 cases (X4OC-X4OH); MYNN options (MYO3, MYO4); the ocean
     mixed layer's and PWP's options (OML2, PWP2); `lakedepth_default` (LK2); observation-nudging options (OBX, OBY,
     OBZ); grid nudging with `fgdt` / `fgdtzero` and a ramp before `gfdda_end_h` (FDX, FDY, drop-in).
+- **FP32 cases where the option's code runs**: a value away from its default now counts for an FP32 build only
+  from a case where its code runs (the `acts` conditions apply to the value rows too, and may combine several
+  controllers). Four more CPU FP32 configurations (8 cases, each with its CUDA FP32 identity twin) against WRF v4.8.0
+  real\*4 at tolerance 0 make such values active: OPK and OPL (WDM6 with `scalar_mix2_off` / `scalar_mix6_off`),
+  OBW (`obs_sfc_scheme_vert = 1`, `obs_sfcfact`, `obs_dpsmx`) and OBV (`obs_nudgezmax = 500`). `opt_gla = 2` is
+  unproven in the FP32 builds again (no FP32 case has glacier cells).
 
-  The FP32 identity builds now have 312 value rows each in `data/verified_options.txt` (213 before; 676 rows in all).
+  With all of these, the FP32 identity builds now have 312 value rows each in `data/verified_options.txt` (213 before; 676 rows in all).
   The option values that only FP64 cases prove went from 131 to 11 in CPU FP32 and CUDA FP32 identity, and from 125
-  to 11 in the fast CUDA FP32 build: the vortex-following nest's options, `obs_twindo = 0`, `aer_opt = 3`,
+  to 11 in the fast CUDA FP32 build: the moving nests' corral and vortex-following options, `obs_twindo = 0`, `aer_opt = 3`,
   `ifsnow = 0`, `kim_tofd = 1`, `opt_gla = 2` and `use_wudapt_lcz = 1`. The suite now defines 349 CPU FP32 and 354 CUDA FP32
   identity cases. Two FP32 computations were made to match WRF real\*4 on the way: `damp_opt = 2`'s sin in its
   vectorised loops (libmvec's 4-lane sinf, as `damp_opt = 1`'s cos), and the Pleim-Xiu fractional snow cover's
@@ -94,7 +101,7 @@ code that every verified configuration runs, and the Kain-Fritsch change runs in
   14.2, on 72000 inputs); the FP64 objects are byte-identical.
 - **N3E5**: the three-domain nest N3T20 with epssm 0.1 / 0.1 / 0.5 (d03's acoustic off-centring away from the
   default) against WRF real\*4 (CPU FP32) and WRF real\*8 (CPU FP64), 3 steps and 1 h, every domain at tolerance 0;
-  its CUDA FP64 and CUDA FP32 identity twins are defined, their GPU proof is pending. The FP32 builds now accept epssm away from 0.1 (`dyn.epssm` rows of
+  its CUDA FP32 identity twins passed on a GPU; its CUDA FP64 twins are defined, their GPU proof is pending. The FP32 builds now accept epssm away from 0.1 (`dyn.epssm` rows of
   `data/verified_options.txt`); 1.8.1 refused it. Data: epssm32_data.tar in the tar release `data-v3`.
 - `tests/verify/wrf_suite.py`: `suite.ignore_atts=ATT,...` leaves global attributes of the reference's WRF build out
   of a case's comparison (the em_quarter_ss FP32 cases' `NTASKS_X` / `NTASKS_Y`: WRF real\*4's dmpar build writes 1,
@@ -102,7 +109,7 @@ code that every verified configuration runs, and the Kain-Fritsch change runs in
 
 ## Changed
 
-- **The FP32 builds run the Pleim-Xiu LSM** (`sf_surface_physics = 7`) **and `lightning_option`**, which they refused
+- **The FP32 builds run the Pleim-Xiu LSM** (`sf_surface_physics = 7`) **and `lightning_option`** (not resumed), which they refused
   as FP64 only (FP32 parity 2).
 - **Verified combinations, rule 5**: a nested run decomposed into tiles or MPI ranks is verified only in the layout of
   the decomposed nest cases (two domains, `feedback = 1`, `smooth_option = 2`); a one-way nest, another smoother or a
@@ -166,25 +173,27 @@ code that every verified configuration runs, and the Kain-Fritsch change runs in
   (0.6 min reads as 36.0000014 s).
 - CI: `tools/gcp/suite_status.sh` judges `diff.log` and `ctest.log` in a targeted run whenever the run wrote them;
   before, only in the full suite, so a branch CI with failing differential or ctest tests could pass.
-- README: the results table gives the v1.8.1 results (it gave v1.8.0's); it no longer says an option's default is
+- README: the results table gives the v1.8.2 results (it gave v1.8.0's); it no longer says an option's default is
   always accepted or that every FP32 build's option rows come from real\*4 cases.
 
 ## 1.8.2 verification
 
 | Where | Result |
 |---|---|
-| CPU CI | The release commit's full GitLab CI (its pipeline is linked in the GitHub release notes). |
+| CPU CI | The full GitLab CI of the release candidate `8196fa7f` passed ([pipeline 3177591354](https://gitlab.com/cppwrf/cppwrf/-/pipelines/3177591354)): 1,127 suite checks (1,125 against WRF at tolerance 0, 2 CPPWRF self-consistency checks), 44 output-file and 14 ideal-file checks, 58 differential tests, 100 ctest tests of the CPU FP64 build and 103 of a CPU FP32 build. |
+| Colab L4 (NVIDIA L4, sm_89, nvcc 13.1.115) at `8196fa7f` | CUDA FP32 identity: all 354 `cuda_sp_id` checks of the 1.8.2 suite at tolerance 0 against WRF real\*4, among them the 88 twins of the cases added in 1.8.2 (N3E5 and the FP32 parity cases); the 17 unit test programs passed; ctest of the CUDA FP32 identity build: 103 tests, none failed, 4 skipped; the model binary has 1,341 floating-point min/max instructions, none with a zero operand. |
+| CUDA FP64 | Pending: the 1.8.2 CUDA FP64 suite (697 checks: 669 cases and 28 restart checks, among them the 2 N3E5 cases) has not run on a GPU yet. |
 
-GPU twins owed; GPU proof pending: no 1.8.2 GPU run has been made yet. The GPU results of the release (the CUDA FP64 and CUDA FP32 identity suites, which run the changed acoustic step in
-every case, the Kain-Fritsch cases, the four N3E5 GPU cases and the 78 new CUDA FP32 identity twins of FP32 parity 1 and 2) are added
-to this table when they have run. The 1.8.1 GPU results ([1.8.1 verification](#181-verification)) hold for the
-device code 1.8.2 did not change.
+The acoustic step change runs in every configuration and the Kain-Fritsch change in every one with `cu_physics = 1`,
+so the 1.8.1 and 1.8.0 CUDA FP64 results ([1.8.1 verification](#181-verification)) do not cover 1.8.2's CUDA FP64
+build; [STATUS.md](STATUS.md) marks its claims with † until the suite has passed. The fast CUDA FP32 build is not
+part of the 1.8.0, 1.8.1 or 1.8.2 GPU proofs.
 
 ## Known issues and limitations
 
 - The FP32 builds still refuse, without `allow_unverified`, the option values that only FP64 cases prove
-  (`python3 tools/verified_options.py --unproven`; among them the vortex-following nest's options, `obs_twindo = 0`,
-  `aer_opt = 3`, `ifsnow = 0`, `kim_tofd = 1` and `use_wudapt_lcz = 1`).
+  (`python3 tools/verified_options.py --unproven`; among them the moving nests' corral and vortex-following options,
+  `obs_twindo = 0`, `aer_opt = 3`, `ifsnow = 0`, `kim_tofd = 1`, `opt_gla = 2` and `use_wudapt_lcz = 1`).
 - The other limits of 1.8.1 still apply (see below), except that the FP32 self-test's idealized case is now a
   verified FP32 configuration.
 

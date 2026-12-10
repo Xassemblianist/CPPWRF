@@ -7,8 +7,11 @@ resumes across versions from WRF's wrfrst files.
 
 ## 1.8.2 (2026-12-07)
 
-GPU twins owed; GPU proof pending: the CUDA twins of the cases added in 1.8.2 and the 1.8.2 CUDA suites have
-not run on a GPU yet (docs/RELEASE_NOTES.md, "1.8.2 verification").
+Verification of the release candidate `8196fa7f` (docs/RELEASE_NOTES.md, "1.8.2 verification"): the full CPU CI
+passed (GitLab pipeline 3177591354: 1,127 suite checks, 58 differential tests, 100 / 103 ctest tests of the CPU FP64
+/ FP32 builds), and the CUDA FP32 identity suite passed on a Colab L4 (sm_89: 354/354 at tolerance 0, with the 88
+twins of the cases added in 1.8.2). CUDA FP64 proof pending: the 1.8.2 CUDA FP64 suite (697 checks) has not run on a
+GPU yet.
 
 ### Added
 - `cppwrf-check NAMELIST --suggest [--build B] [--write OUT]` (`python/cppwrf/suggest.py`): the smallest sets of
@@ -20,12 +23,11 @@ not run on a GPU yet (docs/RELEASE_NOTES.md, "1.8.2 verification").
   test/em_real ones, tutorial and forum-style ones), every suggestion checked by the model's `--check-combination`,
   with selector, option and tool mutants.
 - N3E5: the three-domain nest N3T20 with epssm 0.1 / 0.1 / 0.5 (d03's acoustic off-centring away from its default)
-  against WRF real\*4 (CPU FP32) and real\*8 (CPU FP64), 3 steps and 1 h, every domain at tolerance 0; CUDA FP64 and
-  CUDA FP32 identity twins defined, GPU proof pending (`tests/verify/cases/61_nest3.py`, references `tests/verify/refs/epssm32_refs.txt`, data
+  against WRF real\*4 (CPU FP32) and real\*8 (CPU FP64), 3 steps and 1 h, every domain at tolerance 0; CUDA FP32
+  identity twins passed on a GPU; CUDA FP64 twins defined, GPU proof pending (`tests/verify/cases/61_nest3.py`, references `tests/verify/refs/epssm32_refs.txt`, data
   epssm32_data.tar in the second tar release data-v3). The FP32 builds accept epssm away from 0.1 (`dyn.epssm *` rows
-  of `data/verified_options.txt`, now 416 value rows); before, they refused it.
-- FP32 parity, part 1: eight CPU FP32 cases (each with its CUDA FP32 identity twin: GPU twins owed, GPU proof
-  pending) against WRF v4.8.0 real\*4 at
+  of `data/verified_options.txt`); before, they refused it.
+- FP32 parity, part 1: eight CPU FP32 cases (each with its CUDA FP32 identity twin) against WRF v4.8.0 real\*4 at
   tolerance 0, for option values that only FP64 cases ran (`tests/verify/cases/89_fp32_parity.py`, references
   `tests/verify/refs/fp32par1_refs.txt` with `fp32par1_prep.sh`, data fp32par1_data.tar in data-v3):
   `ideal_quarter_ss_fp32_cpu{,_2h}` (em_quarter_ss initialised as WRF real\*4's ideal.exe does: Kessler, diff_opt 1 /
@@ -39,7 +41,7 @@ not run on a GPU yet (docs/RELEASE_NOTES.md, "1.8.2 verification").
   does (REAL constants, the vectorised exp of the eta levels, powf in the sounding, the base state in REAL); the FP64
   path is unchanged (its object file is byte-identical).
 - FP32 parity, part 2: 35 more CPU FP32 cases, 70 with their comparisons at other lengths (each with its CUDA FP32
-  identity twin: GPU twins owed, GPU proof pending), against WRF v4.8.0 real\*4 at tolerance 0
+  identity twin), against WRF v4.8.0 real\*4 at tolerance 0
   (`tests/verify/cases/89_fp32_parity.py`, references `tests/verify/refs/fp32par2_refs.txt` with `fp32par2_prep.sh`, data fp32par2_data.tar in data-v3): em_quarter_ss
   with TKE diffusion and tke_adv_opt 0 (QK2), em_squall2d_x / _y, em_grav2d_x and em_hill2d_x from WRF real\*4's
   ideal.exe; on P4 momentum_adv_opt 3, top_lid, topo_wind 1, bmj_rad_feedback, opt_thcnd 2 (OPF), diff_opt 2 / km_opt
@@ -52,7 +54,7 @@ not run on a GPU yet (docs/RELEASE_NOTES.md, "1.8.2 verification").
   (LK2); the observation-nudging options of OB2-OB4 (OBX, OBY, OBZ); grid nudging with fgdt / fgdtzero and a ramp
   before gfdda_end_h (FDX, FDY, drop-in). The FP32 builds accept these values (312 value rows per FP32 identity build,
   213 before); the option values that only FP64 cases prove went from 131 to 11 in CPU FP32 and CUDA FP32 identity,
-  and from 125 to 11 in the fast CUDA FP32 build (left: the vortex-following nest's options, obs_twindo 0, aer_opt 3,
+  and from 125 to 11 in the fast CUDA FP32 build (left: the moving nests' corral and vortex-following options, obs_twindo 0, aer_opt 3,
   ifsnow 0, kim_tofd, opt_gla 2, use_wudapt_lcz).
 - FP32: damp_opt 2 (rk_rayleigh_damp) computes the sin of its vectorised k loops as WRF real\*4 does (libmvec's
   4-lane sinf for iterations 0 ... 4*(n/4)-1, the scalar sinf for the rest); the FP64 object is byte-identical.
@@ -150,7 +152,7 @@ not run on a GPU yet (docs/RELEASE_NOTES.md, "1.8.2 verification").
   its expected case list) whenever the run wrote them; before, it judged them only in the full suite, so a branch CI
   with failing differential or ctest tests could pass (`tests/verify/test_harness_mutations.py`). A run that keeps
   only some of its `--diff-jobs` parts now fails on the parts it did not run.
-- Documentation: README's results table gives the v1.8.1 results (it gave v1.8.0's), no longer says an option's
+- Documentation: README's results table gives the v1.8.2 results (it gave v1.8.0's), no longer says an option's
   default is always accepted (the FP32 builds' `nodefault` rows refuse some) or that every FP32 build's option rows
   come from real\*4 cases (the fast CUDA FP32 build's come from its relative-L2 cases).
 - FP32: the REAL namelist values (87 keys: lightning_start_seconds, radt, khdif, the nudging coefficients, ...) are
