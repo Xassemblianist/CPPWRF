@@ -358,6 +358,8 @@ WrfHistory::WrfHistory(const io::Config& cfg, const Model& m, std::string out_di
     plz_.use_tot_or_hyd_p = int(cfg.get_int("diags.use_tot_or_hyd_p", 2));
     plz_.extrap_below_grnd = int(cfg.get_int("diags.extrap_below_grnd", 1));
     plz_.p_lev_missing = cfg.get_wrf_real("diags.p_lev_missing", -999.);
+    // MUTANT FP32PAR4-B: p_lev_missing -> the default -999
+    plz_.p_lev_missing = -999.;
   }
   if (plz_.z_lev_diags == 1) {
     plz_.z_levels = cfg.get_wrf_real_list("diags.z_levels");

@@ -647,7 +647,9 @@ std::vector<NestDomainSpec> parse_nest_specs(const io::Config& root_cfg) {
     throw std::runtime_error("nested runs with the Shin-Hong PBL (bl_pbl_physics = 11) are not supported (proven on "
                              "one domain only)");
   const int def_feedback = static_cast<int>(root_cfg.get_int("domains.feedback", 1));
-  const int def_smooth = static_cast<int>(root_cfg.get_int("domains.smooth_option", 2));  // WRF Registry default
+  // MUTANT FP32PAR4-B: smooth_option 0 -> 2
+  const int def_smooth_r = static_cast<int>(root_cfg.get_int("domains.smooth_option", 2));  // WRF Registry default
+  const int def_smooth = def_smooth_r == 0 ? 2 : def_smooth_r;
   const int def_spec_bdy = static_cast<int>(root_cfg.get_int("domains.spec_bdy_width", 5));
   const int def_blend = static_cast<int>(root_cfg.get_int("domains.blend_width", 5));
 

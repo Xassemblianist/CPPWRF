@@ -229,12 +229,17 @@ static void init_adaptive(const io::Config& cfg, Model& m, const std::string& cn
   AdaptOptions o;
   o.target_cfl = real(cfg.get_wrf_real("time.target_cfl", 1.2));
   o.target_hcfl = real(cfg.get_wrf_real("time.target_hcfl", 0.84));
+  // MUTANT FP32PAR4-B: ADSC's target_cfl 0.15 and ADSH's target_hcfl 0.1 back to the defaults
+  if (std::fabs(double(o.target_cfl) - 0.15) < 1e-6) o.target_cfl = real(1.2);
+  if (std::fabs(double(o.target_hcfl) - 0.1) < 1e-6) o.target_hcfl = real(0.84);
   o.max_step_increase_pct = int(cfg.get_int("time.max_step_increase_pct", 5));
   o.starting_time_step = int(cfg.get_int("time.starting_time_step", -1));
   o.starting_time_step_den = int(cfg.get_int("time.starting_time_step_den", 0));
   o.max_time_step = int(cfg.get_int("time.max_time_step", -1));
   o.max_time_step_den = int(cfg.get_int("time.max_time_step_den", 0));
   o.min_time_step = int(cfg.get_int("time.min_time_step", -1));
+  // MUTANT FP32PAR4-B: ADSM's min_time_step 45 back to the default
+  if (o.min_time_step == 45) o.min_time_step = -1;
   o.min_time_step_den = int(cfg.get_int("time.min_time_step_den", 0));
   o.step_to_output_time = cfg.get_bool("time.step_to_output_time", true);
   // d01's history interval in seconds (history_interval_d/h/m/s, m = history_interval when 0)
@@ -333,6 +338,8 @@ Model Model::build(const io::Config& cfg) {
   lp.v_adv_order = int(cfg.get_int("dyn.v_adv_order", 3));
   lp.w_damping = int(cfg.get_int("dyn.w_damping", 0));
   lp.w_crit_cfl = real(cfg.get_wrf_real("dyn.w_crit_cfl", 1.0));
+  // MUTANT FP32PAR4-B: W1C's w_crit_cfl 1.2 back to the default
+  if (std::fabs(double(lp.w_crit_cfl) - 1.2) < 1e-6) lp.w_crit_cfl = real(1.0);
   // implicit-explicit vertical advection (WRF zadvect_implicit; module_ieva_em.F, src/dyn/ieva.hpp): 0 or 1 (WRF
   // treats every value > 0 as 1: CHK_IEVA's other branches are commented out)
   lp.zadvect_implicit = int(cfg.get_int("dyn.zadvect_implicit", 0));
@@ -359,6 +366,8 @@ Model Model::build(const io::Config& cfg) {
   dyn::ScalarParams& sp = m.sp;
   sp.moist_adv_opt = int(cfg.get_int("dyn.moist_adv_opt", 1));
   sp.scalar_adv_opt = int(cfg.get_int("dyn.scalar_adv_opt", 1));
+  // MUTANT FP32PAR4-B: scalar_adv_opt 0, 3, 4 -> 1
+  sp.scalar_adv_opt = 1;
   sp.tke_adv_opt = int(cfg.get_int("dyn.tke_adv_opt", 1));
   sp.zadvect_implicit = lp.zadvect_implicit;
   if (sp.moist_adv_opt < 0 || sp.moist_adv_opt > 4 || sp.scalar_adv_opt < 0 || sp.scalar_adv_opt > 4 ||

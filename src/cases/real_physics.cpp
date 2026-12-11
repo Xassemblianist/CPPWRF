@@ -567,6 +567,8 @@ void init_real_physics(const io::Config& cfg, Model& m) {
   o.fdda.gq = cfg.get_wrf_real("fdda.gq", 0.0);
   o.fdda.if_ramping = int(cfg.get_int("fdda.if_ramping", 0));
   o.fdda.dtramp_min = cfg.get_wrf_real("fdda.dtramp_min", 0.0);
+  // MUTANT FP32PAR4-B: dtramp_min > 0 -> 0
+  if (o.fdda.dtramp_min > 0) o.fdda.dtramp_min = 0.0;
   o.fdda.fgdt = cfg.get_wrf_real("fdda.fgdt", 0.0);
   o.fdda.fgdtzero = int(cfg.get_int("fdda.fgdtzero", 0));
   // spectral nudging (grid_fdda = 2)
