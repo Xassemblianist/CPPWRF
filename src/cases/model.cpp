@@ -332,6 +332,8 @@ Model Model::build(const io::Config& cfg) {
   lp.h_adv_order = int(cfg.get_int("dyn.h_adv_order", 5));
   lp.v_adv_order = int(cfg.get_int("dyn.v_adv_order", 3));
   lp.w_damping = int(cfg.get_int("dyn.w_damping", 0));
+  // MUTANT FP32PAR4-C: w_damping -> 0
+  lp.w_damping = 0;
   lp.w_crit_cfl = real(cfg.get_wrf_real("dyn.w_crit_cfl", 1.0));
   // implicit-explicit vertical advection (WRF zadvect_implicit; module_ieva_em.F, src/dyn/ieva.hpp): 0 or 1 (WRF
   // treats every value > 0 as 1: CHK_IEVA's other branches are commented out)
