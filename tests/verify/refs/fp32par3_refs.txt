@@ -1,0 +1,36 @@
+# WRF v4.8.0 real*4 reference runs of the FP32 parity cases, part 3 (tests/verify/cases/89_fp32_parity.py,
+# tests/verify/cases/62_nest_move.py, 63_nest_vortex.py: the last option values that had FP64 cases only), for the
+# cppwrf-data wrfref workflow (lines NAME BASE_RUN FLAVOR section.key=value ...; tools/gcp/wrf_ref_run.py). Each
+# reference: run_NAME (the long run) and run_NAME/steps (3 steps, history every step) unless run.steps=0.
+# Data: fp32par3_data.tar.
+#
+# Dispatch 1 (branch main, flavor r4, data suite_data.tar,fp32id_data.tar,fp32id4_data.tar,real_exe_data.tar,
+# v17fp32lu_data.tar, prep tests/verify/refs/fp32par3_prep.sh with BASES="P4 N3 U4 X4GL" before it):
+# SLAB0 / KTOFD / AER3: P4 in daylight (06 UTC; WRF real*4's real.exe on run_P4_r8's met_em files, as the FP64
+# references SLAB0_r8, KTOFD_r8 and AER3_r8d8): the 5-layer thermal diffusion LSM with ifsnow 0, sfclayrev with
+# kim_tofd, the aerosol-aware Thompson (mp_physics 28, wif_input_opt 1) with aer_opt 3; 1 h, history every 10 min
+SLAB0_r4 /w/wrf_runs/base_CP4R4 r4 physics.sf_surface_physics=1 physics.num_soil_layers=5 physics.ifsnow=0 time_control.start_hour=06 time_control.end_hour=12 time_control.run_seconds=3600 time_control.history_interval_s=600 run.real=WRF-4.8.0-r4/main/real.exe:wrf_runs/real/run_P4_r8
+KTOFD_r4 /w/wrf_runs/base_CP4R4 r4 physics.kim_tofd=.true. time_control.start_hour=06 time_control.end_hour=12 time_control.run_seconds=3600 time_control.history_interval_s=600 run.real=WRF-4.8.0-r4/main/real.exe:wrf_runs/real/run_P4_r8
+AER3_r4 /w/wrf_runs/base_CP4R4 r4 physics.mp_physics=28 domains.wif_input_opt=1 physics.aer_opt=3 time_control.start_hour=06 time_control.end_hour=12 time_control.run_seconds=3600 time_control.history_interval_s=600 run.real=WRF-4.8.0-r4/main/real.exe:wrf_runs/real/run_P4_r8
+# OBN: N3 (run_N3_cpu_sp's real*4 inputs, base_CN3R4) with observation nudging on both domains as the FP64 OBN_r8
+# (tools/obs_nudging/refs_b04.txt): d02's obs_twindo 0 (domain 1's window), rinxy 80 km, OBS_DOMAIN201 =
+# OBS_DOMAIN101; 1 h, history every 10 min on both domains
+OBN_r4 /w/wrf_runs/base_CN3R4 r4 fdda.obs_nudge_opt=1,1 fdda.max_obs=1000 fdda.fdda_end=360,360 fdda.obs_nudge_wind=1,1 fdda.obs_coef_wind=6.E-4,6.E-4 fdda.obs_nudge_temp=1,1 fdda.obs_coef_temp=6.E-4,6.E-4 fdda.obs_nudge_mois=1,1 fdda.obs_coef_mois=6.E-4,6.E-4 fdda.obs_rinxy=240.,80. fdda.obs_twindo=0.6666667,0. fdda.obs_ionf=2,2 time_control.run_seconds=3600 time_control.history_interval_s=600,600 run.copy=tests/data/obs/OBS_DOMAIN101_P4:OBS_DOMAIN101,tests/data/obs/OBS_DOMAIN101_P4:OBS_DOMAIN201
+# U4L: U4 (run_U4_r4's real*4 inputs with SF_URBAN_PHYSICS = 1, base_CU4R4 with WRF's URBPARM_LCZ.TBL) with
+# use_wudapt_lcz 1; 1 h
+U4L_r4 /w/wrf_runs/base_CU4R4 r4 physics.sf_urban_physics=1 physics.use_wudapt_lcz=1 time_control.run_seconds=3600 time_control.history_interval_s=600
+# X4GL: X4 (base_CX4R4 of fp32par2_prep.sh) with glacier cells (base_CX4GL: the 60 highest land points set to the
+# land-use category ISICE and soil category 16 in wrfinput_d01) and opt_gla 2; 1 h
+X4GL_r4 /w/wrf_runs/base_CX4GL r4 physics.sf_surface_physics=4 physics.radt=10 noah_mp.opt_gla=2 time_control.run_seconds=3600 time_control.history_interval_s=600
+#
+# Dispatch 2 (branch wrfref-mnp, flavors "r8dm r8dmmove r8dmvortex r4dmmove r4dmvortex" (the r8 builds for the
+# workflow's N3 reproduction check), data matrix_nest.tar,fp32id4_data.tar, portable, restart_refs none, prep
+# fp32par3_prep.sh with BASES="N3" R4=/w/wrf/WRF-4.8.0-r4dmmove before it): the FP64 MV2 / VX2 moving nests
+# (movenest_refs.txt, vortexnest_refs.txt) on run_N3_cpu_sp's real*4 inputs with the r4 tables (base_CN3R4), WRF
+# real*4 dmpar with one MPI rank built with preset moves / vortex following.
+# MV2: the corral (d02's corral_dist 39) cancels the x part of the move at 1 min and the move at 2 min; steps/ is the
+# reference (the run_NAME run as short)
+MV2_cpu_sp base_CN3R4 wrf_r4_move.exe time_control.run_seconds=180 time_control.history_interval_s=60,60 domains.num_moves=2 domains.move_id=2,2 domains.move_interval=1,2 domains.move_cd_x=-1,1 domains.move_cd_y=1,0 domains.corral_dist=8,39
+# VX2: vortex_interval 1, max_vortex_speed 20, track_level 70000, time_to_move 2, corral_dist 28 for d02; 10 min,
+# history every minute (no steps/ run)
+VX2_cpu_sp base_CN3R4 wrf_r4_vortex.exe time_control.run_seconds=600 time_control.history_interval_s=60,60 domains.vortex_interval=15,1 domains.max_vortex_speed=40,20 domains.track_level=70000 domains.time_to_move=0,2 domains.corral_dist=8,28 run.steps=0

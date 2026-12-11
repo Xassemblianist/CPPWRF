@@ -51,6 +51,14 @@ rows had come from cases that never reached their code (tools/verified_options.p
         (OPH's WSM6 has no scalars); 1 h;
   OBW   OBX with the PBL nudged (obs_no_pbl_nudge_* 0): obs_sfc_scheme_vert 1, obs_sfcfact, obs_dpsmx act; 1 h;
   OBV   OBY with obs_nudgezmax 500 (OBY's 2000 m is above every PBL top of its run: the cap never acts); 1 h.
+Part 3 (tests/verify/refs/fp32par3_refs.txt with fp32par3_prep.sh; data fp32par3_data.tar): the last values with
+FP64 cases only (the moving nests' MV2 / VX2 in FP32 are in 62_nest_move.py / 63_nest_vortex.py):
+  SLAB0 / KTOFD / AER3   P4 in daylight (06 UTC, inputs from WRF real*4's real.exe): the 5-layer thermal diffusion
+        LSM (WRF ran ifsnow 0, inert without snow cover: the case runs the default 1 and ifsnow 0 stays unproven);
+        sfclayrev with kim_tofd; the aerosol-aware Thompson (mp_physics 28) with aer_opt 3; 1 h;
+  U4L   U4 with use_wudapt_lcz 1 (URBPARM_LCZ.TBL); 1 h;
+  X4GL  X4 with 60 glacier cells (the highest land points set to ISICE, soil category 16) and opt_gla 2; 1 h;
+  OBN   N3 with observation nudging on both domains, d02 with obs_twindo 0 (domain 1's window); 1 h.
 
 CASES: see tests/verify/cases/__init__.py."""
 from cases.common import WR  # noqa: F401
@@ -250,3 +258,50 @@ for _tag, _ref, _cfg, _sets, _var in (
     _P3 += _one(_tag, _ref, _cfg, _sets, _var, _1H, 3600, "1h")
 CASES += _P3
 DATA.update({c[0]: "fp32nominal_data.tar" for c in _P3})
+
+# Part 3 (tests/verify/refs/fp32par3_refs.txt with fp32par3_prep.sh; data fp32par3_data.tar): the last option values
+# that had FP64 cases only
+_D06 = "2026-10-12_06:00:00"
+_P3B = []
+for _tag, _ref, _cfg, _sets, _var, _date in (
+        # in daylight (06 UTC, WRF real*4's real.exe on run_P4_r8's met_em files)
+        # SLAB0: the slab with the default ifsnow 1. WRF real*4 ran ifsnow 0, which acts only under snow cover
+        # (SNOWC > 0) and the input has none (SNOW < 10 kg m-2 everywhere: real.exe's SNOWC 0): the same outputs, ifsnow
+        # 0 stays unproven in FP32 (tools/verified_options.py DATA_ACTIVE; GitLab 3175622699: a model without ifsnow
+        # 0 passed this case)
+        ("slab0", "SLAB0", "configs/real_slab0_r8.ini", ["suite.namelist_waive=phys.ifsnow", "phys.ifsnow=1"], _V + _MP + _SFC + ("UST", "RAINC", "RAINNC", "TSLB",
+                                                                             "SWDOWN", "GLW"), _D06),
+        ("ktofd", "KTOFD", "configs/real_ktofd_r8.ini", [], _V + _MP + _SFC + ("UST", "ZNT", "SWDOWN"), _D06),
+        # AER3: aer_opt 3 stays unproven in FP32 (a mutant halving gt_aod's shortwave AOD passes it, GitLab
+        # 3176095261: tools/verified_options.py DATA_INERT); the case runs it with cppwrf.allow_unverified
+        ("aer3", "AER3", "configs/real_aer3_r8d8.ini", ["cppwrf.allow_unverified=true"],
+         _V + ("QCLOUD", "QRAIN", "QICE", "QNWFA", "QNIFA", "CLDFRA", "SWDOWN", "GLW", "TSK", "HFX", "RAINNC",
+               "TAOD5502D"), _D06),
+        ("u4l", "U4L", "configs/real_p4ul_r8.ini", [],
+         _V + ("QCLOUD", "QRAIN", "TSK", "HFX", "LH", "T2", "U10", "RAINNC"), _D),
+        # glacier cells (base_CX4GL) with opt_gla 2, which stays unproven in FP32: the cells sit under snow below
+        # freezing and no opt_gla 2 branch is taken (tools/verified_options.py DATA_ACTIVE); run with
+        # cppwrf.allow_unverified (opt_gla 1 differs by a 1-ULP LH round trip, GitLab 3176095261)
+        ("x4gl", "X4GL", "configs/real_nmp4_r8.ini", ["phys.opt_gla=2", "cppwrf.allow_unverified=true"], _V + _MP + _LND + ("SNOW", "SNOWH"), _D)):
+    _run = f"{WR}/run_{_ref}_r4"
+    _tl = {v: 0.0 for v in _var}
+    _P3B += [
+        (f"real_{_tag}_fp32_cpu", "cpu_sp", _cfg, _sets + [f"real.dir={_run}/steps", "run.run_time=180",
+                                                         "output.out_interval=1", "output.diag_interval=1"],
+         f"{_run}/steps/wrfout_d01_{_date}", 180, _tl),
+        (f"real_{_tag}_fp32_cpu_1h", "cpu_sp", _cfg, _sets + [f"real.dir={_run}"] + _1H,
+         f"{_run}/wrfout_d01_{_date}", 3600, _tl),
+    ]
+# OBN: N3 with observation nudging on both domains, d02's obs_twindo 0 (domain 1's window)
+_ON = f"{WR}/run_OBN_r4"
+_ONV = {f"{d}.{x}": 0.0 for d in ("d01", "d02") for x in ("U", "V", "W", "PH", "MU", "THM", "QV", "QCLOUD", "QRAIN")}
+_P3B += [
+    ("real_obn_fp32_cpu", "cpu_sp", "configs/real_obn_r8.ini", [f"real.dir={_ON}/steps", f"phys.table_dir={_ON}/steps"],
+     {d: f"{_ON}/steps/wrfout_{d}_{_D}" for d in ("d01", "d02")}, 180, _ONV),
+    ("real_obn_fp32_cpu_1h", "cpu_sp", "configs/real_obn_r8.ini",
+     [f"real.dir={_ON}", f"phys.table_dir={_ON}", "run.run_time=3600", "output.out_interval=10",
+      "output.diag_interval=10", "d02.out_interval=30", "d02.diag_interval=30"],
+     {d: f"{_ON}/wrfout_{d}_{_D}" for d in ("d01", "d02")}, 3600, _ONV),
+]
+CASES += _P3B
+DATA.update({c[0]: "fp32par3_data.tar" for c in _P3B})

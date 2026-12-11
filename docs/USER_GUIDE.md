@@ -649,7 +649,7 @@ non-default value is an error unless it only concerns WPS / real.exe or I/O quil
 | Terrain options | slope_rad 1 | `phys.slope_rad=1` | D G F | D G | D G | D G |
 | Terrain options | topo_shading 1 | `phys.topo_shading=1` | D G F | D G | D G | - |
 | Urban canopy | single-layer UCM (1) | `phys.sf_urban_physics=1` | D G S I F | D G S I | D G S I | - |
-| Urban canopy | UCM use_wudapt_lcz 1 | `phys.sf_urban_physics=1`, `phys.use_wudapt_lcz=1` | D G | - | - | - |
+| Urban canopy | UCM use_wudapt_lcz 1 | `phys.sf_urban_physics=1`, `phys.use_wudapt_lcz=1` | D G S I | - | - | - |
 | Urban canopy | UCM restarts from WRF's wrfrst (U4R, UCN3R) | - | D G S I | D G S I | D G S I | - |
 | Urban canopy | BEP (2) with YSU | `phys.sf_urban_physics=2`, `phys.bl_pbl_physics=1` | D G S I | D G S I | - | - |
 | Urban canopy | BEP+BEM (3) | `phys.sf_urban_physics=3` | D G S I | D G S I | - | - |
@@ -670,7 +670,7 @@ non-default value is an error unless it only concerns WPS / real.exe or I/O quil
 | Nudging | surface analysis nudging (grid_sfdda 1) | `fdda.grid_sfdda=1` | D G | D | D G | - |
 | Nudging | grid nudging fgdt, fgdtzero, if_ramping with dtramp_min < 0 in FP32 (FDX, FDY against WRF real\*4, drop-in) | - | S I | - | - | - |
 | Nudging | surface analysis nudging in FP32 (SF1 against WRF real\*4, drop-in) | - | S I | - | - | - |
-| Nudging | observation nudging (obs_nudge_opt 1) | `fdda.obs_nudge_opt=1` | D G S I F | D | D G | - |
+| Nudging | observation nudging (obs_nudge_opt 1) | `fdda.obs_nudge_opt=1` | D G S I F | D | D G S I | - |
 | Nesting | two domains (max_dom 2) | `domains.max_dom=2` | D G S I F | D G S I | D G S I F | D G |
 | Nesting | one-way nests (feedback 0) | `domains.feedback=0` | D G S I F | - | D G S I F | - |
 | Nesting | smooth_option 0, 1, 2 | `domains.smooth_option=0,1,2` | D G | - | D G | - |
@@ -679,7 +679,7 @@ non-default value is an error unless it only concerns WPS / real.exe or I/O quil
 | Nesting | nests from input stream 2 (FIS3) | - | D G S I | D | D G S I | - |
 | Nesting | offline one-way nesting on cppwrf_ndown's / ndown.exe's files (NDF, NDC) | - | D G S I | - | - | - |
 | Moving nests | prescribed moves (MV1, MV2, MNC, MNT) | `domains.num_moves=2,4` | D G | - | D G | - |
-| Moving nests | MV1 against WRF real*4 | `domains.num_moves=4` | D G S I | - | D G S I | - |
+| Moving nests | MV1 and MV2 against WRF real*4 | `domains.num_moves=2,4` | D G S I | - | D G S I | - |
 | Vortex-following nests | vortex following (VX1, VX2) | `domains.vortex_following=true` | D G S I | - | D G S I | - |
 | Namelist | physics_suite CONUS / tropical configurations (D0, D0V, CONL, MNC, TROP, MNT) | - | D G | D | D G | D G |
 | Initialisation | dfi_opt 2, 3 | `dfi.opt=2,3` | D G | - | - | - |
@@ -881,7 +881,7 @@ A run with another value stops at start-up, after the specific refusals and the 
 
 ```
 cppwrf: error: this FP32 run sets option values that no suite case of the cuda_sp_id build compares with WRF real*4
-(data/verified_options.txt): phys.ifsnow = 0 (the cuda_sp_id cases run 1 (the default)); use a value the build's
+(data/verified_options.txt): dyn.smdiv = 0.2 (the cuda_sp_id cases run 0.1 (the default)); use a value the build's
 cases run, run the FP64 build (it is not checked against this table), or set cppwrf.allow_unverified = true
 (namelist.input: &cppwrf allow_unverified = .true. /) to run it: the files then carry the values in
 CPPWRF_UNVERIFIED_OPTIONS

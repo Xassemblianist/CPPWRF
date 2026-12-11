@@ -378,7 +378,9 @@ int main() {
     CHECK(misses(b, "cpu_sp", ramp) == "" && misses(b, "cuda_sp_id", ramp) == "");
   }
   CHECK(misses(b, "cpu_sp", with("tracers.names", "tr1")) == "tracers.names=tr1");
-  CHECK(misses(b, "cpu_sp", with("domains.corral_dist", "28")) == "domains.corral_dist=28");
+  // corral_dist: proven away from its default as a whole since FP32 parity 3 (MV2, VX2); blend_width 6 has no FP32 case
+  CHECK(misses(b, "cpu_sp", with("domains.corral_dist", "28")) == "");
+  CHECK(misses(b, "cpu_sp", with("domains.blend_width", "6")) == "domains.blend_width=6");
   CHECK(misses(b, "cpu_sp", with("domains.spec_bdy_width", "6")) == "domains.spec_bdy_width=6");
   // hypsometric_opt: the default 2 passes; 1 passes exactly when a cpu_sp case runs it (a row: OPC since FP32 parity 1)
   bool hyp1 = false;

@@ -5,6 +5,25 @@ a verified configuration, of a configuration key or of an output file is a new m
 restart files (`restart_<step>.nc`) are not a stable interface: they are bound to the commit that wrote them; a run
 resumes across versions from WRF's wrfrst files.
 
+## Unreleased
+
+GPU twins owed: the 14 `cuda_sp_id` twins of the FP32 cases below have not run on a GPU yet.
+
+### Added
+- FP32 cases against WRF real\*4 for the last option values that had FP64 cases only, so that the FP32 builds accept
+  them: SLAB0 (5-layer thermal diffusion LSM), KTOFD (`kim_tofd`), AER3 (`mp_physics = 28` with `aer_opt = 3`),
+  each on P4 at 06 UTC from WRF real\*4's real.exe; U4L (`use_wudapt_lcz = 1`); X4GL (Noah-MP `opt_gla = 2` on an
+  X4 input with glacier cells); OBN (observation nudging on N3, `obs_twindo = 0` on the nest); MV2 (`corral_dist`) and
+  VX2 (`vortex_interval`, `max_vortex_speed`, `track_level = 70000`, `time_to_move`, `corral_dist`) against WRF
+  real\*4 dmpar with moving nests. References `tests/verify/refs/fp32par3_refs.txt`, data `fp32par3_data.tar`.
+  Five of the values stay unproven in FP32 (`python3 tools/verified_options.py --unproven`), because the cases' data
+  do not reach them and a model without the value passes: `ifsnow = 0` (no snow cover), `aer_opt = 3`, `opt_gla = 2`
+  (the glacier cells stay under snow below freezing), `vortex_interval` and `max_vortex_speed` (the moves are the
+  same). AER3, X4GL and VX2 run those values with `cppwrf.allow_unverified`.
+
+### Changed
+- `aer_opt = 3`: the FP32 build's own refusal in the radiation is removed; the option gate still refuses it (unproven).
+
 ## 1.8.2 (2026-12-11)
 
 Verification of the release candidate `8196fa7f` (docs/RELEASE_NOTES.md, "1.8.2 verification"): the full CPU CI

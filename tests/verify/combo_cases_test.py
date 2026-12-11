@@ -12,7 +12,8 @@ the suite, and agrees with tools/verified_combos.py:
   selector changed.
 The FP32 builds' option values (data/verified_options.txt, src/io/verified_options.cpp, tools/verified_options.py):
 - every suite run of every build passes the model's check (cppwrf --check-combination --options --list; the FP64
-  builds have no rule);
+  builds have no rule), except a run with cppwrf.allow_unverified: refused for exactly tools/verified_options.py's
+  values, each of a key DATA_ACTIVE / DATA_INERT does not credit to the case;
 - the model's verdict equals the Python one on each FP32 run with option values changed (on d01, and on a nest's
   [d0N] entries), value by value and domain by domain;
 - option values no FP32 case runs are refused for an FP32 build and not looked at for an FP64 one;
@@ -65,21 +66,45 @@ def _tokens(text):
     return out
 
 
+def suite_option_failures(verdicts, legs, table):
+    """Check 5 on the model's verdicts [(verified, text)] of the suite legs [(build, case, config, sets, _)]: every run
+    passes the option check, except a run with cppwrf.allow_unverified (it runs its reference's unproven values): that
+    one is refused, for exactly the values tools/verified_options.py names, each of a key its data do not prove
+    (DATA_ACTIVE / DATA_INERT). Returns (failures, the number of allow_unverified runs)."""
+    bad, allowed = [], 0
+    for (ok, text), (b, name, cfg, sets, _r) in zip(verdicts, legs):
+        c = _cfg(cfg, sets)
+        if b in vo.BUILDS and vo.canon(c.get("cppwrf.allow_unverified", "0")) == 1.0:
+            allowed += 1
+            want = {(k, v, tuple(ds)) for k, v, ds in vo.option_misses(table, b, vo.domain_configs(c))}
+            if ok or not want or _tokens(text) != want:
+                bad.append(f"options: {name} ({b}) with cppwrf.allow_unverified: {text} / {sorted(want)}")
+            for k, _, _ in want:
+                if not (name in vo.DATA_INERT.get(k, ()) or (k in vo.DATA_ACTIVE and name not in vo.DATA_ACTIVE[k])):
+                    bad.append(f"options: {name} ({b}) runs {k} with cppwrf.allow_unverified, a key its data prove")
+            continue
+        if not ok:
+            bad.append(f"options: {name} ({b}): {text}")
+    return bad, allowed
+
+
 def option_checks(binary, work, legs, runs):
     """The FP32 builds' option values (the module's text); returns the failures."""
     bad = []
     table = vo.load_table()
     keys, rows = table
 
-    # 5. every suite run of every build passes the model's option check
-    for (ok, text), (b, name, *_r) in zip(check(binary, work, runs, "options", options=True), legs):
-        if not ok:
-            bad.append(f"options: {name} ({b}): {text}")
-    print(f"{len(runs)} suite runs' options checked")
+    # 5. every suite run of every build passes the model's option check (suite_option_failures)
+    fails, allowed = suite_option_failures(check(binary, work, runs, "options", options=True), legs, table)
+    bad += fails
+    print(f"{len(runs)} suite runs' options checked ({allowed} with cppwrf.allow_unverified)")
 
     # 6. the model's verdict is the Python one, each FP32 run with option values changed: a value an FP64 case runs
     # and no FP32 case does, a value of the build's own rows, a default, on d01 and (a nested run) in [d02]
+    # the values no FP32 case runs: tools/verified_options.py --unproven's, and two that act in every run (none of
+    # the builds may be left without one)
     un = vo.unproven()
+    un = {b: un[b] + [("dyn.smdiv", "0.2", None), ("dyn.emdiv", "0.02", None)] for b in vo.BUILDS}
     fp32 = [(b, cfg, sets) for b, cfg, sets in runs if b in vo.BUILDS]
     mutated, seen = [], set()
     for n, (b, cfg, sets) in enumerate(fp32):
@@ -133,14 +158,14 @@ def option_checks(binary, work, legs, runs):
         return r.returncode, r.stdout + r.stderr
     for build, sets, env_add, status, want in (
             ("cpu_sp", [], None, 0, "options verified: cpu_sp options"),
-            ("cpu_sp", ["phys.ifsnow=0"], None, 1, "options not verified: cpu_sp options: phys.ifsnow = 0 (the cpu_sp "
-                                               "cases run 1 (the default))"),
+            ("cpu_sp", ["dyn.smdiv=0.2"], None, 1, "options not verified: cpu_sp options: dyn.smdiv = 0.2 (the cpu_sp "
+                                               "cases run 0.1 (the default))"),
             ("cuda_sp_id", ["phys.cldovrlp=2", "phys.sst_skin=1"], None, 0, "options verified: cuda_sp_id options"),
-            ("cuda_sp_id", ["phys.ifsnow=0", "phys.kim_tofd=1"], None, 1, "phys.ifsnow = 0 (the cuda_sp_id cases run 1 (the default)); phys.kim_tofd = "),
-            ("cuda_fast", ["phys.ifsnow=0"], None, 1, "options not verified: cuda_fast options: phys.ifsnow = 0"),
-            ("cpu_dp", ["phys.ifsnow=0"], None, 0, "options not checked: cpu_dp options"),
-            ("cuda_dp", ["phys.ifsnow=0"], None, 0, "options not checked: cuda_dp options"),
-            ("cpu_dp", ["phys.ifsnow=0"], {"CPPWRF_OPTION_RULE_AS": "cpu_sp"}, 1, "options not verified: cpu_sp options: phys.ifsnow = 0"),
+            ("cuda_sp_id", ["dyn.smdiv=0.2", "dyn.emdiv=0.02"], None, 1, "dyn.emdiv = 0.02 (the cuda_sp_id cases run 0.01 (the default)); dyn.smdiv = "),
+            ("cuda_fast", ["dyn.smdiv=0.2"], None, 1, "options not verified: cuda_fast options: dyn.smdiv = 0.2"),
+            ("cpu_dp", ["dyn.smdiv=0.2"], None, 0, "options not checked: cpu_dp options"),
+            ("cuda_dp", ["dyn.smdiv=0.2"], None, 0, "options not checked: cuda_dp options"),
+            ("cpu_dp", ["dyn.smdiv=0.2"], {"CPPWRF_OPTION_RULE_AS": "cpu_sp"}, 1, "options not verified: cpu_sp options: dyn.smdiv = 0.2"),
             ("cpu_dp", [], {"CPPWRF_OPTION_RULE_AS": "cpu_sp"}, 0, "options verified: cpu_sp options"),
             ("cpu_dp", [], {"CPPWRF_OPTION_RULE_AS": "cpu_dp"}, None, "CPPWRF_OPTION_RULE_AS=cpu_dp is not an FP32 build")):
         rc, out = one(build, sets, env_add)
@@ -150,12 +175,12 @@ def option_checks(binary, work, legs, runs):
     # an ensemble: each member is checked (member 2's value refused, member 1 verified)
     ens = os.path.join(work, "ensemble.ini")
     with open(os.path.join(REPO, p4)) as f, open(ens, "w") as g:
-        g.write(f.read() + "\n[ensemble]\nmembers = 2\nmode = sequential\nmember2 = phys.ifsnow=0\n")
+        g.write(f.read() + "\n[ensemble]\nmembers = 2\nmode = sequential\nmember2 = dyn.smdiv=0.2\n")
     r = subprocess.run([binary, "--check-combination", "--build", "cpu_sp", ens], cwd=REPO, capture_output=True,
                        text=True)
     out = r.stdout + r.stderr
     if (r.returncode != 1 or "member 1: options verified: cpu_sp options" not in out or
-            "member 2: options not verified: cpu_sp options: phys.ifsnow = 0" not in out):
+            "member 2: options not verified: cpu_sp options: dyn.smdiv = 0.2" not in out):
         bad.append(f"options: the ensemble's members: exit {r.returncode}: {out[-600:]}")
 
     # 8. mutants of the table ($CPPWRF_VERIFIED_OPTIONS_FILE): without a row, the first FP32 suite run that needs

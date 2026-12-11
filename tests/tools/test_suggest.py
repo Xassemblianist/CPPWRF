@@ -213,14 +213,14 @@ class Fixtures(SuggestCase):
         self.assertGreaterEqual(killed, 20)
 
     def test_option_mutant(self):
-        """An FP32 suggestion without one of its option edits (kim_tofd back to .true.) fails."""
-        p = os.path.join(REPO, "tests", "tools", "suggest_namelists", "forum_jan00_tofd.input")
+        """An FP32 suggestion without one of its option edits (smdiv back to 0.2) fails."""
+        p = os.path.join(REPO, "tests", "tools", "suggest_namelists", "forum_jan00_smdiv.input")
         for b in ("cpu_sp", "cuda_sp_id"):
             s = result(p, b).suggestions[0]
-            self.assertIn(("physics", "kim_tofd", False), {(e.group, e.key, e.new) for e in s.edits})
+            self.assertIn(("dynamics", "smdiv", 0.1), {(e.group, e.key, e.new) for e in s.edits})
             mut = {g: {k: list(x) for k, x in kv.items()} for g, kv in s.namelist.items()}
-            mut["physics"]["kim_tofd"] = [True, True, True]
-            self.assert_refused(nlm.dumps(mut), p, b, f"jan00_tofd_{b}_mut")
+            mut["dynamics"]["smdiv"] = [0.2, 0.2, 0.2]
+            self.assert_refused(nlm.dumps(mut), p, b, f"jan00_smdiv_{b}_mut")
             self.assertEqual(result(p, "cpu_dp").suggestions, [])  # FP64: no option rule, verified already
 
     def test_tool_mutants(self):
@@ -314,13 +314,13 @@ class ModelRefusals(SuggestCase):
         self.assertTrue(sg.suggest(self.P, "cpu_dp", nml=self.nml(mod)).original.verified)  # FP64: no pairs
 
     def test_cuda_fast_wording(self):
-        res = sg.suggest(self.P, "cuda_fast", nml=self.nml({("physics", "kim_tofd"): [True]}))
+        res = sg.suggest(self.P, "cuda_fast", nml=self.nml({("dynamics", "smdiv"): [0.2]}))
         out = sg.format_result(res, self.P)
         self.assertTrue(res.suggestions)
         self.assertIn("relative L2", out)
         self.assertNotIn("the suite cases above verify the edited run against WRF", out)
         self.assertIn("a cuda_fast case or a cuda_sp_id one", " ".join(res.suggestions[0].evidence))
-        out = sg.format_result(sg.suggest(self.P, "cpu_sp", nml=self.nml({("physics", "kim_tofd"): [True]})), self.P)
+        out = sg.format_result(sg.suggest(self.P, "cpu_sp", nml=self.nml({("dynamics", "smdiv"): [0.2]})), self.P)
         self.assertIn("the suite cases above verify the edited run against WRF", out)
 
 

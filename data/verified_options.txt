@@ -401,7 +401,7 @@ key phys.rrtmg_tables             free     -
 key phys.table_dir                free     -
 key stoch.hrrr_cycling            free     -
 
-# nodefault: 81 keys whose default no case of the build runs where the key acts (refused there, set or not)
+# nodefault: 78 keys whose default no case of the build runs where the key acts (refused there, set or not)
 nodefault cpu_sp     dyn.khdif                     -
 nodefault cpu_sp     fdda.dtramp_min               -
 nodefault cpu_sp     fdda.fdda_end                 -
@@ -419,7 +419,6 @@ nodefault cpu_sp     fdda.obs_coef_wind            -
 nodefault cpu_sp     fdda.obs_dtramp               -
 nodefault cpu_sp     fdda.obs_nudge_wind           -
 nodefault cpu_sp     fdda.obs_rinxy                -
-nodefault cpu_sp     fdda.obs_twindo               -
 nodefault cpu_sp     fdda.rinblw                   -
 nodefault cpu_sp     fdda.sgfdda_end_h             -
 nodefault cpu_sp     fdda.sgfdda_interval_m        -
@@ -446,7 +445,6 @@ nodefault cuda_sp_id fdda.obs_coef_wind            -
 nodefault cuda_sp_id fdda.obs_dtramp               -
 nodefault cuda_sp_id fdda.obs_nudge_wind           -
 nodefault cuda_sp_id fdda.obs_rinxy                -
-nodefault cuda_sp_id fdda.obs_twindo               -
 nodefault cuda_sp_id fdda.rinblw                   -
 nodefault cuda_sp_id fdda.sgfdda_end_h             -
 nodefault cuda_sp_id fdda.sgfdda_interval_m        -
@@ -473,7 +471,6 @@ nodefault cuda_fast  fdda.obs_coef_wind            -
 nodefault cuda_fast  fdda.obs_dtramp               -
 nodefault cuda_fast  fdda.obs_nudge_wind           -
 nodefault cuda_fast  fdda.obs_rinxy                -
-nodefault cuda_fast  fdda.obs_twindo               -
 nodefault cuda_fast  fdda.rinblw                   -
 nodefault cuda_fast  fdda.sgfdda_end_h             -
 nodefault cuda_fast  fdda.sgfdda_interval_m        -
@@ -695,16 +692,19 @@ pair cuda_fast  feature.restart=0            phys.lightning_option=0      real_r
 pair cuda_fast  feature.restart=0            run.case=em_squall2d_x       ideal_squall2d_x_fp32
 pair cuda_fast  feature.restart=0            run.case=real                real_r0_fp32_1h
 
-# cpu_sp: 312 rows
+# cpu_sp: 317 rows
 cpu_sp     diags.extrap_below_grnd       2            real_opd_fp32_cpu
 cpu_sp     diags.p_lev_diags             1            real_plz_fp32_cpu_1h
 cpu_sp     diags.p_lev_missing           *            real_opd_fp32_cpu
 cpu_sp     diags.use_tot_or_hyd_p        1            real_opd_fp32_cpu
 cpu_sp     diags.z_lev_diags             1            real_plz_fp32_cpu_1h
 cpu_sp     diags.z_lev_missing           *            real_plz_fp32_cpu_1h
+cpu_sp     domains.corral_dist           *            real_mv2_fp32_cpu
 cpu_sp     domains.feedback              0            real_n1_fp32_cpu
 cpu_sp     domains.smooth_option         0            real_n1_fp32_cpu
 cpu_sp     domains.smooth_option         1            real_ads_fp32_cpu
+cpu_sp     domains.time_to_move          *            real_vx2_fp32_cpu
+cpu_sp     domains.track_level           70000        real_vx2_fp32_cpu
 cpu_sp     dyn.damp_opt                  1            real_opd_fp32_cpu
 cpu_sp     dyn.damp_opt                  2            ideal_squall2d_x_fp32_cpu
 cpu_sp     dyn.damp_opt                  3            real_p1_fp32_cpu
@@ -895,6 +895,7 @@ cpu_sp     phys.ishallow                 1            real_gfsh_fp32_cpu
 cpu_sp     phys.iz0tlnd                  1            real_opb_fp32_cpu
 cpu_sp     phys.iz0tlnd                  2            real_opc_fp32_cpu
 cpu_sp     phys.kfeta_trigger            3            real_opc_fp32_cpu
+cpu_sp     phys.kim_tofd                 1            real_ktofd_fp32_cpu
 cpu_sp     phys.lagday                   *            real_skn_fp32_cpu
 cpu_sp     phys.lakedepth_default        *            real_lk2_fp32_cpu
 cpu_sp     phys.lightning_dt             *            real_lt1b_fp32_cpu
@@ -984,6 +985,7 @@ cpu_sp     phys.topo_wind                1            real_opf_fp32_cpu
 cpu_sp     phys.topo_wind                2            real_opc_fp32_cpu
 cpu_sp     phys.use_lakedepth            0            real_lk1_fp32_cpu
 cpu_sp     phys.use_mp_re                0            real_opc_fp32_cpu
+cpu_sp     phys.use_wudapt_lcz           1            real_u4l_fp32_cpu
 cpu_sp     phys.usemonalb                1            real_opb_fp32_cpu
 cpu_sp     phys.wif_input_opt            1            real_tan3w_fp32_cpu
 cpu_sp     phys.ysu_topdown_pblmix       0            real_opb_fp32_cpu
@@ -1009,16 +1011,19 @@ cpu_sp     time.target_cfl               *            real_ads_fp32_cpu
 cpu_sp     time.target_hcfl              *            real_ads_fp32_cpu
 cpu_sp     time.time_step_sound          *            real_opa_fp32_cpu
 
-# cuda_sp_id: 312 rows
+# cuda_sp_id: 317 rows
 cuda_sp_id diags.extrap_below_grnd       2            real_opd_fp32_cuda_id
 cuda_sp_id diags.p_lev_diags             1            real_plz_fp32_cuda_id_1h
 cuda_sp_id diags.p_lev_missing           *            real_opd_fp32_cuda_id
 cuda_sp_id diags.use_tot_or_hyd_p        1            real_opd_fp32_cuda_id
 cuda_sp_id diags.z_lev_diags             1            real_plz_fp32_cuda_id_1h
 cuda_sp_id diags.z_lev_missing           *            real_plz_fp32_cuda_id_1h
+cuda_sp_id domains.corral_dist           *            real_mv2_fp32_cuda_id
 cuda_sp_id domains.feedback              0            real_n1_fp32_cuda_id
 cuda_sp_id domains.smooth_option         0            real_n1_fp32_cuda_id
 cuda_sp_id domains.smooth_option         1            real_ads_fp32_cuda_id
+cuda_sp_id domains.time_to_move          *            real_vx2_fp32_cuda_id
+cuda_sp_id domains.track_level           70000        real_vx2_fp32_cuda_id
 cuda_sp_id dyn.damp_opt                  1            real_opd_fp32_cuda_id
 cuda_sp_id dyn.damp_opt                  2            ideal_squall2d_x_fp32_cuda_id
 cuda_sp_id dyn.damp_opt                  3            real_p4_fp32_cuda_id_1h_lwbs1
@@ -1209,6 +1214,7 @@ cuda_sp_id phys.ishallow                 1            real_gfsh_fp32_cuda_id
 cuda_sp_id phys.iz0tlnd                  1            real_opb_fp32_cuda_id
 cuda_sp_id phys.iz0tlnd                  2            real_opc_fp32_cuda_id
 cuda_sp_id phys.kfeta_trigger            3            real_opc_fp32_cuda_id
+cuda_sp_id phys.kim_tofd                 1            real_ktofd_fp32_cuda_id
 cuda_sp_id phys.lagday                   *            real_skn_fp32_cuda_id
 cuda_sp_id phys.lakedepth_default        *            real_lk2_fp32_cuda_id
 cuda_sp_id phys.lightning_dt             *            real_lt1b_fp32_cuda_id
@@ -1298,6 +1304,7 @@ cuda_sp_id phys.topo_wind                1            real_opf_fp32_cuda_id
 cuda_sp_id phys.topo_wind                2            real_opc_fp32_cuda_id
 cuda_sp_id phys.use_lakedepth            0            real_lk1_fp32_cuda_id
 cuda_sp_id phys.use_mp_re                0            real_opc_fp32_cuda_id
+cuda_sp_id phys.use_wudapt_lcz           1            real_u4l_fp32_cuda_id
 cuda_sp_id phys.usemonalb                1            real_opb_fp32_cuda_id
 cuda_sp_id phys.wif_input_opt            1            real_tan3w_fp32_cuda_id
 cuda_sp_id phys.ysu_topdown_pblmix       0            real_opb_fp32_cuda_id

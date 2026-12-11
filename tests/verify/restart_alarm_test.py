@@ -80,8 +80,8 @@ def main():
         return 77
     dt, iv, t_end = 12, 20, 144
     # an FP32 build: a value no suite case of the build runs (the first candidate without a row of the build, and for
-    # cuda_fast of cuda_sp_id, in data/verified_options.txt; tke_adv_opt acts on no field with km_opt = 1, ifsnow and
-    # kim_tofd on none without the slab LSM / the revised MM5 surface layer), so that the
+    # cuda_fast of cuda_sp_id, in data/verified_options.txt; tke_adv_opt acts on no field with km_opt = 1, ifsnow,
+    # kim_tofd and tofd_factor on none without the slab LSM / the revised MM5 surface layer), so that the
     # files carry an option=<build>:...:unverified entry (em_quarter_ss's own values have FP32 cases since FP32 parity 1)
     version = subprocess.run([binary, "--version"], capture_output=True, text=True).stdout.split()
     fp32_build = (version[version.index("build") + 1] if "build" in version[:-1] else "") if "float32" in version else ""
@@ -97,7 +97,7 @@ def main():
                 elif len(p) >= 3 and p[0] in lookup:
                     rows.add((p[1], p[2]))
         for key, value in (("dyn.tke_adv_opt", "2"), ("dyn.momentum_adv_opt", "3"), ("phys.ifsnow", "0"),
-                           ("phys.kim_tofd", "1")):
+                           ("phys.kim_tofd", "1"), ("phys.tofd_factor", "0.004")):
             if key in keys and keys[key] != value and (key, value) not in rows:
                 fp64_only = [f"{key}={value}"]
                 break
