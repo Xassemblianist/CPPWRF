@@ -233,11 +233,23 @@ class Fixtures(SuggestCase):
             claimed = sg.suggest(p, "cpu_sp").original.verified  # (read while the mutant is in place)
         with self.assertRaises(AssertionError):
             self.assertEqual(claimed, truth)
+        # the combination mutant on CONUS with smooth_option 2 (feedback 1): there the combination rule (cu=6 with
+        # nests) is the only reason, while smooth_option 0, unproven in the FP32 builds, would refuse CONUS anyway
+        p2 = os.path.join(WORK, "conus_smooth2.input")
+        os.makedirs(WORK, exist_ok=True)
+        text2 = re.sub(r"(?m)^( smooth_option\s*=\s*)0$", r"\g<1>2", text)
+        self.assertNotEqual(text2, text)
+        with open(p2, "w", encoding="utf-8") as f:
+            f.write(text2)
+        reasons2 = independent_reasons(text2, p2, "cpu_sp", "mut_t1")[0]
+        self.assertTrue(reasons2)
+        self.assertFalse(any(r.startswith("smooth_option") for r in reasons2), reasons2)
         tb = sg.Tables()
         with mock.patch.object(tb.vc, "combination_verdict", lambda *a, **k: None):
-            claimed = sg.suggest(p, "cpu_sp").original.verified
+            claimed = sg.suggest(p2, "cpu_sp").original.verified
         with self.assertRaises(AssertionError):
-            self.assertEqual(claimed, truth)
+            self.assertEqual(claimed, not reasons2)
+        self.assertFalse(sg.suggest(p2, "cpu_sp").original.verified)
         self.assertEqual(sg.suggest(p, "cpu_sp").original.verified, truth)
         # a suggestion that changes a selector the build does not verify with nests (cu_physics 6 kept)
         res = result(p, "cpu_sp")
@@ -361,9 +373,12 @@ class Behaviour(SuggestCase):
         self.assertIn("(cppwrf-check --suggest)", written)
         self.assertEqual(nlm.parse(written), result(p, "cpu_sp").suggestions[1].namelist)
         self.assert_verified(written, p, "cpu_sp", "conus_written")
-        # the original's untouched lines are kept
+        # the original's untouched lines are kept: four lines change (cu, pbl and sfclay for cu=6 with nests, and
+        # smooth_option 0 -> 2, since smooth_option 0 with feedback 1 is unproven in the FP32 builds)
         orig = text_of(p).splitlines()
-        self.assertEqual(sum(1 for ln in written.splitlines() if ln in orig), len(orig) - 3)
+        self.assertEqual(sum(1 for ln in written.splitlines() if ln in orig), len(orig) - 4)
+        edits = {(e.group, e.key, e.new) for e in result(p, "cpu_sp").suggestions[1].edits}
+        self.assertIn(("domains", "smooth_option", 2), edits)
         r = subprocess.run([CHECK, p, "--suggest", "--build", "cpu_sp", "--json"], capture_output=True, text=True)
         js = json.loads(r.stdout)
         self.assertEqual(js["build"], "cpu_sp")
