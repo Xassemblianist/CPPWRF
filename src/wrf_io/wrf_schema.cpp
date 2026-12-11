@@ -352,9 +352,9 @@ void derive_config(WrfConfig& c, int max_dom, bool real_exe) {
     if (!c.get("e_vert", 1).empty()) c.set("num_stoch_levels", c.get("e_vert", 1));
   }
   // check_a_mundo (module_check_a_mundo.F:2156-2174): with the adaptive time step BMJ, the SAS schemes and Tiedtke
-  // (d01's cu_physics) run every step, cudt = 0 on every domain
+  // (d01's cu_physics: cu_physics(1), also in a nest's configuration) run every step, cudt = 0 on every domain
   if (!real_exe && c.logical("use_adaptive_time_step")) {
-    const int cu = c.integer("cu_physics");
+    const int cu = phys_opt("cu_physics", 1);
     if (cu == 2 || cu == 4 || cu == 94 || cu == 95 || cu == 14 || cu == 96 || cu == 6) c.set("cudt", "0");
   }
 }
