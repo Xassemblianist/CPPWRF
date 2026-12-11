@@ -11,7 +11,8 @@ Verification of the release candidate `8196fa7f` (docs/RELEASE_NOTES.md, "1.8.2 
 passed (GitLab pipeline 3177591354: 1,127 suite checks, 58 differential tests, 100 / 103 ctest tests of the CPU FP64
 / FP32 builds), and the CUDA FP32 identity suite passed on a Colab L4 (sm_89: 354/354 at tolerance 0, with the 88
 twins of the cases added in 1.8.2), and the CUDA FP64 suite passed (697/697 at tolerance 0: 686 checks on a Colab G4,
-RTX PRO 6000 Blackwell, sm_120; 11 rerun on a Colab T4, sm_75, after a data-staging error of the GPU runner). The
+RTX PRO 6000 Blackwell, sm_120; 11 rerun on a Colab T4, sm_75, after a data-staging error of the GPU runner; the G4
+run's own summary recorded 695 passed and 2 failed, see the release notes). The
 docs-only commit `3340298f` passed the full CPU CI again (GitLab pipeline 3181580848).
 
 ### Known limitation
@@ -48,14 +49,14 @@ docs-only commit `3340298f` passed the full CPU CI again (GitLab pipeline 318158
   epssm32_data.tar in the second tar release data-v3). The FP32 builds accept epssm away from 0.1 (`dyn.epssm *` rows
   of `data/verified_options.txt`); before, they refused it.
 - FP32 parity, part 1: eight CPU FP32 cases (each with its CUDA FP32 identity twin) against WRF v4.8.0 real\*4 at
-  tolerance 0, for option values that only FP64 cases ran (`tests/verify/cases/89_fp32_parity.py`, references
+  tolerance 0, for option values that before only FP64 cases set (`tests/verify/cases/89_fp32_parity.py`, references
   `tests/verify/refs/fp32par1_refs.txt` with `fp32par1_prep.sh`, data fp32par1_data.tar in data-v3):
   `ideal_quarter_ss_fp32_cpu{,_2h}` (em_quarter_ss initialised as WRF real\*4's ideal.exe does: Kessler, diff_opt 1 /
   km_opt 1 with khdif / kvdif, mix_full_fields, hybrid_opt 0, periodic); OPC on P4 (damp_opt 0, moist / scalar_adv_opt
   3, hypsometric_opt 1, o3input 0, ghg_input 0, use_mp_re 0, isftcflx 2, iz0tlnd 2, kfeta_trigger 3, topo_wind 2,
   shadlen, output_diagnostics 1), OPD (damp_opt 1, moist / scalar_adv_opt 0, h_adv_order 6, v_adv_order 4, cldovrlp
   0, p_lev_diags with use_tot_or_hyd_p 1, extrap_below_grnd 2, p_lev_missing) and OPE (moist / scalar_adv_opt 4,
-  icloud 0, isfflx 0). The FP32 builds accept these 33 values; the individual option values that only FP64 cases prove
+  icloud 0, isfflx 0). The FP32 builds accept these 33 values; the individual values on the FP32 `--unproven` list
   went from 164 to 131 in CPU FP32 and CUDA FP32 identity, and from 154 to 125 in the fast CUDA FP32 build.
 - The idealized initialisation (`src/cases/wrf_ideal.cpp`) has an FP32 path that computes as WRF real\*4's ideal.exe
   does (REAL constants, the vectorised exp of the eta levels, powf in the sounding, the base state in REAL); the FP64
@@ -77,7 +78,7 @@ docs-only commit `3340298f` passed the full CPU CI again (GitLab pipeline 318158
   (LK2); the observation-nudging options of OB2-OB4 (OBX, OBY, OBZ); grid nudging with fgdt / fgdtzero and a ramp
   before gfdda_end_h (FDX, FDY, drop-in). The FP32 builds accept these values (with the active-case changes under Fixed below: 312 value rows per FP32
   identity build, 181 in 1.8.1 and 213 after N3E5 and part 1; 16 accepted values have no active case yet, see the
-  known limitation above); the individual option values that only FP64 cases prove went from 131 after part 1 (164 in
+  known limitation above); the individual values on the FP32 `--unproven` list went from 131 after part 1 (164 in
   1.8.1) to 11 in CPU FP32 and CUDA FP32 identity, and from 125 (154) to 11 in the fast CUDA FP32 build (`--unproven` lists 11 paired values separately; left: the moving nests' corral and vortex-following options, obs_twindo 0, aer_opt 3,
   ifsnow 0, kim_tofd, opt_gla 2, use_wudapt_lcz).
 - FP32: damp_opt 2 (rk_rayleigh_damp) computes the sin of its vectorised k loops as WRF real\*4 does (libmvec's
@@ -114,7 +115,8 @@ docs-only commit `3340298f` passed the full CPU CI again (GitLab pipeline 318158
 - Verified combinations, rule 4 (`src/io/verified_combos.cpp`, `tools/verified_combos.py`, `data/verified_combos.txt`
   header): a domain with BEP or BEP+BEM (`sf_urban_physics` 2, 3) needs its (urban, PBL) pair to have run in the build
   with each feature of the run. Before, BEP with BouLac resumed from a restart file was accepted because BEP and BouLac
-  had each been resumed; it is now refused (ctest `combo_cases`). All suite runs stay verified.
+  had each been resumed; it is now refused unless `allow_unverified` is set (then a warning and a mark in the output
+  files' attributes; ctest `combo_cases`). All suite runs stay verified.
 - BEP and BEP+BEM refuse a class-2 urban point when URBPARM.TBL's class 2 street directions, street widths, building
   widths or building height bins differ from WRF 4.8.0's `run/URBPARM.TBL` (they set BEP's loop lengths; the cases run
   that table only; ctest `combo_guard`).
@@ -126,7 +128,8 @@ docs-only commit `3340298f` passed the full CPU CI again (GitLab pipeline 318158
 - Verified combinations, rule 5 (`src/io/verified_combos.cpp`, `tools/verified_combos.py`, `data/verified_combos.txt`
   header): a nested run decomposed into tiles or MPI ranks is verified only in the layout of the decomposed nest cases
   (N3, OMLN3, TN3: two domains, `feedback = 1`, `smooth_option = 2`); a one-way nest, another smoother or a third
-  domain decomposed is refused (before: verified when each domain was). All suite runs stay verified (ctest
+  domain decomposed is refused unless `allow_unverified` is set (then a warning and a mark in the output files'
+  attributes; before: verified when each domain was). All suite runs stay verified (ctest
   `combo_cases`).
 - Refused, by the model and the translator, as WRF stops on them or as no case runs them: spectral nudging
   (`grid_fdda = 2`) with nests; in spectral nudging a `dk_zfac_*` below 1 where a ramp uses it and `ktrop` above the
@@ -196,9 +199,10 @@ docs-only commit `3340298f` passed the full CPU CI again (GitLab pipeline 318158
   refused with a clear message; ctest `nest_guard`).
 
 ### Performance
-- Acoustic small steps (`src/dyn/small_step.cpp`), the same results with less work: no calc_p_rho after the last
-  substep of an RK stage (its al, p and pm1 are written again by calc_p_rho_phi before anything reads them; the last
-  substep's halo fill leaves out p and al; kept when a `CPPWRF_VM_DUMP` dump runs); calc_p_rho loads all its inputs
+- Acoustic small steps (`src/dyn/small_step.cpp`), less work with the same results (byte-identical output in the
+  timed runs below, the suite's comparisons at tolerance 0): no calc_p_rho after the last substep of an RK stage
+  (nothing reads its al, p and pm1 before they are written again: calc_p_rho_phi writes al and p, and the undamped
+  calc_p_rho at the start of the next RK stage writes pm1 before a damped call reads it; the last substep's halo fill leaves out p and al; kept when a `CPPWRF_VM_DUMP` dump runs); calc_p_rho loads all its inputs
   before its first store; small_step_prep computes advance_uv's map-factor ratios, advance_w's 1/msfty and
   c2a\*rdnw/(c1h\*mut+c2h) once per stage (the same operations on the same operands, recomputed every stage so moving
   nests stay correct). The last three only in the builds that round every operation on its own (CPU, CUDA FP64,
@@ -209,11 +213,13 @@ docs-only commit `3340298f` passed the full CPU CI again (GitLab pipeline 318158
   defaults): CUDA FP32 identity M15 -5.5 %, L15 -5.2 %, P4 -0.6 %, C4 (N3 nest, 1 h) -1.0 %; CUDA FP64 M15 -3.1 %,
   L15 -3.5 %, P4 -0.9 %, C4 -1.4 %. The output files of both forms were byte-identical (M15, L15, P4, C4, 5 runs
   each, both builds).
-- Kain-Fritsch (`src/phys/cu_kf/kf.hpp`), the same results with fewer loads and stores: the closure's omega and
+- Kain-Fritsch (`src/phys/cu_kf/kf.hpp`), fewer loads and stores with the same results (byte-identical output in the
+  timed runs below, the suite's comparisons at tolerance 0): the closure's omega and
   sub-step sweeps keep the fluxes in registers and work in chunks of levels with all loads first; thetee and p00/p0
   are computed once per column and the adjusted ABE loop computes its terms ahead of the recurrence; the column
   setup is one chunked sweep. `CPPWRF_KF_SWEEP` = 0 / 1 / 3 / 7 selects a form (0 the previous code); the default is
-  7 in the CPU builds, CUDA FP64 and CUDA FP32 identity, 0 in the fast CUDA FP32 build. `test_kf_sweep` compares
+  7 in the CPU builds, CUDA FP64 and CUDA FP32 identity, which run it whenever `cu_physics = 1`; the fast CUDA FP32
+  build has only the original form. `test_kf_sweep` compares
   forms 1, 3 and 7 with 0 byte for byte. On an RTX PRO 6000 Blackwell (sm_120, nvcc 13.1.115, Modal): the KF kernel
   takes 13-27 % less time (`CPPWRF_KTIME`, its side-stream overlap off, sum over 10 steps of P4 and M15: CUDA FP32
   identity -27 % / -25 %, CUDA FP64 -15 % / -13 %); with the overlap on (the default) the steady d01 time per step

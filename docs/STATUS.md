@@ -7,7 +7,7 @@ For v1.8.2, the full GitLab CI of the release candidate `8196fa7f` passed (pipel
 44 output-file and 14 ideal-file checks, 58 differential tests and 100 / 103 ctest tests of the CPU FP64 / FP32
 builds), and all 354 CUDA FP32 identity checks passed at tolerance 0 on a Colab L4 (sm_89, nvcc 13.1.115). All 697
 CUDA FP64 checks passed at tolerance 0 at `8196fa7f`: 686 on a Colab G4 (RTX PRO 6000 Blackwell, sm_120) and 11 rerun
-on a Colab T4 (sm_75) after a data-staging error of the GPU runner. The docs-only commit `3340298f` passed the full
+on a Colab T4 (sm_75) after a data-staging error of the GPU runner (the G4 run's own summary: 695 passed, 2 failed). The docs-only commit `3340298f` passed the full
 CPU CI again (pipeline 3181580848). Details: [RELEASE_NOTES.md](RELEASE_NOTES.md#182-verification).
 
 For v1.8.1, the full GitLab CI of the release commit `62a5e233` passed (pipeline 3162090268: 1,037 suite checks, 58
@@ -153,7 +153,8 @@ of a case of the build stops the model with the same switch, and a run with the 
 `option=<build>:<key>=<value>:unverified` in `CPPWRF_UNVERIFIED_OPTIONS`. So an option listed in the table above as
 verified in FP64 runs in an FP32 build without the switch only at the values its FP32 cases have
 (`python3 tools/verified_options.py --unproven` lists the others: the moving nests' corral and vortex-following
-options, obs_twindo 0, aer_opt 3, ifsnow 0, kim_tofd, opt_gla 2 and use_wudapt_lcz; values the model takes from wrfinput or
+options, obs_twindo 0, aer_opt 3, ifsnow 0, kim_tofd, opt_gla 2 and use_wudapt_lcz, some of them, as ifsnow 0,
+vortex_interval and max_vortex_speed, without an active FP64 case either; values the model takes from wrfinput or
 namelist.input are checked as if set; targeted FP32 cases cover cudt, bldt, time_step_sound, dampcoef, diff_6th_opt,
 the cloud overlaps, the buckets, the adaptive step's limits, smooth_option 1, MYNN options and Noah-MP options; the
 FP32 parity cases cover em_quarter_ss, em_squall2d_x / y, em_grav2d_x and em_hill2d_x from WRF real\*4's ideal.exe,
@@ -639,8 +640,9 @@ fraction of a second; both pass at tolerance 0 on the CPU (Colab L4, Intel) and 
 CUDA FP64 reached tolerance 0 in the configurations recorded in [release notes](RELEASE_NOTES.md) against
 the WRF v4.8.0 references described above. For 1.8.2, at `8196fa7f`, all 697 CUDA FP64 checks (cases and restart checks)
 passed: 686 on a Colab G4 (sm_120) and 11 rerun on a Colab T4 (sm_75) after a data-staging error of the GPU runner
-([1.8.2 verification](RELEASE_NOTES.md#182-verification)); 1.8.2 changed device code that every configuration runs,
-so these runs, not the earlier ones, cover 1.8.2. For 1.8.1, the 33 CUDA FP64 cases that reach the changed device `atan2` passed on an RTX PRO 6000 Blackwell (sm_120; 18 GWDO and GSL drag cases at `f683a085`, the other 15 at `7c574eb9`), the 18 GWDO and GSL drag cases also on a Colab T4 (sm_75) at `db0d1a39`; the 1.8.0 results hold for the device code 1.8.1 did not change. For 1.8.0, the Colab A100 runs at `de4a62d6` (687 checks), `fd22ab86` (301, the nest, Noah-MP and lake changes after it) and `f8bcafef` (the last nest fixes and the SF1 restart twin) passed all 695 CUDA FP64 checks of the release (cases and restart checks); the Colab G4 run at `0de58c78`, before the late fixes, passed 680. For 1.7.4, the Colab G4 runs at `027eeb3b` (628 checks) and `2cc2787e` (the 3 cases added after it) passed 631 CUDA FP64 checks (cases and restart checks). For 1.7.3, the Colab G4 run at `a0b976b5` passed 593 CUDA FP64 checks (cases and restart checks). For 1.7.2, the GCP G4 run at `2cfc7559` passed 560 CUDA FP64
+(the G4 run's own summary: 695 passed, 2 failed; [1.8.2 verification](RELEASE_NOTES.md#182-verification)); 1.8.2
+changed device code that every configuration runs (the acoustic steps' last-substep skip; the other acoustic forms
+and the Kain-Fritsch sweeps in the CUDA FP64 and CUDA FP32 identity builds), so these runs, not the earlier ones, cover 1.8.2. For 1.8.1, the 33 CUDA FP64 cases that reach the changed device `atan2` passed on an RTX PRO 6000 Blackwell (sm_120; 18 GWDO and GSL drag cases at `f683a085`, the other 15 at `7c574eb9`), the 18 GWDO and GSL drag cases also on a Colab T4 (sm_75) at `db0d1a39`; the 1.8.0 results hold for the device code 1.8.1 did not change. For 1.8.0, the Colab A100 runs at `de4a62d6` (687 checks), `fd22ab86` (301, the nest, Noah-MP and lake changes after it) and `f8bcafef` (the last nest fixes and the SF1 restart twin) passed all 695 CUDA FP64 checks of the release (cases and restart checks); the Colab G4 run at `0de58c78`, before the late fixes, passed 680. For 1.7.4, the Colab G4 runs at `027eeb3b` (628 checks) and `2cc2787e` (the 3 cases added after it) passed 631 CUDA FP64 checks (cases and restart checks). For 1.7.3, the Colab G4 run at `a0b976b5` passed 593 CUDA FP64 checks (cases and restart checks). For 1.7.2, the GCP G4 run at `2cfc7559` passed 560 CUDA FP64
 checks (cases and restart checks). For 1.7.1, the GCP G4 run at `74a6f2e0` passed 533 CUDA FP64
 checks (cases and restart checks). For 1.7.0, the Colab G4 run at `1884e3fa` passed 509 cases and
 24 restart checks.

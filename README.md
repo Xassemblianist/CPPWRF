@@ -124,16 +124,17 @@ observation nudging). `cppwrf-check namelist.input` checks a given case; the ful
 Version 1.8.2 makes the acoustic small steps and the Kain-Fritsch scheme faster with the same results (the old and new
 forms gave byte-identical outputs in the timed runs; the CPU CI, the CUDA FP32 identity suite
 and the CUDA FP64 suite pass at tolerance 0). On an RTX PRO 6000 Blackwell, the acoustic step change cut the time per step by up to 5.5 %
-in CUDA FP32 identity and up to 3.5 % in CUDA FP64 in the timed cases, and the Kain-Fritsch change cut the KF kernel's time by 13-27 % (the time per step by 0 to 1.7 %). 86 new CPU FP32 cases with CUDA FP32 identity twins, among them
+in CUDA FP32 identity and up to 3.5 % in CUDA FP64 in the timed cases, and the Kain-Fritsch change (CPU, CUDA FP64 and CUDA FP32 identity builds) cut the KF kernel's time by 13-27 % (the time per step by 0 to 1.7 %). 86 new CPU FP32 cases with CUDA FP32 identity twins, among them
 idealized cases initialised as WRF real\*4's `ideal.exe` does, let the FP32 builds run the Pleim-Xiu LSM, the
-lightning options (not resumed) and all but 11 of the individual option values that only FP64 cases proved before
-(164 in 1.8.1; 11 paired values are listed separately; 16 accepted values have no active case yet), and a
+lightning options (not resumed) and most option values that before only FP64 cases set (11 individual values remain
+on the FP32 `--unproven` list, 164 in 1.8.1; 11 paired values are listed separately; 16 accepted values have no active
+case yet), and a
 three-domain nest lets them run epssm away from 0.1. `cppwrf-check --suggest` proposes low-cost namelist edits, found
 within a bounded search, that pass the build's verification checks. It also fixes `damp_opt = 1` and the reading of REAL namelist values
 in FP32, per-domain `auxhist22` / `auxhist23` intervals, SPP coefficients from the input files, `cppwrf_ndown`'s `DT`
 and `iofields_filename`, observation nudging's diffusion switch and MYNN's `icloud_bl` > 1, and refuses more
-unverified configurations (decomposed nests outside the tested layout, values WRF stops on in grid and spectral
-nudging, BEP and `cppwrf_ndown` ones); see the
+configurations: unverified ones unless `allow_unverified` is set (decomposed nests outside the tested layout, BEP with
+BouLac resumed, `cppwrf_ndown` ones) and values WRF stops on in grid and spectral nudging; see the
 [release notes](docs/RELEASE_NOTES.md) and the [changelog](CHANGELOG.md#182-2026-12-11).
 
 Version 1.8.1 is a fix release: the FP32 builds refuse option values that no suite case of the build runs (against
