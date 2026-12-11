@@ -73,8 +73,8 @@ fast CUDA FP32 and the HIP builds keep the original form);
   without a case where the FP32 builds' [option-value rule](USER_GUIDE.md#option-values-of-the-fp32-builds) accepts it). It keeps WRF's rules between
   domains, replaces unported values by ported ones, and translates and checks every candidate again; `--write` keeps
   the namelist's layout and marks each edited line. ctest `suggest_tool` runs it on 13 WRF namelists (WRF 4.8.0's
-  test/em_real ones, tutorial and forum-style ones) and checks every suggestion with its Python check and, when the
-  `cppwrf` binary is built (`CPPWRF_BIN`), the model's `--check-combination`, with selector, option and tool mutants. A suggestion is a configuration the build's checks
+  test/em_real ones, tutorial and forum-style ones) and checks every suggestion with its Python check and, when
+  `CPPWRF_BIN` is set (CMake sets it when the `cppwrf` target exists), the model's `--check-combination`, with selector, option and tool mutants. A suggestion is a configuration the build's checks
   accept, not an end-to-end tested run and not a forecast-quality recommendation.
 - **FP32 parity, part 1**: eight CPU FP32 cases, each with its CUDA FP32 identity twin, against
   WRF v4.8.0 real\*4 at tolerance 0, for option values that before only FP64 cases set (`tests/verify/cases/89_fp32_parity.py`, data

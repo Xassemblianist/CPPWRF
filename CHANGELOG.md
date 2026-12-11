@@ -44,7 +44,7 @@ source, and later commits change docs only.
   [option-value rule](docs/USER_GUIDE.md#option-values-of-the-fp32-builds) accepts it); WRF's rules between domains kept, unported values replaced by ported ones, every
   candidate translated and checked again; `--write` keeps the namelist's layout and marks each edited line. ctest
   `suggest_tool` (`tests/tools/test_suggest.py`): 13 WRF namelists (`tests/tools/suggest_namelists`: WRF 4.8.0
-  test/em_real ones, tutorial and forum-style ones), every suggestion checked by the Python check and, when `CPPWRF_BIN` is built, the model's `--check-combination`,
+  test/em_real ones, tutorial and forum-style ones), every suggestion checked by the Python check and, when `CPPWRF_BIN` is set (CMake sets it when the `cppwrf` target exists), the model's `--check-combination`,
   with selector, option and tool mutants.
 - N3E5: the three-domain nest N3T20 with epssm 0.1 / 0.1 / 0.5 (d03's acoustic off-centring away from its default)
   against WRF real\*4 (CPU FP32) and real\*8 (CPU FP64), 3 steps and 1 h, every domain at tolerance 0; CUDA FP32
