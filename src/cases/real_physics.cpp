@@ -446,8 +446,12 @@ void init_real_physics(const io::Config& cfg, Model& m) {
   o.bldt = cfg.get_wrf_real("phys.bldt", 0.0);
   o.cudt = cfg.get_wrf_real("phys.cudt", 0.0);
   // check_a_mundo (module_check_a_mundo.F:2156-2174): the adaptive time step runs BMJ, the SAS schemes and Tiedtke
-  // every step (cudt = 0)
-  if (cfg.get_bool("time.adaptive", false) && (o.cu_physics == 2 || o.cu_physics == 6)) o.cudt = 0.0;
+  // every step: cudt = 0 on every domain when domain 1's cu_physics is one of them (cu_physics(1), whatever the
+  // domain's own; the nest driver passes domain 1's value as real.cu_physics_d01)
+  if (cfg.get_bool("time.adaptive", false)) {
+    const int cu1 = int(cfg.get_int("real.cu_physics_d01", o.cu_physics));
+    if (cu1 == 2 || cu1 == 6) o.cudt = 0.0;
+  }
   // bmj_rad_feedback (Registry max_domains, default .false.): BMJ's convective clouds (CCLDFRA, QCCONV, QICONV,
   // CONVCLD) and their use in the radiation; other cumulus schemes ignore it
   o.bmj_rad_feedback = o.cu_physics == 2 && cfg.get_bool("phys.bmj_rad_feedback", false);
@@ -467,6 +471,11 @@ void init_real_physics(const io::Config& cfg, Model& m) {
   }
   o.kfeta_trigger = int(cfg.get_int("phys.kfeta_trigger", 1));
   o.ishallow = int(cfg.get_int("phys.ishallow", 0));          // Grell-Freitas shallow convection
+  // check_a_mundo (module_check_a_mundo.F:1784-1799; bl_mynn_edmf is reset to 0 without the MYNN PBL): fatal
+  if (o.bl_pbl_physics == 5 && o.mynn.edmf > 0 && o.ishallow > 0)
+    throw std::runtime_error("--- ERROR: bl_mynn_edmf > 0 requires both shcu_physics=0 & ishallow=0 (phys.bl_mynn_edmf = " +
+                             std::to_string(o.mynn.edmf) + ", phys.ishallow = " + std::to_string(o.ishallow) +
+                             "; check_a_mundo: when using MYNN PBL, by default bl_mynn_edmf is turned on)");
   o.gf_ichoice = int(cfg.get_int("phys.clos_choice", 0));     // Grell-Freitas / Grell-3D closure
   o.cugd_avedx = int(cfg.get_int("phys.cugd_avedx", 1));      // Grell-3D subsidence spreading
   o.warm_rain = cfg.get_int("phys.mp_physics", 0) == 1;  // mp_init: true only for KESSLERSCHEME

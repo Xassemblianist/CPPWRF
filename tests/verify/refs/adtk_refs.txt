@@ -1,0 +1,8 @@
+# WRF v4.8.0 reference runs of the adaptive time step on the two-way nest N3 with cudt > 0 and cumulus schemes that
+# differ between the domains, tests/verify/cases/64_adaptive_nests.py (ADTK), for the cppwrf-data wrfref
+# workflow (lines NAME BASE_RUN FLAVOR section.key=value ...; tools/gcp/wrf_ref_run.py). Data: n3_data.tar
+# (run_N3h_r8). check_a_mundo's adaptive-step reset of cudt tests domain 1's cu_physics on every domain: ADTK (Tiedtke
+# on d01, none on d02) runs cudt 0 on both domains (d02's wrfrst STEPCU 1). 10 min, history and wrfrst every 5 min.
+# wrfref tag fable3fix-adtk2-20261211T033445Z (its second line, Kain-Fritsch on d01 and Tiedtke on d02, stopped in
+# wrf.exe: "cu_physics must be equal for all domains (or = zero)").
+ADTK_r8 wrf_runs/run_N3h_r8 r8 domains.use_adaptive_time_step=.true. domains.step_to_output_time=.true. domains.target_cfl=1.2,1.2 domains.target_hcfl=0.84,0.84 domains.max_step_increase_pct=5,51 domains.starting_time_step=-1,-1 domains.max_time_step=-1,-1 domains.min_time_step=-1,-1 domains.adaptation_domain=1 time_control.run_seconds=600 time_control.history_interval_s=300,300 time_control.restart_interval=5 run.steps=0 physics.cu_physics=6,0 physics.cudt=5,5

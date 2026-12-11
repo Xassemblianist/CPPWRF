@@ -778,6 +778,24 @@ void DomainRunner::load_restart_file(const std::string& path) {
     if (m_.suite) check_no_frame(path);
     read_wrfrst(path, meta, vars);
     meta.dx = g.dx; meta.dy = g.dy;
+    // phy_init on a restart too (module_physics_init.F:1411-1419): U10E = U10, V10E = V10 for MYJSFC and QNSESFC;
+    // U10E / V10E are not in the restart stream (Registry hdu), so read_wrfrst left them at 0
+    if (m_.suite && (m_.suite->options().sf_sfclay_physics == 2 || m_.suite->options().sf_sfclay_physics == 4)) {
+      auto view = [&](const char* n) -> io_netcdf::VarView* {
+        for (io_netcdf::VarView& v : vars)
+          if (v.name == n) return &v;
+        return nullptr;
+      };
+      for (const auto& [from, to] : {std::pair{"sfc_u10", "sfc_u10e"}, std::pair{"sfc_v10", "sfc_v10e"}}) {
+        const io_netcdf::VarView* a = view(from);
+        io_netcdf::VarView* b = view(to);
+        if (!a || !b) throw std::runtime_error(std::string("wrfrst: no ") + (a ? to : from) + " to set (phy_init)");
+        const real* src = static_cast<const real*>(a->data);
+        real* dst = static_cast<real*>(const_cast<void*>(b->data));
+        for (int j = 0; j < b->ny; ++j)
+          for (int i = 0; i < b->nx; ++i) dst[j * b->sj + i] = src[j * a->sj + i];
+      }
+    }
     // &stoch: the spectral coefficients and seeds of WRF's restart stream, then INITIALIZE_STOCH's restart path
     if (m_.suite && m_.suite->stoch()) load_stoch_wrfrst(path, *m_.suite->stoch());
   } else {

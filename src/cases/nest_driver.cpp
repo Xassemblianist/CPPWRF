@@ -861,6 +861,9 @@ std::vector<NestDomainSpec> parse_nest_specs(const io::Config& root_cfg) {
       }
     }
 
+    // check_a_mundo's adaptive-step cudt reset tests domain 1's cu_physics on every domain (init_real_physics)
+    if (id >= 2 && root_cfg.get_bool("time.adaptive", false))
+      ov.push_back("real.cu_physics_d01=" + std::to_string(specs[0].cfg.get_int("phys.cu_physics", 0)));
     // the moving-nest switches reach every domain's configuration, an external one too: their verification tiers
     // (io::check_option_tiers, the files' CPPWRF_UNVERIFIED_OPTIONS)
     for (const char* k : {"domains.num_moves", "domains.vortex_following"})
@@ -894,6 +897,7 @@ std::vector<NestDomainSpec> parse_nest_specs(const io::Config& root_cfg) {
     if (sp.cfg.get_int("fdda.obs_nudge_opt", 0) == 0)
       for (const std::string& k : sp.cfg.keys())
         if (k.rfind("fdda.obs_", 0) == 0 || k == "fdda.max_obs" || k == "fdda.fdda_end") sp.cfg.mark_accessed(k);
+    if (sp.cfg.has("real.cu_physics_d01")) sp.cfg.mark_accessed("real.cu_physics_d01");  // read by column physics only
     if (sp.cfg.has("domains.num_moves")) sp.cfg.mark_accessed("domains.num_moves");
     if (sp.cfg.has("domains.vortex_following")) sp.cfg.mark_accessed("domains.vortex_following");
   }
