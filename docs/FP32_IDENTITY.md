@@ -2,12 +2,14 @@
 
 The CPU FP32 and default CUDA FP32 identity builds match WRF v4.8.0 default real\*4 (gfortran 14.2, glibc 2.41, one process)
 at tolerance 0 for the verified cases listed here. Version 1.8.2: the cases added in 1.8.2 (N3E5 and the FP32 parity
-cases, `cpu_sp`) match WRF real\*4 in the CPU FP32 build (CPU CI at `8196fa7f`, and again at the docs-only commit `3340298f`,
-pipeline 3181580848), and the whole 1.8.2 `cuda_sp_id`
+cases, `cpu_sp`) match WRF real\*4 in the CPU FP32 build (CPU CI at `8196fa7f`, and again at `1e91a5e5`, the last commit
+that changes code, tools or data, pipeline 3184323397; later commits change docs only), and the whole 1.8.2 `cuda_sp_id`
 suite, with their 88 CUDA FP32 identity twins, passed at tolerance 0 on a Colab L4 (sm_89, nvcc 13.1.115) at
 `8196fa7f` (354/354).
 Spectral nudging has both serial and one-rank dmpar
 references. See [STATUS.md](STATUS.md) for FP64 and [FP32_ACCURACY.md](FP32_ACCURACY.md) for fast CUDA FP32.
+Which option values the FP32 builds accept, and which stop a run, is stated once, in the User Guide's
+[Option values of the FP32 builds](USER_GUIDE.md#option-values-of-the-fp32-builds).
 
 ## What is identical
 

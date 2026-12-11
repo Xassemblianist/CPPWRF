@@ -29,7 +29,7 @@ MPI layout.
 
 | Build | Compared with | v1.8.2 results |
 |---|---|---|
-| CPU and CUDA FP64 | WRF real\*8 (`-r8`, or `-r8 -fdefault-double-8` where noted) | CPU FP64 bit-identical: the full CPU CI at `8196fa7f` passed (GitLab pipeline 3177591354: 1,127 suite checks, 58 differential tests, 100 / 103 ctest tests of the CPU FP64 / FP32 builds; the docs-only commit `3340298f` passed it again with the same counts, GitLab pipeline 3181580848; the commits after it change the documentation and add a check of the claims table, `tools/claims.py` and ctest `claims_tool`, no model source, and the release commit's full CPU CI covers them). CUDA FP64 bit-identical: at `8196fa7f` the 1.8.2 CUDA FP64 suite's 697 checks are credited at tolerance 0 across a Colab G4 and a Colab T4 (the G4 run's own summary: 695 passed, 2 failed; credited: 686 on the G4, RTX PRO 6000 Blackwell, sm_120, and 11 rerun on the T4, sm_75, after a data-staging error of the GPU runner; [1.8.2 verification](docs/RELEASE_NOTES.md#182-verification)) |
+| CPU and CUDA FP64 | WRF real\*8 (`-r8`, or `-r8 -fdefault-double-8` where noted) | CPU FP64 bit-identical: the full CPU CI at `8196fa7f` passed (GitLab pipeline 3177591354: 1,127 suite checks, 58 differential tests, 100 / 103 ctest tests of the CPU FP64 / FP32 builds; the full CPU CI passed again at `1e91a5e5`, the last commit that changes code, tools or data, GitLab pipeline 3184323397: the same 1,127 suite checks, 1,125 against WRF at tolerance 0 and 2 CPPWRF self-consistency checks, and 101 / 104 ctest tests with the claims-table test `claims_tool`; no commit after `8196fa7f` changes model source, and later commits change docs only). CUDA FP64 bit-identical: at `8196fa7f` the 1.8.2 CUDA FP64 suite's 697 checks are credited at tolerance 0 across a Colab G4 and a Colab T4 (the G4 run's own summary: 695 passed, 2 failed; credited: 686 on the G4, RTX PRO 6000 Blackwell, sm_120, and 11 rerun on the T4, sm_75, after a data-staging error of the GPU runner; [1.8.2 verification](docs/RELEASE_NOTES.md#182-verification)) |
 | CPU and CUDA FP32 identity (default FP32) | WRF real\*4 (default build) | bit-identical in the cases of [docs/FP32_IDENTITY.md](docs/FP32_IDENTITY.md): CPU FP32 (349 cases) in the CPU CI above; CUDA FP32 identity: 354/354 checks of the 1.8.2 suite on a Colab L4 (sm_89, nvcc 13.1.115) at `8196fa7f` |
 | CUDA FP32 fast (opt-in, `-DCPPWRF_CUDA_FP32_IDENTITY=OFF`; deprecated in 1.8.0, removed in 1.9.0) | WRF, by relative L2 error | not part of the 1.8.0, 1.8.1 or 1.8.2 GPU proofs; 1.7.4: 47/47 checks on a Colab G4 (sm_120) |
 
@@ -40,13 +40,11 @@ Most schemes are also tested alone: the C++ port and WRF's own compiled Fortran 
 and must give the same bits (`ctest -L diff`, 58 tests; schemes without such a test, as RRTMG, are checked by the model
 runs). FP32 identity covers fewer configurations than FP64: only the cases listed
 in [docs/FP32_IDENTITY.md](docs/FP32_IDENTITY.md) are checked against WRF real\*4. The FP32 builds refuse a few
-options (among them Goddard microphysics, DFI, `nwp_diagnostics` with Thompson, `tslist` and some nest combinations), and every build stops on a combination of schemes and features that none of its suite cases runs
-(`data/verified_combos.txt`; `cppwrf-check` names the builds, `&cppwrf allow_unverified = .true.` runs it with a mark
-in the output files). An FP32 build also stops, with the same switch, on a value of any other option that none of its
-suite cases runs (`data/verified_options.txt`: cases against WRF real\*4 in CPU FP32 and CUDA FP32 identity; the
-deprecated fast CUDA FP32 build's rows come from its relative-L2 tolerance cases), and on a default that no case of
-the build runs where the option acts (the table's `nodefault` rows, for example `khdif = 0` with constant K
-diffusion, `radt = 0` with radiation). Terms are explained in the [glossary](docs/GLOSSARY.md).
+options (among them Goddard microphysics, DFI, `nwp_diagnostics` with Thompson, `tslist` and some nest combinations), and every build checks a run's combination of schemes and features against the suite's cases
+(`data/verified_combos.txt`), the FP32 builds also its other option values (`data/verified_options.txt`): what they
+accept, what stops a run and what `&cppwrf allow_unverified = .true.` overrides is stated once, in the User Guide's
+[Verified combinations](docs/USER_GUIDE.md#verified-combinations) and
+[Option values of the FP32 builds](docs/USER_GUIDE.md#option-values-of-the-fp32-builds). Terms are explained in the [glossary](docs/GLOSSARY.md).
 
 ## Quick start
 
@@ -122,16 +120,18 @@ observation nudging). `cppwrf-check namelist.input` checks a given case; the ful
 [docs/STATUS.md](docs/STATUS.md#not-yet-implemented) and [docs/USER_GUIDE.md](docs/USER_GUIDE.md#rejected-options-and-why).
 
 Version 1.8.2 makes the acoustic small steps and the Kain-Fritsch scheme faster: in the timed runs the old and new
-forms wrote byte-identical outputs, and separately the CPU CI, the CUDA FP32 identity suite and the CUDA FP64 suite
-pass their comparisons with WRF at tolerance 0 with the new forms. On an RTX PRO 6000 Blackwell, the acoustic step
+forms wrote byte-identical outputs, and separately the suite's comparisons with WRF pass at tolerance 0 with the new
+forms in CPU FP64, CPU FP32, CUDA FP64 and CUDA FP32 identity (the CPU CI's 2 CPPWRF self-consistency checks are no
+WRF comparison; the fast CUDA FP32 build, compared by relative L2 error, is not part of the 1.8.2 GPU runs). On an RTX PRO 6000 Blackwell, the acoustic step
 change (the last-substep skip in every build, the other three forms in the CPU, CUDA FP64, CUDA FP32 identity and
 HIP builds; the HIP builds compile but have not run on an AMD GPU) cut the time per step by up to 5.5 % in CUDA FP32 identity and up to 3.5 % in CUDA FP64 in the timed cases,
 and the Kain-Fritsch change (CPU, CUDA FP64 and CUDA FP32 identity builds) cut the KF kernel's time by 13-27 % (the
-steady time per step by 0 to 1.7 % with its side-stream overlap on; no measurable change on M15 and L15). 86 new CPU FP32 cases with CUDA FP32 identity twins, among them
-idealized cases initialised as WRF real\*4's `ideal.exe` does, let the FP32 builds run the Pleim-Xiu LSM, the
-lightning options (not resumed) and most option values that before only FP64 cases set (11 individual values remain
-on the FP32 `--unproven` list, 164 in 1.8.1; 11 paired values are listed separately; 16 accepted values have no active
-case yet), and a
+steady time per step by 0 to 1.7 % with its side-stream overlap on; no measurable change on M15 and L15). 86 new CPU FP32 cases with CUDA FP32 identity twins
+compare the first idealized cases with WRF real\*4 (initialised as its `ideal.exe` does); separate real-data cases
+let CPU FP32 and CUDA FP32 identity run the Pleim-Xiu LSM and the lightning options within the conditions those cases
+run (see the release notes' [Changed](docs/RELEASE_NOTES.md#changed)); and the cases together cover most option values
+that before only FP64 cases set (11 individual values remain on the FP32 `--unproven` list, 164 in 1.8.1; 11 paired
+values are listed separately; 16 accepted values have no active case yet), and a
 three-domain nest lets them run epssm away from 0.1. `cppwrf-check --suggest` proposes low-cost namelist edits, found
 within a bounded search, that pass the build's verification checks. It also fixes `damp_opt = 1` in CPU FP32 and CUDA FP32 identity, the reading of REAL namelist
 values in FP32, per-domain `auxhist22` / `auxhist23` intervals, SPP coefficients from the input files, `cppwrf_ndown`'s `DT`
@@ -140,9 +140,8 @@ configurations: unverified ones unless `allow_unverified` is set (decomposed nes
 BouLac resumed, `cppwrf_ndown` ones) and values WRF stops on in grid and spectral nudging; see the
 [release notes](docs/RELEASE_NOTES.md) and the [changelog](CHANGELOG.md#182-2026-12-11).
 
-Version 1.8.1 is a fix release: the FP32 builds refuse option values that no suite case of the build runs (against
-WRF real\*4 in CPU FP32 and CUDA FP32 identity; `data/verified_options.txt`; `cppwrf.allow_unverified` runs them with
-marked files), and 18 new CPU FP32 cases cover 71 option values that had no CPU FP32 or CUDA FP32 identity case
+Version 1.8.1 is a fix release: the FP32 builds check option values against `data/verified_options.txt` (the
+rule as it stands now: [Option values of the FP32 builds](docs/USER_GUIDE.md#option-values-of-the-fp32-builds)), and 18 new CPU FP32 cases cover 71 option values that had no CPU FP32 or CUDA FP32 identity case
 before; see the [changelog](CHANGELOG.md#181-2026-12-07).
 
 Version 1.8.0 adds the RRTMG aerosol options `aer_opt = 2` and `aer_opt = 3` (the latter with `mp_physics = 28`,

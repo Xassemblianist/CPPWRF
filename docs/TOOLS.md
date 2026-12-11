@@ -14,10 +14,11 @@ cppwrf-check namelist.input --suggest --build cuda_sp_id    # for the CUDA FP32 
 cppwrf-check namelist.input --suggest --build cpu_sp --write namelist.verified --pick 1
 ```
 
-A build runs a namelist only when its combination of physics schemes and composition features (nests, restart, DFI,
-adaptive time step, ...) is verified: a suite case of that build runs it against WRF. The FP32 builds also need a
-real\*4 case for each other option value. The tables are `data/verified_combos.txt` and `data/verified_options.txt`
-([USER_GUIDE.md](USER_GUIDE.md), "Verified combinations"). `--suggest` lists low-cost sets of namelist edits, found
+A build runs a namelist without `allow_unverified` only when the build's checks accept it: its combination of physics
+schemes and composition features (nests, restart, DFI, adaptive time step, ...), and in the FP32 builds its other
+option values, against `data/verified_combos.txt` and `data/verified_options.txt`; the rules are stated in
+[USER_GUIDE.md](USER_GUIDE.md#verified-combinations) ("Verified combinations" and
+["Option values of the FP32 builds"](USER_GUIDE.md#option-values-of-the-fp32-builds)). `--suggest` lists low-cost sets of namelist edits, found
 within a bounded search, that turn your namelist into one that passes the build's verification checks. For each set it prints the edits (group, key, domains,
 old value -> new value) and the suite cases that verify the result.
 

@@ -8,9 +8,10 @@ For v1.8.2, the full GitLab CI of the release candidate `8196fa7f` passed (pipel
 builds), and all 354 CUDA FP32 identity checks passed at tolerance 0 on a Colab L4 (sm_89, nvcc 13.1.115). All 697
 CUDA FP64 checks at `8196fa7f` are credited at tolerance 0 across a Colab G4 and a Colab T4: the G4 run's own summary
 recorded 695 passed and 2 failed; credited are 686 on the G4 (RTX PRO 6000 Blackwell, sm_120) and 11 rerun on the T4
-(sm_75) after a data-staging error of the GPU runner. The docs-only commit `3340298f` passed the full
-CPU CI again (pipeline 3181580848); the commits after it change the documentation and add a check of the claims table
-(`tools/claims.py`, ctest `claims_tool`), no model source, and the release commit's full CPU CI covers them. Details: [RELEASE_NOTES.md](RELEASE_NOTES.md#182-verification).
+(sm_75) after a data-staging error of the GPU runner. The full CPU CI passed
+again at `1e91a5e5`, the last commit that changes code, tools or data (pipeline 3184323397: the same 1,127 suite
+checks, 1,125 against WRF at tolerance 0 and 2 CPPWRF self-consistency checks, and 101 / 104 ctest tests with the
+claims-table test `claims_tool`); no commit after `8196fa7f` changes model source, and later commits change docs only. Details: [RELEASE_NOTES.md](RELEASE_NOTES.md#182-verification).
 
 For v1.8.1, the full GitLab CI of the release commit `62a5e233` passed (pipeline 3162090268: 1,037 suite checks, 58
 differential tests and 94 / 96 ctest tests of the CPU FP64 / FP32 builds), with the ctest tests of a CPU FP32 build
@@ -141,28 +142,20 @@ holds one row at present, the digital filter initialisation's sinc-window filter
 match WRF's Fortran bit for bit, `tests/unit/test_dfi_weights.cpp`; the suite runs the Dolph filter, 7); a whole-model
 check removes an option from it.
 
-**Verified combinations.** Every build also checks the run as a whole against `data/verified_combos.txt`, the
-combinations of schemes and features (nests, restarts, tiles / ranks, ...) that its suite cases run: a combination
-no case of that build runs stops the model with the same switch, and a run with the switch carries
-`combination=<build>:<features>:<physics>:unverified` in `CPPWRF_UNVERIFIED_OPTIONS`. The rule and its granularity are
-in [USER_GUIDE.md](USER_GUIDE.md#verified-combinations); `cppwrf-check` prints the verdict of a namelist per build.
+**Verified combinations.** Every build also checks the run as a whole, its schemes and features (nests, restarts,
+tiles / ranks, ...), against `data/verified_combos.txt`; what it accepts, what stops a run and what the same switch
+overrides is stated once, in [USER_GUIDE.md](USER_GUIDE.md#verified-combinations); `cppwrf-check` prints the verdict
+of a namelist per build.
 
 **Option values of the FP32 builds.** The combinations look at the ten physics selectors. In the FP32 builds (CPU
 FP32, CUDA FP32 identity, fast CUDA FP32) every other option of a run is checked too, against
-`data/verified_options.txt`: the values that a suite case of the build runs where the option acts (against WRF
-real\*4 in CPU FP32 and CUDA FP32 identity; the fast build's own rows come from its relative-L2 tolerance cases, and it
-also accepts the CUDA FP32 identity build's rows), generated from the cases, with each option's default from the
-model's sources. A value without a row of the build stops the model with the same switch unless it is the option's
-default and the build has no `nodefault` row of the option (a `nodefault` row refuses the default too where the option
-acts by its `acts` rows), and so does a value of a `paired` option (`dyn.hybrid_opt`, `domain.bc_x` / `bc_y`,
-`feature.restart` and `feature.decomposed` with `run.case`, and `feature.restart` with `phys.lightning_option`) without
-a `pair` row of the build for its combination; a run with the switch carries
-`option=<build>:<key>=<value>:unverified` in `CPPWRF_UNVERIFIED_OPTIONS`. So an option listed in the table above as
-verified in FP64 runs in an FP32 build without the switch only at the values its FP32 cases have
-(`python3 tools/verified_options.py --unproven` lists the others: the moving nests' corral and vortex-following
+`data/verified_options.txt`, generated from the suite cases; which values, defaults and pairs of values it accepts,
+what stops a run and what the same switch overrides is stated once, in
+[USER_GUIDE.md, "Option values of the FP32 builds"](USER_GUIDE.md#option-values-of-the-fp32-builds). So an option listed in the table above as
+verified in FP64 is not therefore verified in an FP32 build
+(`python3 tools/verified_options.py --unproven` lists per build the values an FP64 case sets that the FP32 build refuses: the moving nests' corral and vortex-following
 options, obs_twindo 0, aer_opt 3 (which the FP32 builds refuse even with the switch: FP64 only), ifsnow 0, kim_tofd, opt_gla 2 and use_wudapt_lcz, some of them, as ifsnow 0,
-vortex_interval and max_vortex_speed, without an active FP64 case either; values the model takes from wrfinput or
-namelist.input are checked as if set; targeted FP32 cases cover cudt, bldt, time_step_sound, dampcoef, diff_6th_opt,
+vortex_interval and max_vortex_speed, without an active FP64 case either; targeted FP32 cases cover cudt, bldt, time_step_sound, dampcoef, diff_6th_opt,
 the cloud overlaps, the buckets, the adaptive step's limits, smooth_option 1, MYNN options and Noah-MP options; the
 FP32 parity cases cover em_quarter_ss, em_squall2d_x / y, em_grav2d_x and em_hill2d_x from WRF real\*4's ideal.exe,
 constant K and TKE diffusion with tke_adv_opt 0, 2 and 4, damp_opt 0, 1 and 2, moist / scalar_adv_opt 0, 2, 3 and 4,
@@ -172,7 +165,7 @@ Noah-MP values, MYNN's cloud PDF and surface-flux options, the ocean mixed layer
 grid-nudging ramp and the observation-nudging options, WDM6's ccn_conc, lightning_option 1, 2, 3 and 11, and the
 output and diagnostics options of part 1: 11 individual option values left in CPU FP32, CUDA FP32 identity and the
 fast build, plus 11 paired values that `--unproven` lists separately; 16 of the covered values have no active case yet, see [1.8.2's known limitation](RELEASE_NOTES.md#known-issues-and-limitations)). The FP64 builds are
-not checked against that table. The rule is in [USER_GUIDE.md](USER_GUIDE.md#option-values-of-the-fp32-builds).
+not checked against that table.
 
 ## Verification method
 

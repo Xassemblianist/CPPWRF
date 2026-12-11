@@ -49,10 +49,10 @@ CPU and default CUDA FP32 identity match WRF v4.8.0 default real\*4 (gfortran 14
 Fast CUDA FP32 uses FMA contraction and CUDA math. See [FP32_ACCURACY.md](FP32_ACCURACY.md) for its error norms.
 
 For v1.8.2, the full CPU CI of the release candidate `8196fa7f` passed (GitLab pipeline 3177591354: 1,127 suite
-checks, 58 differential tests, 100 / 103 ctest tests of the CPU FP64 / FP32 builds; the docs-only commit `3340298f`
-passed it again with the same counts, pipeline 3181580848; the commits after it change the documentation and add a
-check of the claims table, `tools/claims.py` and ctest `claims_tool`, no model source, and the release commit's full
-CPU CI covers them), and all 354 CUDA FP32 identity
+checks, 58 differential tests, 100 / 103 ctest tests of the CPU FP64 / FP32 builds; the full CPU CI passed again at
+`1e91a5e5`, the last commit that changes code, tools or data, pipeline 3184323397: the same 1,127 suite checks, 1,125
+against WRF at tolerance 0 and 2 CPPWRF self-consistency checks, and 101 / 104 ctest tests with the claims-table test
+`claims_tool`; no commit after `8196fa7f` changes model source, and later commits change docs only), and all 354 CUDA FP32 identity
 checks passed at tolerance 0 on a Colab L4 (sm_89, nvcc 13.1.115). All 697 CUDA FP64
 checks are credited at tolerance 0 across a Colab G4 and a Colab T4 (the G4 run's own summary: 695 passed, 2 failed;
 credited: 686 on the G4, RTX PRO 6000 Blackwell, sm_120, and 11 rerun on the T4, sm_75, after a data-staging error of
@@ -740,9 +740,8 @@ What is checked:
   `sf_sfclay_physics`, `sf_surface_physics`, `ra_lw_physics`, `ra_sw_physics`, `sf_urban_physics`,
   `sf_ocean_physics`, `sf_lake_physics`. The other options (diffusion, advection, nudging, diagnostics, scheme
   sub-options such as the Noah-MP or MYNN switches) are checked one value at a time by the translator's tables and the
-  verification tiers above, not in combination; in the FP32 builds each of their values must also have a suite case
-  of the build (against WRF real\*4 in CPU FP32 and CUDA FP32 identity, relative-L2 tolerance cases in the deprecated
-  fast CUDA FP32 build; "Option values of the FP32 builds" below).
+  verification tiers above, not in combination; the FP32 builds also check them against `data/verified_options.txt`
+  by [the rule of "Option values of the FP32 builds"](#option-values-of-the-fp32-builds) below.
 - **Composition features**: `nest` (`max_dom > 1`), `moving` (a moving or vortex-following nest), `restart` (resumed
   from a restart file), `decomposed` (more than one patch: `run.tiles` or MPI ranks), `adaptive` (the adaptive time
   step) and `dfi` (the digital filter initialisation).
@@ -858,15 +857,45 @@ RAND_PERTURB, which the model refuses with `hrrr_cycling = .false.`) are not loo
 a value does not always reach its code; the 16 values the FP32 builds accept without an active case are listed in
 [1.8.2's known limitation](RELEASE_NOTES.md#known-issues-and-limitations).
 
-The rule (`src/io/verified_options.cpp`; `tools/verified_options.py` is the same in Python). A run of an FP32 build
-is verified in its options when every such key that a domain's configuration sets, and every key of a `nodefault` row
-of the build whether set or not,
+**The rule** (`src/io/verified_options.cpp`; `tools/verified_options.py` is the same in Python). This is its one
+complete statement; the README, STATUS, FP32_IDENTITY, the release notes and the changelog link here. It applies in
+the FP32 builds only: CPU FP32 (`cpu_sp`), CUDA FP32 identity (`cuda_sp_id`) and the deprecated fast CUDA FP32 build
+(`cuda_fast`); the FP64 builds do not apply it. *The rows of a build* are, for CPU FP32 and CUDA FP32 identity, the
+build's own rows (cases compared with WRF real\*4 at tolerance 0), and for the fast CUDA FP32 build its own rows
+(cases compared by relative L2 error) together with the CUDA FP32 identity build's rows; this holds for the value
+rows and the `pair` rows, while the `nodefault` rows are each build's own. A run of an FP32 build is verified in its
+options when, in each domain:
 
-1. is switched off by the domain's other options (`km_opt` 0, 1 or 4 and `kvdif` without diffusion, `diff_opt = 0`;
-   `khdif` without diffusion or with another `km_opt` than 1), or
-2. has the key's default value (a key that is not set, or set to its default, is accepted unless the build has a
-   `nodefault` row of it and the key acts in the domain by its `acts` rows), or
-3. has a value with a row of the build (the fast CUDA FP32 build: its own rows or the identity build's).
+1. every option key that the domain's configuration sets (a key with a `key` row of a class other than free, or any
+   other key of the sections `[phys]`, `[dyn]`, `[fdda]`, `[stoch]` and `[diags]` besides the ten selectors), and
+   every key of a `nodefault` row of the build, whether set or not (unset: at its default),
+   1. is switched off by the domain's other options (`km_opt` 0, 1 or 4 and `kvdif` without diffusion,
+      `diff_opt = 0`; `khdif` without diffusion or with another `km_opt` than 1), or
+   2. has the key's default value, and the build has no `nodefault` row of the key or the key does not act in the
+      domain by its `acts` rows (a key without `acts` rows acts everywhere); a default with a `nodefault` row of the
+      build where the key acts is refused, or
+   3. has a value away from its default with a row of the build: a row of the same value for a switch, a word
+      (`run.case`, `tracers.names`) and a key without a single default (`?` in the table, and a key without a `key`
+      row, for which every value counts as away from the default); for a quantity with a default, the build's `*`
+      row, which accepts every value away from the default (a signed quantity: `*` above zero, `-*` below). The
+      `acts` rows do not enter here: they decide only which cases give rows;
+2. and every `paired` row whose controller's value in the domain is not one of the row's `<skip>` values has a `pair`
+   row of the build with the domain's two values (each the domain's entry, or the `paired` row's default where the
+   domain has none), defaults included. The `paired` rows are `dyn.hybrid_opt` with `run.case` (checked for every
+   case), `domain.bc_x` and `domain.bc_y` with `run.case` (not checked for `real`), `feature.restart` and
+   `feature.decomposed` with `run.case` (every case), and `feature.restart` with `phys.lightning_option` (every value,
+   0 included); `feature.restart` is 1 in a run resumed from a restart file and `feature.decomposed` is 1 in a run
+   with more than one patch (`run.tiles` or MPI ranks).
+
+A run that misses 1 or 2 stops at start-up, after the model's specific refusals and the combination check, naming
+each missed value, unless `cppwrf.allow_unverified = true` is set; with it the run goes on with a warning, and every
+wrfout / wrfrst file carries `option=<build>:<key>=<value>:unverified` for each missed value in
+`CPPWRF_UNVERIFIED_OPTIONS` (for a pair, `<value>` is `<key value>,<controller>=<controller value>`). Every stop of
+this rule can be overridden that way. The refusals outside this rule are not part of it and each states its own
+behaviour: some stop whatever `allow_unverified` is (for example `aer_opt = 3` in the FP32 builds, and the options
+of "Rejected Options and Why" that are not ported), others are unverified guards that the switch also overrides (for
+example rules 4 and 5 of the verified combinations and the restart guards of "Restart Files & Resuming
+Simulations" in section 9).
 
 WRF's aliases count as the options they stand for: `stoch_force_opt = 1` is `skebs = 1`, `stoch_vertstruc_opt = 1`
 is `skebs_vertstruc = 1`, and `prec_acc_opt` equal to its derived value (1 with `prec_acc_dt > 0`, which
@@ -1168,7 +1197,7 @@ nested; a `[d0N]` key reaches that domain's configuration and is checked there.
 | `[run]` | `check_nonfinite_every_step` | bool | `false` | Look for NaN / Inf after every step (default: on the `output.diag_interval` steps); the message names the first non-finite field and point | none |
 | `[run]` | `tiles` | string | `"1"` | `PxQ` (or `P`): the domain as P x Q tiles, host threads of one process (section 7, "Tiles and MPI ranks") | none |
 | `[run]` | `ranks` | string | `""` | `PxQ`: the layout of an MPI run's ranks (P Q = the rank count; default the most square with P <= Q) | `nproc_x`, `nproc_y` |
-| `[cppwrf]` | `allow_unverified` | bool | `false` | Run options below the verified tier (`data/option_tiers.txt`: column_verified, unverified), combinations no suite case runs (`data/verified_combos.txt`, section 5 "Verified combinations") and, in an FP32 build, option values no suite case of the build runs (`data/verified_options.txt`: real\*4 cases in CPU FP32 and CUDA FP32 identity, relative-L2 cases in the fast CUDA FP32 build); without it such a run stops, naming the option, value and tier, the combination and the nearest verified one, or the option values. With it: a warning each and the global attribute `CPPWRF_UNVERIFIED_OPTIONS` (`mp_physics=4:column_verified;combination=...:unverified;option=cuda_sp_id:phys.ifsnow=0:unverified`) in every wrfout / wrfrst file ([STATUS.md](STATUS.md)) | `&cppwrf allow_unverified = .true.` (read by the translator and cppwrf_real; wrf.exe skips the group) |
+| `[cppwrf]` | `allow_unverified` | bool | `false` | Run options below the verified tier (`data/option_tiers.txt`: column_verified, unverified), combinations no suite case runs (`data/verified_combos.txt`, section 5 "Verified combinations") and, in an FP32 build, what [the option-value rule](#option-values-of-the-fp32-builds) refuses (`data/verified_options.txt`); without it such a run stops, naming the option, value and tier, the combination and the nearest verified one, or the option values. It does not override the refusals that stop whatever it is set to. With it: a warning each and the global attribute `CPPWRF_UNVERIFIED_OPTIONS` (`mp_physics=4:column_verified;combination=...:unverified;option=cuda_sp_id:phys.ifsnow=0:unverified`) in every wrfout / wrfrst file ([STATUS.md](STATUS.md)) | `&cppwrf allow_unverified = .true.` (read by the translator and cppwrf_real; wrf.exe skips the group) |
 | `[run]` | `restart_any_commit` | bool | `false` | Resume from a CPPWRF `restart_*.nc` file written by another commit | none |
 | `[real]` | `dir` | string | *required (real)* | Directory containing `wrfinput_d01` and `wrfbdy_d01` | WRF run directory |
 | `[real]` | `wrfinput` | string | `"wrfinput_d01"` | Name of initial condition NetCDF file | `wrfinput_d01` |
@@ -1439,6 +1468,11 @@ or auxhist3 alarm rings at the new interval counted from that run's start; with 
 `phys.auxhist3_interval` is refused (CLWRF's sums belong to the file's interval: resume from the wrfrst file). With
 another `restart.interval` the restart alarm is that of a run resumed from WRF's file (first ring at the restart time
 plus the file's `WRF_ALARM_SECS_TIL_NEXT_RING_51`).
+
+A resumed run with `override_restart_timers = .true.` or `write_hist_at_0h_rst = .true.`, and a fixed-step run
+resumed from a WRF-format wrfrst whose `Times` is not `ITIMESTEP` x dt after the start, stop as unverified unless
+`cppwrf.allow_unverified = true`; with it they warn, run (keeping the file's alarms and writing no history frame at
+the restart time, or resuming at `ITIMESTEP` x dt) and mark the output files in `CPPWRF_UNVERIFIED_OPTIONS`.
 
 When resuming, pre-restart rows in `diag.csv` are preserved automatically.
 

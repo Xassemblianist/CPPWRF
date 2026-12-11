@@ -13,9 +13,10 @@ passed (GitLab pipeline 3177591354: 1,127 suite checks, 58 differential tests, 1
 twins of the cases added in 1.8.2), and the CUDA FP64 suite's 697 checks are credited at tolerance 0 across a Colab G4 and a Colab T4
 (the G4 run's own summary recorded 695 passed and 2 failed; credited: 686 checks on the G4, RTX PRO 6000 Blackwell,
 sm_120, and 11 rerun on the T4, sm_75, after a data-staging error of the GPU runner; see the release notes). The
-docs-only commit `3340298f` passed the full CPU CI again (GitLab pipeline 3181580848). The commits after it change
-the documentation and add the claims table's case check below (`tools/claims.py`, ctest `claims_tool`), no model
-source; the release commit's full CPU CI covers them.
+full CPU CI passed again at `1e91a5e5`, the last commit that changes code, tools or data (GitLab pipeline 3184323397:
+the same 1,127 suite checks, 1,125 against WRF at tolerance 0 and 2 CPPWRF self-consistency checks, and 101 / 104
+ctest tests with the claims table's case check below, ctest `claims_tool`); no commit after `8196fa7f` changes model
+source, and later commits change docs only.
 
 ### Known limitation
 - **Known limitation (rule: verified = active case + failing mutant).** A value counts as verified only when a suite
@@ -39,8 +40,8 @@ source; the release commit's full CPU CI covers them.
   namelist edits, found within a bounded search, after which the namelist passes the build's verification checks
   without `allow_unverified` (`data/verified_combos.txt`, and for FP32 builds `data/verified_options.txt`), ranked by
   cost (physics schemes before features before secondary options), each with the suite cases that cover it (different
-  cases may cover different parts of a suggestion; an option value at the model's default can be accepted without a
-  case); WRF's rules between domains kept, unported values replaced by ported ones, every
+  cases may cover different parts of a suggestion; a default is accepted without a case where the FP32 builds'
+  [option-value rule](docs/USER_GUIDE.md#option-values-of-the-fp32-builds) accepts it); WRF's rules between domains kept, unported values replaced by ported ones, every
   candidate translated and checked again; `--write` keeps the namelist's layout and marks each edited line. ctest
   `suggest_tool` (`tests/tools/test_suggest.py`): 13 WRF namelists (`tests/tools/suggest_namelists`: WRF 4.8.0
   test/em_real ones, tutorial and forum-style ones), every suggestion checked by the model's `--check-combination`,
@@ -99,19 +100,21 @@ source; the release commit's full CPU CI covers them.
   NTASKS_Y: WRF real\*4's dmpar build writes 1, CPPWRF's ideal history the serial ideal build's -1).
 
 ### Changed
-- The FP32 builds' option rule (`data/verified_options.txt`, new `paired` / `pair` rows): an FP32 ideal run with
-  `hybrid_opt = 2`, with symmetric or open boundaries its case has not run, resumed or decomposed (`run.tiles`, MPI
-  ranks), a real run with `hybrid_opt = 0`, and lightning in a resumed run now stop at start-up (no FP32 case compares them with
-  WRF real\*4); `cppwrf.allow_unverified` runs them, marked. A `cppwrf_ndown` run whose unverified values
+- The FP32 builds' option rule has new `paired` / `pair` rows (`data/verified_options.txt`), so some FP32 runs that
+  1.8.1 accepted, as a resumed lightning run, now stop at start-up; the rule, with what
+  `cppwrf.allow_unverified` overrides: [Option values of the FP32 builds](docs/USER_GUIDE.md#option-values-of-the-fp32-builds). A `cppwrf_ndown` run whose unverified values
   `&cppwrf allow_unverified` lets run marks `wrfinput_d02` and `wrfbdy_d02` (`CPPWRF_UNVERIFIED_OPTIONS`, `ndown:<option>=<value>:unverified`).
 - `cppwrf-check --suggest` offers only runs the model accepts without `&cppwrf allow_unverified` (the switch is
   ignored; a `--decomposed` run's refusals and the FP32 `pair` rows count); the fast CUDA FP32 build's wording says
-  its rows are the identity build's and its tolerance relative L2.
+  it accepts the identity build's rows too and its comparison tolerance is relative L2.
 - The FP32 builds run the Pleim-Xiu LSM (`sf_surface_physics = 7`) and `lightning_option` (not resumed); before, they refused them
-  as FP64 only (FP32 parity 2: PXR, PXM, LT1, LT1B, LT2, LT3, G3L, at tolerance 0 against WRF real\*4 in CPU FP32 and
-  CUDA FP32 identity; Pleim-Xiu on one real-data domain from WRF real\*4's real.exe with its surface layer and ACM2 on
-  two soil levels and no soil nudging, lightning on one domain in one patch with a fixed time step; the fast CUDA
-  FP32 build accepts them through the identity build's rows and has no case of its own with them). The FP64 objects
+  as FP64 only. Their own real-data cases (FP32 parity 2: PXR, PXM, LT1, LT1B, LT2, LT3, G3L; not the idealized
+  cases) compare them at tolerance 0 against WRF real\*4 in CPU FP32 and CUDA FP32 identity: Pleim-Xiu cold-started
+  on one real-data domain from WRF real\*4's real.exe with its surface layer and ACM2 on two soil levels and no soil
+  nudging; lightning on one domain in one patch with a fixed time step, not resumed, options 1 and 2 with
+  microphysics and `do_radar_ref = 1` as WRF requires (their cases run WSM6), 3 with Thompson (LT3), 11 with the
+  Grell-3D cumulus (the only one CPPWRF ports for it). The fast CUDA FP32 build accepts them through the identity
+  build's rows and has no case of its own with them. The FP64 objects
   are unchanged (byte-identical).
 - `examples/selftest/run.sh`: the FP32 self-tests no longer add `&cppwrf allow_unverified = .true.`; their
   em_quarter_ss namelist is within the FP32 builds' verified configurations.
@@ -193,8 +196,8 @@ source; the release commit's full CPU CI covers them.
   with failing differential or ctest tests could pass (`tests/verify/test_harness_mutations.py`). A run that keeps
   only some of its `--diff-jobs` parts now fails on the parts it did not run.
 - Documentation: README's results table gives the v1.8.2 results (it gave v1.8.0's), no longer says an option's
-  default is always accepted (the FP32 builds' `nodefault` rows refuse some) or that every FP32 build's option rows
-  come from real\*4 cases (the fast CUDA FP32 build's come from its relative-L2 cases).
+  default is always accepted or that every FP32 build's option rows come from real\*4 cases; it now links the FP32
+  option-value rule, which the User Guide states once ([Option values of the FP32 builds](docs/USER_GUIDE.md#option-values-of-the-fp32-builds)).
 - FP32: the REAL namelist values (105 keys: lightning_start_seconds, radt, khdif, the nudging coefficients, ...) are
   rounded once from the decimal to float, as gfortran's READ into a real\*4, through `Config::get_wrf_real` (and
   `get_wrf_real_list`), instead of to double and then to float: a decimal next to a midpoint of two floats gave the
@@ -213,7 +216,7 @@ source; the release commit's full CPU CI covers them.
 
 ### Performance
 - Acoustic small steps (`src/dyn/small_step.cpp`), less work (the old and new forms wrote byte-identical output in
-  the timed runs below; separately, the suite's comparisons with WRF pass at tolerance 0 with the new forms): no calc_p_rho after the last substep of an RK stage
+  the timed runs below; separately, the suite's WRF comparisons in CPU FP64, CPU FP32, CUDA FP64 and CUDA FP32 identity pass at tolerance 0 with the new forms): no calc_p_rho after the last substep of an RK stage
   (nothing reads its al, p and pm1 before they are written again: calc_p_rho_phi writes al and p, and the undamped
   calc_p_rho at the start of the next RK stage writes pm1 before a damped call reads it; the last substep's halo fill leaves out p and al; kept when a `CPPWRF_VM_DUMP` dump runs); calc_p_rho loads all its inputs
   before its first store; small_step_prep computes advance_uv's map-factor ratios, advance_w's 1/msfty and
@@ -228,7 +231,7 @@ source; the release commit's full CPU CI covers them.
   L15 -3.5 %, P4 -0.9 %, C4 -1.4 %. The output files of both forms were byte-identical (M15, L15, P4, C4, 5 runs
   each, both builds).
 - Kain-Fritsch (`src/phys/cu_kf/kf.hpp`), fewer loads and stores (the old and new forms wrote byte-identical output
-  in the timed runs below; separately, the suite's comparisons with WRF pass at tolerance 0 with the new forms): the closure's omega and
+  in the timed runs below; separately, the suite's WRF comparisons in CPU FP64, CPU FP32, CUDA FP64 and CUDA FP32 identity pass at tolerance 0 with the new forms): the closure's omega and
   sub-step sweeps keep the fluxes in registers and work in chunks of levels with all loads first; thetee and p00/p0
   are computed once per column and the adjusted ABE loop computes its terms ahead of the recurrence; the column
   setup is one chunked sweep. `CPPWRF_KF_SWEEP` = 0 / 1 / 3 / 7 selects a form (0 the previous code); the default is
