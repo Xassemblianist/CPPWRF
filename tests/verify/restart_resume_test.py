@@ -199,8 +199,10 @@ def main():
     if not os.path.isfile(os.path.join(p4, "wrfinput_d01")):
         check(f"MYJ wrfrst resume: {p4}/wrfinput_d01 present", False, True)
     else:
+        # output.wrf_namelist names no file: the WRF files take the model's options (sf_sfclay_physics 2, package
+        # myjsfcscheme: U10E / V10E in wrfout, Registry hdu), not P4's namelist.input (sf_sfclay_physics 1)
         myj = ["phys.sf_sfclay_physics=2", "phys.bl_pbl_physics=2", "restart.native=false", "output.out_interval=1",
-               "cppwrf.allow_unverified=true"]
+               "cppwrf.allow_unverified=true", f"output.wrf_namelist={work}/no_namelist.input"]
         a = run("myj_wrfrst", myj + ["run.run_time=60", "restart.interval=60"], ini="configs/real_p4_r8.ini",
                 inputs=p4)
         b = run("myj_resume_bldt3", myj + ["run.run_time=120", "restart.interval=0", "phys.bldt=3",

@@ -21,7 +21,7 @@
 # CPPWRF_UNVERIFIED_OPTIONS).
 
 
-# cpu_dp: 209 rows
+# cpu_dp: 210 rows
 cpu_dp      -                            0.0.0.0.0.0.0.0.0.0                                         real_r1_fp64_cpu
 cpu_dp      -                            0.0.1.1.1.0.0.0.0.0                                         real_slab1_r8_fp64_cpu
 cpu_dp      -                            0.0.1.1.2.0.0.0.0.0                                         real_p1_r8_fp64_cpu
@@ -183,6 +183,7 @@ cpu_dp      restart                      18.1.1.1.2.4.4.0.0.0                   
 cpu_dp      restart                      28.1.1.1.2.4.4.0.0.0                                        real_m28_r8d8_fp64_cpu_1h_rst
 cpu_dp      restart                      50.1.1.1.2.4.4.0.0.0                                        real_p3mp_r8_fp64_cpu_1h_rst
 cpu_dp      nest,adaptive                6.1.1.1.2.4.4.0.0.0/6.1.1.1.2.4.4.0.0.0                     real_adn3_r8_fp64_cpu
+cpu_dp      nest,adaptive                6.6.1.1.2.4.4.0.0.0/6.0.1.1.2.4.4.0.0.0                     real_adtk_r8_fp64_cpu_10m
 cpu_dp      nest,restart,adaptive        6.1.1.1.2.4.4.0.0.0/6.1.1.1.2.4.4.0.0.0                     real_adn3r_r8_fp64_cpu_1h
 cpu_dp      nest,decomposed              6.1.1.1.2.4.4.0.0.0/6.1.1.1.2.4.4.0.0.0                     real_n3_r8_fp64_cpu_t1x5
 cpu_dp      nest,decomposed              6.1.1.1.2.4.4.0.1.0/6.1.1.1.2.4.4.0.1.0                     real_omln3_r8_fp64_cpu_t2x2
@@ -232,7 +233,7 @@ cpu_dp      nest                         6.1.1.1.2.4.4.0.0.0/6.1.1.1.2.4.4.0.0.0
 cpu_dp      nest,restart                 6.1.1.1.2.4.4.0.0.0/6.0.0.1.2.4.4.0.0.0/6.0.0.1.2.4.4.0.0.0 real_plt3r_r8_fp64_cpu_1h
 cpu_dp      nest,restart                 6.1.1.1.2.4.4.0.0.0/6.1.1.1.2.4.4.0.0.0/6.1.1.1.2.4.4.0.0.0 real_n3t20r_r8_fp64_cpu_30m
 
-# cuda_dp: 191 rows
+# cuda_dp: 192 rows
 cuda_dp     -                            0.0.0.0.0.0.0.0.0.0                                         real_r1d6_fp64_cuda
 cuda_dp     -                            0.0.1.1.1.0.0.0.0.0                                         real_slab1_r8_fp64_cuda_1h
 cuda_dp     -                            0.0.1.1.2.0.0.0.0.0                                         real_p1t2_r8_fp64_cuda_1h
@@ -378,6 +379,7 @@ cuda_dp     restart                      8.6.2.2.2.4.4.0.0.0                    
 cuda_dp     restart                      10.1.1.1.2.4.4.0.0.0                                        restart_morr_fp64_cuda
 cuda_dp     restart                      50.1.1.1.2.4.4.0.0.0                                        restart_p3mp_fp64_cuda
 cuda_dp     nest,adaptive                6.1.1.1.2.4.4.0.0.0/6.1.1.1.2.4.4.0.0.0                     real_adn3_r8_fp64_cuda
+cuda_dp     nest,adaptive                6.6.1.1.2.4.4.0.0.0/6.0.1.1.2.4.4.0.0.0                     real_adtk_r8_fp64_cuda_10m
 cuda_dp     nest,restart,adaptive        6.1.1.1.2.4.4.0.0.0/6.1.1.1.2.4.4.0.0.0                     real_adn3r_r8_fp64_cuda_1h
 cuda_dp     nest,decomposed              6.1.1.1.2.4.4.0.0.0/6.1.1.1.2.4.4.0.0.0                     real_n3_r8_fp64_cuda_t1x5
 cuda_dp     nest,decomposed              6.1.1.1.2.4.4.0.1.0/6.1.1.1.2.4.4.0.1.0                     real_omln3_r8_fp64_cuda_t2x2
