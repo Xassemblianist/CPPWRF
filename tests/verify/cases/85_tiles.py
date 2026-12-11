@@ -77,6 +77,9 @@ _TILED = [
     ("real_mynnx1_r8_fp64_cuda_1h", "2x1"),
     ("ideal_quarter_ss_k2_fp64_cuda", "2x2"),
     ("ideal_squall2d_x_fp64_cuda", "2x1"),
+    ("ideal_squall2d_y_fp64_cuda", "1x3"),
+    # swint_opt 1 (the shortwave interpolated by the zenith angle every step: each patch's own columns, 06 UTC)
+    ("real_swi1_r8_fp64_cpu_1h", "2x2"),
     # P4's restart chain (tests/verify/cases/66_restart_chain.py) as 2 x 2 tiles: straight and resumed from the wrfrst
     # file and from CPPWRF's own restart file (its halo points HALO_<name> go to the patches that hold them)
     ("real_p4_r8_fp64_cpu_chain", "2x2"),
@@ -88,6 +91,8 @@ _TILED = [
 _TILED += [(n, lay) for n in ("real_p1_fp32_cpu_1h", "real_p4_fp32_cpu_1h", "real_n3_fp32_cpu_1h",
                               "real_d0_fp32_cpu_1h", "real_tn3_fp32_cpu_1h") for lay in ("2x2", "3x1")]
 _TILED += [("real_tn3r_fp32_cpu_1h", "2x2"), ("real_d0r_fp32_cpu_1h", "2x2")]
+# FP32 swint_opt 1 and an FP32 idealized case (em_quarter_ss with the TKE closure, WRF real*4 ideal.exe) as tiles
+_TILED += [("real_swi1_fp32_cpu_1h", "2x2"), ("ideal_quarter_ss_k2_fp32_cpu", "2x2")]
 
 CASES = [(f"{n}_t{lay}", c[1], c[2], list(c[3]) + [f"run.tiles={lay}"], c[4], c[5], dict(c[6]))
          for n, lay in _TILED for c in [_BASE[n]]]
@@ -96,8 +101,8 @@ CASES = [(f"{n}_t{lay}", c[1], c[2], list(c[3]) + [f"run.tiles={lay}"], c[4], c[
 # gathers of nests, Tiedtke's row flag, the land-ice Noah carry, FDDA, terrain options, Morrison, Grell-Freitas's
 # averaging): the CPU case's configuration, reference, time and tolerances with the cuda_dp backend
 _TILED_CUDA = [(n, lay) for n, lay in _TILED if n.startswith("real_") and _BASE[n][1] == "cpu_dp"
-               and n not in ("real_p4_r8_fp64_cpu", "real_mynnx1_r8_fp64_cpu")  # these two have CUDA tiled cases
-               and not n.endswith("_chain")]  # the CUDA restart chains run as one patch
+               and n not in ("real_p4_r8_fp64_cpu", "real_mynnx1_r8_fp64_cpu")]  # these two have CUDA tiled cases
+# (P4's restart chain as 2 x 2 tiles on the GPU too: real_p4_r8_fp64_cuda_chain_t2x2, restart and decomposed together)
 _CUDA_NAME = {n: n.replace("_fp64_cpu", "_fp64_cuda") for n, _ in _TILED_CUDA}
 CASES += [(f"{_CUDA_NAME[n]}_t{lay}", "cuda_dp", c[2], list(c[3]) + [f"run.tiles={lay}"], c[4], c[5], dict(c[6]))
           for n, lay in _TILED_CUDA for c in [_BASE[n]]]
@@ -125,6 +130,8 @@ CASES += [(f"{n}_wrst", c[1], c[2], list(c[3]) + sets, c[4], c[5], dict(c[6])) f
 # two runs must be identical, every variable, dimension and attribute. NAME_rst_tLAYOUT (NAME without _chain).
 # quarter_ss: the halo points of periodic directions (the wrap across the patches).
 _LAYOUT_RST = [("real_p4_r8_fp64_cpu_chain", "2x2", 180), ("ideal_quarter_ss_k2_fp64_cpu", "2x2", 120)]
+# the same on the GPU (CUDA FP64: the device patches' restart files and halo points)
+_LAYOUT_RST += [("real_p4_r8_fp64_cuda_chain", "2x2", 180), ("ideal_quarter_ss_k2_fp64_cuda", "2x2", 120)]
 _RST_NAME = {n: f"{n.removesuffix('_chain')}_rst_t{lay}" for n, lay, _ in _LAYOUT_RST}
 CASES += [(_RST_NAME[n], c[1], c[2], [x for x in c[3] if not x.startswith("suite.chain=")]
            + [f"suite.layout_restart={lay},{iv:g}"], c[4], c[5], dict(c[6]))

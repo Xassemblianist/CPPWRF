@@ -46,6 +46,8 @@ CASES = [
      [f"suite.dropin_met={WR}/real/run_SU1_r8"], _SU1, 180, _T5),
     ("dropin_rsm_p1_r8_fp64_cpu", "cpu_dp", f"dropin:{WR}/run_P1_r8/steps", _RSM,
      f"{WR}/rsm_P1_r8/wrfout_d01_2026-10-12_00:02:00", 180, {"U": 0.0, "W": 0.0, "THM": 0.0, "QV": 0.0}),
+    ("dropin_rsm_p1_r8_fp64_cuda", "cuda_dp", f"dropin:{WR}/run_P1_r8/steps", _RSM,
+     f"{WR}/rsm_P1_r8/wrfout_d01_2026-10-12_00:02:00", 180, {"U": 0.0, "W": 0.0, "THM": 0.0, "QV": 0.0}),
 ]
 
 # the data tars (tests/verify/vm_data.txt) each case reads, in that file's order (tests/verify/case_data.py
@@ -64,6 +66,7 @@ DATA = {
     'run_met_su1_r8_fp64_cpu': 'v05_files_data.tar,v05_files_links.tar,real_exe_data.tar',
     'run_met_su1_r8_fp64_cuda': 'v05_files_data.tar,v05_files_links.tar,real_exe_data.tar',
     'dropin_rsm_p1_r8_fp64_cpu': 'suite_data.tar,v05_files_data.tar,v05_files_links.tar',
+    'dropin_rsm_p1_r8_fp64_cuda': 'suite_data.tar,v05_files_data.tar,v05_files_links.tar',
 }
 
 # the suite case of each drop-in case's physics and domains (WRF's namelist.input, which only the data tars hold):
@@ -76,5 +79,5 @@ DROPIN_LIKE = {
     "run_met_p4_r8_fp64_cpu": "real_p4_r8_fp64_cpu", "run_met_p4_r8_fp64_cuda": "real_p4_r8_fp64_cuda_1h",
     "run_met_n1_r8_fp64_cpu": "real_n1_r8_fp64_cpu", "run_met_n1_r8_fp64_cuda": "real_n1_r8_fp64_cuda",
     "run_met_su1_r8_fp64_cpu": "real_su1_r8_fp64_cpu", "run_met_su1_r8_fp64_cuda": "real_su1_r8_fp64_cuda_1h",
-    "dropin_rsm_p1_r8_fp64_cpu": "real_p1_r8_fp64_cpu",
+    "dropin_rsm_p1_r8_fp64_cpu": "real_p1_r8_fp64_cpu", "dropin_rsm_p1_r8_fp64_cuda": "real_p1_r8_fp64_cuda_1h",
 }

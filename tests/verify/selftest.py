@@ -91,6 +91,37 @@ def gpu_twins(failures):
     if gaps != ["zzselftest"]:
         print(f"FAIL gpu_twin_gaps does not find a new cpu_dp tag: {gaps}")
         failures.append("gpu_twin_gaps")
+    # ... and of an idealized or drop-in case (tagged ideal_<case> / dropin_<case>)
+    new = [("ideal_zzselftest_fp64_cpu", "cpu_dp"), ("dropin_zzselftest_r8_fp64_cpu", "cpu_dp")]
+    gaps, _ = cases.gpu_twin_gaps(cases.CASES + new)
+    if gaps != ["dropin_zzselftest", "ideal_zzselftest"]:
+        print(f"FAIL gpu_twin_gaps does not find a new ideal_ / dropin_ cpu_dp case: {gaps}")
+        failures.append("gpu_twin_gaps ideal_/dropin_")
+
+
+def gpu_combos(failures):
+    """Every combination the CPU FP64 build has run (a cpu_dp row of the verified combinations, tools/verified_combos.py
+    from the cases) is accepted in the CUDA FP64 build too (combination_verdict(cuda_dp): its schemes have run there
+    with each of its features, and its features together), so the cuda_dp gate refuses no run the cpu_dp gate accepts;
+    and the check itself fails when a combination's cuda_dp case is removed."""
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "tools"))
+    import verified_combos as vc
+
+    def refused(rows):
+        return [(r[3], vc.combination_verdict(rows, "cuda_dp", set(r[1]), r[2])[0]) for r in rows
+                if r[0] == "cpu_dp" and vc.combination_verdict(rows, "cuda_dp", set(r[1]), r[2])]
+    rows = vc.table_rows()
+    bad = refused(rows)
+    text = "; ".join(n + ": " + ", ".join(r) for n, r in bad) or "none"
+    print(f"{'FAIL' if bad else 'ok  '} cpu_dp combinations refused in the cuda_dp build: {text}")
+    if bad:
+        failures.append("cpu_dp combinations refused in the cuda_dp build")
+    # the check itself: without the cuda_dp rows of restart and decomposed together (P4's chain as tiles), a cpu_dp
+    # row is refused
+    cut = [r for r in rows if not (r[0] == "cuda_dp" and {"restart", "decomposed"} <= r[1])]
+    if not refused(cut):
+        print("FAIL gpu_combos does not find a cpu_dp combination without its cuda_dp rows")
+        failures.append("gpu_combos")
 
 
 def doc_claims(failures):
@@ -205,6 +236,7 @@ def main():
 
     exact_faults(tmp, failures)
     gpu_twins(failures)
+    gpu_combos(failures)
     doc_claims(failures)
 
     print("\nSELFTEST", "FAILED: " + ", ".join(failures) if failures else "PASSED", f"(data in {tmp})")

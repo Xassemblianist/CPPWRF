@@ -18,6 +18,7 @@ wrf_suite.py checks the list against the run's translated configuration). Case n
 import glob
 import importlib.util
 import os
+import re
 import sys
 
 _DIR = os.path.dirname(os.path.abspath(__file__))
@@ -66,7 +67,13 @@ _RESTART_GPU_TWINS = (
     "real_tw2_r8_fp64_cpu_1h_rst", "real_sr1_r8_fp64_cpu_5h_rst", "real_sr1_r8_fp64_cpu_5h_nrst",
     "real_icl3_r8_fp64_cpu_1h_rst", "real_swi1_r8_fp64_cpu_1h_rst", "real_aer1_r8_fp64_cpu_1h_rst",
     "real_ltn2_r8_fp64_cpu_1h_rst", "real_ndv2_r8_fp64_cpu_1h_rst", "real_ndv5_r8_fp64_cpu_1h_rst",
-    "real_nrun1_r8_fp64_cpu_1h_rst", "real_nwet1_r8_fp64_cpu_1h_rst", "real_sf1_r8_fp64_cpu_1h_rst")
+    "real_nrun1_r8_fp64_cpu_1h_rst", "real_nwet1_r8_fp64_cpu_1h_rst", "real_sf1_r8_fp64_cpu_1h_rst",
+    # option-level restart fields restarted on the CPU only: the aerosol optical depths (aer_opt 2: AER2, AER2S;
+    # aer_opt 3: AER3, TAOD5503D), sst_skin with the NSST fields (NSTS), Noah-MP's wetland option (X4WET1), the
+    # Pleim-Xiu LSM with pxlsm_modis_veg (PX1M), the FIS fields (FIS3) and auxhist3's output_diagnostics (A09)
+    "real_aer2_r8_fp64_cpu_1h_rst", "real_aer2s_r8_fp64_cpu_1h_rst", "real_aer3_r8d8_fp64_cpu_1h_rst",
+    "real_nsts_r8_fp64_cpu_1h_rst", "real_x4wet1_r8_fp64_cpu_6h_rst", "real_px1m_r8_fp64_cpu_1h_rst",
+    "real_fis3_r8_fp64_cpu_1h_rst", "real_a09_r8_fp64_cpu_1h_rst")
 _RT = [(c[0].replace("_fp64_cpu", "_fp64_cuda", 1), "cuda_dp") + tuple(c[2:]) for c in CASES
        if c[1] == "cpu_dp" and c[0] in _RESTART_GPU_TWINS]
 if len(_RT) != len(_RESTART_GPU_TWINS) or {c[0] for c in _RT} & {c[0] for c in CASES}:
@@ -76,17 +83,19 @@ DATA.update({n.replace("_fp64_cpu", "_fp64_cuda", 1): DATA[n] for n in _RESTART_
 
 
 # GPU blind spots: wrf_suite.py --cuda-dp runs only the cuda_dp cases, so a configuration with only cpu_dp cases is
-# never run on the GPU. Every case tag (real_<tag>_...) with a cpu_dp case needs a cuda_dp case of the same tag,
-# unless it is listed here with the reason (a CPU-only feature, or a variant whose code the GPU suite runs through
-# another tag's case). tests/verify/selftest.py fails on a tag missing from both; wrf_suite.py --cuda-dp prints them.
+# never run on the GPU. Every case tag (_tag: real_<tag>_..., ideal_<case>, dropin_<case>) with a cpu_dp case needs a
+# cuda_dp case of the same tag, unless it is listed here with the reason (a CPU-only feature, or a variant whose code
+# the GPU suite runs through another tag's case). tests/verify/selftest.py fails on a tag missing from both;
+# wrf_suite.py --cuda-dp prints them.
 NO_GPU_TWIN = {
+    "dropin_iev": "the drop-in run of IEVA's WRF directory: IEVA runs on the GPU in real_iev_r8_fp64_cuda_1h and the "
+                  "drop-in path in the dropin_rsa_* / dropin_au1* cuda_dp cases",
     "dfi3r": "the restart after the digital filter initialisation (DFI3R); DFI3 has its cuda_dp case",
     "g9f2": "output metadata (global attributes) of A09's run; the A09 physics has its cuda_dp case",
     "g9f6c": "output metadata of N3 steps; N3 has its cuda_dp cases",
     "ievr": "IEVA restart check (IEVR against WRF restarted); IEV has its cuda_dp case",
     "m4c5": "MSKF with cudt 5, a variant of M4 (cuda_dp case real_m4_r8_fp64_cuda_1h)",
     "n3f1": "fed-back land use at the nest's start (host code at the nest's initialisation, the same on the GPU)",
-    "n3m": "MYNN on nests: the domains' scalars paired by name (host code); MYNN runs on the GPU in its own cases",
     "ob1r": "observation nudging restart check (OB1R against WRF restarted); OB1 has its cuda_dp case",
     "p4bmj": "BMJ in P4, a variant of the BMJ cases with cuda_dp twins (P9BMJ)",
     "p9bmj5": "BMJ with cudt 5, a variant of P9BMJ (its cuda_dp case)",
@@ -96,7 +105,12 @@ NO_GPU_TWIN = {
 
 
 def _tag(name):
-    return name.split("_")[1] if name.startswith("real_") and name.count("_") >= 2 else None
+    """real_<tag>_...: <tag>; ideal_<case>_[r8_]fp64... / dropin_<case>_[r8_]fp64...: ideal_<case> / dropin_<case>
+    (the idealized cases and the drop-in runs are tagged by their whole case name before the precision)."""
+    if name.startswith("real_"):
+        return name.split("_")[1] if name.count("_") >= 2 else None
+    m = re.match(r"(ideal|dropin)_(.+?)_(?:r8d8_|r8_|r4_)?fp(?:64|32)", name)
+    return f"{m[1]}_{m[2]}" if m else None
 
 
 def gpu_twin_gaps(cases=None):

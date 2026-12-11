@@ -30,8 +30,10 @@ for _n in ("RUC4", "RUC4J"):
         (f"real_{_c}_r8_fp64_cpu_1h_rst", "cpu_dp", _cfg, ["real.dir=" + _run] + _1H + ["suite.restart_at=1800"],
          f"{_run}/wrfout_d01_{_D}", 3600, _T),
         # CUDA FP64 (tolerance 0) and FP32 (tolerances measured on the G4, about 3x)
-        (f"real_{_c}_r8_fp64_cuda_1h", "cuda_dp", _cfg, ["real.dir=" + _run] + _1H, f"{_run}/wrfout_d01_{_D}",
-         3600, {"U": 0.0, "W": 0.0, "THM": 0.0, "QV": 0.0}),
+        # (marked as the CPU files: model.cpp writes the mark on every backend)
+        (f"real_{_c}_r8_fp64_cuda_1h", "cuda_dp", _cfg,
+         ["real.dir=" + _run] + _1H + ["suite.expect_mark=ruc_thin_snow_ilnb:wrf_undefined"],
+         f"{_run}/wrfout_d01_{_D}", 3600, {"U": 0.0, "W": 0.0, "THM": 0.0, "QV": 0.0}),
         (f"real_{_c}_fp32_1h", "cuda", _cfg, ["real.dir=" + _run] + _1H, f"{_run}/wrfout_d01_{_D}", 3600, _SP[_n]),
     ]
 
