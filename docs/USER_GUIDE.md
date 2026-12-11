@@ -50,7 +50,9 @@ Fast CUDA FP32 uses FMA contraction and CUDA math. See [FP32_ACCURACY.md](FP32_A
 
 For v1.8.2, the full CPU CI of the release candidate `8196fa7f` passed (GitLab pipeline 3177591354: 1,127 suite
 checks, 58 differential tests, 100 / 103 ctest tests of the CPU FP64 / FP32 builds; the docs-only commit `3340298f`
-passed it again with the same counts, pipeline 3181580848), and all 354 CUDA FP32 identity
+passed it again with the same counts, pipeline 3181580848; the commits after it change the documentation and add a
+check of the claims table, `tools/claims.py` and ctest `claims_tool`, no model source, and the release commit's full
+CPU CI covers them), and all 354 CUDA FP32 identity
 checks passed at tolerance 0 on a Colab L4 (sm_89, nvcc 13.1.115). All 697 CUDA FP64
 checks are credited at tolerance 0 across a Colab G4 and a Colab T4 (the G4 run's own summary: 695 passed, 2 failed;
 credited: 686 on the G4, RTX PRO 6000 Blackwell, sm_120, and 11 rerun on the T4, sm_75, after a data-staging error of
@@ -421,7 +423,9 @@ CPPWRF also has analytic test cases of its own (not WRF initializations), checke
 Every option below is ported from WRF v4.8.0. The values that suite cases compare with WRF, and in which builds,
 restarts, nests and tiles, are listed in [Suite checks per option](#suite-checks-per-option) below (generated from
 `data/claims.tsv` and checked in CI); a value not listed there is checked by column tests or was checked in one-off
-runs only ([STATUS.md](STATUS.md)). The INI key of each is in section 8. Options of `namelist.input` that this table does not name keep WRF's default, and a
+runs only ([STATUS.md](STATUS.md)). Section 8 lists the common INI keys, not all of them: `tools/wrf2cppwrf.py`
+translates each option of this table into its key, and the complete key list comes from the sources
+(`src/cases/config_keys.cmake`). Options of `namelist.input` that this table does not name keep WRF's default, and a
 non-default value is an error unless it only concerns WPS / real.exe or I/O quilting.
 
 | WRF namelist option | Supported values |
@@ -838,9 +842,9 @@ The table has
   default> <skip>` (`<skip>`: `-` or `!values`, the controller values where the pair is not checked) and `pair <build>
   <key>=<value> <controller>=<controller value> <case>`. Paired are
   `dyn.hybrid_opt` and the boundaries `domain.bc_x` / `domain.bc_y` with `run.case` (the FP32 ideal cases run
-  `hybrid_opt = 0` and their own boundaries; the real cases `hybrid_opt = 2`), and the composition of the run with
-  `run.case` and `phys.lightning_option`: `feature.restart` (a resumed run, `run.restart_file`) and
-  `feature.decomposed` (`run.tiles`, MPI ranks), 0 or 1. So an FP32 ideal case with `hybrid_opt = 2`, symmetric or
+  `hybrid_opt = 0` and their own boundaries; the real cases `hybrid_opt = 2`), the composition of the run with
+  `run.case`: `feature.restart` (a resumed run, `run.restart_file`) and `feature.decomposed` (`run.tiles`, MPI
+  ranks), 0 or 1, and `feature.restart` with `phys.lightning_option`. So an FP32 ideal case with `hybrid_opt = 2`, symmetric or
   open boundaries its case has not run, resumed or decomposed, a real run with `hybrid_opt = 0`, and lightning in a
   resumed run are refused in the FP32 builds (without `cppwrf.allow_unverified`) until a case of the build runs them.
 

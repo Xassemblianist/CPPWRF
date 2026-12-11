@@ -13,7 +13,9 @@ passed (GitLab pipeline 3177591354: 1,127 suite checks, 58 differential tests, 1
 twins of the cases added in 1.8.2), and the CUDA FP64 suite's 697 checks are credited at tolerance 0 across a Colab G4 and a Colab T4
 (the G4 run's own summary recorded 695 passed and 2 failed; credited: 686 checks on the G4, RTX PRO 6000 Blackwell,
 sm_120, and 11 rerun on the T4, sm_75, after a data-staging error of the GPU runner; see the release notes). The
-docs-only commit `3340298f` passed the full CPU CI again (GitLab pipeline 3181580848).
+docs-only commit `3340298f` passed the full CPU CI again (GitLab pipeline 3181580848). The commits after it change
+the documentation and add the claims table's case check below (`tools/claims.py`, ctest `claims_tool`), no model
+source; the release commit's full CPU CI covers them.
 
 ### Known limitation
 - **Known limitation (rule: verified = active case + failing mutant).** A value counts as verified only when a suite
@@ -79,7 +81,7 @@ docs-only commit `3340298f` passed the full CPU CI again (GitLab pipeline 318158
   before gfdda_end_h (FDX, FDY, drop-in). The FP32 builds accept these values (with the active-case changes under Fixed below: 312 value rows per FP32
   identity build, 181 in 1.8.1 and 213 after N3E5 and part 1; 16 accepted values have no active case yet, see the
   known limitation above); the individual values on the FP32 `--unproven` list went from 131 after part 1 (164 in
-  1.8.1) to 11 in CPU FP32 and CUDA FP32 identity, and from 125 (154) to 11 in the fast CUDA FP32 build (`--unproven` lists 11 paired values separately; left: the moving nests' corral and vortex-following options, obs_twindo 0, aer_opt 3,
+  1.8.1) to 11 in CPU FP32 and CUDA FP32 identity, and from 125 (154) to 11 in the fast CUDA FP32 build (`--unproven` lists 11 paired values separately; left: the moving nests' corral and vortex-following options, obs_twindo 0, aer_opt 3 (FP64 only: refused in FP32 even with allow_unverified),
   ifsnow 0, kim_tofd, opt_gla 2, use_wudapt_lcz).
 - CPU FP32 and CUDA FP32 identity: damp_opt 2 (rk_rayleigh_damp) computes the sin of its vectorised k loops as WRF real\*4 does (libmvec's
   4-lane sinf for iterations 0 ... 4*(n/4)-1, the scalar sinf for the rest); the FP64 object is byte-identical.
@@ -106,10 +108,17 @@ docs-only commit `3340298f` passed the full CPU CI again (GitLab pipeline 318158
   ignored; a `--decomposed` run's refusals and the FP32 `pair` rows count); the fast CUDA FP32 build's wording says
   its rows are the identity build's and its tolerance relative L2.
 - The FP32 builds run the Pleim-Xiu LSM (`sf_surface_physics = 7`) and `lightning_option` (not resumed); before, they refused them
-  as FP64 only (FP32 parity 2: PXR, PXM, LT1, LT1B, LT2, LT3, G3L; Pleim-Xiu with its surface layer and ACM2 on two
-  soil levels, lightning on one domain in one patch with a fixed time step). The FP64 objects are unchanged (byte-identical).
+  as FP64 only (FP32 parity 2: PXR, PXM, LT1, LT1B, LT2, LT3, G3L, at tolerance 0 against WRF real\*4 in CPU FP32 and
+  CUDA FP32 identity; Pleim-Xiu on one real-data domain from WRF real\*4's real.exe with its surface layer and ACM2 on
+  two soil levels and no soil nudging, lightning on one domain in one patch with a fixed time step; the fast CUDA
+  FP32 build accepts them through the identity build's rows and has no case of its own with them). The FP64 objects
+  are unchanged (byte-identical).
 - `examples/selftest/run.sh`: the FP32 self-tests no longer add `&cppwrf allow_unverified = .true.`; their
   em_quarter_ss namelist is within the FP32 builds' verified configurations.
+- `tools/claims.py --check` (ctest `docs_claims_current`) also requires, for each case a claim row of `data/claims.tsv`
+  names, a suite leg of that case with the claim's options in every build the row lists; rows that named FP64-only
+  cases next to FP32 builds were split (VX2, MYNNSF1 / MYNNSF2, ADN3B / ADN3R). Unit test `tests/tools/test_claims.py`
+  (ctest `claims_tool`).
 - `tools/colab/stage_data.py`: an ideal case's sounding is the one its --set list names (else its configuration's),
   and its reference files may lie under `${CPPWRF_WRF_RUNS}` too (the wrfref workflow's ideal runs, as run_QSS_r4).
 - Verified combinations, rule 4 (`src/io/verified_combos.cpp`, `tools/verified_combos.py`, `data/verified_combos.txt`
@@ -136,7 +145,7 @@ docs-only commit `3340298f` passed the full CPU CI again (GitLab pipeline 318158
   model top, and negative `guv_sfc` / `gt_sfc` / `gq_sfc` in surface grid nudging (`grid_sfdda = 1`; WRF's messages, ctest
   `fdda_guard`);
   `icloud_bl` > 1 with a PBL other than MYNN (WRF's radiation driver then takes CLDFRA_BL: not ported); PWP
-  (`sf_ocean_physics = 2`) with `fractional_seaice = 1`, as the slab ocean; `sf_ocean_physics` without its column
+  (`sf_ocean_physics = 2`) with `fractional_seaice = 1`, as the 1-D ocean mixed layer already was; `sf_ocean_physics` without its column
   physics (ctest `combo_guard`).
 - Unverified (refused unless `allow_unverified`, then a warning and a mark in the output files' attributes): a
   fixed-step run resumed from a WRF-format wrfrst whose Times is not ITIMESTEP x dt after the start
@@ -192,7 +201,9 @@ docs-only commit `3340298f` passed the full CPU CI again (GitLab pipeline 318158
   neighbouring float (60.000001907348633 s: 60.0 instead of WRF real\*4's 60.000004, lightning one step early). The
   FP64 objects of the readers are byte-identical. Unit test test_config_real.
 - Moving nests with a per-domain `restart_interval` (`[d01]` / `[d0N]`): the moving-nest restart checks read domain 1's
-  interval, not the root key, so the moving-nest restart warning is no longer skipped (ctest `nest_guard`).
+  interval, not the root key, so these checks are no longer skipped: vortex following with restart files within the
+  run is refused, and prescribed moves with them are refused unless `allow_unverified` is set (then a warning and a
+  mark in the output files' attributes) (ctest `nest_guard`).
 - Observation nudging takes its vertical diffusion switch from the model's `diff_opt` (1 when khdif / kvdif are set
   without `dyn.diff_opt`), as WRF; before, an unset `dyn.diff_opt` was read as 0 (ctest `obs_diff_opt`).
 - MYNN with `icloud_bl` 2, 3, ...: the boundary-layer clouds reach the radiation as with `icloud_bl = 1`, as WRF's
