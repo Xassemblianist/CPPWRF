@@ -285,6 +285,3 @@ claim	decomp	tiles (run.tiles)	run.tiles!=1x1	-	DG R:D N:DG T:DG
 row	ideal	Ideal cases	verified	WRF's ideal.exe for em_hill2d_x, em_quarter_ss, em_squall2d_x/y, em_grav2d_x; CPPWRF's own analytic tests (rest state, warm bubble, Straka, inertia-gravity wave, 2-D squall line: checked by tests/verify/verify.py against physical expectations, not suite cases against WRF)
 claim	ideal	WRF ideal.exe cases	-	ideal_*	DGSIF T:DG
 claim	ideal	em_quarter_ss, em_squall2d_x / y, em_grav2d_x, em_hill2d_x in FP32 (WRF real*4 ideal.exe)	run.case=em_quarter_ss,em_squall2d_x,em_squall2d_y,em_grav2d_x,em_hill2d_x	ideal_*	DGSI
-
-# 1.8.2: the CUDA FP64 suite (cuda_dp, 697 checks) has not run on a GPU yet; the CUDA FP32 identity suite passed (354/354 on a Colab L4 at 8196fa7f)
-pending	*_fp64_cuda*	CUDA FP64 cases of 1.8.2: GPU proof pending

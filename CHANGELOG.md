@@ -5,13 +5,14 @@ a verified configuration, of a configuration key or of an output file is a new m
 restart files (`restart_<step>.nc`) are not a stable interface: they are bound to the commit that wrote them; a run
 resumes across versions from WRF's wrfrst files.
 
-## 1.8.2 (2026-12-07)
+## 1.8.2 (2026-12-11)
 
 Verification of the release candidate `8196fa7f` (docs/RELEASE_NOTES.md, "1.8.2 verification"): the full CPU CI
 passed (GitLab pipeline 3177591354: 1,127 suite checks, 58 differential tests, 100 / 103 ctest tests of the CPU FP64
 / FP32 builds), and the CUDA FP32 identity suite passed on a Colab L4 (sm_89: 354/354 at tolerance 0, with the 88
-twins of the cases added in 1.8.2). CUDA FP64 proof pending: the 1.8.2 CUDA FP64 suite (697 checks) has not run on a
-GPU yet.
+twins of the cases added in 1.8.2), and the CUDA FP64 suite passed (697/697 at tolerance 0: 686 checks on a Colab G4,
+RTX PRO 6000 Blackwell, sm_120; 11 rerun on a Colab T4, sm_75, after a data-staging error of the GPU runner). The
+docs-only commit `3340298f` passed the full CPU CI again (GitLab pipeline 3181580848).
 
 ### Known limitation
 - **Known limitation (rule: verified = active case + failing mutant).** A value counts as verified only when a suite
@@ -41,7 +42,7 @@ GPU yet.
   with selector, option and tool mutants.
 - N3E5: the three-domain nest N3T20 with epssm 0.1 / 0.1 / 0.5 (d03's acoustic off-centring away from its default)
   against WRF real\*4 (CPU FP32) and real\*8 (CPU FP64), 3 steps and 1 h, every domain at tolerance 0; CUDA FP32
-  identity twins passed on a GPU; CUDA FP64 twins defined, GPU proof pending (`tests/verify/cases/61_nest3.py`, references `tests/verify/refs/epssm32_refs.txt`, data
+  identity and CUDA FP64 twins passed on a GPU (`tests/verify/cases/61_nest3.py`, references `tests/verify/refs/epssm32_refs.txt`, data
   epssm32_data.tar in the second tar release data-v3). The FP32 builds accept epssm away from 0.1 (`dyn.epssm *` rows
   of `data/verified_options.txt`); before, they refused it.
 - FP32 parity, part 1: eight CPU FP32 cases (each with its CUDA FP32 identity twin) against WRF v4.8.0 real\*4 at
