@@ -1,12 +1,12 @@
 # CPPWRF 1.8.2 release notes
 
-CPPWRF 1.8.2 makes the acoustic small steps of the dynamics and the Kain-Fritsch cumulus scheme do less work with
-the same results in the timed output comparisons and the suite's tolerance-0 comparisons (faster in the GPU timings
-below); adds 43 CPU FP32 configurations (86 cases, each with a CUDA FP32
+CPPWRF 1.8.2 makes the acoustic small steps of the dynamics and the Kain-Fritsch cumulus scheme do less work (faster
+in the GPU timings below, where the old and new forms wrote byte-identical output files; separately, the suite's
+comparisons with WRF pass at tolerance 0 with the new forms, see [1.8.2 verification](#182-verification)); adds 43 CPU FP32 configurations (86 cases, each with a CUDA FP32
 identity twin, which passed on a GPU, see [1.8.2 verification](#182-verification)) against WRF real\*4,
 among them the first idealized cases compared with WRF real\*4 at tolerance 0 (CPU FP32 and CUDA FP32 identity),
-initialised as WRF real\*4's `ideal.exe` does, so the FP32 builds accept the Pleim-Xiu LSM, the lightning options and
-most option values that before only FP64 cases set: 11 individual values remain on the FP32 `--unproven` list, with
+initialised as WRF real\*4's `ideal.exe` does, so the FP32 builds accept the Pleim-Xiu LSM and the lightning options (within the conditions their cases run, see
+[Added](#added)) and most option values that before only FP64 cases set: 11 individual values remain on the FP32 `--unproven` list, with
 11 paired values listed separately (16 accepted values have no active case yet, see
 [Known issues and limitations](#known-issues-and-limitations)); adds a three-domain nest with epssm set per
 domain (N3E5, two more CPU FP32 cases with their twins) against WRF real\*4 and real\*8; and adds
@@ -14,10 +14,13 @@ domain (N3E5, two more CPU FP32 cases with their twins) against WRF real\*4 and 
 verification checks.
 It also includes the fixes of two port audits (per-domain auxiliary history intervals, SPP coefficients from the
 input files, `cppwrf_ndown`, nudging and restart checks, decomposed nests) and FP32 fixes of the damping
-(`damp_opt = 1`) and of how REAL namelist values are read. Of the acoustic step change (device and host code),
-the last-substep skip runs in every build and configuration and the other three forms only in the CPU, CUDA FP64 and
-CUDA FP32 identity builds; the Kain-Fritsch sweep form 7 is the default in those three builds and runs in every
-configuration with `cu_physics = 1` (the fast CUDA FP32 build keeps the original form);
+(`damp_opt = 1`, CPU FP32 and CUDA FP32 identity) and of how REAL namelist values are read. Of the acoustic step
+change (device and host code), the last-substep skip is on by default in every build (`CPPWRF_SS_SKIP_LAST_PRHO=0`
+turns it off; a `CPPWRF_VM_DUMP` debug dump keeps the call), and the other three forms are built only where every
+operation rounds on its own: the CPU, CUDA FP64 and CUDA FP32 identity builds (and the HIP builds, which compile but
+have not run on an AMD GPU), not the fast CUDA FP32 build; the Kain-Fritsch sweep form 7 is the default in the CPU,
+CUDA FP64 and CUDA FP32 identity builds and runs whenever `cu_physics = 1` (`CPPWRF_KF_SWEEP` selects 0, 1 or 3; the
+fast CUDA FP32 and the HIP builds keep the original form);
 [1.8.2 verification](#182-verification) lists what checks them.
 
 ## Performance
@@ -28,7 +31,8 @@ configuration with `cu_physics = 1` (the fast CUDA FP32 build keeps the original
   `CPPWRF_VM_DUMP` debug dump runs), calc_p_rho loads all its
   inputs before its first store, and small_step_prep computes advance_uv's map-factor ratios, advance_w's 1/msfty and
   c2a\*rdnw/(c1h\*mut+c2h) once per stage, with the same operations on the same operands. The last three are only in the
-  builds that round every operation on its own (CPU, CUDA FP64, CUDA FP32 identity), not in the fast CUDA FP32 build. `CPPWRF_SS_SKIP_LAST_PRHO`,
+  builds that round every operation on its own (CPU, CUDA FP64, CUDA FP32 identity; also the HIP builds, which compile
+  but have not run on an AMD GPU), not in the fast CUDA FP32 build. `CPPWRF_SS_SKIP_LAST_PRHO`,
   `CPPWRF_SS_PRHO_LOADFIRST`, `CPPWRF_SS_MSF_RATIO` and `CPPWRF_SS_COEF_RATIO` (`=0`) turn each off. On an RTX PRO
   6000 Blackwell (sm_120, nvcc 13.1.115, Modal), steady d01 time per step after step 10, median of 5 runs per form,
   all four off against the defaults:
@@ -115,8 +119,9 @@ configuration with `cu_physics = 1` (the fast CUDA FP32 build keeps the original
   1.8.1 (125 after part 1) to 11 in the fast CUDA FP32 build (`--unproven` lists 11 paired values separately: idealized
   boundaries and decomposition, resumed lightning): the moving nests' corral and vortex-following options, `obs_twindo = 0`, `aer_opt = 3`,
   `ifsnow = 0`, `kim_tofd = 1`, `opt_gla = 2` and `use_wudapt_lcz = 1`. The suite now defines 349 CPU FP32 and 354 CUDA FP32
-  identity cases. Two FP32 computations were made to match WRF real\*4 on the way: `damp_opt = 2`'s sin in its
-  vectorised loops (libmvec's 4-lane sinf, as `damp_opt = 1`'s cos), and the Pleim-Xiu fractional snow cover's
+  identity cases. Two FP32 computations were made to match WRF real\*4 on the way: in CPU FP32 and CUDA FP32
+  identity, `damp_opt = 2`'s sin in its vectorised loops (libmvec's 4-lane sinf, as `damp_opt = 1`'s cos; the fast
+  CUDA FP32 build keeps the scalar device sinf), and the Pleim-Xiu fractional snow cover's
   EXP(-SALP) as gfortran folds it in real\*4 (unit test `test_px_snow`, against WRF's PXSNOW compiled by gfortran
   14.2, on 72000 inputs); the FP64 objects are byte-identical.
 - **N3E5**: the three-domain nest N3T20 with epssm 0.1 / 0.1 / 0.5 (d03's acoustic off-centring away from the
@@ -140,16 +145,18 @@ configuration with `cu_physics = 1` (the fast CUDA FP32 build keeps the original
   in spectral nudging a `dk_zfac_*` below 1 where a ramp uses it and `ktrop` above the model top; in surface grid
   nudging (`grid_sfdda = 1`, with `grid_fdda = 1`) a negative `guv_sfc` / `gt_sfc` / `gq_sfc` (WRF's messages); `icloud_bl` > 1 with a PBL other than MYNN; PWP with
   `fractional_seaice = 1`; `sf_ocean_physics` without its column physics.
-- **Unverified** (refused unless `allow_unverified`, then a warning and a mark in the output's attributes): a resumed
-  run whose wrfrst ITIMESTEP x dt is not its Times, and `override_restart_timers` / `write_hist_at_0h_rst` in a
-  resumed run. RUC runs mark `ruc_thin_snow_ilnb:wrf_undefined` (see the User Guide).
+- **Unverified** (refused unless `allow_unverified`, then a warning and a mark in the output's attributes): a
+  fixed-step run resumed from a WRF-format wrfrst whose Times is not ITIMESTEP x dt after the start (with
+  `allow_unverified` CPPWRF resumes at ITIMESTEP x dt, where WRF resumes at the file's whole-second Times), and
+  `override_restart_timers = .true.` / `write_hist_at_0h_rst = .true.` in a resumed run (with `allow_unverified`
+  CPPWRF keeps the restart file's alarms and writes no history frame at the restart time, unlike WRF). RUC runs mark `ruc_thin_snow_ilnb:wrf_undefined` (see the User Guide).
 - **Verified combinations, rule 4**: a domain with BEP or BEP+BEM (`sf_urban_physics` 2, 3) needs its (urban, PBL)
   pair to have run in the build with each feature of the run. Before, BEP with BouLac resumed from a restart file was
   accepted because BEP and BouLac had each been resumed; it is now refused unless `allow_unverified` is set, which
   runs it with a warning and a mark in the output's attributes (ctest `combo_cases`). Every suite run
   stays verified.
 - **BEP and BEP+BEM** refuse a class-2 urban point when URBPARM.TBL's class-2 street directions, street widths,
-  building widths or building height bins differ from WRF 4.8.0's `run/URBPARM.TBL` (they set BEP's loop lengths; the
+  building widths or building height bins and their percentages differ from WRF 4.8.0's `run/URBPARM.TBL` (they set BEP's loop lengths; the
   cases run that table only; ctest `combo_guard`).
 - **`cppwrf_ndown`**: values outside its verified configuration (now also both domains' physics selectors, the lake,
   urban, `fractional_seaice`, `spec_bdy_width` and `blend_width`) are unverified: refused unless namelist.input has
@@ -175,11 +182,11 @@ configuration with `cu_physics = 1` (the fast CUDA FP32 build keeps the original
 - **MYNN with `icloud_bl` 2, 3, ...**: the boundary-layer clouds reach the radiation as with `icloud_bl = 1`, as in
   WRF's radiation driver.
 - Nested resumed runs check each domain's restart file by content, not by name.
-- **`damp_opt = 1` in the FP32 builds**: cal_dampkm's cos takes WRF real\*4's vectorised `_ZGVbN4v_cosf` in the
+- **`damp_opt = 1` in CPU FP32 and CUDA FP32 identity**: cal_dampkm's cos takes WRF real\*4's vectorised `_ZGVbN4v_cosf` in the
   first 4\*(n/4) iterations of its i loops and the scalar cosf in the rest, as WRF real\*4's compiled code does; it
   took the scalar cosf everywhere, which differs in the last bit for about 5 % of the arguments, so the upper levels'
-  damping coefficients differed from WRF real\*4 from the first step (found by the new OPD case). CPU FP32 and CUDA
-  FP32 identity; FP64 is unchanged (its object file is byte-identical).
+  damping coefficients differed from WRF real\*4 from the first step (found by the new OPD case). The fast CUDA FP32 build keeps
+  the scalar device cosf; FP64 is unchanged (its object file is byte-identical).
 - **Per-domain `auxhist22_interval` / `auxhist23_interval`** (WRF's test/em_real `namelist.input.diags`): the
   translator wrote a key the model's configuration reader refuses, so such a namelist did not run; it now writes
   `[d0N] auxhistN_interval`, which the nest driver maps to the domain's output interval (ctest `nest_guard`).
@@ -205,7 +212,7 @@ configuration with `cu_physics = 1` (the fast CUDA FP32 build keeps the original
 |---|---|
 | CPU CI | The full GitLab CI of the release candidate `8196fa7f` passed ([pipeline 3177591354](https://gitlab.com/cppwrf/cppwrf/-/pipelines/3177591354)): 1,127 suite checks (1,125 against WRF at tolerance 0, 2 CPPWRF self-consistency checks), 44 output-file and 14 ideal-file checks, 58 differential tests, 100 ctest tests of the CPU FP64 build and 103 of a CPU FP32 build. The docs-only commit `3340298f` passed the full CI again with the same counts ([pipeline 3181580848](https://gitlab.com/cppwrf/cppwrf/-/pipelines/3181580848)). |
 | Colab L4 (NVIDIA L4, sm_89, nvcc 13.1.115) at `8196fa7f` | CUDA FP32 identity: all 354 `cuda_sp_id` checks of the 1.8.2 suite at tolerance 0 against WRF real\*4, among them the 88 twins of the cases added in 1.8.2 (N3E5 and the FP32 parity cases); the 17 unit test programs passed; ctest of the CUDA FP32 identity build: 103 tests, none failed, 4 skipped; the model binary has 1,341 floating-point min/max instructions, none with a zero operand. |
-| Colab G4 (NVIDIA RTX PRO 6000 Blackwell, sm_120, nvcc 13.1.115) at `8196fa7f`; 11 checks on a Colab T4 (Tesla T4, sm_75, nvcc 13.1.115) | CUDA FP64: all 697 `cuda_dp` checks of the 1.8.2 suite (669 cases and 28 restart checks, among them the 2 N3E5 cases) at tolerance 0 against WRF real\*8. The G4 run's summary recorded 695 passed and 2 failed of the 697; the release credits the G4's 686 passes against the full references and the 11 reruns on the T4. The 11 ran again on the T4 because the GPU runner had staged one data archive a second time over another, so shortened copies of WRF real\*8 reference files replaced the full ones; against them 2 cases failed (`real_d0_r8_fp64_cuda_chain`, `run_met_su1_r8_fp64_cuda`: no frame in common with the reference) and 9 passed on 1 or 2 frames (`dropin_n1`, `dropin_p1`, `real_d0v` tiled 3x2, `real_n1`, `real_p6` tiled 1x3, `real_su2`, `run_met_n1`, `run_met_p4`, `run_p4`, all `_r8_fp64_cuda`). With the runner fixed (each archive staged once), all 11 passed on the T4 against the full references (4 to 21 WRF frames per case). On the G4: the 17 unit test programs passed; ctest of the CUDA FP64 build: 101 tests, none failed, 2 skipped (`test_libm_special` on the runtime's glibc 2.39, `test_wrf_readers` without its input data); the model binary has 1,402 floating-point min/max instructions, none with a zero operand. |
+| Colab G4 (NVIDIA RTX PRO 6000 Blackwell, sm_120, nvcc 13.1.115) at `8196fa7f`; 11 checks on a Colab T4 (Tesla T4, sm_75, nvcc 13.1.115) | CUDA FP64: 697 checks credited across the G4 and the T4, all 697 `cuda_dp` checks of the 1.8.2 suite (669 cases and 28 restart checks, among them the 2 N3E5 cases) at tolerance 0 against WRF real\*8. The G4 run's own summary recorded 695 passed and 2 failed of the 697; the release credits the G4's 686 passes against the full references and the 11 reruns on the T4. The 11 ran again on the T4 because the GPU runner had staged one data archive a second time over another, so shortened copies of WRF real\*8 reference files replaced the full ones; against them 2 cases failed (`real_d0_r8_fp64_cuda_chain`, `run_met_su1_r8_fp64_cuda`: no frame in common with the reference) and 9 passed on 1 or 2 frames (`dropin_n1`, `dropin_p1`, `real_d0v` tiled 3x2, `real_n1`, `real_p6` tiled 1x3, `real_su2`, `run_met_n1`, `run_met_p4`, `run_p4`, all `_r8_fp64_cuda`). With the runner fixed (each archive staged once), all 11 passed on the T4 against the full references (4 to 21 WRF frames per case). On the G4: the 17 unit test programs passed; ctest of the CUDA FP64 build: 101 tests, none failed, 2 skipped (`test_libm_special` on the runtime's glibc 2.39, `test_wrf_readers` without its input data); the model binary has 1,402 floating-point min/max instructions, none with a zero operand. |
 
 The acoustic step change's last-substep skip runs in every configuration, its other three forms and the
 Kain-Fritsch sweep form 7 (with `cu_physics = 1`) in the CPU, CUDA FP64 and CUDA FP32 identity builds, so the 1.8.2
@@ -240,7 +247,8 @@ or 1.8.2 GPU proofs.
 
 ## Upgrading
 
-- A BEP run with BouLac resumed from a restart file, a BEP / BEP+BEM run with a changed class-2 URBPARM.TBL, and a
+- A BEP run with BouLac resumed from a restart file, a BEP / BEP+BEM run with a class-2 urban point and an URBPARM.TBL whose class-2 street directions,
+  street widths, building widths or building height bins and percentages differ from WRF 4.8.0's, and a
   `cppwrf_ndown` run outside its verified configuration now stop at start-up; `cppwrf.allow_unverified` /
   `&cppwrf allow_unverified = .true.` runs the unverified ones (not the URBPARM.TBL refusal, ndown's I/O forms or
   `time_step_fract_den` <= 0).

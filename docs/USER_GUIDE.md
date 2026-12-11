@@ -52,8 +52,9 @@ For v1.8.2, the full CPU CI of the release candidate `8196fa7f` passed (GitLab p
 checks, 58 differential tests, 100 / 103 ctest tests of the CPU FP64 / FP32 builds; the docs-only commit `3340298f`
 passed it again with the same counts, pipeline 3181580848), and all 354 CUDA FP32 identity
 checks passed at tolerance 0 on a Colab L4 (sm_89, nvcc 13.1.115). All 697 CUDA FP64
-checks passed at tolerance 0 (686 on a Colab G4, RTX PRO 6000 Blackwell, sm_120; 11 rerun on a Colab T4, sm_75, after a
-data-staging error of the GPU runner); 1.8.2 changed device code that every configuration runs, so these runs, not
+checks are credited at tolerance 0 across a Colab G4 and a Colab T4 (the G4 run's own summary: 695 passed, 2 failed;
+credited: 686 on the G4, RTX PRO 6000 Blackwell, sm_120, and 11 rerun on the T4, sm_75, after a data-staging error of
+the GPU runner); 1.8.2 changed device code that every configuration runs, so these runs, not
 the CUDA FP64 results of 1.8.1 and 1.8.0 below, cover it. The fast CUDA FP32 build is not part of the 1.8.0, 1.8.1 or 1.8.2 GPU proofs. Details:
 [1.8.2 verification](RELEASE_NOTES.md#182-verification).
 
@@ -207,7 +208,7 @@ enforce them:
   gfortran version vectorises other loops (glibc libmvec), and `-march=native` lets gfortran contract FMAs.
 - **Machine:** a portable build can use x86-64 (SSE2) or aarch64. The x86-64 reference builds use glibc 2.41. glibc's vector `log` / `log10` round differently on AMD
   EPYC than on Intel (an approximate reciprocal, `rcpps`), so WRF differs between the two; the references are
-  Intel-made, and CPPWRF computes these two functions as libmvec does on Intel on every CPU (CMake option
+  Intel-made, and CPPWRF computes these two functions as libmvec does on Intel on every x86-64 CPU (CMake option
   `CPPWRF_PORTABLE_LIBMVEC`, default ON; OFF calls the machine's libmvec, which reproduces Intel-made references
   only on Intel). To match a WRF that was built and run without any preload on an AMD CPU, build with
   `-DCPPWRF_LIBMVEC_VENDOR=amd`: see [STATUS.md](STATUS.md) for the CPU comparisons and NVIDIA table checks. HIP remains compile-only. The
@@ -681,7 +682,7 @@ non-default value is an error unless it only concerns WPS / real.exe or I/O quil
 | Nesting | nests from input stream 2 (FIS3) | - | D G S I | D | D G S I | - |
 | Nesting | offline one-way nesting on cppwrf_ndown's / ndown.exe's files (NDF, NDC) | - | D G S I | - | - | - |
 | Moving nests | prescribed moves (MV1, MV2, MNC, MNT) | `domains.num_moves=2,4` | D G | - | D G | - |
-| Moving nests | MV1 against WRF real*4 | `domains.num_moves=4` | D G S I | - | D G S I | - |
+| Moving nests | MV1 against WRF real*4 | `domains.num_moves=4` | S I | - | S I | - |
 | Vortex-following nests | vortex following (VX1, VX2) | `domains.vortex_following=true` | D G S I | - | D G S I | - |
 | Namelist | physics_suite CONUS / tropical configurations (D0, D0V, CONL, MNC, TROP, MNT) | - | D G | D | D G | D G |
 | Initialisation | dfi_opt 2, 3 | `dfi.opt=2,3` | D G | - | - | - |
@@ -707,7 +708,7 @@ non-default value is an error unless it only concerns WPS / real.exe or I/O quil
 | I/O | cppwrf_real (cppwrf-run from met_em files) | - | D G | - | - | - |
 | Domain decomposition | tiles (run.tiles) | `run.tiles!=1x1` | D G | D | D G | D G |
 | Ideal cases | WRF ideal.exe cases | - | D G S I F | - | - | D G |
-| Ideal cases | em_quarter_ss, em_squall2d_x / y, em_grav2d_x, em_hill2d_x in FP32 (WRF real*4 ideal.exe) | `run.case=em_quarter_ss,em_squall2d_x,em_squall2d_y,em_grav2d_x,em_hill2d_x` | D G S I | - | - | - |
+| Ideal cases | em_quarter_ss, em_squall2d_x / y, em_grav2d_x, em_hill2d_x in FP32 (WRF real*4 ideal.exe) | `run.case=em_quarter_ss,em_squall2d_x,em_squall2d_y,em_grav2d_x,em_hill2d_x` | S I | - | - | - |
 
 Suite checks: the builds in which suite cases (tests/verify/cases) run the claim, generated from data/claims.tsv and checked by `tools/claims.py --check` in every CI run (a claim without a case fails): D CPU FP64, G CUDA FP64 (against WRF real\*8), S CPU FP32, I CUDA FP32 identity (against WRF real\*4), all at tolerance 0; F fast CUDA FP32 (relative L2 tolerances). Restarted, Nests, Tiles: cases of that build that also restart (from WRF's or CPPWRF's restart files), run more than one domain, or run as several tiles. \* (after a letter): backed by slow suite cases only (`suite.slow`, the long runs that `wrf_suite.py --slow` runs on request), which the per-merge CI leaves out. † (after G or I): GPU proof pending: the CUDA cases are defined in the suite, but their GPU run for this version has not passed yet (the CPU checks of the same claim have).
 
@@ -895,8 +896,10 @@ With `cppwrf.allow_unverified = true` the run goes on with a warning and every w
 `option=<build>:<key>=<value>:unverified` for each such value. `wrf2cppwrf.py` and `cppwrf-check` print a notice
 naming the values of a namelist that no case of an FP32 build runs (`Verified option values of the FP32 builds ...`), and
 `cppwrf --check-combination` prints the options' verdict after the combination's (`--build cpu_sp` from any binary).
-`python3 tools/verified_options.py --unproven` lists per build the option values that FP64 cases run and no case of the build does: what
-this rule refuses in an FP32 build although the FP64 builds are verified for it. An FP32 suite case with the option
+`python3 tools/verified_options.py --unproven` lists per build the option values (and separately the paired values) that
+an FP64 suite case sets and no case of the FP32 build runs: what this rule refuses in an FP32 build. An FP64 case that
+sets a value need not exercise it: some of them (`ifsnow = 0`, `vortex_interval`, `max_vortex_speed`) have no active
+FP64 case either ([1.8.2's known limitations](RELEASE_NOTES.md#known-issues-and-limitations)). An FP32 suite case with the option
 adds its row when the table is regenerated (`python3 tools/verified_options.py`); a drop-in case counts with its
 `DROPIN_LIKE` case's configuration and the options its group's `DROPIN_SETS` lists for its namelist (the suite fails
 the case when its translated configuration lacks one of them, or has another value of an option the case's rows come
@@ -924,7 +927,7 @@ an error, never silently:
 | `restart = .true.` in a direct `wrf2cppwrf.py` translation | Use `cppwrf-wrf` or `cppwrf-run` to resume from WRF's NetCDF restart files. See [Restart Files](#restart-files--resuming-simulations) for the INI interface. |
 | `non_hydrostatic = .false.`, `rk_ord` 2, `use_theta_m = 0`, `h_sca_adv_order` / `v_sca_adv_order` different from `h_mom_adv_order` / `v_mom_adv_order` on any domain, `spec_exp` != 0 | not ported |
 | `km_opt` 5 (SMS-3DTKE) on nests, with run.tiles / run.ranks, with the adaptive time step, with `zadvect_implicit` > 0, with sf_sfclay_physics 0 or 91 | not verified (refused) |
-| BEP and BEP+BEM (`sf_urban_physics` 2, 3) with run.tiles / run.ranks, `fractional_seaice = 1` or `sf_sfclay_physics` other than 1, on a wrfinput with NUDAPT morphology at an urban point (HEIGHT_HISTOGRAMS, BUILD_AREA_FRACTION, BUILD_SURF_RATIO or BUILD_HEIGHT > 0), with the urban classes 1 / 3 or with an URBPARM.TBL whose class 2 street directions / widths or building heights differ from WRF 4.8.0's (the cases run class 2 of that table only) | not verified (refused; the input checks by the model only) |
+| BEP and BEP+BEM (`sf_urban_physics` 2, 3) with run.tiles / run.ranks, `fractional_seaice = 1` or `sf_sfclay_physics` other than 1, on a wrfinput with NUDAPT morphology at an urban point (HEIGHT_HISTOGRAMS, BUILD_AREA_FRACTION, BUILD_SURF_RATIO or BUILD_HEIGHT > 0), with the urban classes 1 / 3 or with a class-2 urban point and an URBPARM.TBL whose class 2 street directions / widths, building widths or building heights and their percentages differ from WRF 4.8.0's (the cases run class 2 of that table only) | not verified (refused; the input checks by the model only) |
 | `sf_ocean_physics` 1 or 2 with `fractional_seaice = 1` | not verified (refused) |
 | `zadvect_implicit` > 0 (IEVA) with the adaptive time step, WENO advection (`moist_adv_opt` / `scalar_adv_opt` 3, 4, `momentum_adv_opt` 3), `moist_adv_opt` or `scalar_adv_opt` 0, `km_opt` 2 / 3 or passive tracers | not verified (refused) |
 | `zadvect_implicit` > 0 (IEVA) with `km_opt` 1 or 5 (suite cases IEV / IEVK run `km_opt` 4) | not verified (refused unless `allow_unverified`; the files then carry `zadvect_implicit:km_opt=N:unverified`) |
@@ -1045,8 +1048,9 @@ CPU build.
 - **FP64** (`-DCPPWRF_DOUBLE=ON`) uses `--fmad=false` and the device glibc math ports in the exact
   comparisons with WRF v4.8.0 (gfortran 14.2, glibc 2.41, one process, `-r8` with case-specific flags).
   Verified CUDA configurations ran on Tesla T4 (sm_75), L4 (sm_89), A100 (sm_80) and RTX PRO 6000 Blackwell
-  (sm_120), with nvcc 13.1.115 since v1.7.0; the 1.8.2 CUDA FP64 suite passed on a G4 (sm_120; 11 checks on a T4,
-  sm_75) and the 1.8.2 CUDA FP32 identity suite on an L4. See [STATUS.md](STATUS.md).
+  (sm_120), with nvcc 13.1.115 since v1.7.0; the 1.8.2 CUDA FP64 suite's 697 checks are credited across a G4 and a T4
+  (G4 summary: 695 passed, 2 failed; credited: 686 on the G4, sm_120, and 11 rerun on the T4, sm_75, after a runner
+  staging error) and the 1.8.2 CUDA FP32 identity suite passed 354/354 on an L4 (sm_89). See [STATUS.md](STATUS.md).
 - **FP32** (`-DCPPWRF_DOUBLE=OFF`) defaults to identity mode. The [FP32 case list](FP32_IDENTITY.md) gives the
   verified cases against the WRF v4.8.0 default real\*4 reference (gfortran 14.2, glibc 2.41, one process).
 - **FP32 fast mode** (`-DCPPWRF_DOUBLE=OFF -DCPPWRF_CUDA_FP32_IDENTITY=OFF`; deprecated in 1.8.0, to be removed in 1.9.0; not part of the 1.8.0, 1.8.1 or 1.8.2 GPU proofs): opt-in, with CUDA's math library and

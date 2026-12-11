@@ -236,7 +236,7 @@ claim	nest	offline one-way nesting on cppwrf_ndown's / ndown.exe's files (NDF, N
 
 row	nest-move	Moving nests	verified	Prescribed moves (`num_moves`, `move_id`, `move_interval`, `move_cd_x` / `move_cd_y` of -1, 0, 1, `corral_dist`) of one nest of domain 1 without nests of its own or siblings, `parent_grid_ratio` up to 3, the nest's interpolation window inside domain 1. The moving nest's physics: `mp_physics` 0 / 6 / 8, `cu_physics` 0 / 1 / 6 / 16, `bl_pbl_physics` 0 / 1 / 2, `sf_sfclay_physics` 0 / 1 / 2, `sf_surface_physics` 0 / 2, `ra_lw` / `ra_sw_physics` 0 / 4 (without urban, the lake model, `fractional_seaice`, `sst_update`, `tmn_update`, `usemonalb`, `gwd_opt` on the moving nest, the terrain options and `grid_fdda`; Thompson, Tiedtke, New Tiedtke and MYJ / Eta in FP64 only). Fixed time step, no tiles or MPI ranks, not resumed from a restart file; `time_to_move` with prescribed moves is not ported. Compared with WRF dmpar built with preset moves: MV1 (four moves) and MV2 (moves cancelled by the corral) on both domains in CPU and CUDA FP64, MV1 also in CPU FP32 against WRF real\*4; MNC (WRF's CONUS suite, `gwd_opt` 1 on domain 1) and MNT (the tropical suite) with MV1's moves against WRF -r8 -fdefault-double-8 in CPU and CUDA FP64.
 claim	nest-move	prescribed moves (MV1, MV2, MNC, MNT)	domains.num_moves=2,4	-	DG N:DG
-claim	nest-move	MV1 against WRF real*4	domains.num_moves=4	mv1	DGSI N:DGSI
+claim	nest-move	MV1 against WRF real*4	domains.num_moves=4	mv1	SI N:SI
 
 row	nest-vortex	Vortex-following nests	verified	`[domains] vortex_following = true` (`vortex_interval`, `max_vortex_speed`, `track_level`, `time_to_move`, `corral_dist`) with the limits of the moving-nests row, one nest (`max_dom = 2`) and no restart file written within the run. Compared with WRF dmpar built with `-DVORTEX_CENTER` (differential test `tests/nest/vortex`; VX1 and VX2 on both domains in CPU and CUDA FP64, VX1 also in CPU FP32 against WRF real\*4).
 claim	nest-vortex	vortex following (VX1, VX2)	domains.vortex_following=true	-	DGSI N:DGSI
@@ -284,4 +284,4 @@ claim	decomp	tiles (run.tiles)	run.tiles!=1x1	-	DG R:D N:DG T:DG
 
 row	ideal	Ideal cases	verified	WRF's ideal.exe for em_hill2d_x, em_quarter_ss, em_squall2d_x/y, em_grav2d_x; CPPWRF's own analytic tests (rest state, warm bubble, Straka, inertia-gravity wave, 2-D squall line: checked by tests/verify/verify.py against physical expectations, not suite cases against WRF)
 claim	ideal	WRF ideal.exe cases	-	ideal_*	DGSIF T:DG
-claim	ideal	em_quarter_ss, em_squall2d_x / y, em_grav2d_x, em_hill2d_x in FP32 (WRF real*4 ideal.exe)	run.case=em_quarter_ss,em_squall2d_x,em_squall2d_y,em_grav2d_x,em_hill2d_x	ideal_*	DGSI
+claim	ideal	em_quarter_ss, em_squall2d_x / y, em_grav2d_x, em_hill2d_x in FP32 (WRF real*4 ideal.exe)	run.case=em_quarter_ss,em_squall2d_x,em_squall2d_y,em_grav2d_x,em_hill2d_x	ideal_*	SI

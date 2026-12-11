@@ -29,7 +29,7 @@ MPI layout.
 
 | Build | Compared with | v1.8.2 results |
 |---|---|---|
-| CPU and CUDA FP64 | WRF real\*8 (`-r8`, or `-r8 -fdefault-double-8` where noted) | CPU FP64 bit-identical: the full CPU CI at `8196fa7f` passed (GitLab pipeline 3177591354: 1,127 suite checks, 58 differential tests, 100 / 103 ctest tests of the CPU FP64 / FP32 builds; the docs-only commit `3340298f` passed it again with the same counts, GitLab pipeline 3181580848). CUDA FP64 bit-identical: at `8196fa7f` the 1.8.2 CUDA FP64 suite passed, 697/697 checks at tolerance 0 (686 on a Colab G4, RTX PRO 6000 Blackwell, sm_120; 11 rerun on a Colab T4, sm_75, after a data-staging error of the GPU runner; [1.8.2 verification](docs/RELEASE_NOTES.md#182-verification)) |
+| CPU and CUDA FP64 | WRF real\*8 (`-r8`, or `-r8 -fdefault-double-8` where noted) | CPU FP64 bit-identical: the full CPU CI at `8196fa7f` passed (GitLab pipeline 3177591354: 1,127 suite checks, 58 differential tests, 100 / 103 ctest tests of the CPU FP64 / FP32 builds; the docs-only commit `3340298f` passed it again with the same counts, GitLab pipeline 3181580848). CUDA FP64 bit-identical: at `8196fa7f` the 1.8.2 CUDA FP64 suite's 697 checks are credited at tolerance 0 across a Colab G4 and a Colab T4 (the G4 run's own summary: 695 passed, 2 failed; credited: 686 on the G4, RTX PRO 6000 Blackwell, sm_120, and 11 rerun on the T4, sm_75, after a data-staging error of the GPU runner; [1.8.2 verification](docs/RELEASE_NOTES.md#182-verification)) |
 | CPU and CUDA FP32 identity (default FP32) | WRF real\*4 (default build) | bit-identical in the cases of [docs/FP32_IDENTITY.md](docs/FP32_IDENTITY.md): CPU FP32 (349 cases) in the CPU CI above; CUDA FP32 identity: 354/354 checks of the 1.8.2 suite on a Colab L4 (sm_89, nvcc 13.1.115) at `8196fa7f` |
 | CUDA FP32 fast (opt-in, `-DCPPWRF_CUDA_FP32_IDENTITY=OFF`; deprecated in 1.8.0, removed in 1.9.0) | WRF, by relative L2 error | not part of the 1.8.0, 1.8.1 or 1.8.2 GPU proofs; 1.7.4: 47/47 checks on a Colab G4 (sm_120) |
 
@@ -121,17 +121,20 @@ ported options are limited to certain combinations (for example moving nests, th
 observation nudging). `cppwrf-check namelist.input` checks a given case; the full lists are in
 [docs/STATUS.md](docs/STATUS.md#not-yet-implemented) and [docs/USER_GUIDE.md](docs/USER_GUIDE.md#rejected-options-and-why).
 
-Version 1.8.2 makes the acoustic small steps and the Kain-Fritsch scheme faster with the same results (the old and new
-forms gave byte-identical outputs in the timed runs; the CPU CI, the CUDA FP32 identity suite
-and the CUDA FP64 suite pass at tolerance 0). On an RTX PRO 6000 Blackwell, the acoustic step change cut the time per step by up to 5.5 %
-in CUDA FP32 identity and up to 3.5 % in CUDA FP64 in the timed cases, and the Kain-Fritsch change (CPU, CUDA FP64 and CUDA FP32 identity builds) cut the KF kernel's time by 13-27 % (the time per step by 0 to 1.7 %). 86 new CPU FP32 cases with CUDA FP32 identity twins, among them
+Version 1.8.2 makes the acoustic small steps and the Kain-Fritsch scheme faster: in the timed runs the old and new
+forms wrote byte-identical outputs, and separately the CPU CI, the CUDA FP32 identity suite and the CUDA FP64 suite
+pass their comparisons with WRF at tolerance 0 with the new forms. On an RTX PRO 6000 Blackwell, the acoustic step
+change (the last-substep skip in every build, the other three forms in the CPU, CUDA FP64 and CUDA FP32 identity
+builds) cut the time per step by up to 5.5 % in CUDA FP32 identity and up to 3.5 % in CUDA FP64 in the timed cases,
+and the Kain-Fritsch change (CPU, CUDA FP64 and CUDA FP32 identity builds) cut the KF kernel's time by 13-27 % (the
+steady time per step by 0 to 1.7 % with its side-stream overlap on; no measurable change on M15 and L15). 86 new CPU FP32 cases with CUDA FP32 identity twins, among them
 idealized cases initialised as WRF real\*4's `ideal.exe` does, let the FP32 builds run the Pleim-Xiu LSM, the
 lightning options (not resumed) and most option values that before only FP64 cases set (11 individual values remain
 on the FP32 `--unproven` list, 164 in 1.8.1; 11 paired values are listed separately; 16 accepted values have no active
 case yet), and a
 three-domain nest lets them run epssm away from 0.1. `cppwrf-check --suggest` proposes low-cost namelist edits, found
-within a bounded search, that pass the build's verification checks. It also fixes `damp_opt = 1` and the reading of REAL namelist values
-in FP32, per-domain `auxhist22` / `auxhist23` intervals, SPP coefficients from the input files, `cppwrf_ndown`'s `DT`
+within a bounded search, that pass the build's verification checks. It also fixes `damp_opt = 1` in CPU FP32 and CUDA FP32 identity, the reading of REAL namelist
+values in FP32, per-domain `auxhist22` / `auxhist23` intervals, SPP coefficients from the input files, `cppwrf_ndown`'s `DT`
 and `iofields_filename`, observation nudging's diffusion switch and MYNN's `icloud_bl` > 1, and refuses more
 configurations: unverified ones unless `allow_unverified` is set (decomposed nests outside the tested layout, BEP with
 BouLac resumed, `cppwrf_ndown` ones) and values WRF stops on in grid and spectral nudging; see the

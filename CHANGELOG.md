@@ -10,9 +10,9 @@ resumes across versions from WRF's wrfrst files.
 Verification of the release candidate `8196fa7f` (docs/RELEASE_NOTES.md, "1.8.2 verification"): the full CPU CI
 passed (GitLab pipeline 3177591354: 1,127 suite checks, 58 differential tests, 100 / 103 ctest tests of the CPU FP64
 / FP32 builds), and the CUDA FP32 identity suite passed on a Colab L4 (sm_89: 354/354 at tolerance 0, with the 88
-twins of the cases added in 1.8.2), and the CUDA FP64 suite passed (697/697 at tolerance 0: 686 checks on a Colab G4,
-RTX PRO 6000 Blackwell, sm_120; 11 rerun on a Colab T4, sm_75, after a data-staging error of the GPU runner; the G4
-run's own summary recorded 695 passed and 2 failed, see the release notes). The
+twins of the cases added in 1.8.2), and the CUDA FP64 suite's 697 checks are credited at tolerance 0 across a Colab G4 and a Colab T4
+(the G4 run's own summary recorded 695 passed and 2 failed; credited: 686 checks on the G4, RTX PRO 6000 Blackwell,
+sm_120, and 11 rerun on the T4, sm_75, after a data-staging error of the GPU runner; see the release notes). The
 docs-only commit `3340298f` passed the full CPU CI again (GitLab pipeline 3181580848).
 
 ### Known limitation
@@ -81,7 +81,7 @@ docs-only commit `3340298f` passed the full CPU CI again (GitLab pipeline 318158
   known limitation above); the individual values on the FP32 `--unproven` list went from 131 after part 1 (164 in
   1.8.1) to 11 in CPU FP32 and CUDA FP32 identity, and from 125 (154) to 11 in the fast CUDA FP32 build (`--unproven` lists 11 paired values separately; left: the moving nests' corral and vortex-following options, obs_twindo 0, aer_opt 3,
   ifsnow 0, kim_tofd, opt_gla 2, use_wudapt_lcz).
-- FP32: damp_opt 2 (rk_rayleigh_damp) computes the sin of its vectorised k loops as WRF real\*4 does (libmvec's
+- CPU FP32 and CUDA FP32 identity: damp_opt 2 (rk_rayleigh_damp) computes the sin of its vectorised k loops as WRF real\*4 does (libmvec's
   4-lane sinf for iterations 0 ... 4*(n/4)-1, the scalar sinf for the rest); the FP64 object is byte-identical.
   PWP2's real\*4 reference is WRF real\*4's real.exe and wrf.exe with 20 ocean levels (run_PWP2L_r4,
   fp32par2pwp_data.tar in data-v3).
@@ -118,7 +118,7 @@ docs-only commit `3340298f` passed the full CPU CI again (GitLab pipeline 318158
   had each been resumed; it is now refused unless `allow_unverified` is set (then a warning and a mark in the output
   files' attributes; ctest `combo_cases`). All suite runs stay verified.
 - BEP and BEP+BEM refuse a class-2 urban point when URBPARM.TBL's class 2 street directions, street widths, building
-  widths or building height bins differ from WRF 4.8.0's `run/URBPARM.TBL` (they set BEP's loop lengths; the cases run
+  widths or building height bins and their percentages differ from WRF 4.8.0's `run/URBPARM.TBL` (they set BEP's loop lengths; the cases run
   that table only; ctest `combo_guard`).
 - cppwrf_ndown: the values outside its verified configuration (now also both domains' physics selectors, lake,
   urban, `fractional_seaice`, `spec_bdy_width`, `blend_width`) are unverified: refused unless namelist.input has
@@ -139,8 +139,10 @@ docs-only commit `3340298f` passed the full CPU CI again (GitLab pipeline 318158
   (`sf_ocean_physics = 2`) with `fractional_seaice = 1`, as the slab ocean; `sf_ocean_physics` without its column
   physics (ctest `combo_guard`).
 - Unverified (refused unless `allow_unverified`, then a warning and a mark in the output files' attributes): a
-  resumed run whose wrfrst ITIMESTEP x dt is not its Times (`restart_clock=itimestep_x_dt:unverified`), and
-  `override_restart_timers` / `write_hist_at_0h_rst` in a resumed run, in the model and in the drop-in translator
+  fixed-step run resumed from a WRF-format wrfrst whose Times is not ITIMESTEP x dt after the start
+  (`restart_clock=itimestep_x_dt:unverified`; allowed, CPPWRF resumes at ITIMESTEP x dt, WRF at the file's
+  whole-second Times), and `override_restart_timers = .true.` / `write_hist_at_0h_rst = .true.` in a resumed run
+  (allowed, CPPWRF keeps the restart file's alarms and writes no history frame at the restart time, unlike WRF), in the model and in the drop-in translator
   (ctests `restart_resume`, `dropin_tools`).
 - RUC runs mark `ruc_thin_snow_ilnb:wrf_undefined` in `CPPWRF_UNVERIFIED_OPTIONS` (the thin-snow layer index WRF
   leaves undefined; see the User Guide); `tests/verify/wrf_suite.py`: `suite.expect_mark` checks a case's marks.
@@ -157,9 +159,9 @@ docs-only commit `3340298f` passed the full CPU CI again (GitLab pipeline 318158
   dtramp_min's default with if_ramping 1. New FP32 cases against WRF real\*4 make scalar_mix2_off / scalar_mix6_off
   (OPK, OPL: WDM6), obs_sfc_scheme_vert 1, obs_sfcfact, obs_dpsmx (OBW: OBX with the PBL nudged) and obs_nudgezmax
   (OBV: 500 m, below the PBL tops) active.
-- damp_opt 1 in the FP32 builds: cal_dampkm's cos now takes WRF real\*4's vectorised `_ZGVbN4v_cosf` in the first
+- damp_opt 1 in CPU FP32 and CUDA FP32 identity: cal_dampkm's cos now takes WRF real\*4's vectorised `_ZGVbN4v_cosf` in the first
   4\*(n/4) iterations of its i loops and the scalar cosf in the rest (it took the scalar cosf everywhere, which differs
-  in the last bit for about 5% of the arguments); FP64 is unchanged (its object file is byte-identical).
+  in the last bit for about 5% of the arguments); the fast CUDA FP32 build keeps the scalar device cosf; FP64 is unchanged (its object file is byte-identical).
 - `tests/verify/wrf_suite.py`: a WRF reference frame is found by XTIME within the rounding of WRF real\*4's REAL
   minutes (0.6 min is 36.0000014 s), so a case that ends at a time that is not a whole number of REAL minutes finds
   its last frame.
@@ -199,27 +201,28 @@ docs-only commit `3340298f` passed the full CPU CI again (GitLab pipeline 318158
   refused with a clear message; ctest `nest_guard`).
 
 ### Performance
-- Acoustic small steps (`src/dyn/small_step.cpp`), less work with the same results (byte-identical output in the
-  timed runs below, the suite's comparisons at tolerance 0): no calc_p_rho after the last substep of an RK stage
+- Acoustic small steps (`src/dyn/small_step.cpp`), less work (the old and new forms wrote byte-identical output in
+  the timed runs below; separately, the suite's comparisons with WRF pass at tolerance 0 with the new forms): no calc_p_rho after the last substep of an RK stage
   (nothing reads its al, p and pm1 before they are written again: calc_p_rho_phi writes al and p, and the undamped
   calc_p_rho at the start of the next RK stage writes pm1 before a damped call reads it; the last substep's halo fill leaves out p and al; kept when a `CPPWRF_VM_DUMP` dump runs); calc_p_rho loads all its inputs
   before its first store; small_step_prep computes advance_uv's map-factor ratios, advance_w's 1/msfty and
   c2a\*rdnw/(c1h\*mut+c2h) once per stage (the same operations on the same operands, recomputed every stage so moving
-  nests stay correct). The last three only in the builds that round every operation on its own (CPU, CUDA FP64,
-  CUDA FP32 identity), not in the fast CUDA FP32 build. Each has a switch (`CPPWRF_SS_SKIP_LAST_PRHO`,
+  nests stay correct). The skip is on by default in every build; the last three only in the builds that round every
+  operation on its own (CPU, CUDA FP64, CUDA FP32 identity; also the HIP builds, which compile but have not run on an
+  AMD GPU), not in the fast CUDA FP32 build. Each has a switch (`CPPWRF_SS_SKIP_LAST_PRHO`,
   `CPPWRF_SS_PRHO_LOADFIRST`, `CPPWRF_SS_MSF_RATIO`, `CPPWRF_SS_COEF_RATIO`; `=0` turns it off, all on by default);
   `test_dyn_gather` compares each, and all four, against none. On an RTX PRO 6000 Blackwell (sm_120, nvcc 13.1.115,
   Modal), steady d01 time per step (after step 10, median of 5 runs per form, all switches off against the
   defaults): CUDA FP32 identity M15 -5.5 %, L15 -5.2 %, P4 -0.6 %, C4 (N3 nest, 1 h) -1.0 %; CUDA FP64 M15 -3.1 %,
   L15 -3.5 %, P4 -0.9 %, C4 -1.4 %. The output files of both forms were byte-identical (M15, L15, P4, C4, 5 runs
   each, both builds).
-- Kain-Fritsch (`src/phys/cu_kf/kf.hpp`), fewer loads and stores with the same results (byte-identical output in the
-  timed runs below, the suite's comparisons at tolerance 0): the closure's omega and
+- Kain-Fritsch (`src/phys/cu_kf/kf.hpp`), fewer loads and stores (the old and new forms wrote byte-identical output
+  in the timed runs below; separately, the suite's comparisons with WRF pass at tolerance 0 with the new forms): the closure's omega and
   sub-step sweeps keep the fluxes in registers and work in chunks of levels with all loads first; thetee and p00/p0
   are computed once per column and the adjusted ABE loop computes its terms ahead of the recurrence; the column
   setup is one chunked sweep. `CPPWRF_KF_SWEEP` = 0 / 1 / 3 / 7 selects a form (0 the previous code); the default is
   7 in the CPU builds, CUDA FP64 and CUDA FP32 identity, which run it whenever `cu_physics = 1`; the fast CUDA FP32
-  build has only the original form. `test_kf_sweep` compares
+  and the HIP builds have only the original form. `test_kf_sweep` compares
   forms 1, 3 and 7 with 0 byte for byte. On an RTX PRO 6000 Blackwell (sm_120, nvcc 13.1.115, Modal): the KF kernel
   takes 13-27 % less time (`CPPWRF_KTIME`, its side-stream overlap off, sum over 10 steps of P4 and M15: CUDA FP32
   identity -27 % / -25 %, CUDA FP64 -15 % / -13 %); with the overlap on (the default) the steady d01 time per step

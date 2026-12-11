@@ -317,7 +317,14 @@ on the cases above). It differs from the opt-in fast CUDA FP32 build (`-DCPPWRF_
 - sums: `Reducer::sum` (the `diag.csv` masses and energy) adds each level in the CPU build's (j, i) order, one
   thread per level.
 
-The kernels, launches and their order are the fast build's. Proof:
+- kernel and launch forms: with every operation rounded on its own (`CPPWRF_LOCAL_ROUNDING`, src/core/precision.hpp)
+  the identity build also takes the forms that keep or precompute values (the acoustic step's three precomputing
+  forms, the large step's gather, lean YSU, the Kain-Fritsch sweep forms), the split and batched paths
+  (`CPPWRF_SPLIT_PATHS`: WSM6 column stages, batched launches, the KF / MYJ / QNSE / EDKF column buffer, Kain-Fritsch
+  on a side stream) and the RRTMG longwave band sweep with the g-points in registers (`CPPWRF_LW_BANDSWEEP` default 2);
+  the fast build keeps the forms it had. The suite's tolerance-0 checks below are run with the identity build's forms.
+
+Proof:
 
 - tools/glibc_mathf_proof.cpp: the ports against the system libm, every float input of expf, logf, sinf, cosf,
   atanf, tanf, tanhf, log10f, asinf, acosf, sinhf, erff, tgammaf and sincosf and 2^32 pseudo-random powf and atan2f
