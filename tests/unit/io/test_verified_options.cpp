@@ -172,6 +172,10 @@ int main() {
     CHECK(option_inert("dyn.khdif", "100", {{"dyn.diff_opt", "2"}, {"dyn.km_opt", "2"}}));
     CHECK(!option_inert("dyn.khdif", "100", {{"dyn.diff_opt", "1"}, {"dyn.km_opt", "1"}}));
     CHECK(!option_inert("dyn.kvdif", "1", {{"dyn.diff_opt", "2"}}) && option_inert("dyn.kvdif", "1", {}));
+    // kvdif: only the vertical diffusion without a PBL scheme reads it (diff_opt 1's, diff_opt 2's with km_opt 1)
+    CHECK(option_inert("dyn.kvdif", "1", {{"dyn.diff_opt", "2"}, {"dyn.km_opt", "2"}}));
+    CHECK(option_inert("dyn.kvdif", "1", {{"dyn.diff_opt", "1"}, {"phys.bl_pbl_physics", "1"}}));
+    CHECK(!option_inert("dyn.kvdif", "1", {{"dyn.diff_opt", "1"}, {"dyn.km_opt", "4"}}));
     CHECK(!option_inert("phys.radt", "1", {}));
     // a signed quantity: * proves values above zero only
     CHECK(misses(n, "cpu_sp", {{"dyn.damp_opt", "3"}, {"fdda.ramp", "30"}}) == "");
@@ -283,9 +287,9 @@ int main() {
   CHECK(!b.keys.count("phys.mp_physics"));  // the selectors are the verified combinations'
   CHECK(!b.rows.empty());
   int cpu_rows = 0, id_rows = 0, killed = 0;
-  // a real case's proven entries (P4: damp_opt 3, diff_opt 1, km_opt 4, values with rows of every FP32 build) under
+  // a real case's proven entries (P4: damp_opt 3, diff_opt 1, km_opt 4, YSU, values with rows of every FP32 build) under
   // each row's value
-  const OptionEntries p4{{"dyn.damp_opt", "3"}, {"dyn.diff_opt", "1"}, {"dyn.km_opt", "4"}};
+  const OptionEntries p4{{"dyn.damp_opt", "3"}, {"dyn.diff_opt", "1"}, {"dyn.km_opt", "4"}, {"phys.bl_pbl_physics", "1"}};
   auto with = [&](const std::string& key, const std::string& v) {
     OptionEntries e = p4;
     e[key] = v;
@@ -340,9 +344,10 @@ int main() {
       CHECK(!option_values_equal(k->second.def, v));  // the generator writes no row for a default
     }
     // (khdif acts with constant K only, option_inert: its rows, from em_quarter_ss since FP32 parity 1, are checked
-    // with km_opt 1)
+    // with km_opt 1; kvdif's with km_opt 1 and no PBL scheme)
     OptionEntries e = with(r.key, v);
     if (option_inert(r.key, v, e)) e["dyn.km_opt"] = "1";
+    if (option_inert(r.key, v, e)) e["phys.bl_pbl_physics"] = "0";
     CHECK(!option_inert(r.key, v, e));
     CHECK(plain_misses_of(b, r.build, e, r.key) == "");
     // the mutant without this row: refused (the fast build: unless the identity build has the value too)

@@ -69,8 +69,8 @@ def _tokens(text):
 def suite_option_failures(verdicts, legs, table):
     """Check 5 on the model's verdicts [(verified, text)] of the suite legs [(build, case, config, sets, _)]: every run
     passes the option check, except a run with cppwrf.allow_unverified (it runs its reference's unproven values): that
-    one is refused, for exactly the values tools/verified_options.py names, each of a key its data do not prove
-    (DATA_ACTIVE / DATA_INERT). Returns (failures, the number of allow_unverified runs)."""
+    one is refused, for exactly the values tools/verified_options.py names, each a value the run does not prove
+    (unproven_by_data: DATA_ACTIVE / DATA_INERT / acts). Returns (failures, the number of allow_unverified runs)."""
     bad, allowed = [], 0
     for (ok, text), (b, name, cfg, sets, _r) in zip(verdicts, legs):
         c = _cfg(cfg, sets)
@@ -79,8 +79,9 @@ def suite_option_failures(verdicts, legs, table):
             want = {(k, v, tuple(ds)) for k, v, ds in vo.option_misses(table, b, vo.domain_configs(c))}
             if ok or not want or _tokens(text) != want:
                 bad.append(f"options: {name} ({b}) with cppwrf.allow_unverified: {text} / {sorted(want)}")
+            doms = vo.domain_configs(c)
             for k, _, _ in want:
-                if not (name in vo.DATA_INERT.get(k, ()) or (k in vo.DATA_ACTIVE and name not in vo.DATA_ACTIVE[k])):
+                if not vo.unproven_by_data(k, name, doms, table[0]):
                     bad.append(f"options: {name} ({b}) runs {k} with cppwrf.allow_unverified, a key its data prove")
             continue
         if not ok:

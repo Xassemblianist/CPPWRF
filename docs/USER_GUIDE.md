@@ -520,8 +520,10 @@ non-default value is an error unless it only concerns WPS / real.exe or I/O quil
 | Dynamics | positive-definite moisture and scalar advection | `dyn.moist_adv_opt=1`, `dyn.scalar_adv_opt=1` | D G S I F | D G S I | D G S I F | D G |
 | Dynamics | positive-definite advection with h_adv_order 6 | `dyn.moist_adv_opt=1`, `dyn.h_adv_order=6` | D G | - | - | - |
 | Dynamics | moist_adv_opt 2, 3, 4 | `dyn.moist_adv_opt=2,3,4` | D G S I | - | - | - |
-| Dynamics | scalar_adv_opt 2, 3, 4 | `dyn.scalar_adv_opt=2,3,4` | D G S I | - | - | - |
-| Dynamics | moist / scalar_adv_opt 0 in FP32 | `dyn.moist_adv_opt=0`, `dyn.scalar_adv_opt=0` | S I | - | - | - |
+| Dynamics | scalar_adv_opt 2, 3 | `dyn.scalar_adv_opt=2,3` | D G S I | - | - | - |
+| Dynamics | scalar_adv_opt 4 in FP32 (TSA4: Thompson's scalars) | `dyn.scalar_adv_opt=4` | S I | - | - | - |
+| Dynamics | moist_adv_opt 0 in FP32 | `dyn.moist_adv_opt=0` | S I | - | - | - |
+| Dynamics | scalar_adv_opt 0 in FP32 (TSA0: Thompson's scalars) | `dyn.scalar_adv_opt=0` | S I | - | - | - |
 | Dynamics | tke_adv_opt 2, 4 | `dyn.tke_adv_opt=2,4` | D G S I | - | - | - |
 | Dynamics | tke_adv_opt 0 in FP32 | `dyn.tke_adv_opt=0` | S I | - | - | - |
 | Dynamics | momentum_adv_opt 3 | `dyn.momentum_adv_opt=3` | D G S I F | - | D G | - |
@@ -578,7 +580,6 @@ non-default value is an error unless it only concerns WPS / real.exe or I/O quil
 | PBL, surface layer, land surface | bl_mynn_cloudmix 0 | `phys.bl_mynn_cloudmix=0` | D G | D G | - | - |
 | PBL, surface layer, land surface | bl_mynn_mixqt 1 | `phys.bl_mynn_mixqt=1` | D G | D G | - | D G |
 | PBL, surface layer, land surface | bl_mynn_ess 0 | `phys.bl_mynn_ess=0` | D G | D G | - | - |
-| PBL, surface layer, land surface | bl_mynn_mixscalars 1 | `phys.bl_mynn_mixscalars=1` | D G | D G | - | - |
 | PBL, surface layer, land surface | bl_mynn_output 1 | `phys.bl_mynn_output=1` | D G | D G | - | D G |
 | PBL, surface layer, land surface | tke_budget 1 | `phys.tke_budget=1` | D G | D G | - | D G |
 | PBL, surface layer, land surface | MYNN WRF defaults (MYNN, MYNNSF1, MYNNSF2) | - | D G S I | D G | - | - |
@@ -587,13 +588,12 @@ non-default value is an error unless it only concerns WPS / real.exe or I/O quil
 | PBL, surface layer, land surface | grav_settling 1, 2 | `phys.grav_settling=1,2` | D G | D G | - | - |
 | PBL, surface layer, land surface | revised MM5 (1), Eta (2), MYNN (5), Pleim-Xiu (7) surface layers | `phys.sf_sfclay_physics=1,2,5,7` | D G S I | D G | D | D G |
 | PBL, surface layer, land surface | 5-layer thermal diffusion (1) | `phys.sf_surface_physics=1` | D G S I | D G | - | - |
-| PBL, surface layer, land surface | slab ifsnow 0 | `phys.sf_surface_physics=1`, `phys.ifsnow=0` | D G | - | - | - |
 | PBL, surface layer, land surface | Noah (2) | `phys.sf_surface_physics=2` | D G S I F | D G S I | D G S I | D G |
 | PBL, surface layer, land surface | usemonalb, rdlai2d | `phys.usemonalb=true`, `phys.rdlai2d=true` | D G | D G | - | - |
 | PBL, surface layer, land surface | Noah-MP (4) | `phys.sf_surface_physics=4` | D G S I F | D G S I | D G S I | - |
 | PBL, surface layer, land surface | Noah-MP dveg 1-3, 5-9 | `phys.dveg=1,2,3,5,6,7,8,9` | D\* G\* S I | - | - | - |
 | PBL, surface layer, land surface | Noah-MP opt_runsrf 1, 2, 4, 6, 7 | `phys.opt_runsrf=1,2,4,6,7` | D\* G\* S I | - | - | - |
-| PBL, surface layer, land surface | Noah-MP opt_runsub 1, 2, 4, 6, 7 | `phys.opt_runsub=1,2,4,6,7` | D\* G\* S I | - | - | - |
+| PBL, surface layer, land surface | Noah-MP opt_runsub 1, 2, 4 | `phys.opt_runsub=1,2,4` | D\* G\* S I | - | - | - |
 | PBL, surface layer, land surface | Noah-MP opt_crs 2, opt_btr 2 | `phys.opt_crs=2` | D\* G\* S I | - | - | - |
 | PBL, surface layer, land surface | Noah-MP opt_btr 2, 3 | `phys.opt_btr=2,3` | D\* G\* S I | - | - | - |
 | PBL, surface layer, land surface | Noah-MP opt_sfc 2 | `phys.opt_sfc=2` | D\* G\* S I | - | - | - |
@@ -603,7 +603,8 @@ non-default value is an error unless it only concerns WPS / real.exe or I/O quil
 | PBL, surface layer, land surface | Noah-MP opt_alb 1 | `phys.opt_alb=1` | D\* G\* S I | - | - | - |
 | PBL, surface layer, land surface | Noah-MP opt_snf 2-5 | `phys.opt_snf=2,3,4,5` | D\* G\* S I | - | - | - |
 | PBL, surface layer, land surface | Noah-MP opt_tbot 1 | `phys.opt_tbot=1` | D\* G\* S I | - | - | - |
-| PBL, surface layer, land surface | Noah-MP opt_stc 2, 3 | `phys.opt_stc=2,3` | D\* G\* S I | - | - | - |
+| PBL, surface layer, land surface | Noah-MP opt_stc 2 | `phys.opt_stc=2` | D\* G\* S I | - | - | - |
+| PBL, surface layer, land surface | Noah-MP opt_stc 3 | `phys.opt_stc=3` | D\* G\* | - | - | - |
 | PBL, surface layer, land surface | Noah-MP opt_gla 2 | `phys.opt_gla=2` | D\* G\* | - | - | - |
 | PBL, surface layer, land surface | Noah-MP opt_rsf 2-4 | `phys.opt_rsf=2,3,4` | D\* G\* S I | - | - | - |
 | PBL, surface layer, land surface | Noah-MP opt_tksno 2-5 | `phys.opt_tksno=2,3,4,5` | D\* G\* S I | - | - | - |
@@ -711,9 +712,11 @@ Suite checks: the builds in which suite cases (tests/verify/cases) run the claim
 
 <!-- END generated by tools/claims.py -->
 
-Known limitation (rule: verified = active case + failing mutant): a letter above means that a case runs the value; 16
-FP32 option values and 17 FP64 values that suite cases run without reaching their code are listed under the known
-limitation of [1.8.2](RELEASE_NOTES.md#known-issues-and-limitations); the claims that name them are bound by it.
+Known limitation (rule: verified = active case + failing mutant): a letter above means that a case runs the value.
+Values the suite runs without reaching their code are not verified: in the FP64 builds scalar_adv_opt 4, w_crit_cfl,
+target_cfl, target_hcfl, min_time_step, p_lev_missing, vortex_interval, max_vortex_speed, bl_mynn_mixscalars 1,
+ifsnow 0, opt_runsub 6 and 7, iccg_method 2, obs_dpsmx, obs_sfcfact, obs_sfc_scheme_vert 1 and obs_nudgezmax (the
+rows of [STATUS.md](STATUS.md) say so); the FP32 builds refuse such values (below).
 ### Verified combinations
 
 Each option value above is verified on its own; a run combines several of them. The model also checks the run as a
@@ -842,9 +845,11 @@ magnitudes: counts, intervals, levels, seeds) is proven as a whole, away from it
 that runs it away from its default; a **signed** quantity (`fdda.dtramp_min`: its sign chooses the ramp before or after
 `end_h`) is proven above and below zero separately; `run.case` and `tracers.names` are proven name by name. Paths and
 lists (`table_dir`, `press_levels`) and `stoch.hrrr_cycling` (it acts only on resumed runs with SKEBS / SPPT /
-RAND_PERTURB, which the model refuses with `hrrr_cycling = .false.`) are not looked at. Known limitation: a case that runs
-a value does not always reach its code; the 16 values the FP32 builds accept without an active case are listed in
-[1.8.2's known limitation](RELEASE_NOTES.md#known-issues-and-limitations).
+RAND_PERTURB, which the model refuses with `hrrr_cycling = .false.`) are not looked at. A case proves a value only where it
+reaches the value's code (rule: verified = active case + failing mutant): `tools/verified_options.py` credits a value
+only where the options that switch its code on hold (its `acts` rows) and, for code the input data must reach, only from
+the cases whose mutants of the value fail (DATA_ACTIVE / DATA_INERT); values with no code of their own (opt_runsub 6
+and 7, bl_mynn_mixscalars 1, iccg_method 2) are never proven.
 
 The rule (`src/io/verified_options.cpp`; `tools/verified_options.py` is the same in Python). A run of an FP32 build
 is verified in its options when every such key that a domain's configuration sets, and every key of a `nodefault` row

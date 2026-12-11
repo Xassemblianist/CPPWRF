@@ -141,9 +141,12 @@ _X4 = {"X4OC": ["phys.dveg=1", "phys.opt_btr=3", "phys.opt_rad=2", "phys.opt_rsf
        # (run_X4OD_r4 ran opt_gla 2, which acts only at glacier cells, IVGTYP == ISICE: X4's domain has none, so the
        # case runs the default opt_gla 1 with the same outputs and opt_gla 2 stays unproven in the FP32 builds,
        # tools/verified_options.py DATA_ACTIVE; the reference's global attribute OPT_GLA = 2 aside)
-       "X4OD": ["suite.ignore_atts=OPT_GLA", "phys.dveg=3", "phys.opt_rsf=4", "phys.opt_runsrf=6", "phys.opt_runsub=6", "phys.opt_snf=5",
+       # X4OD / X4OE (opt_runsub 6 / 7) and LT1B (iccg_method 2) run values with no code path of their own (opt_runsub
+       # 3's branch, iccg_method 0's formula): unproven (tools/verified_options.py DATA_ACTIVE), so the cases set
+       # cppwrf.allow_unverified
+       "X4OD": ["cppwrf.allow_unverified=true", "suite.ignore_atts=OPT_GLA", "phys.dveg=3", "phys.opt_rsf=4", "phys.opt_runsrf=6", "phys.opt_runsub=6", "phys.opt_snf=5",
                 "phys.opt_tksno=3", "phys.opt_wetland=1"],
-       "X4OE": ["phys.dveg=6", "phys.opt_runsrf=7", "phys.opt_runsub=7", "phys.opt_tksno=4", "phys.soiltstep=180"],
+       "X4OE": ["cppwrf.allow_unverified=true", "phys.dveg=6", "phys.opt_runsrf=7", "phys.opt_runsub=7", "phys.opt_tksno=4", "phys.soiltstep=180"],
        "X4OF": ["phys.dveg=7", "phys.opt_tksno=5"],
        "X4OG": ["phys.dveg=8"],
        "X4OH": ["phys.dveg=9"]}
@@ -166,7 +169,7 @@ for _tag, _ref, _cfg, _sets, _var, _long in (
         *((_t.lower(), _t, _P4, ["phys.do_radar_ref=1"] + _s,
            _V + _MP + _SFC + ("RAINNC", "REFL_10CM", "IC_FLASHCOUNT", "CG_FLASHCOUNT"), _1H) for _t, _s in (
             ("LT1", ["phys.lightning_option=1"]),
-            ("LT1B", ["phys.lightning_option=1", "phys.iccg_method=2", "phys.iccg_prescribed_num=2.",
+            ("LT1B", ["cppwrf.allow_unverified=true", "phys.lightning_option=1", "phys.iccg_method=2", "phys.iccg_prescribed_num=2.",
                       "phys.iccg_prescribed_den=3.", "phys.flashrate_factor=0.5", "phys.lightning_dt=120.",
                       "phys.lightning_start_seconds=300."]),
             ("LT2", ["phys.lightning_option=2"]))),
@@ -305,3 +308,31 @@ _P3B += [
 ]
 CASES += _P3B
 DATA.update({c[0]: "fp32par3_data.tar" for c in _P3B})
+
+# Part 4 (tests/verify/refs/fp32par4_refs.txt with fp32par4_prep.sh; data fp32par4_data.tar): cases that reach option
+# values the earlier cases ran without reaching their code (RULES 15: a mutant of the value fails the case;
+# tools/verified_options.py ACTS_WHEN / DATA_ACTIVE)
+#   OPDM  OPD with extrap_below_grnd 1: p_lev_missing -888 below the ground (OPD extrapolates there);
+#   TSA0 / TSA3 / TSA4  P4 with Thompson (mp_physics 8: QNICE / QNRAIN are WRF scalars), moist_adv_opt 1 and
+#         scalar_adv_opt 0 / 3 / 4 (OPC / OPD / OPE have WSM6: no scalars);
+#   N2S0  N1 with two-way feedback and smooth_option 0 (N1's feedback 0 never reaches the smoother).
+_P4B = []
+for _tag, _ref, _cfg, _sets, _var in (
+        ("opdm", "OPDM", _P4, [s.replace("extrap_below_grnd=2", "extrap_below_grnd=1") for s in _OPD],
+         _V + _MP + _SFC + ("RAINC", "RAINNC")),
+        *((f"tsa{n}", f"TSA{n}", _P4, ["phys.mp_physics=8", "moist.species=qv,qc,qr,qi,qs,qg,qni,qnr",
+                                         "dyn.moist_adv_opt=1", f"dyn.scalar_adv_opt={n}"],
+           _V + _MP + ("QNICE", "QNRAIN", "RAINNC")) for n in (0, 3, 4))):
+    _P4B += _one(_tag, _ref, _cfg, _sets, _var, _1H, 3600, "1h")
+_NS = f"{WR}/run_N2S0_r4"
+_NSV = {f"{d}.{x}": 0.0 for d in ("d01", "d02") for x in ("U", "V", "W", "PH", "MU", "THM", "QV")}
+_P4B += [
+    ("real_n2s0_fp32_cpu", "cpu_sp", "configs/real_n1_steps.ini",
+     [f"real.dir={_NS}/steps", "domains.feedback=1", "domains.smooth_option=0"],
+     {d: f"{_NS}/steps/wrfout_{d}_{_D}" for d in ("d01", "d02")}, 180, _NSV),
+    ("real_n2s0_fp32_cpu_1h", "cpu_sp", "configs/real_n1.ini",
+     [f"real.dir={_NS}", "domains.feedback=1", "domains.smooth_option=0"],
+     {d: f"{_NS}/wrfout_{d}_{_D}" for d in ("d01", "d02")}, 3600, _NSV),
+]
+CASES += _P4B
+DATA.update({c[0]: "fp32par4_data.tar" for c in _P4B})

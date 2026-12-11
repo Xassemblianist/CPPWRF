@@ -352,3 +352,7 @@ fp32nominal_data.tar
 # run_<CASE>_r4 (wrfref flavor r4) and run_MV2_cpu_sp / run_VX2_cpu_sp (r4dmmove / r4dmvortex),
 # tests/verify/refs/fp32par3_refs.txt; on data-v3
 fp32par3_data.tar
+# FP32PAR4 (RULES 15: cases that reach option values; 89_fp32_parity.py OPDM, TSA0 / TSA3 / TSA4, N2S0;
+# 88_fp32_options.py ADSC / ADSH / ADSM; 80_wdamp.py W1C; 27_fdda.py SN4CL): run_<CASE>_r4, wrfref flavor r4,
+# tests/verify/refs/fp32par4_refs.txt; on data-v3
+fp32par4_data.tar

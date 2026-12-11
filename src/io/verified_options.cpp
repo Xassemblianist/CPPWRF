@@ -305,7 +305,10 @@ bool option_inert(const std::string& key, const std::string& value, const Option
     const Canon km = canon(value);
     return diff == 0.0 && !(km.number && (km.x == 2.0 || km.x == 3.0 || km.x == 5.0));
   }
-  if (key == "dyn.kvdif") return diff == 0.0;
+  // kvdif: read only by the vertical diffusion, which runs without a PBL scheme (diff_opt 1's with kvdif itself,
+  // diff_opt 2's with km_opt 1's constant K)
+  if (key == "dyn.kvdif")
+    return diff == 0.0 || num("phys.bl_pbl_physics", 0.0) != 0.0 || !(diff == 1.0 || num("dyn.km_opt", 1.0) == 1.0);
   return diff == 0.0 || num("dyn.km_opt", 1.0) != 1.0;
 }
 

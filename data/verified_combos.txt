@@ -425,8 +425,8 @@ cuda_dp     nest                         6.1.1.1.2.4.4.0.0.0/6.1.1.1.2.4.4.0.0.0
 cuda_dp     nest,restart                 6.1.1.1.2.4.4.0.0.0/6.0.0.1.2.4.4.0.0.0/6.0.0.1.2.4.4.0.0.0 real_plt3r_r8_fp64_cuda_1h
 cuda_dp     nest,restart                 6.1.1.1.2.4.4.0.0.0/6.1.1.1.2.4.4.0.0.0/6.1.1.1.2.4.4.0.0.0 real_n3t20r_r8_fp64_cuda_30m
 
-# cpu_sp: 103 rows
-cpu_sp      -                            0.0.0.0.0.0.0.0.0.0                                         ideal_grav2d_x_fp32_cpu
+# cpu_sp: 104 rows
+cpu_sp      -                            0.0.0.0.0.0.0.0.0.0                                         real_w1c_fp32_cpu
 cpu_sp      -                            0.0.1.1.1.0.0.0.0.0                                         real_slab1_fp32_cpu
 cpu_sp      -                            0.0.1.1.2.0.0.0.0.0                                         real_p1_fp32_cpu
 cpu_sp      -                            0.0.1.1.2.4.4.0.0.0                                         real_p3_fp32_cpu_1h
@@ -468,6 +468,7 @@ cpu_sp      -                            6.11.1.1.2.4.4.0.0.0                   
 cpu_sp      -                            8.0.1.1.2.0.0.0.0.0                                         real_p6_fp32_cpu
 cpu_sp      -                            8.0.1.1.2.4.4.0.0.0                                         real_iev_fp32_cpu
 cpu_sp      -                            8.0.5.5.2.4.4.0.0.0                                         real_mynn_fp32_cpu
+cpu_sp      -                            8.1.1.1.2.4.4.0.0.0                                         real_tsa0_fp32_cpu
 cpu_sp      -                            8.6.2.2.2.4.4.0.0.0                                         real_sku_fp32_cpu
 cpu_sp      -                            10.0.1.1.2.4.4.0.0.0                                        real_morg_fp32_cpu
 cpu_sp      -                            10.1.1.1.2.4.4.0.0.0                                        real_morr_fp32_cpu
@@ -530,8 +531,8 @@ cpu_sp      nest,restart                 50.1.1.1.2.4.4.0.0.0/50.1.1.1.2.4.4.0.0
 cpu_sp      nest                         6.1.1.1.2.4.4.0.0.0/6.1.1.1.2.4.4.0.0.0/6.1.1.1.2.4.4.0.0.0 real_n3t20_fp32_cpu
 cpu_sp      nest,restart                 6.1.1.1.2.4.4.0.0.0/6.1.1.1.2.4.4.0.0.0/6.1.1.1.2.4.4.0.0.0 real_n3t20r_fp32_cpu_30m
 
-# cuda_sp_id: 103 rows
-cuda_sp_id  -                            0.0.0.0.0.0.0.0.0.0                                         ideal_grav2d_x_fp32_cuda_id
+# cuda_sp_id: 104 rows
+cuda_sp_id  -                            0.0.0.0.0.0.0.0.0.0                                         real_w1c_fp32_cuda_id
 cuda_sp_id  -                            0.0.1.1.1.0.0.0.0.0                                         real_slab1_fp32_cuda_id
 cuda_sp_id  -                            0.0.1.1.2.0.0.0.0.0                                         real_p1_fp32_cuda_id
 cuda_sp_id  -                            0.0.1.1.2.4.4.0.0.0                                         real_p3_fp32_cuda_id_1h
@@ -573,6 +574,7 @@ cuda_sp_id  -                            6.11.1.1.2.4.4.0.0.0                   
 cuda_sp_id  -                            8.0.1.1.2.0.0.0.0.0                                         real_p6_fp32_cuda_id
 cuda_sp_id  -                            8.0.1.1.2.4.4.0.0.0                                         real_iev_fp32_cuda_id
 cuda_sp_id  -                            8.0.5.5.2.4.4.0.0.0                                         real_mynn_fp32_cuda_id
+cuda_sp_id  -                            8.1.1.1.2.4.4.0.0.0                                         real_tsa0_fp32_cuda_id
 cuda_sp_id  -                            8.6.2.2.2.4.4.0.0.0                                         real_sku_fp32_cuda_id
 cuda_sp_id  -                            10.0.1.1.2.4.4.0.0.0                                        real_morg_fp32_cuda_id
 cuda_sp_id  -                            10.1.1.1.2.4.4.0.0.0                                        real_morr_fp32_cuda_id

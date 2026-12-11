@@ -170,6 +170,12 @@ _VIH_ANY = _VIH["uv"] + _VIH["t"] + _VIH["q"]
 SCALAR_MP = (5, 8, 9, 10, 14, 16, 17, 18, 19, 21, 22, 28, 38, 40, 50, 51, 52, 53, 55, 56)
 _SCALARS = _IS("phys.mp_physics", *SCALAR_MP) + _IS("phys.bl_mynn_tkeadvect", 1)
 ACTS_WHEN = {
+    # the scalars' advection (src/dyn/scalars.cpp: scalar_adv_opt only for WRF's `scalar` array, not the moist
+    # species or TKE): only where the domain has WRF scalars
+    "dyn.scalar_adv_opt": _SCALARS,
+    # the nest's smoother of the fed-back fields (nest_feedback.hpp, reached from nest_driver.cpp only with
+    # feedback != 0; feedback's default 1)
+    "domains.smooth_option": (("domains.feedback", 1.0, (0.0,), False),),
     "phys.mfshconv": _IS("phys.bl_pbl_physics", 4),  # QNSE's EDKF: 0 unless bl_pbl_physics = 4
     "phys.radt": _ON("phys.ra_lw_physics") + _ON("phys.ra_sw_physics") + _ON("phys.topo_shading"),
     **{k: _OBS_ON for k in _OBS},
@@ -180,8 +186,11 @@ ACTS_WHEN = {
     **{f"fdda.obs_nudgez{a}r{r}_{v}": _VIH[v] for a in ("full", "ramp") for r in (1, 2, 4) for v in ("uv", "t", "q")},
     "fdda.obs_dtramp": _AND(_OBS_ON, _IS("fdda.obs_idynin", 1)),
     "fdda.obs_scl_neg_qv_innov": _AND(_OBS_ON, _IS("fdda.obs_nudge_mois", 1)),
-    **{k: _IS("diags.p_lev_diags", 1) for k in ("diags.p_lev_missing", "diags.use_tot_or_hyd_p",
-                                                "diags.extrap_below_grnd")},
+    **{k: _IS("diags.p_lev_diags", 1) for k in ("diags.use_tot_or_hyd_p", "diags.extrap_below_grnd")},
+    # p_lev_missing: written where pld leaves a level unset (src/cases/plz_diags.cpp), i.e. below the ground with
+    # extrap_below_grnd 1 (its default; 2 extrapolates there) or at a level above the model top; only the first is
+    # credited (a level list is no controller of the table)
+    "diags.p_lev_missing": _AND(_IS("diags.p_lev_diags", 1), (("diags.extrap_below_grnd", 1.0, (1.0,), True),)),
     "diags.z_lev_missing": _IS("diags.z_lev_diags", 1),
     **{k: _ON("fdda.grid_fdda") for k in ("fdda.guv", "fdda.gt", "fdda.gq", "fdda.gfdda_interval_m",
                                           "fdda.gfdda_end_h", "fdda.if_ramping")},
@@ -211,9 +220,48 @@ ACTS_WHEN = {
     "dyn.scalar_mix2_off": tuple(_AND((t,), _ON("dyn.diff_opt"))[0] for t in _SCALARS),
     "dyn.scalar_mix6_off": tuple(_AND((t,), _ON("dyn.diff_6th_opt"))[0] for t in _SCALARS),
 }
+
+def _both(*tags):
+    """The cpu_sp cases real_<tag>_fp32_cpu<suffix> and their cuda_sp_id twins (tag "name:suffix,suffix")."""
+    out = []
+    for t in tags:
+        tag, _, sfx = t.partition(":")
+        for x in [""] + [f"_{s}" for s in sfx.split(",") if s]:
+            out += [f"real_{tag}_fp32_cpu{x}", f"real_{tag}_fp32_cuda_id{x}"]
+    return tuple(out)
+
+
 # keys whose code runs only where the input data reach it (no configuration condition says so): a value away from the
-# default gets a row only from the cases named here (the evidence the case reaches the code), none: never
+# default gets a row only from the cases named here (the evidence the case reaches the code: a mutant of the value
+# fails the case, RULES 15), none: never. A key "<key>=<value>" names one value of the key (the table's value: * / -*
+# for a quantity), the others then follow the key's own entry or acts
 DATA_ACTIVE = {
+    # w_damp (large_step.cpp: the w tendency's damping where the vertical Courant number passes w_beta 1; with
+    # w_crit_cfl in the damping's size): the 60-180 s steps of the real-data cases stay below 1 (OPD: at most 0.17 at
+    # 60 s); W1C runs R3 at dt 450 s (as the FP64 W1)
+    "dyn.w_damping": _both("w1c:75m"),
+    "dyn.w_crit_cfl": _both("w1c:75m"),
+    # the adaptive step's limits (adapt_timestep.cpp calc_dt): they act only where they bind, i.e. a target below
+    # the run's CFL (the step shrinks), min_time_step above the targets' step; ADS's targets (1.0 / 0.84) stay above
+    # its CFL (the step only grows to max_time_step): ADSC (target_cfl 0.15), ADSH (target_hcfl 0.1), ADSM
+    # (target_hcfl 0.05, min_time_step 45) on domain 1
+    "time.target_cfl": _both("adsc:1h"),
+    "time.target_hcfl": _both("adsh:1h"),
+    "time.min_time_step": _both("adsm:1h"),
+    # grid nudging's ramp after the end (dtramp_min > 0, fdda_driver.cpp): the factor is 1 until end_h, so only a run
+    # past gfdda_end_h reaches it (SN4C / SN5C are compared at 60 min; SN4CL runs 100 min)
+    "fdda.dtramp_min=*": ("real_sn4cl_r4_fp32_cpu_100m", "real_sn4cl_r4_fp32_cuda_id_100m"),
+    # Noah-MP's opt_stc 3 (noahmp_energy.hpp: SnowDepth > 0.05 m over ground warmer than freezing): X4OB's input has
+    # at most 0.035 m of snow outside glaciers (run_X4GL_r4, the same X4 inputs): no case reaches it
+    "phys.opt_stc=3": (),
+    # values with no code path of their own (the same code as another value; no other reader): never proven
+    # (manager's decision: not normalised to the other value). opt_runsub 6 and 7 take opt_runsub 3's branch
+    # (noahmp_water.hpp); bl_mynn_mixscalars is read only for the range check and the global attribute (WRF reads it
+    # nowhere else either); iccg_method 2 is iccg_method 0's formula (lightning.hpp)
+    "phys.opt_runsub=6": (),
+    "phys.opt_runsub=7": (),
+    "phys.bl_mynn_mixscalars=1": (),
+    "phys.iccg_method=2": (),
     # Noah-MP's glacier treatment: only at land-use cells IVGTYP == ISICE (NoahmpDriverMainMod.F90 198-201,
     # noahmp.hpp NoahmpMainGlacier); the FP32 cases' X4 domain (Anatolia) has none: X4GL's wrfinput has 60 (the
     # highest land points set to ISICE, tests/verify/refs/fp32par3_prep.sh), but at 00 UTC under a snow pack:
@@ -248,7 +296,32 @@ DATA_INERT = {
     # 3176095611) has no result (its suite job did not run)
     "domains.vortex_interval": ("real_vx2_fp32_cpu", "real_vx2_fp32_cuda_id"),
     "domains.max_vortex_speed": ("real_vx2_fp32_cpu", "real_vx2_fp32_cuda_id"),
+    # tmn_update 1 in the fast build's SKV: KTmnDay (surface_driver.cpp) fires once, at the first step, with tlag =
+    # tyr = tmn, so TMN is rewritten as itself, and the case compares U / W / THM / QV only (the fast build accepts
+    # the identity build's row, whose cases reach it)
+    "phys.tmn_update": ("real_skv_fp32_1h",),
 }
+
+
+def data_excluded(key, value, name):
+    """True when DATA_ACTIVE / DATA_INERT do not count the case name for the key's table value (text or canon;
+    None: the key as a whole)."""
+    ks = [key] + ([f"{key}={text(value)}"] if value is not None else [])
+    return any((k in DATA_ACTIVE and name not in DATA_ACTIVE[k]) or name in DATA_INERT.get(k, ()) for k in ks)
+
+
+def credited(key, raw, c, name, keys):
+    """True when the case name's domain c proves its value raw of the key (build_table's rule: the key is not inert,
+    acts, and the data reach it)."""
+    if inert(key, raw, c) or not acts(key, c, keys):
+        return False
+    return not data_excluded(key, proven_value(key, raw, keys), name)
+
+
+def unproven_by_data(key, name, domains, keys):
+    """True when no domain of the run that sets the key proves its value (credited): a value the run may carry only
+    with cppwrf.allow_unverified."""
+    return not any(credited(key, c[key], c, name, keys) for c in domains if key in c)
 # controllers outside the gated sections: one value for the run (the root configuration's), carried into each domain
 RUN_CONTROLLERS = ("time.adaptive",)
 # values proven only together with another option's value (each row (key, key's default, controller, controller's
@@ -494,7 +567,8 @@ def _num(c, key, default):
 def inert(key, value, c):
     """True when the domain's other options switch the key off (src/dyn/diffusion_driver.cpp): km_opt 0, 1 or 4
     without diffusion (diff_opt 0; km_opt 2, 3, 5 allocate the TKE fields even then), khdif without diffusion or with
-    another km_opt than 1, kvdif without diffusion. diff_opt's default: 1 when khdif or kvdif > 0, else 0
+    another km_opt than 1, kvdif without diffusion, with a PBL scheme or with diff_opt 2 and another km_opt than 1 (the
+    vertical diffusion that reads it does not run). diff_opt's default: 1 when khdif or kvdif > 0, else 0
     (src/cases/model.cpp)."""
     if key not in ("dyn.km_opt", "dyn.khdif", "dyn.kvdif"):
         return False
@@ -504,7 +578,10 @@ def inert(key, value, c):
         km = canon(value)
         return diff == 0.0 and km not in (2.0, 3.0, 5.0)
     if key == "dyn.kvdif":
-        return diff == 0.0
+        # read only by the vertical diffusion, which runs without a PBL scheme (diffusion_driver.cpp: diff_opt 1's
+        # with kvdif itself, diff_opt 2's with km_opt 1's constant K, km_kh.hpp)
+        pbl = _num(c, "phys.bl_pbl_physics", 0.0)
+        return diff == 0.0 or pbl != 0.0 or not (diff == 1.0 or _num(c, "dyn.km_opt", 1.0) == 1.0)
     return diff == 0.0 or _num(c, "dyn.km_opt", 1.0) != 1.0
 
 
@@ -756,10 +833,11 @@ def build_table():
                 if canon(raw) == default and not inert(k, raw, c) and acts(k, c, keys):
                     at_default[build].add(k)
             for k in sorted(c):
-                if (inert(k, c[k], c) or not acts(k, c, keys) or (k in DATA_ACTIVE and name not in DATA_ACTIVE[k])
-                        or name in DATA_INERT.get(k, ())):
+                if inert(k, c[k], c) or not acts(k, c, keys):
                     continue
                 v = proven_value(k, c[k], keys)
+                if data_excluded(k, v, name):
+                    continue
                 if v is not None and (build, k, v) not in seen:
                     seen.add((build, k, v))
                     rows.append((build, k, v, name))

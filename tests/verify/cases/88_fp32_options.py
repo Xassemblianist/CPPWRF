@@ -47,11 +47,15 @@ _MYO1 = ["phys.bl_mynn_tkeadvect=true", "phys.bl_mynn_cloudpdf=1", "phys.bl_mynn
          "phys.cldovrlp=1"]
 _MYO2 = ["phys.bl_mynn_edmf=0", "phys.bl_mynn_cloudmix=0", "phys.bl_mynn_cloudpdf=0", "phys.bl_mynn_mixlength=0",
          "phys.bl_mynn_closure=2.5", "phys.bl_mynn_ess=0", "phys.bl_mynn_mixscalars=1", "phys.sf_mynn_sfcflux_land=3",
-         "phys.sf_mynn_sfcflux_water=4", "phys.grav_settling=1", "phys.icloud_bl=0", "phys.cldovrlp=5"]
+         "phys.sf_mynn_sfcflux_water=4", "phys.grav_settling=1", "phys.icloud_bl=0", "phys.cldovrlp=5",
+         "cppwrf.allow_unverified=true"]
 _X4OA = ["phys.dveg=5", "phys.opt_crs=2", "phys.opt_runsrf=1", "phys.opt_runsub=1", "phys.opt_rad=1",
          "phys.opt_alb=1", "phys.opt_tbot=1", "phys.opt_stc=2", "phys.opt_snf=4"]
 _X4OB = ["phys.dveg=2", "phys.opt_sfc=2", "phys.opt_btr=2", "phys.opt_frz=2", "phys.opt_inf=2", "phys.opt_rsf=2",
-         "phys.opt_stc=3", "phys.opt_runsrf=4", "phys.opt_runsub=4", "phys.opt_snf=2"]
+         "phys.opt_stc=3", "phys.opt_runsrf=4", "phys.opt_runsub=4", "phys.opt_snf=2", "cppwrf.allow_unverified=true"]
+# MYO2's bl_mynn_mixscalars 1 (read by no physics: WRF reads it nowhere else either) and X4OB's opt_stc 3 (its snow
+# is too thin to reach the code) are unproven (tools/verified_options.py DATA_ACTIVE): both cases set
+# cppwrf.allow_unverified
 _SFC = ("TSK", "HFX", "LH", "PBLH")
 _LND = _SFC + ("T2", "SMOIS", "TSLB", "SWDOWN", "GLW")
 _MY = _V + _MP + ("QNICE", "QNRAIN", "QKE") + _SFC
@@ -104,3 +108,24 @@ CASES += [
 ]
 
 DATA = {c[0]: "fp32cov2_data.tar" for c in CASES}
+
+# ADSC / ADSH / ADSM (tests/verify/refs/fp32par4_refs.txt; data fp32par4_data.tar): ADS with domain 1's targets below
+# the run's CFL, so that the adaptive step's limits bind (RULES 15: ADS's targets stay above its CFL and the step only
+# grows): target_cfl 0.15 (the vertical limit) / target_hcfl 0.1 (the horizontal one) / target_hcfl 0.05 with
+# min_time_step 45 (the lower clamp); each value's mutant fails its case (tools/verified_options.py DATA_ACTIVE)
+_ADS4 = []
+for _tag, _ref, _sets in (("adsc", "ADSC", ["time.target_cfl=0.15"]),
+                          ("adsh", "ADSH", ["time.target_hcfl=0.1"]),
+                          ("adsm", "ADSM", ["time.target_hcfl=0.05", "time.min_time_step=45"])):
+    _r = f"{WR}/run_{_ref}_r4"
+    _ADS4 += [
+        (f"real_{_tag}_fp32_cpu", "cpu_sp", "configs/real_adn3b_r8.ini",
+         [f"real.dir={_r}/steps", f"phys.table_dir={_r}/steps", "domains.smooth_option=1"] + _sets,
+         {dm: f"{_r}/steps/wrfout_{dm}_{_D}" for dm in ("d01", "d02")}, 180, _ADSV),
+        (f"real_{_tag}_fp32_cpu_1h", "cpu_sp", "configs/real_adn3b_r8.ini",
+         [f"real.dir={_r}", f"phys.table_dir={_r}", "domains.smooth_option=1"] + _sets
+         + ["run.run_time=3600", "time.history_interval_s=600"],
+         {dm: f"{_r}/wrfout_{dm}_{_D}" for dm in ("d01", "d02")}, 3600, _ADSV),
+    ]
+CASES += _ADS4
+DATA.update({c[0]: "fp32par4_data.tar" for c in _ADS4})

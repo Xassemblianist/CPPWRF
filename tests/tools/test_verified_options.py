@@ -41,7 +41,7 @@ cuda_sp_id phys.cld  3    case_b
 cuda_fast  phys.cld  4    case_c
 """
 # a real case's proven options (damp_opt 3; OPC (89_fp32_parity.py) runs its default 0 too)
-P4 = {"dyn.damp_opt": "3", "dyn.diff_opt": "1", "dyn.km_opt": "4"}
+P4 = {"dyn.damp_opt": "3", "dyn.diff_opt": "1", "dyn.km_opt": "4", "phys.bl_pbl_physics": "1"}
 
 
 def misses(table, build, *domains):
@@ -201,8 +201,14 @@ class Domains(unittest.TestCase):
         self.assertFalse(vo.inert("dyn.km_opt", "1", {"dyn.diff_opt": "1"}))
         self.assertTrue(vo.inert("dyn.khdif", "100", {"dyn.diff_opt": "2", "dyn.km_opt": "2"}))
         self.assertFalse(vo.inert("dyn.khdif", "100", {"dyn.diff_opt": "1", "dyn.km_opt": "1"}))
-        self.assertFalse(vo.inert("dyn.kvdif", "1", {"dyn.diff_opt": "2", "dyn.km_opt": "2"}))
+        # kvdif: only the vertical diffusion without a PBL scheme reads it (diff_opt 1's, or diff_opt 2's with km_opt
+        # 1's constant K)
+        self.assertTrue(vo.inert("dyn.kvdif", "1", {"dyn.diff_opt": "2", "dyn.km_opt": "2"}))
         self.assertTrue(vo.inert("dyn.kvdif", "1", {"dyn.diff_opt": "0"}))
+        self.assertFalse(vo.inert("dyn.kvdif", "1", {"dyn.diff_opt": "1", "dyn.km_opt": "4"}))
+        self.assertTrue(vo.inert("dyn.kvdif", "1", {"dyn.diff_opt": "1", "dyn.km_opt": "4", "phys.bl_pbl_physics": "1"}))
+        self.assertFalse(vo.inert("dyn.kvdif", "1", {"dyn.diff_opt": "2", "dyn.km_opt": "1"}))
+        self.assertTrue(vo.inert("dyn.kvdif", "1", {"dyn.diff_opt": "2", "dyn.km_opt": "1", "phys.bl_pbl_physics": "1"}))
 
 
 class Rule(unittest.TestCase):
@@ -342,11 +348,12 @@ class Table(unittest.TestCase):
                 allowed += 1
                 self.assertNotEqual(miss, [], f"{name} ({build}) needs no cppwrf.allow_unverified")
                 for k, _, _ in miss:
-                    self.assertTrue(name in vo.DATA_INERT.get(k, ()) or (k in vo.DATA_ACTIVE
-                                                                         and name not in vo.DATA_ACTIVE[k]), (name, k))
+                    self.assertTrue(vo.unproven_by_data(k, name, doms, self.table[0]), (name, k))
                 continue
             self.assertEqual(miss, [], f"{name} ({build})")
-        self.assertEqual(allowed, 10)  # real_{aer3,x4gl}_fp32_{cpu,cuda_id}{,_1h}, real_vx2_fp32_{cpu,cuda_id}
+        # real_{aer3,x4gl,myo2,lt1b}_fp32_{cpu,cuda_id}{,_1h}, real_{x4ob,x4od,x4oe}_fp32_{cpu,cuda_id}{,_6h},
+        # real_vx2_fp32_{cpu,cuda_id}
+        self.assertEqual(allowed, 30)
 
     def test_every_row_is_needed(self):
         """Mutants of the table: without any one row, a suite run of the row's build is refused."""
@@ -532,6 +539,21 @@ class Table(unittest.TestCase):
             self.assertIn(kv, ids)
         self.assertEqual(vo.DATA_ACTIVE["phys.ifsnow"], ())
         self.assertEqual(vo.DATA_ACTIVE["phys.opt_gla"], ())
+        # RULES 15 (FP32PAR4): values whose cases ran without reaching their code; four have no code of their own
+        # (aliases, never proven), opt_stc 3 no case whose snow reaches it; kvdif's default where kvdif acts (diff_opt
+        # 1 without a PBL scheme or km_opt 1): no FP32 case
+        for kv in (("phys.opt_stc", "3"), ("phys.opt_runsub", "6"), ("phys.opt_runsub", "7"),
+                   ("phys.bl_mynn_mixscalars", "1"), ("phys.iccg_method", "2"), ("dyn.kvdif", "0")):
+            self.assertIn(kv, ids)
+        for k in ("phys.opt_runsub=6", "phys.opt_runsub=7", "phys.bl_mynn_mixscalars=1", "phys.iccg_method=2",
+                  "phys.opt_stc=3"):
+            self.assertEqual(vo.DATA_ACTIVE[k], ())
+        # ... and the ones whose new cases reach them (each with a mutant failing the case)
+        for kv in (("dyn.w_damping", "1"), ("dyn.w_crit_cfl", "*"), ("time.target_cfl", "*"),
+                   ("time.target_hcfl", "*"), ("time.min_time_step", "*"), ("domains.smooth_option", "0"),
+                   ("dyn.scalar_adv_opt", "0"), ("dyn.scalar_adv_opt", "3"), ("dyn.scalar_adv_opt", "4"),
+                   ("diags.p_lev_missing", "*"), ("fdda.dtramp_min", "*")):
+            self.assertNotIn(kv, ids)
         for kv in (("phys.kim_tofd", "1"), ("phys.use_wudapt_lcz", "1"), ("fdda.obs_twindo", "0"),
                    ("domains.track_level", "70000"), ("domains.corral_dist", "*"), ("domains.time_to_move", "*")):
             self.assertNotIn(kv, ids)
@@ -541,7 +563,9 @@ class Table(unittest.TestCase):
         self.assertNotIn(("phys.sst_skin", "1"), ids)
         for k, v, _ in un["cpu_sp"]:
             val = {"*": "12345.5", "-*": "-12345.5"}.get(v, v)
-            base = P4 if not vo.inert(k, val, {**P4, k: val}) else {**P4, "dyn.km_opt": "1"}  # khdif: constant K
+            # khdif: constant K; kvdif: constant K without a PBL scheme
+            base = next(b for b in (P4, {**P4, "dyn.km_opt": "1"}, {**P4, "dyn.km_opt": "1", "phys.bl_pbl_physics": "0"})
+                        if not vo.inert(k, val, {**b, k: val}))
             if not vo.acts(k, {**base, k: val}, self.table[0]):  # a default refused where the key acts: switch it on
                 for ctl, _, values, inside in vo._terms(self.table[0].acts[k][0]):
                     off = next(str(x) for x in (1, 0, 2) if float(x) not in values)
@@ -586,8 +610,8 @@ class ComboCheck5(unittest.TestCase):
     def test_suite_passes(self):
         bad, allowed = self.fails(self.verdicts)
         self.assertEqual(bad, [])
-        self.assertEqual(allowed, 10)
-        self.assertEqual(len(self.allow), 10)
+        self.assertEqual(allowed, 30)
+        self.assertEqual(len(self.allow), 30)
 
     def test_allow_unverified_refused_for_an_extra_value(self):
         """Mutant (a): an allow_unverified run refused for one more value than option_misses lists."""
