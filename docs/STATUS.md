@@ -157,11 +157,12 @@ of a case of the build stops the model with the same switch, and a run with the 
 verified in FP64 runs in an FP32 build without the switch only at the values its FP32 cases have
 (`python3 tools/verified_options.py --unproven` lists the option values of FP64 cases without an active FP32 case
 (rule: verified = a case reaches the value's code and a mutant of the value fails it): ifsnow 0, aer_opt 3, opt_gla 2,
-vortex_interval, max_vortex_speed and opt_stc 3, whose FP32 cases' data do not reach them; opt_runsub 6 and 7,
+vortex_interval, max_vortex_speed, opt_stc 3 and min_time_step, whose FP32 cases' data do not reach them;
+smooth_option 0 with feedback, whose FP32 case N2S0 no mutant has failed yet; opt_runsub 6 and 7,
 bl_mynn_mixscalars 1 and iccg_method 2, which have no code of their own (the code of another value); kvdif's default
 where kvdif acts (diff_opt 1 or km_opt 1 without a PBL scheme); and the pairs of values still FP64-only. W1C (w_damping,
-w_crit_cfl), ADSC / ADSH / ADSM (target_cfl, target_hcfl, min_time_step), OPDM (p_lev_missing), TSA0 / TSA3 / TSA4
-(scalar_adv_opt 0, 3, 4 with Thompson's scalars), N2S0 (smooth_option 0 with feedback) and SN4CL (dtramp_min > 0 past
+w_crit_cfl), ADSC / ADSH (target_cfl, target_hcfl), OPDM (p_lev_missing), TSA0 / TSA3 / TSA4
+(scalar_adv_opt 0, 3, 4 with Thompson's scalars) and SN4CL (dtramp_min > 0 past
 the end of the nudging) reach the values that earlier cases ran without reaching; values the model takes from wrfinput or
 namelist.input are checked as if set; targeted FP32 cases cover cudt, bldt, time_step_sound, dampcoef, diff_6th_opt,
 the cloud overlaps, the buckets, the adaptive step's limits, smooth_option 1, MYNN options and Noah-MP options; the

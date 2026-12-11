@@ -198,6 +198,8 @@ class Domains(unittest.TestCase):
         self.assertTrue(vo.inert("dyn.km_opt", "1", {}))                       # diff_opt's default 0
         self.assertFalse(vo.inert("dyn.km_opt", "1", {"dyn.khdif": "100"}))    # khdif > 0: diff_opt 1
         self.assertFalse(vo.inert("dyn.km_opt", "2", {"dyn.diff_opt": "0"}))   # the TKE fields
+        self.assertTrue(vo.inert("domains.smooth_option", "0", {"domains.feedback": "0"}))  # no feedback, no smoother
+        self.assertFalse(vo.inert("domains.smooth_option", "0", {}))                         # feedback's default 1
         self.assertFalse(vo.inert("dyn.km_opt", "1", {"dyn.diff_opt": "1"}))
         self.assertTrue(vo.inert("dyn.khdif", "100", {"dyn.diff_opt": "2", "dyn.km_opt": "2"}))
         self.assertFalse(vo.inert("dyn.khdif", "100", {"dyn.diff_opt": "1", "dyn.km_opt": "1"}))
@@ -352,8 +354,9 @@ class Table(unittest.TestCase):
                 continue
             self.assertEqual(miss, [], f"{name} ({build})")
         # real_{aer3,x4gl,myo2,lt1b}_fp32_{cpu,cuda_id}{,_1h}, real_{x4ob,x4od,x4oe}_fp32_{cpu,cuda_id}{,_6h},
-        # real_vx2_fp32_{cpu,cuda_id}
-        self.assertEqual(allowed, 30)
+        # real_vx2_fp32_{cpu,cuda_id}, real_{ads,adsc,adsh,adsm,n2s0}_fp32_{cpu,cuda_id}{,_1h} (min_time_step,
+        # smooth_option 0), real_n2_fp32_1h
+        self.assertEqual(allowed, 51)
 
     def test_every_row_is_needed(self):
         """Mutants of the table: without any one row, a suite run of the row's build is refused."""
@@ -548,9 +551,15 @@ class Table(unittest.TestCase):
         for k in ("phys.opt_runsub=6", "phys.opt_runsub=7", "phys.bl_mynn_mixscalars=1", "phys.iccg_method=2",
                   "phys.opt_stc=3"):
             self.assertEqual(vo.DATA_ACTIVE[k], ())
+        # min_time_step and smooth_option 0: their cases run, but no mutant has failed them on their results (GitLab
+        # 3184048343): unproven
+        for kv in (("time.min_time_step", "*"), ("domains.smooth_option", "0")):
+            self.assertIn(kv, ids)
+        self.assertEqual(vo.DATA_ACTIVE["time.min_time_step"], ())
+        self.assertEqual(vo.DATA_ACTIVE["domains.smooth_option=0"], ())
         # ... and the ones whose new cases reach them (each with a mutant failing the case)
         for kv in (("dyn.w_damping", "1"), ("dyn.w_crit_cfl", "*"), ("time.target_cfl", "*"),
-                   ("time.target_hcfl", "*"), ("time.min_time_step", "*"), ("domains.smooth_option", "0"),
+                   ("time.target_hcfl", "*"),
                    ("dyn.scalar_adv_opt", "0"), ("dyn.scalar_adv_opt", "3"), ("dyn.scalar_adv_opt", "4"),
                    ("diags.p_lev_missing", "*"), ("fdda.dtramp_min", "*")):
             self.assertNotIn(kv, ids)
@@ -610,8 +619,8 @@ class ComboCheck5(unittest.TestCase):
     def test_suite_passes(self):
         bad, allowed = self.fails(self.verdicts)
         self.assertEqual(bad, [])
-        self.assertEqual(allowed, 30)
-        self.assertEqual(len(self.allow), 30)
+        self.assertEqual(allowed, 51)
+        self.assertEqual(len(self.allow), 51)
 
     def test_allow_unverified_refused_for_an_extra_value(self):
         """Mutant (a): an allow_unverified run refused for one more value than option_misses lists."""

@@ -177,6 +177,10 @@ int main() {
     CHECK(option_inert("dyn.kvdif", "1", {{"dyn.diff_opt", "1"}, {"phys.bl_pbl_physics", "1"}}));
     CHECK(!option_inert("dyn.kvdif", "1", {{"dyn.diff_opt", "1"}, {"dyn.km_opt", "4"}}));
     CHECK(!option_inert("phys.radt", "1", {}));
+    // smooth_option: inert without feedback (feedback's default 1)
+    CHECK(option_inert("domains.smooth_option", "0", {{"domains.feedback", "0"}}));
+    CHECK(!option_inert("domains.smooth_option", "0", {}) &&
+          !option_inert("domains.smooth_option", "0", {{"domains.feedback", "1"}}));
     // a signed quantity: * proves values above zero only
     CHECK(misses(n, "cpu_sp", {{"dyn.damp_opt", "3"}, {"fdda.ramp", "30"}}) == "");
     CHECK(misses(n, "cpu_sp", {{"dyn.damp_opt", "3"}, {"fdda.ramp", "-30"}}) == "fdda.ramp=-30");

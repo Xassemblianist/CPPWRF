@@ -315,7 +315,9 @@ DATA.update({c[0]: "fp32par3_data.tar" for c in _P3B})
 #   OPDM  OPD with extrap_below_grnd 1: p_lev_missing -888 below the ground (OPD extrapolates there);
 #   TSA0 / TSA3 / TSA4  P4 with Thompson (mp_physics 8: QNICE / QNRAIN are WRF scalars), moist_adv_opt 1 and
 #         scalar_adv_opt 0 / 3 / 4 (OPC / OPD / OPE have WSM6: no scalars);
-#   N2S0  N1 with two-way feedback and smooth_option 0 (N1's feedback 0 never reaches the smoother).
+#   N2S0  N1 with two-way feedback and smooth_option 0 (N1's feedback 0 never reaches the smoother); smooth_option 0
+#         stays unproven (no mutant has failed N2S0 on its results: GitLab 3184048343's stopped at the run-wide
+#         check), so N2S0 runs it with cppwrf.allow_unverified.
 _P4B = []
 for _tag, _ref, _cfg, _sets, _var in (
         ("opdm", "OPDM", _P4, [s.replace("extrap_below_grnd=2", "extrap_below_grnd=1") for s in _OPD],
@@ -328,10 +330,12 @@ _NS = f"{WR}/run_N2S0_r4"
 _NSV = {f"{d}.{x}": 0.0 for d in ("d01", "d02") for x in ("U", "V", "W", "PH", "MU", "THM", "QV")}
 _P4B += [
     ("real_n2s0_fp32_cpu", "cpu_sp", "configs/real_n1_steps.ini",
-     [f"real.dir={_NS}/steps", "domains.feedback=1", "domains.smooth_option=0"],
+     # the steps reference writes d02 every 60 s (history_interval_s 60, d02 dt 20 s): every 3 d02 steps
+     [f"real.dir={_NS}/steps", "domains.feedback=1", "domains.smooth_option=0", "d02.out_interval=3",
+      "d02.diag_interval=3", "cppwrf.allow_unverified=true"],
      {d: f"{_NS}/steps/wrfout_{d}_{_D}" for d in ("d01", "d02")}, 180, _NSV),
     ("real_n2s0_fp32_cpu_1h", "cpu_sp", "configs/real_n1.ini",
-     [f"real.dir={_NS}", "domains.feedback=1", "domains.smooth_option=0"],
+     [f"real.dir={_NS}", "domains.feedback=1", "domains.smooth_option=0", "cppwrf.allow_unverified=true"],
      {d: f"{_NS}/wrfout_{d}_{_D}" for d in ("d01", "d02")}, 3600, _NSV),
 ]
 CASES += _P4B

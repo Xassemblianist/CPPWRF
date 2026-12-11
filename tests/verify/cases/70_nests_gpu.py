@@ -12,7 +12,8 @@ CASES = [
     ("real_n2_r8_fp64_cuda_1h", "cuda_dp", "configs/real_n2.ini", ["real.dir=" + f"{WR}/run_N2_r8"],
      {d: f"{WR}/run_N2_r8/wrfout_{d}_2026-10-12_00:00:00" for d in ("d01", "d02")}, 3600,
      {"d01.U": 0.0, "d01.THM": 0.0, "d02.U": 0.0, "d02.THM": 0.0}),
-    ("real_n2_fp32_1h", "cuda", "configs/real_n2.ini", [],
+    # smooth_option 0 with feedback is unproven in the FP32 builds (tools/verified_options.py DATA_ACTIVE)
+    ("real_n2_fp32_1h", "cuda", "configs/real_n2.ini", ["cppwrf.allow_unverified=true"],
      {d: f"{WR}/run_N2/wrfout_{d}_2026-10-12_00:00:00" for d in ("d01", "d02")}, 3600,
      {"d01.U": 5e-4, "d01.THM": 3e-6, "d02.U": 6e-4, "d02.THM": 3e-6}),
 ]

@@ -247,13 +247,18 @@ DATA_ACTIVE = {
     # (target_hcfl 0.05, min_time_step 45) on domain 1
     "time.target_cfl": _both("adsc:1h"),
     "time.target_hcfl": _both("adsh:1h"),
-    "time.min_time_step": _both("adsm:1h"),
+    # min_time_step: a mutant setting ADSM's 45 back to the default passes real_adsm_fp32_cpu{,_1h} (GitLab
+    # 3184048343): the step never falls to the limit, so no case reaches it
+    "time.min_time_step": (),
     # grid nudging's ramp after the end (dtramp_min > 0, fdda_driver.cpp): the factor is 1 until end_h, so only a run
     # past gfdda_end_h reaches it (SN4C / SN5C are compared at 60 min; SN4CL runs 100 min)
     "fdda.dtramp_min=*": ("real_sn4cl_r4_fp32_cpu_100m", "real_sn4cl_r4_fp32_cuda_id_100m"),
     # Noah-MP's opt_stc 3 (noahmp_energy.hpp: SnowDepth > 0.05 m over ground warmer than freezing): X4OB's input has
     # at most 0.035 m of snow outside glaciers (run_X4GL_r4, the same X4 inputs): no case reaches it
     "phys.opt_stc=3": (),
+    # smooth_option 0 with feedback (N2S0): no mutant has failed the case on its results yet (GitLab 3184048343's
+    # mutant stopped N2S0 at the run-wide check instead): unproven
+    "domains.smooth_option=0": (),
     # values with no code path of their own (the same code as another value; no other reader): never proven
     # (manager's decision: not normalised to the other value). opt_runsub 6 and 7 take opt_runsub 3's branch
     # (noahmp_water.hpp); bl_mynn_mixscalars is read only for the range check and the global attribute (WRF reads it
@@ -569,7 +574,10 @@ def inert(key, value, c):
     without diffusion (diff_opt 0; km_opt 2, 3, 5 allocate the TKE fields even then), khdif without diffusion or with
     another km_opt than 1, kvdif without diffusion, with a PBL scheme or with diff_opt 2 and another km_opt than 1 (the
     vertical diffusion that reads it does not run). diff_opt's default: 1 when khdif or kvdif > 0, else 0
-    (src/cases/model.cpp)."""
+    (src/cases/model.cpp). smooth_option without feedback (the nest's smoother runs only in the feedback,
+    nest_driver.cpp; feedback's default 1)."""
+    if key == "domains.smooth_option":
+        return _num(c, "domains.feedback", 1.0) == 0.0
     if key not in ("dyn.km_opt", "dyn.khdif", "dyn.kvdif"):
         return False
     kh, kv = _num(c, "dyn.khdif", 0.0), _num(c, "dyn.kvdif", 0.0)

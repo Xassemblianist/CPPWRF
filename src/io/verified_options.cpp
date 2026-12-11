@@ -291,7 +291,6 @@ bool option_acts(const OptionTable& t, const std::string& key, const OptionEntri
 }
 
 bool option_inert(const std::string& key, const std::string& value, const OptionEntries& e) {
-  if (key != "dyn.km_opt" && key != "dyn.khdif" && key != "dyn.kvdif") return false;
   // a number of the entries, or def (nan: not a number)
   auto num = [&](const char* k, double def) {
     const auto it = e.find(k);
@@ -299,6 +298,9 @@ bool option_inert(const std::string& key, const std::string& value, const Option
     const Canon c = canon(it->second);
     return c.number ? c.x : std::nan("");
   };
+  // smooth_option: the nest's smoother runs only in the feedback (cases/nest_driver.cpp; feedback's default 1)
+  if (key == "domains.smooth_option") return num("domains.feedback", 1.0) == 0.0;
+  if (key != "dyn.km_opt" && key != "dyn.khdif" && key != "dyn.kvdif") return false;
   const double kh = num("dyn.khdif", 0.0), kv = num("dyn.kvdif", 0.0);
   const double diff = num("dyn.diff_opt", (kh > 0 || kv > 0) ? 1.0 : 0.0);
   if (key == "dyn.km_opt") {

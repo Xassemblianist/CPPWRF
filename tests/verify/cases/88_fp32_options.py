@@ -87,8 +87,9 @@ for _tag, _ref, _cfg, _sets, _var, _long in (
     CASES += _one(_tag, _ref, _cfg, _sets, _var, _long, 21600 if _long is _6H else 3600, "6h" if _long is _6H else "1h")
 
 # ADS: ADN3B's configuration (the adaptive time step's limits per domain) with target_hcfl 0.8 on domain 1 and
-# smooth_option 1
-_ADS = ["time.target_hcfl=0.8", "domains.smooth_option=1"]
+# smooth_option 1; ADN3B's min_time_step 30 / 8 is unproven in FP32 (tools/verified_options.py DATA_ACTIVE: no case
+# reaches it), so ADS and ADSC / ADSH / ADSM run with cppwrf.allow_unverified
+_ADS = ["time.target_hcfl=0.8", "domains.smooth_option=1", "cppwrf.allow_unverified=true"]
 _ADSV = {f"{d}.{x}": 0.0 for d in ("d01", "d02") for x in _V + _MP + ("TSK", "HFX", "RAINC", "RAINNC")}
 
 
@@ -112,7 +113,9 @@ DATA = {c[0]: "fp32cov2_data.tar" for c in CASES}
 # ADSC / ADSH / ADSM (tests/verify/refs/fp32par4_refs.txt; data fp32par4_data.tar): ADS with domain 1's targets below
 # the run's CFL, so that the adaptive step's limits bind (RULES 15: ADS's targets stay above its CFL and the step only
 # grows): target_cfl 0.15 (the vertical limit) / target_hcfl 0.1 (the horizontal one) / target_hcfl 0.05 with
-# min_time_step 45 (the lower clamp); each value's mutant fails its case (tools/verified_options.py DATA_ACTIVE)
+# min_time_step 45 (the lower clamp); the target values' mutants fail ADSC / ADSH (tools/verified_options.py
+# DATA_ACTIVE); min_time_step's mutant passes ADSM (GitLab 3184048343: the step never falls to 45 s), so it stays
+# unproven
 _ADS4 = []
 for _tag, _ref, _sets in (("adsc", "ADSC", ["time.target_cfl=0.15"]),
                           ("adsh", "ADSH", ["time.target_hcfl=0.1"]),
@@ -120,10 +123,11 @@ for _tag, _ref, _sets in (("adsc", "ADSC", ["time.target_cfl=0.15"]),
     _r = f"{WR}/run_{_ref}_r4"
     _ADS4 += [
         (f"real_{_tag}_fp32_cpu", "cpu_sp", "configs/real_adn3b_r8.ini",
-         [f"real.dir={_r}/steps", f"phys.table_dir={_r}/steps", "domains.smooth_option=1"] + _sets,
+         [f"real.dir={_r}/steps", f"phys.table_dir={_r}/steps", "domains.smooth_option=1",
+          "cppwrf.allow_unverified=true"] + _sets,
          {dm: f"{_r}/steps/wrfout_{dm}_{_D}" for dm in ("d01", "d02")}, 180, _ADSV),
         (f"real_{_tag}_fp32_cpu_1h", "cpu_sp", "configs/real_adn3b_r8.ini",
-         [f"real.dir={_r}", f"phys.table_dir={_r}", "domains.smooth_option=1"] + _sets
+         [f"real.dir={_r}", f"phys.table_dir={_r}", "domains.smooth_option=1", "cppwrf.allow_unverified=true"] + _sets
          + ["run.run_time=3600", "time.history_interval_s=600"],
          {dm: f"{_r}/wrfout_{dm}_{_D}" for dm in ("d01", "d02")}, 3600, _ADSV),
     ]

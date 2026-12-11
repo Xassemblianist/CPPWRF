@@ -698,7 +698,7 @@ pair cuda_fast  feature.restart=0            phys.lightning_option=0      real_r
 pair cuda_fast  feature.restart=0            run.case=em_squall2d_x       ideal_squall2d_x_fp32
 pair cuda_fast  feature.restart=0            run.case=real                real_r0_fp32_1h
 
-# cpu_sp: 312 rows
+# cpu_sp: 310 rows
 cpu_sp     diags.extrap_below_grnd       2            real_opd_fp32_cpu
 cpu_sp     diags.p_lev_diags             1            real_plz_fp32_cpu_1h
 cpu_sp     diags.p_lev_missing           *            real_opdm_fp32_cpu
@@ -707,7 +707,6 @@ cpu_sp     diags.z_lev_diags             1            real_plz_fp32_cpu_1h
 cpu_sp     diags.z_lev_missing           *            real_plz_fp32_cpu_1h
 cpu_sp     domains.corral_dist           *            real_mv2_fp32_cpu
 cpu_sp     domains.feedback              0            real_n1_fp32_cpu
-cpu_sp     domains.smooth_option         0            real_n2s0_fp32_cpu
 cpu_sp     domains.smooth_option         1            real_ads_fp32_cpu
 cpu_sp     domains.time_to_move          *            real_vx2_fp32_cpu
 cpu_sp     domains.track_level           70000        real_vx2_fp32_cpu
@@ -1006,13 +1005,12 @@ cpu_sp     stoch.sppt                    1            real_stp_fp32_cpu
 cpu_sp     stoch.vertstruc_spp_pbl       1            real_spp_fp32_cpu
 cpu_sp     time.max_step_increase_pct    *            real_adn3_fp32_cpu
 cpu_sp     time.max_time_step            *            real_ads_fp32_cpu
-cpu_sp     time.min_time_step            *            real_adsm_fp32_cpu
 cpu_sp     time.starting_time_step       *            real_ads_fp32_cpu
 cpu_sp     time.target_cfl               *            real_adsc_fp32_cpu
 cpu_sp     time.target_hcfl              *            real_adsh_fp32_cpu
 cpu_sp     time.time_step_sound          *            real_opa_fp32_cpu
 
-# cuda_sp_id: 312 rows
+# cuda_sp_id: 310 rows
 cuda_sp_id diags.extrap_below_grnd       2            real_opd_fp32_cuda_id
 cuda_sp_id diags.p_lev_diags             1            real_plz_fp32_cuda_id_1h
 cuda_sp_id diags.p_lev_missing           *            real_opdm_fp32_cuda_id
@@ -1021,7 +1019,6 @@ cuda_sp_id diags.z_lev_diags             1            real_plz_fp32_cuda_id_1h
 cuda_sp_id diags.z_lev_missing           *            real_plz_fp32_cuda_id_1h
 cuda_sp_id domains.corral_dist           *            real_mv2_fp32_cuda_id
 cuda_sp_id domains.feedback              0            real_n1_fp32_cuda_id
-cuda_sp_id domains.smooth_option         0            real_n2s0_fp32_cuda_id
 cuda_sp_id domains.smooth_option         1            real_ads_fp32_cuda_id
 cuda_sp_id domains.time_to_move          *            real_vx2_fp32_cuda_id
 cuda_sp_id domains.track_level           70000        real_vx2_fp32_cuda_id
@@ -1320,15 +1317,13 @@ cuda_sp_id stoch.sppt                    1            real_stp_fp32_cuda_id
 cuda_sp_id stoch.vertstruc_spp_pbl       1            real_spp_fp32_cuda_id
 cuda_sp_id time.max_step_increase_pct    *            real_adn3_fp32_cuda_id
 cuda_sp_id time.max_time_step            *            real_ads_fp32_cuda_id
-cuda_sp_id time.min_time_step            *            real_adsm_fp32_cuda_id
 cuda_sp_id time.starting_time_step       *            real_ads_fp32_cuda_id
 cuda_sp_id time.target_cfl               *            real_adsc_fp32_cuda_id
 cuda_sp_id time.target_hcfl              *            real_adsh_fp32_cuda_id
 cuda_sp_id time.time_step_sound          *            real_opa_fp32_cuda_id
 
-# cuda_fast: 48 rows
+# cuda_fast: 47 rows
 cuda_fast  domains.feedback              0            real_n1_fp32_1h
-cuda_fast  domains.smooth_option         0            real_n2_fp32_1h
 cuda_fast  dyn.damp_opt                  2            ideal_squall2d_x_fp32
 cuda_fast  dyn.damp_opt                  3            real_r3_fp32_1h
 cuda_fast  dyn.dampcoef                  *            ideal_squall2d_x_fp32
