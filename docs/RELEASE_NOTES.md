@@ -24,7 +24,7 @@ change (device and host code), the last-substep skip is on by default in every b
 turns it off; a `CPPWRF_VM_DUMP` debug dump keeps the call), and the other three forms are built only where every
 operation rounds on its own: the CPU, CUDA FP64 and CUDA FP32 identity builds (and the HIP builds, which compile but
 have not run on an AMD GPU), not the fast CUDA FP32 build; the Kain-Fritsch sweep form 7 is the default in the CPU,
-CUDA FP64 and CUDA FP32 identity builds and runs whenever `cu_physics = 1` (`CPPWRF_KF_SWEEP` selects 0, 1, 3 or 7; the
+CUDA FP64 and CUDA FP32 identity builds for every scheduled Kain-Fritsch call (`cu_physics = 1`; `CPPWRF_KF_SWEEP` selects 0, 1, 3 or 7; the
 fast CUDA FP32 and the HIP builds keep the original form);
 [1.8.2 verification](#182-verification) lists what checks them.
 
@@ -52,8 +52,8 @@ fast CUDA FP32 and the HIP builds keep the original form);
 - **Kain-Fritsch** (`src/phys/cu_kf/kf.hpp`): the closure's omega and sub-step sweeps, the adjusted ABE loop and
   the column setup work in chunks of levels with their loads first and keep intermediate values in registers or
   compute them once per column, with the same operations on the same operands. `CPPWRF_KF_SWEEP` (0 the previous
-  code, 1 / 3 / 7; default 7 in the CPU builds, CUDA FP64 and CUDA FP32 identity, which run it whenever
-  `cu_physics = 1`; the fast CUDA FP32 and the HIP builds have only the original form).
+  code, 1 / 3 / 7; default 7 in the CPU builds, CUDA FP64 and CUDA FP32 identity, for every scheduled
+  Kain-Fritsch call with `cu_physics = 1`; the fast CUDA FP32 and the HIP builds have only the original form).
   On the same GPU: the KF kernel 13-27 % less time (`CPPWRF_KTIME`, side-stream overlap off, 10 steps of P4 and
   M15; kernel time, not time per step); with the overlap on, steady d01 time per step (after step 10, median of 5
   runs per form, form 0 against 7) 0 to -1.7 % (CUDA FP32 identity
@@ -73,8 +73,8 @@ fast CUDA FP32 and the HIP builds keep the original form);
   without a case where the FP32 builds' [option-value rule](USER_GUIDE.md#option-values-of-the-fp32-builds) accepts it). It keeps WRF's rules between
   domains, replaces unported values by ported ones, and translates and checks every candidate again; `--write` keeps
   the namelist's layout and marks each edited line. ctest `suggest_tool` runs it on 13 WRF namelists (WRF 4.8.0's
-  test/em_real ones, tutorial and forum-style ones) and checks every suggestion with the model's
-  `--check-combination`, with selector, option and tool mutants. A suggestion is a configuration the build's checks
+  test/em_real ones, tutorial and forum-style ones) and checks every suggestion with its Python check and, when the
+  `cppwrf` binary is built (`CPPWRF_BIN`), the model's `--check-combination`, with selector, option and tool mutants. A suggestion is a configuration the build's checks
   accept, not an end-to-end tested run and not a forecast-quality recommendation.
 - **FP32 parity, part 1**: eight CPU FP32 cases, each with its CUDA FP32 identity twin, against
   WRF v4.8.0 real\*4 at tolerance 0, for option values that before only FP64 cases set (`tests/verify/cases/89_fp32_parity.py`, data
@@ -267,9 +267,10 @@ or 1.8.2 GPU proofs.
   `cppwrf_ndown` run outside its verified configuration now stop at start-up; `cppwrf.allow_unverified` /
   `&cppwrf allow_unverified = .true.` runs the unverified ones (not the URBPARM.TBL refusal, ndown's I/O forms or
   `time_step_fract_den` <= 0).
-- A namelist with per-domain `auxhist22_interval` / `auxhist23_interval` that 1.8.1 refused now runs.
-- FP32 builds: the new `paired` / `pair` rows of `data/verified_options.txt` make some FP32 runs that 1.8.1 accepted,
-  as a resumed lightning run, stop at start-up; the rule, with what `cppwrf.allow_unverified` overrides:
+- A namelist with per-domain `auxhist22_interval` / `auxhist23_interval` is no longer refused for those keys (the rest of
+  the namelist is checked as before).
+- FP32 builds: the new `paired` / `pair` rows of `data/verified_options.txt` keep unverified FP32 pairings stopped at
+  start-up (for example a resumed lightning run, which the new FP32 lightning cases do not cover); the rule, with what `cppwrf.allow_unverified` overrides:
   [Option values of the FP32 builds](USER_GUIDE.md#option-values-of-the-fp32-builds). A `cppwrf_ndown` run whose unverified values
   `&cppwrf allow_unverified` lets run marks `wrfinput_d02` and `wrfbdy_d02` (`CPPWRF_UNVERIFIED_OPTIONS`, `ndown:<option>=<value>:unverified`).
 

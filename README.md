@@ -127,7 +127,7 @@ change (the last-substep skip in every build, the other three forms in the CPU, 
 HIP builds; the HIP builds compile but have not run on an AMD GPU) cut the time per step by up to 5.5 % in CUDA FP32 identity and up to 3.5 % in CUDA FP64 in the timed cases,
 and the Kain-Fritsch change (CPU, CUDA FP64 and CUDA FP32 identity builds) cut the KF kernel's time by 13-27 % (the
 steady time per step by 0 to 1.7 % with its side-stream overlap on; no measurable change on M15 and L15). 86 new CPU FP32 cases with CUDA FP32 identity twins
-compare the first idealized cases with WRF real\*4 (initialised as its `ideal.exe` does); separate real-data cases
+include the first idealized cases compared with WRF real\*4 at tolerance 0 (initialised as its `ideal.exe` does); real-data cases among them
 let CPU FP32 and CUDA FP32 identity run the Pleim-Xiu LSM and the lightning options within the conditions those cases
 run (see the release notes' [Changed](docs/RELEASE_NOTES.md#changed)); and the cases together cover most option values
 that before only FP64 cases set (11 individual values remain on the FP32 `--unproven` list, 164 in 1.8.1; 11 paired

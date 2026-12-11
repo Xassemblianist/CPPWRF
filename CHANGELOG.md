@@ -44,7 +44,7 @@ source, and later commits change docs only.
   [option-value rule](docs/USER_GUIDE.md#option-values-of-the-fp32-builds) accepts it); WRF's rules between domains kept, unported values replaced by ported ones, every
   candidate translated and checked again; `--write` keeps the namelist's layout and marks each edited line. ctest
   `suggest_tool` (`tests/tools/test_suggest.py`): 13 WRF namelists (`tests/tools/suggest_namelists`: WRF 4.8.0
-  test/em_real ones, tutorial and forum-style ones), every suggestion checked by the model's `--check-combination`,
+  test/em_real ones, tutorial and forum-style ones), every suggestion checked by the Python check and, when `CPPWRF_BIN` is built, the model's `--check-combination`,
   with selector, option and tool mutants.
 - N3E5: the three-domain nest N3T20 with epssm 0.1 / 0.1 / 0.5 (d03's acoustic off-centring away from its default)
   against WRF real\*4 (CPU FP32) and real\*8 (CPU FP64), 3 steps and 1 h, every domain at tolerance 0; CUDA FP32
@@ -100,8 +100,8 @@ source, and later commits change docs only.
   NTASKS_Y: WRF real\*4's dmpar build writes 1, CPPWRF's ideal history the serial ideal build's -1).
 
 ### Changed
-- The FP32 builds' option rule has new `paired` / `pair` rows (`data/verified_options.txt`), so some FP32 runs that
-  1.8.1 accepted, as a resumed lightning run, now stop at start-up; the rule, with what
+- The FP32 builds' option rule has new `paired` / `pair` rows (`data/verified_options.txt`), so unverified FP32 pairings
+  stop at start-up (for example a resumed lightning run, which the new FP32 lightning cases do not cover); the rule, with what
   `cppwrf.allow_unverified` overrides: [Option values of the FP32 builds](docs/USER_GUIDE.md#option-values-of-the-fp32-builds). A `cppwrf_ndown` run whose unverified values
   `&cppwrf allow_unverified` lets run marks `wrfinput_d02` and `wrfbdy_d02` (`CPPWRF_UNVERIFIED_OPTIONS`, `ndown:<option>=<value>:unverified`).
 - `cppwrf-check --suggest` offers only runs the model accepts without `&cppwrf allow_unverified` (the switch is
@@ -235,7 +235,7 @@ source, and later commits change docs only.
   sub-step sweeps keep the fluxes in registers and work in chunks of levels with all loads first; thetee and p00/p0
   are computed once per column and the adjusted ABE loop computes its terms ahead of the recurrence; the column
   setup is one chunked sweep. `CPPWRF_KF_SWEEP` = 0 / 1 / 3 / 7 selects a form (0 the previous code); the default is
-  7 in the CPU builds, CUDA FP64 and CUDA FP32 identity, which run it whenever `cu_physics = 1`; the fast CUDA FP32
+  7 in the CPU builds, CUDA FP64 and CUDA FP32 identity, for every scheduled Kain-Fritsch call (`cu_physics = 1`); the fast CUDA FP32
   and the HIP builds have only the original form. `test_kf_sweep` compares
   forms 1, 3 and 7 with 0 byte for byte. On an RTX PRO 6000 Blackwell (sm_120, nvcc 13.1.115, Modal): the KF kernel
   takes 13-27 % less time (`CPPWRF_KTIME`, its side-stream overlap off, sum over 10 steps of P4 and M15: CUDA FP32
