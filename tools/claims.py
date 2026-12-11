@@ -10,6 +10,9 @@ Both generated blocks of the documentation come from it:
 A claim passes when, for every build and composition it states, some suite case of that build (key cpu_dp, cuda_dp,
 cpu_sp, cuda_sp_id or cuda) runs the claim's options (configs/*.ini plus the case's --set list) in that composition;
 a claim that no case backs fails the check (ctest docs_claims_current, tests/verify/selftest.py in every CI run).
+Each case a claim names (a selector of CASES, or a case tag in parentheses in LABEL, "vortex following (VX1, VX2)")
+must also have a suite leg in every build the claim lists: one FP64-only case of several does not back S or I
+(leg_failures; ctest claims_tool, tests/tools/test_claims.py).
 
   claims.py              rewrite both generated blocks
   claims.py --check      exit 1 when a claim has no case or a block differs from data/claims.tsv
@@ -252,6 +255,45 @@ def failures(claims, res):
     return bad
 
 
+_TAG_WORD = re.compile(r"\b[A-Z][A-Z0-9]+\b")
+
+
+def named_cases(c, tags):
+    """The cases a claim names: each selector of its CASES field, and each suite case tag written in parentheses in
+    its label ("vortex following (VX1, VX2)"); a tag of the label that CASES does not select is named as well."""
+    out = list(c["sels"])
+    have = {s.lower() for s in out}
+    for group in re.findall(r"\(([^()]*)\)", c["label"]):
+        for w in _TAG_WORD.findall(group):
+            if w.lower() in tags and w.lower() not in have:
+                out.append(w.lower())
+                have.add(w.lower())
+    return out
+
+
+def leg_failures(claims, cases):
+    """Each case a claim names (named_cases) must have a suite leg in each build of the claim's CHECKS (D cpu_dp,
+    G cuda_dp, S cpu_sp, I cuda_sp_id, F cuda) that runs the claim's options; the claim check alone passes when any
+    one of several named cases runs in a build, so "(VX1, VX2): D G S I" passed with VX2 an FP64-only case."""
+    tags = {k.tag for k in cases if k.tag}
+    bad = []
+    for c in claims:
+        builds = []
+        for _, bl in c["chk"]:
+            builds += [b for b in bl if b not in builds]
+        variants = [p for _, p in _variants(c["preds"])]
+        for s in named_cases(c, tags):
+            sel = [k for k in cases if any(_matches(k, p, [s]) for p in variants)]
+            if not sel:
+                bad.append(f"{c['where']}: claim '{c['label']}' names {s!r}, which no suite case of its options is")
+                continue
+            miss = [b for b in builds if not any(k.build == BUILDS[b] for k in sel)]
+            if miss:
+                bad.append(f"{c['where']}: claim '{c['label']}' lists {' '.join(miss)} for {s!r}, which has no suite "
+                           f"leg in {', '.join(BUILD_NAMES[b] for b in miss)}")
+    return bad
+
+
 def slow_only(claims, res, cases):
     """{claim index: {(composition, build letter)}}: those backed by slow cases only (some variant of the claim)."""
     slow = {k.name for k in cases if k.slow}
@@ -369,8 +411,8 @@ def main(argv):
             for var, comp, b, names in res[i]:
                 more = f" (+{len(names) - 4})" if len(names) > 4 else ""
                 print(f"    {var:>24} {COMP_WORDS[comp] or 'any':>16} {b}: {', '.join(names[:4]) or 'NO CASE'}{more}")
-        return 1 if failures(claims, res) else 0
-    bad = failures(claims, res)
+        return 1 if failures(claims, res) or leg_failures(claims, cases) else 0
+    bad = failures(claims, res) + leg_failures(claims, cases)
     so = slow_only(claims, res, cases)
     po = pending_only(claims, res, pending_names(cases))
     docs = [(STATUS, status_block(rows, claims, so, po)), (GUIDE, guide_block(rows, claims, so, po))]

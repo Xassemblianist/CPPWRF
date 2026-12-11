@@ -32,6 +32,10 @@ set_tests_properties(docs_options_current PROPERTIES LABELS unit)
 # every claim there has suite cases in each build and composition it states (tools/claims.py --check)
 add_test(NAME docs_claims_current COMMAND python3 tools/claims.py --check WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(docs_claims_current PROPERTIES LABELS unit)
+# tools/claims.py's leg check: each case a claim names runs in each build it lists, with mutants that drop one leg
+add_test(NAME claims_tool COMMAND python3 -m unittest discover -v -s tests/tools -p test_claims.py
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+set_tests_properties(claims_tool PROPERTIES LABELS unit)
 # data/verified_combos.txt is the suite cases' (tools/verified_combos.py --check)
 add_test(NAME verified_combos_current COMMAND python3 tools/verified_combos.py --check WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(verified_combos_current PROPERTIES LABELS unit)

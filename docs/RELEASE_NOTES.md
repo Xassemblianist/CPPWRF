@@ -48,7 +48,7 @@ fast CUDA FP32 and the HIP builds keep the original form);
   the column setup work in chunks of levels with their loads first and keep intermediate values in registers or
   compute them once per column, with the same operations on the same operands. `CPPWRF_KF_SWEEP` (0 the previous
   code, 1 / 3 / 7; default 7 in the CPU builds, CUDA FP64 and CUDA FP32 identity, which run it whenever
-  `cu_physics = 1`; the fast CUDA FP32 build has only the original form).
+  `cu_physics = 1`; the fast CUDA FP32 and the HIP builds have only the original form).
   On the same GPU: the KF kernel 13-27 % less time (`CPPWRF_KTIME`, side-stream overlap off, 10 steps of P4 and
   M15; kernel time, not time per step); with the overlap on, steady d01 time per step (after step 10, median of 5
   runs per form, form 0 against 7) 0 to -1.7 % (CUDA FP32 identity
@@ -170,7 +170,7 @@ fast CUDA FP32 and the HIP builds keep the original form);
 
 ## Fixed
 
-- **REAL namelist values in the FP32 builds** (87 keys: `lightning_start_seconds`, `radt`, `khdif`, the nudging
+- **REAL namelist values in the FP32 builds** (105 keys: `lightning_start_seconds`, `radt`, `khdif`, the nudging
   coefficients, ...) are rounded once from the decimal to float, as gfortran's READ into a real\*4 does; they were
   rounded to double and then to float, which gave the neighbouring float for a decimal next to a midpoint
   (60.000001907348633 s: 60.0 instead of WRF real\*4's 60.000004). Unit test `test_config_real`; the FP64 objects of

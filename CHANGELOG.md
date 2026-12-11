@@ -186,7 +186,7 @@ docs-only commit `3340298f` passed the full CPU CI again (GitLab pipeline 318158
 - Documentation: README's results table gives the v1.8.2 results (it gave v1.8.0's), no longer says an option's
   default is always accepted (the FP32 builds' `nodefault` rows refuse some) or that every FP32 build's option rows
   come from real\*4 cases (the fast CUDA FP32 build's come from its relative-L2 cases).
-- FP32: the REAL namelist values (87 keys: lightning_start_seconds, radt, khdif, the nudging coefficients, ...) are
+- FP32: the REAL namelist values (105 keys: lightning_start_seconds, radt, khdif, the nudging coefficients, ...) are
   rounded once from the decimal to float, as gfortran's READ into a real\*4, through `Config::get_wrf_real` (and
   `get_wrf_real_list`), instead of to double and then to float: a decimal next to a midpoint of two floats gave the
   neighbouring float (60.000001907348633 s: 60.0 instead of WRF real\*4's 60.000004, lightning one step early). The
