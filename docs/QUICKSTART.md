@@ -187,8 +187,8 @@ cppwrf-check namelist.input --suggest --build cpu_sp        # cpu_dp, cuda_dp, c
 cppwrf-check namelist.input --suggest --build cpu_sp --write namelist.input.verified
 ```
 
-It lists the smallest sets of namelist edits that reach a verified configuration and the suite cases that verify
-each one ([TOOLS.md](TOOLS.md)). The edited namelist runs different physics from yours, so check that it fits your
+It lists low-cost sets of namelist edits, found within a bounded search, that pass the build's verification checks,
+and the suite cases that cover each one ([TOOLS.md](TOOLS.md)). The edited namelist runs different physics from yours, so check that it fits your
 case before you use it.
 
 ## 4. A map

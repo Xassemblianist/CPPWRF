@@ -29,13 +29,15 @@ docs-only commit `3340298f` passed the full CPU CI again (GitLab pipeline 318158
   `bl_mynn_mixscalars = 1`, `ifsnow = 0`, `opt_runsub` 6 and 7, `iccg_method = 2`, `obs_dpsmx`, `obs_sfcfact`,
   `obs_sfc_scheme_vert = 1` and `obs_nudgezmax` (`opt_gla = 2` in FP64 is still under review). In the next release
   each of them either gets an active suite case with a failing mutant or returns to unproven (in the FP32
-  builds: refused without `allow_unverified`); 1.8.2 does not change the tables, the tools or the code.
+  builds: refused without `allow_unverified`); this review changed no table, tool or code in 1.8.2.
 
 ### Added
-- `cppwrf-check NAMELIST --suggest [--build B] [--write OUT]` (`python/cppwrf/suggest.py`): the smallest sets of
-  namelist edits that reach a configuration the build verifies (`data/verified_combos.txt`, and for FP32 builds
-  `data/verified_options.txt`), ranked by cost (physics schemes before features before secondary options), each with
-  the suite cases that verify it; WRF's rules between domains kept, unported values replaced by ported ones, every
+- `cppwrf-check NAMELIST --suggest [--build B] [--write OUT]` (`python/cppwrf/suggest.py`): low-cost sets of
+  namelist edits, found within a bounded search, after which the namelist passes the build's verification checks
+  without `allow_unverified` (`data/verified_combos.txt`, and for FP32 builds `data/verified_options.txt`), ranked by
+  cost (physics schemes before features before secondary options), each with the suite cases that cover it (different
+  cases may cover different parts of a suggestion; an option value at the model's default can be accepted without a
+  case); WRF's rules between domains kept, unported values replaced by ported ones, every
   candidate translated and checked again; `--write` keeps the namelist's layout and marks each edited line. ctest
   `suggest_tool` (`tests/tools/test_suggest.py`): 13 WRF namelists (`tests/tools/suggest_namelists`: WRF 4.8.0
   test/em_real ones, tutorial and forum-style ones), every suggestion checked by the model's `--check-combination`,
@@ -66,13 +68,17 @@ docs-only commit `3340298f` passed the full CPU CI again (GitLab pipeline 318158
   2 with tke_adv_opt 2 / 4, moist / scalar_adv_opt 2, mix_isotropic, the mix2 / mix6 switches and Grell-Freitas-Li's
   clos_choice 1 / 4 / 7 / 10 (OPG, OPH, OPI, OPJ), swrad_scat (OPI), QNSE with mfshconv 1 (OPJ), RUC with 6 levels
   (RUC6), the Pleim-Xiu LSM with 2 levels and pxlsm_modis_veg 1 (PXR, PXM), WDM6's ccn_conc (P4D6C) and lightning_option
-  1, 2, 3, 11 with iccg_method 2, flashrate_factor, lightning_dt, lightning_start_seconds and cugd_avedx 3 (LT1, LT1B,
-  LT2, LT3, G3L); Noah-MP dveg 1, 3, 6-9 and the other opt_\* values of the FP64 cases (X4OC-X4OH); MYNN's cloudpdf -1
+  1 (LT1; LT1B with iccg_method 2, the IC:CG prescribed ratio, flashrate_factor, lightning_dt and
+  lightning_start_seconds), 2 (LT2), 3 (LT3, on P6) and 11 with Grell-3D's cugd_avedx 3 (G3L), each on one domain in
+  one patch with a fixed time step, not resumed; Noah-MP dveg 1, 3, 6-9, opt_btr 3, opt_rad 2, opt_rsf 3 / 4,
+  opt_runsrf / opt_runsub 2 / 6 / 7, opt_scf 2, opt_snf 3 / 5, opt_tksno 2-5, opt_compact 1, opt_wetland 1 and
+  soiltstep 180 (X4OC-X4OH); MYNN's cloudpdf -1
   / -2 and surface-flux options (MYO3, MYO4); the ocean mixed layer's and PWP's options (OML2, PWP2); lakedepth_default
   (LK2); the observation-nudging options of OB2-OB4 (OBX, OBY, OBZ); grid nudging with fgdt / fgdtzero and a ramp
   before gfdda_end_h (FDX, FDY, drop-in). The FP32 builds accept these values (312 value rows per FP32 identity build,
-  213 before); the option values that only FP64 cases prove went from 131 to 11 in CPU FP32 and CUDA FP32 identity,
-  and from 125 to 11 in the fast CUDA FP32 build (left: the moving nests' corral and vortex-following options, obs_twindo 0, aer_opt 3,
+  213 before; 16 accepted values have no active case yet, see the known limitation above); the individual option
+  values that only FP64 cases prove went from 131 to 11 in CPU FP32 and CUDA FP32 identity, and from 125 to 11 in the
+  fast CUDA FP32 build (`--unproven` lists 11 paired values separately; left: the moving nests' corral and vortex-following options, obs_twindo 0, aer_opt 3,
   ifsnow 0, kim_tofd, opt_gla 2, use_wudapt_lcz).
 - FP32: damp_opt 2 (rk_rayleigh_damp) computes the sin of its vectorised k loops as WRF real\*4 does (libmvec's
   4-lane sinf for iterations 0 ... 4*(n/4)-1, the scalar sinf for the rest); the FP64 object is byte-identical.
@@ -93,13 +99,14 @@ docs-only commit `3340298f` passed the full CPU CI again (GitLab pipeline 318158
 - The FP32 builds' option rule (`data/verified_options.txt`, new `paired` / `pair` rows): an FP32 ideal run with
   `hybrid_opt = 2`, with symmetric or open boundaries its case has not run, resumed or decomposed (`run.tiles`, MPI
   ranks), a real run with `hybrid_opt = 0`, and lightning in a resumed run now stop at start-up (no FP32 case compares them with
-  WRF real\*4); `cppwrf.allow_unverified` runs them, marked. `cppwrf_ndown` run with `&cppwrf allow_unverified`
-  marks `wrfinput_d02` and `wrfbdy_d02` (`CPPWRF_UNVERIFIED_OPTIONS`, `ndown:<option>=<value>:unverified`).
+  WRF real\*4); `cppwrf.allow_unverified` runs them, marked. A `cppwrf_ndown` run whose unverified values
+  `&cppwrf allow_unverified` lets run marks `wrfinput_d02` and `wrfbdy_d02` (`CPPWRF_UNVERIFIED_OPTIONS`, `ndown:<option>=<value>:unverified`).
 - `cppwrf-check --suggest` offers only runs the model accepts without `&cppwrf allow_unverified` (the switch is
   ignored; a `--decomposed` run's refusals and the FP32 `pair` rows count); the fast CUDA FP32 build's wording says
   its rows are the identity build's and its tolerance relative L2.
 - The FP32 builds run the Pleim-Xiu LSM (`sf_surface_physics = 7`) and `lightning_option` (not resumed); before, they refused them
-  as FP64 only (FP32 parity 2: PXR, PXM, LT1, LT1B, LT2, LT3, G3L). The FP64 objects are unchanged (byte-identical).
+  as FP64 only (FP32 parity 2: PXR, PXM, LT1, LT1B, LT2, LT3, G3L; Pleim-Xiu with its surface layer and ACM2 on two
+  soil levels, lightning on one domain in one patch with a fixed time step). The FP64 objects are unchanged (byte-identical).
 - `examples/selftest/run.sh`: the FP32 self-tests no longer add `&cppwrf allow_unverified = .true.`; their
   em_quarter_ss namelist is within the FP32 builds' verified configurations.
 - `tools/colab/stage_data.py`: an ideal case's sounding is the one its --set list names (else its configuration's),
@@ -123,7 +130,8 @@ docs-only commit `3340298f` passed the full CPU CI again (GitLab pipeline 318158
   `combo_cases`).
 - Refused, by the model and the translator, as WRF stops on them or as no case runs them: spectral nudging
   (`grid_fdda = 2`) with nests; in spectral nudging a `dk_zfac_*` below 1 where a ramp uses it and `ktrop` above the
-  model top, and negative `guv_sfc` / `gt_sfc` / `gq_sfc` in grid nudging (WRF's messages, ctest `fdda_guard`);
+  model top, and negative `guv_sfc` / `gt_sfc` / `gq_sfc` in surface grid nudging (`grid_sfdda = 1`; WRF's messages, ctest
+  `fdda_guard`);
   `icloud_bl` > 1 with a PBL other than MYNN (WRF's radiation driver then takes CLDFRA_BL: not ported); PWP
   (`sf_ocean_physics = 2`) with `fractional_seaice = 1`, as the slab ocean; `sf_ocean_physics` without its column
   physics (ctest `combo_guard`).
@@ -135,8 +143,8 @@ docs-only commit `3340298f` passed the full CPU CI again (GitLab pipeline 318158
   leaves undefined; see the User Guide); `tests/verify/wrf_suite.py`: `suite.expect_mark` checks a case's marks.
 
 ### Fixed
-- FP32 verified options: a value away from its default is now proven only by a case where its code runs
-  (`tools/verified_options.py`: the acts conditions apply to the value rows too, and they may combine several
+- FP32 verified options: a value away from its default now counts only from a case that meets the known conditions
+  under which its code runs (`tools/verified_options.py`: the acts conditions apply to the value rows too, and they may combine several
   controllers: `acts <key> <c1>=<d1>&<c2>=<d2> <v1>&<v2>`, read by `src/io/verified_options.cpp`). The conditions are
   now exact for the observation-nudging coefficients (the variable nudged), the surface observations' options (some
   variable nudged in the PBL), the vertical influence heights (obs_sfc_scheme_vert 0), obs_dtramp (obs_idynin 1),

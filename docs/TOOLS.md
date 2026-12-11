@@ -17,8 +17,8 @@ cppwrf-check namelist.input --suggest --build cpu_sp --write namelist.verified -
 A build runs a namelist only when its combination of physics schemes and composition features (nests, restart, DFI,
 adaptive time step, ...) is verified: a suite case of that build runs it against WRF. The FP32 builds also need a
 real\*4 case for each other option value. The tables are `data/verified_combos.txt` and `data/verified_options.txt`
-([USER_GUIDE.md](USER_GUIDE.md), "Verified combinations"). `--suggest` lists the smallest sets of namelist edits
-that turn your namelist into one that the build verifies. For each set it prints the edits (group, key, domains,
+([USER_GUIDE.md](USER_GUIDE.md), "Verified combinations"). `--suggest` lists low-cost sets of namelist edits, found
+within a bounded search, that turn your namelist into one that passes the build's verification checks. For each set it prints the edits (group, key, domains,
 old value -> new value) and the suite cases that verify the result.
 
 How it searches:
