@@ -104,9 +104,10 @@ identity builds), and the Kain-Fritsch change runs in every configuration with `
   OBW (`obs_sfc_scheme_vert = 1`, `obs_sfcfact`, `obs_dpsmx`) and OBV (`obs_nudgezmax = 500`). `opt_gla = 2` is
   unproven in the FP32 builds again (no FP32 case has glacier cells).
 
-  With all of these, the FP32 identity builds now have 312 value rows each in `data/verified_options.txt` (213 before; 676 rows in all).
-  The individual option values that only FP64 cases prove went from 131 to 11 in CPU FP32 and CUDA FP32 identity,
-  and from 125 to 11 in the fast CUDA FP32 build (`--unproven` lists 11 paired values separately: idealized
+  With all of these, the FP32 identity builds now have 312 value rows each in `data/verified_options.txt` (181 in
+  1.8.1, 213 after N3E5 and part 1; 676 value rows in all, 414 in 1.8.1). The individual option values that only FP64
+  cases prove went from 164 in 1.8.1 (131 after part 1) to 11 in CPU FP32 and CUDA FP32 identity, and from 154 in
+  1.8.1 (125 after part 1) to 11 in the fast CUDA FP32 build (`--unproven` lists 11 paired values separately: idealized
   boundaries and decomposition, resumed lightning): the moving nests' corral and vortex-following options, `obs_twindo = 0`, `aer_opt = 3`,
   `ifsnow = 0`, `kim_tofd = 1`, `opt_gla = 2` and `use_wudapt_lcz = 1`. The suite now defines 349 CPU FP32 and 354 CUDA FP32
   identity cases. Two FP32 computations were made to match WRF real\*4 on the way: `damp_opt = 2`'s sin in its

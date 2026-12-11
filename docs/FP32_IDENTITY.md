@@ -2,7 +2,8 @@
 
 The CPU FP32 and default CUDA FP32 identity builds match WRF v4.8.0 default real\*4 (gfortran 14.2, glibc 2.41, one process)
 at tolerance 0 for the verified cases listed here. Version 1.8.2: the cases added in 1.8.2 (N3E5 and the FP32 parity
-cases, `cpu_sp`) match WRF real\*4 in the CPU FP32 build (CPU CI at `8196fa7f`), and the whole 1.8.2 `cuda_sp_id`
+cases, `cpu_sp`) match WRF real\*4 in the CPU FP32 build (CPU CI at `8196fa7f`, and again at the docs-only commit `3340298f`,
+pipeline 3181580848), and the whole 1.8.2 `cuda_sp_id`
 suite, with their 88 CUDA FP32 identity twins, passed at tolerance 0 on a Colab L4 (sm_89, nvcc 13.1.115) at
 `8196fa7f` (354/354).
 Spectral nudging has both serial and one-rank dmpar
@@ -414,7 +415,7 @@ C3 1.61 / 1.71, C4 3.32 / 3.80. The identity build is the default from 1.3.0.
   `bl_mynn_mixscalars = 1`, `ifsnow = 0`, `opt_runsub` 6 and 7, `iccg_method = 2`, `obs_dpsmx`, `obs_sfcfact`,
   `obs_sfc_scheme_vert = 1` and `obs_nudgezmax` (`opt_gla = 2` in FP64 is still under review). In the next release
   each of them either gets an active suite case with a failing mutant or returns to unproven (in the FP32
-  builds: refused without `allow_unverified`); 1.8.2 does not change the tables, the tools or the code.
+  builds: refused without `allow_unverified`); this review changed no table, tool or code in 1.8.2.
 - The opt-in fast CUDA FP32 build (`-DCPPWRF_CUDA_FP32_IDENTITY=OFF`): FMA contraction and CUDA's math library; it
   stays measured in [FP32_ACCURACY.md](FP32_ACCURACY.md). The default identity build covers the cases above only; hypotf (no FP32
   code calls it) is CUDA's on its device (the optional radar reflectivity's complex logarithm is glibc's port there, as

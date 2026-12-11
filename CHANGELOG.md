@@ -55,8 +55,8 @@ docs-only commit `3340298f` passed the full CPU CI again (GitLab pipeline 318158
   3, hypsometric_opt 1, o3input 0, ghg_input 0, use_mp_re 0, isftcflx 2, iz0tlnd 2, kfeta_trigger 3, topo_wind 2,
   shadlen, output_diagnostics 1), OPD (damp_opt 1, moist / scalar_adv_opt 0, h_adv_order 6, v_adv_order 4, cldovrlp
   0, p_lev_diags with use_tot_or_hyd_p 1, extrap_below_grnd 2, p_lev_missing) and OPE (moist / scalar_adv_opt 4,
-  icloud 0, isfflx 0). The FP32 builds accept these 33 values; the option values that only FP64 cases prove went from
-  164 to 131 in CPU FP32 and CUDA FP32 identity, and from 154 to 125 in the fast CUDA FP32 build.
+  icloud 0, isfflx 0). The FP32 builds accept these 33 values; the individual option values that only FP64 cases prove
+  went from 164 to 131 in CPU FP32 and CUDA FP32 identity, and from 154 to 125 in the fast CUDA FP32 build.
 - The idealized initialisation (`src/cases/wrf_ideal.cpp`) has an FP32 path that computes as WRF real\*4's ideal.exe
   does (REAL constants, the vectorised exp of the eta levels, powf in the sounding, the base state in REAL); the FP64
   path is unchanged (its object file is byte-identical).
@@ -75,10 +75,10 @@ docs-only commit `3340298f` passed the full CPU CI again (GitLab pipeline 318158
   soiltstep 180 (X4OC-X4OH); MYNN's cloudpdf -1
   / -2 and surface-flux options (MYO3, MYO4); the ocean mixed layer's and PWP's options (OML2, PWP2); lakedepth_default
   (LK2); the observation-nudging options of OB2-OB4 (OBX, OBY, OBZ); grid nudging with fgdt / fgdtzero and a ramp
-  before gfdda_end_h (FDX, FDY, drop-in). The FP32 builds accept these values (312 value rows per FP32 identity build,
-  213 before; 16 accepted values have no active case yet, see the known limitation above); the individual option
-  values that only FP64 cases prove went from 131 to 11 in CPU FP32 and CUDA FP32 identity, and from 125 to 11 in the
-  fast CUDA FP32 build (`--unproven` lists 11 paired values separately; left: the moving nests' corral and vortex-following options, obs_twindo 0, aer_opt 3,
+  before gfdda_end_h (FDX, FDY, drop-in). The FP32 builds accept these values (with the active-case changes under Fixed below: 312 value rows per FP32
+  identity build, 181 in 1.8.1 and 213 after N3E5 and part 1; 16 accepted values have no active case yet, see the
+  known limitation above); the individual option values that only FP64 cases prove went from 131 after part 1 (164 in
+  1.8.1) to 11 in CPU FP32 and CUDA FP32 identity, and from 125 (154) to 11 in the fast CUDA FP32 build (`--unproven` lists 11 paired values separately; left: the moving nests' corral and vortex-following options, obs_twindo 0, aer_opt 3,
   ifsnow 0, kim_tofd, opt_gla 2, use_wudapt_lcz).
 - FP32: damp_opt 2 (rk_rayleigh_damp) computes the sin of its vectorised k loops as WRF real\*4 does (libmvec's
   4-lane sinf for iterations 0 ... 4*(n/4)-1, the scalar sinf for the rest); the FP64 object is byte-identical.

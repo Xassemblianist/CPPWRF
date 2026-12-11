@@ -33,6 +33,7 @@ determinism, restarts, nests and the output streams.
 9. [Outputs & Data Formats](#9-outputs--data-formats)
    - [Native Format](#native-format)
    - [WRF NetCDF Output](#wrf-netcdf-output)
+   - [Offline One-Way Nesting (ndown)](#offline-one-way-nesting-ndown)
    - [Output Streams](#output-streams)
    - [Restart Files & Resuming Simulations](#restart-files--resuming-simulations)
 10. [Verification & Validation](#10-verification--validation)
@@ -48,7 +49,8 @@ CPU and default CUDA FP32 identity match WRF v4.8.0 default real\*4 (gfortran 14
 Fast CUDA FP32 uses FMA contraction and CUDA math. See [FP32_ACCURACY.md](FP32_ACCURACY.md) for its error norms.
 
 For v1.8.2, the full CPU CI of the release candidate `8196fa7f` passed (GitLab pipeline 3177591354: 1,127 suite
-checks, 58 differential tests, 100 / 103 ctest tests of the CPU FP64 / FP32 builds), and all 354 CUDA FP32 identity
+checks, 58 differential tests, 100 / 103 ctest tests of the CPU FP64 / FP32 builds; the docs-only commit `3340298f`
+passed it again with the same counts, pipeline 3181580848), and all 354 CUDA FP32 identity
 checks passed at tolerance 0 on a Colab L4 (sm_89, nvcc 13.1.115). All 697 CUDA FP64
 checks passed at tolerance 0 (686 on a Colab G4, RTX PRO 6000 Blackwell, sm_120; 11 rerun on a Colab T4, sm_75, after a
 data-staging error of the GPU runner); 1.8.2 changed device code that every configuration runs, so these runs, not
@@ -714,6 +716,7 @@ Suite checks: the builds in which suite cases (tests/verify/cases) run the claim
 Known limitation (rule: verified = active case + failing mutant): a letter above means that a case runs the value; 16
 FP32 option values and 17 FP64 values that suite cases run without reaching their code are listed under the known
 limitation of [1.8.2](RELEASE_NOTES.md#known-issues-and-limitations); the claims that name them are bound by it.
+
 ### Verified combinations
 
 Each option value above is verified on its own; a run combines several of them. The model also checks the run as a
@@ -729,8 +732,9 @@ What is checked:
   `sf_sfclay_physics`, `sf_surface_physics`, `ra_lw_physics`, `ra_sw_physics`, `sf_urban_physics`,
   `sf_ocean_physics`, `sf_lake_physics`. The other options (diffusion, advection, nudging, diagnostics, scheme
   sub-options such as the Noah-MP or MYNN switches) are checked one value at a time by the translator's tables and the
-  verification tiers above, not in combination; in the FP32 builds each of their values must also have a real\*4
-  case ("Option values of the FP32 builds" below).
+  verification tiers above, not in combination; in the FP32 builds each of their values must also have a suite case
+  of the build (against WRF real\*4 in CPU FP32 and CUDA FP32 identity, relative-L2 tolerance cases in the deprecated
+  fast CUDA FP32 build; "Option values of the FP32 builds" below).
 - **Composition features**: `nest` (`max_dom > 1`), `moving` (a moving or vortex-following nest), `restart` (resumed
   from a restart file), `decomposed` (more than one patch: `run.tiles` or MPI ranks), `adaptive` (the adaptive time
   step) and `dfi` (the digital filter initialisation).
@@ -921,7 +925,7 @@ an error, never silently:
 | `non_hydrostatic = .false.`, `rk_ord` 2, `use_theta_m = 0`, `h_sca_adv_order` / `v_sca_adv_order` different from `h_mom_adv_order` / `v_mom_adv_order` on any domain, `spec_exp` != 0 | not ported |
 | `km_opt` 5 (SMS-3DTKE) on nests, with run.tiles / run.ranks, with the adaptive time step, with `zadvect_implicit` > 0, with sf_sfclay_physics 0 or 91 | not verified (refused) |
 | BEP and BEP+BEM (`sf_urban_physics` 2, 3) with run.tiles / run.ranks, `fractional_seaice = 1` or `sf_sfclay_physics` other than 1, on a wrfinput with NUDAPT morphology at an urban point (HEIGHT_HISTOGRAMS, BUILD_AREA_FRACTION, BUILD_SURF_RATIO or BUILD_HEIGHT > 0), with the urban classes 1 / 3 or with an URBPARM.TBL whose class 2 street directions / widths or building heights differ from WRF 4.8.0's (the cases run class 2 of that table only) | not verified (refused; the input checks by the model only) |
-| `sf_ocean_physics = 1` with `fractional_seaice = 1` | not verified (refused) |
+| `sf_ocean_physics` 1 or 2 with `fractional_seaice = 1` | not verified (refused) |
 | `zadvect_implicit` > 0 (IEVA) with the adaptive time step, WENO advection (`moist_adv_opt` / `scalar_adv_opt` 3, 4, `momentum_adv_opt` 3), `moist_adv_opt` or `scalar_adv_opt` 0, `km_opt` 2 / 3 or passive tracers | not verified (refused) |
 | `zadvect_implicit` > 0 (IEVA) with `km_opt` 1 or 5 (suite cases IEV / IEVK run `km_opt` 4) | not verified (refused unless `allow_unverified`; the files then carry `zadvect_implicit:km_opt=N:unverified`) |
 | `hrrr_cycling = .false.` with `restart = .true.` and `skebs` (or its alias `stoch_force_opt = 1`), `sppt` or `rand_perturb` | not ported (WRF then draws new seeds from the namelist; CPPWRF keeps the restart file's; refused by the translator, and by the model when a run translated with `hrrr_cycling = .false.` (`[stoch] hrrr_cycling = false`) is resumed with `run.restart_file`) |
@@ -1153,7 +1157,7 @@ nested; a `[d0N]` key reaches that domain's configuration and is checked there.
 | `[run]` | `check_nonfinite_every_step` | bool | `false` | Look for NaN / Inf after every step (default: on the `output.diag_interval` steps); the message names the first non-finite field and point | none |
 | `[run]` | `tiles` | string | `"1"` | `PxQ` (or `P`): the domain as P x Q tiles, host threads of one process (section 7, "Tiles and MPI ranks") | none |
 | `[run]` | `ranks` | string | `""` | `PxQ`: the layout of an MPI run's ranks (P Q = the rank count; default the most square with P <= Q) | `nproc_x`, `nproc_y` |
-| `[cppwrf]` | `allow_unverified` | bool | `false` | Run options below the verified tier (`data/option_tiers.txt`: column_verified, unverified), combinations no suite case runs (`data/verified_combos.txt`, section 5 "Verified combinations") and, in an FP32 build, option values no real\*4 case of the build runs (`data/verified_options.txt`); without it such a run stops, naming the option, value and tier, the combination and the nearest verified one, or the option values. With it: a warning each and the global attribute `CPPWRF_UNVERIFIED_OPTIONS` (`mp_physics=4:column_verified;combination=...:unverified;option=cuda_sp_id:phys.cldovrlp=4:unverified`) in every wrfout / wrfrst file ([STATUS.md](STATUS.md)) | `&cppwrf allow_unverified = .true.` (read by the translator and cppwrf_real; wrf.exe skips the group) |
+| `[cppwrf]` | `allow_unverified` | bool | `false` | Run options below the verified tier (`data/option_tiers.txt`: column_verified, unverified), combinations no suite case runs (`data/verified_combos.txt`, section 5 "Verified combinations") and, in an FP32 build, option values no suite case of the build runs (`data/verified_options.txt`: real\*4 cases in CPU FP32 and CUDA FP32 identity, relative-L2 cases in the fast CUDA FP32 build); without it such a run stops, naming the option, value and tier, the combination and the nearest verified one, or the option values. With it: a warning each and the global attribute `CPPWRF_UNVERIFIED_OPTIONS` (`mp_physics=4:column_verified;combination=...:unverified;option=cuda_sp_id:phys.ifsnow=0:unverified`) in every wrfout / wrfrst file ([STATUS.md](STATUS.md)) | `&cppwrf allow_unverified = .true.` (read by the translator and cppwrf_real; wrf.exe skips the group) |
 | `[run]` | `restart_any_commit` | bool | `false` | Resume from a CPPWRF `restart_*.nc` file written by another commit | none |
 | `[real]` | `dir` | string | *required (real)* | Directory containing `wrfinput_d01` and `wrfbdy_d01` | WRF run directory |
 | `[real]` | `wrfinput` | string | `"wrfinput_d01"` | Name of initial condition NetCDF file | `wrfinput_d01` |
@@ -1218,7 +1222,7 @@ nested; a `[d0N]` key reaches that domain's configuration and is checked there.
 | `[phys]` | `sf_sfclay_physics` | integer | `1` | Surface layer formulation (0 = off, 1 = Revised MM5 / sfclayrev, 2 = Eta / MYJ, 4 = QNSE with the QNSE PBL, 5 = MYNN, 7 = Pleim-Xiu with ACM2 and Noah or Pleim-Xiu LSM) | `sf_sfclay_physics` |
 | `[phys]` | `isfflx`, `kim_tofd`, `tofd_factor` | int/bool/double | `1`, `false`, `0.003` | Surface heat/moisture flux switch and turbulent orographic form drag options | `isfflx`, `kim_tofd`, `tofd_factor` |
 | `[phys]` | `sf_surface_physics`, `num_soil_layers`, `rdmaxalb`, `usemonalb`, `rdlai2d` | int/bool | `2`, `4`, `true`, `false`, `false` | Land surface model (0 = off, 1 = 5-layer thermal diffusion (slab; not with `fractional_seaice = 1`), 2 = Unified Noah, 3 = RUC, 4 = Noah-MP v5.1.2; with nests: FP64 against WRF with the Registry fix of its integer fields' nest interpolation, FP32 against stock WRF real\*4 with `opt_crop` = `opt_irr` = 0; 7 = Pleim-Xiu (one domain)), soil layers (4; 5 for the slab; 6 or 9 for RUC; 2 for Pleim-Xiu), snow albedo source, background albedo from wrfinput `ALBBCK` instead of LANDUSE.TBL / VEGPARM.TBL (snow-covered points start with `SNOALB`), Noah LAI from wrfinput `LAI` instead of VEGPARM.TBL | `sf_surface_physics`, `num_soil_layers`, `rdmaxalb`, `usemonalb`, `rdlai2d` |
-| `[phys]` | `dveg`, `opt_*`, `soiltstep` | int/double | WRF defaults | Noah-MP sub-options when `sf_surface_physics = 4`, WRF's defaults first: `dveg` 4 (1-9), `opt_crs` 1 (2), `opt_btr` 1 (2, 3), `opt_runsrf` / `opt_runsub` 3 (1, 2, 4, 6, 7), `opt_sfc` 1 (2), `opt_frz` 1 (2), `opt_inf` 1 (2), `opt_rad` 3 (1, 2), `opt_alb` 2 (1), `opt_snf` 1 (2-5), `opt_tbot` 2 (1), `opt_stc` 1 (2, 3), `opt_gla` 1 (2), `opt_rsf` 1 (2-4), `opt_tksno` 1 (2-5), `opt_compact` 2 (1), `opt_scf` 1 (2), `opt_wetland` 0 (1), `soiltstep` 0.0 (>= 0); `opt_soil` 1, `opt_pedo` 1, `opt_crop` 0, `opt_irr` 0, `opt_irrm` 0, `opt_infdv` 0, `opt_tdrn` 0 only) | `&noah_mp` options |
+| `[phys]` | `dveg`, `opt_*`, `soiltstep` | int/double | WRF defaults | Noah-MP sub-options when `sf_surface_physics = 4`, WRF's defaults first: `dveg` 4 (1-9), `opt_crs` 1 (2), `opt_btr` 1 (2, 3), `opt_runsrf` / `opt_runsub` 3 (1, 2, 4, 6, 7), `opt_sfc` 1 (2), `opt_frz` 1 (2), `opt_inf` 1 (2), `opt_rad` 3 (1, 2), `opt_alb` 2 (1), `opt_snf` 1 (2-5), `opt_tbot` 2 (1), `opt_stc` 1 (2, 3), `opt_gla` 1 (2), `opt_rsf` 1 (2-4), `opt_tksno` 1 (2-5), `opt_compact` 2 (1), `opt_scf` 1 (2), `opt_wetland` 0 (1), `soiltstep` 0.0 (>= 0); `opt_soil` 1, `opt_pedo` 1, `opt_crop` 0, `opt_irr` 0, `opt_irrm` 0, `opt_infdv` 0, `opt_tdrn` 0 only | `&noah_mp` options |
 | `[phys]` | `pxlsm_smois_init`, `pxlsm_modis_veg` | integer | `1`, `0` | Pleim-Xiu LSM (`sf_surface_physics = 7`): 1 sets both soil layers' moisture from MAVAIL on the first step (0: the input's), 1 takes LAI and VEGFRA from the input instead of the PX land-use tables | `pxlsm_smois_init`, `pxlsm_modis_veg` |
 | `[fdda]` | `pxlsm_soil_nudge` | integer | `0` | Pleim-Xiu soil nudging: 0 only (1 is refused) | `pxlsm_soil_nudge` |
 | `[phys]` | `ifsnow` | integer | `1` | Slab (`sf_surface_physics = 1`): 1 limits the skin and top soil temperatures under snow to 273.16 K, 0 does not | `ifsnow` |
@@ -1325,14 +1329,15 @@ NDF). The verified configuration is that of those references: `parent_grid_ratio
 domains `mp_physics = 6`, `cu_physics = 1`, `bl_pbl_physics = 1`, `sf_sfclay_physics = 1`, `sf_surface_physics = 2`
 (Noah), `ra_lw_physics = ra_sw_physics = 4`, no lake and no urban model. Any other value of these is unverified:
 cppwrf_ndown stops naming it, and runs with one warning per value when namelist.input has
-`&cppwrf allow_unverified = .true. /` (ctest `ndown_guard`). MODIS land use with lakes
+`&cppwrf allow_unverified = .true. /` (ctest `ndown_guard`); it then marks `wrfinput_d02` and `wrfbdy_d02`
+(`CPPWRF_UNVERIFIED_OPTIONS`, `ndown:<option>=<value>:unverified`). MODIS land use with lakes
 (`MMINLU = "MODIFIED_IGBP_MODIS_NOAH"`, 21 categories) in both the coarse history and `wrfndi_d02` is required. The
 `DT` attribute of both files is the nest's step as WRF's set_timekeeping computes it
 (`(time_step + time_step_fract_num / time_step_fract_den) / parent_time_step_ratio`). An `iofields_filename` is read
 as WRF's modify_io_masks reads it (WRF's stop on a warning without `ignore_iofields_warning` included); one that
 changes domain 1's history stream `h:0` or the nest's input streams `i:0` / `i:2` is refused, other streams do not
 reach ndown's files. Also refused: `io_form_history`, `io_form_input`, `io_form_boundary` or `io_form_auxinput2`
-other than 2 (NetCDF), `vert_refine_fact` other than 1 (vertical
+other than 2 (NetCDF), `time_step_fract_den` <= 0, `vert_refine_fact` other than 1 (vertical
 refinement), `vert_refine_method`, chemistry and tracers, a nest whose levels differ from the coarse run's, a nest
 within two coarse cells of the coarse grid's edge, land use from LANDUSEF / SOILCTOP only (land_percentages), the
 fields WRF interpolates with interp_mask_land_field (urban canopy, Noah mosaic and Noah-MP state and accumulations)
