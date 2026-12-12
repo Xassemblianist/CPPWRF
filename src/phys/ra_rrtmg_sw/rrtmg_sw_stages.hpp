@@ -44,6 +44,7 @@ struct RrtmgSwCallConfig {
   rb adjflux;           // adjes*scon/rrsw_scon (dyofyr = 0, adjes = 1)
   int icld, idcor, juldat;  // McICA overlap (cldovrlp), decorrelation length type, day of year
   int icloud;               // icloud = 0: RRTMG_SWRAD keeps CLDFRA1D = 0 (a clear column)
+  int mcica_par;            // 1: the McICA subcolumns by rrtmg_sw_mcica_stage (mcica_par_env)
 };
 
 struct SwViews {
@@ -67,6 +68,9 @@ struct SwViews {
   // aer_opt = 1 (a layout with aer): rrtmg_sw's iaer = 6 ztaua, zomga, zasya [nl][14]; p == nullptr: no aerosols
   // (aer_opt = 0: ztaua = 0, zomga = 1, zasya = 0)
   SD2 aert, aerw, aerg;
+  SD mcalpha;  // [nl] McICA exponential overlap alpha (icld 4 / 5; layers >= 1)
+  SI mcst;     // [5] McICA (mcica_par): [0..3] the permuted KISS seed, [4] 1 = subcolumns to draw, | 2 = serial
+               // checkpoints (kiss_jump_ok false)
 };
 
 struct SwLayout {
@@ -112,7 +116,9 @@ struct SwLayout {
     } else {
       v.aert = v.aerw = v.aerg = SD2{nullptr, s, 14};
     }
+    v.mcalpha = v1(L);
     v.jp = i1(L); v.jt = i1(L); v.jt1 = i1(L); v.indself = i1(L); v.indfor = i1(L); v.iscal = i1(6); v.solfr = i1(14); v.gcld = i1(112);
+    v.mcst = i1(5);
     if (nd_out) *nd_out = od;
     if (ni_out) *ni_out = oi;
     return v;
@@ -379,34 +385,42 @@ CPPWRF_HD inline void rrtmg_sw_prep(const RrtmgSwCallConfig& c, const SwColumnIn
   for (int ilev = 0; ilev < nlayers; ++ilev) {
     if (c.icld != 0 && RSD(v.cldfrac)[ilev] >= rb(1.0e-20)) any_cloud = true;
   }
-  const bool run_mcica = CPPWRF_WARP_ANY(any_cloud);
+  const bool par = c.mcica_par != 0;
+  if (par) v.mcst[4] = 0;
+  const bool run_mcica = par ? any_cloud : CPPWRF_WARP_ANY(any_cloud);
   int any_cld_subcol = 0;
   if (run_mcica && any_cloud) {
     KissRng rng;
     rng.init_from_pressure(RSD(v.pavel)[0] * rb(100.0), RSD(v.pavel)[1] * rb(100.0), RSD(v.pavel)[2] * rb(100.0),
                            RSD(v.pavel)[3] * rb(100.0));
     rng.permute(1);
-    // layer mid-point heights from dz8w (exponential overlaps): the buffer layer above the top gets the top dz
-    rb hgt[kMcicaMaxLayers];
-    rb zo_inv = rb(0.0);
+    auto cldf_of = [&](int l) { const rb cf = RSD(v.cldfrac)[l]; return cf < rb(1.0e-20) ? rb(0.0) : cf; };
+    // alpha (exponential overlaps) from the layer mid-point heights of dz8w: the buffer layer above the top gets the
+    // top dz
     if (c.icld == 4 || c.icld == 5) {
+      rb hgt[kMcicaMaxLayers];
       rb dzsum = rb(0.0), dz = rb(0.0);
       for (int k = 0; k < nlayers; ++k) {
         if (k < c.num_levels) dz = in.dz8w[k];
         hgt[k] = dzsum + rb(0.5) * dz;
         dzsum = dzsum + dz;
       }
-      zo_inv = rb(1.0) / mcica_decorr_len(c.idcor, c.juldat, in.xlat);
+      const rb zo_inv = rb(1.0) / mcica_decorr_len(c.idcor, c.juldat, in.xlat);
+      for (int l = 1; l < nlayers; ++l) {
+        const rb a = mcica_alpha_exp(c.icld, -(hgt[l] - hgt[l - 1]) * zo_inv, l, nlayers);
+        v.mcalpha[l] = (c.icld == 5 && cldf_of(l) == rb(0.0) && cldf_of(l - 1) > rb(0.0)) ? rb(0.0) : a;
+      }
     }
-    auto cldf_of = [&](int l) { const rb cf = RSD(v.cldfrac)[l]; return cf < rb(1.0e-20) ? rb(0.0) : cf; };
-    auto alpha_of = [&](int l) {
-      if (c.icld == 5 && cldf_of(l) == rb(0.0) && cldf_of(l - 1) > rb(0.0)) return rb(0.0);
-      return libm::exp(-(hgt[l] - hgt[l - 1]) * zo_inv);
-    };
-    mcica_subcolumns(c.icld, rng, 112, nlayers, cldf_of, alpha_of, [&](int isubcol, int ilev, bool cld) {
-      v.cldfmc[ilev][isubcol] = cld ? rb(1.0) : rb(0.0);
-      if (cld) any_cld_subcol = 1;
-    });
+    if (par) {  // rrtmg_sw_mcica_stage draws the subcolumns from the checkpoints of this seed
+      v.mcst[0] = int(rng.seed1); v.mcst[1] = int(rng.seed2); v.mcst[2] = int(rng.seed3); v.mcst[3] = int(rng.seed4);
+      v.mcst[4] = kiss_jump_ok(rng) ? 1 : 3;
+    } else {
+      auto alpha_of = [&](int l) { return RSD(v.mcalpha)[l]; };
+      mcica_subcolumns(c.icld, rng, 112, nlayers, cldf_of, alpha_of, [&](int isubcol, int ilev, bool cld) {
+        v.cldfmc[ilev][isubcol] = cld ? rb(1.0) : rb(0.0);
+        if (cld) any_cld_subcol = 1;
+      });
+    }
   }
   v.iscal[5] = any_cld_subcol;
 
@@ -416,6 +430,26 @@ CPPWRF_HD inline void rrtmg_sw_prep(const RrtmgSwCallConfig& c, const SwColumnIn
     return;
   }
   rrtmg_sw_core_prep(nlayers, v, tables, in.coszen, in.albedo, in.albedo, in.albedo, in.albedo);
+}
+
+// ---- stage 1m (mcica_par): McICA subcolumn isub of the column, from its generator checkpoint ----------------------
+// cldfmc of every layer, as rrtmg_sw_prep's serial form; a cloudy layer sets iscal[5] (0 from the prep)
+CPPWRF_FORCEINLINE void rrtmg_sw_mcica_stage(const RrtmgSwCallConfig& c, int isub, const SwViews& v,
+                                             const McicaJumps& jumps) {
+  const int fl = CSI(v.mcst)[4];
+  if (!(fl & 1)) return;
+  KissRng s0;
+  s0.seed1 = uint32_t(CSI(v.mcst)[0]); s0.seed2 = uint32_t(CSI(v.mcst)[1]);
+  s0.seed3 = uint32_t(CSI(v.mcst)[2]); s0.seed4 = uint32_t(CSI(v.mcst)[3]);
+  KissRng rng = mcica_checkpoint(s0, isub, jumps);
+  auto cldf_of = [&](int l) { const rb cf = CSD(v.cldfrac)[l]; return cf < rb(1.0e-20) ? rb(0.0) : cf; };
+  auto alpha_of = [&](int l) { return CSD(v.mcalpha)[l]; };
+  bool any = false;
+  mcica_subcolumn(c.icld, rng, isub, c.nlayers, cldf_of, alpha_of, [&](int, int ilev, bool cld) {
+    v.cldfmc[ilev][isub] = cld ? rb(1.0) : rb(0.0);
+    if (cld) any = true;
+  });
+  if (any) mcica_atomic_or(&v.iscal[5], 1);
 }
 
 // ---- stage 1b (GPU batch): inatm_sw and setcoef_sw of layer lay after rrtmg_sw_prep(..., false) -----------------

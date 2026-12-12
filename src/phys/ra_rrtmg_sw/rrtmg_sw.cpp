@@ -23,6 +23,7 @@ RrtmgSwCallConfig rrtmg_sw_call_config(int num_levels, const RrtmgSwConfig& conf
   c.adjflux = rb(1.0) * (config.solcon / rrsw_scon);  // inatm_sw: adjflux = adjes * (scon / rrsw_scon)
   c.icld = config.cldovrlp; c.idcor = config.idcor; c.icloud = config.icloud;
   c.juldat = int(config.julian);  // juldat = julian (INTEGER)
+  c.mcica_par = mcica_par_env();
   return c;
 }
 
@@ -134,6 +135,12 @@ void rrtmg_sw_column(
   in.ecaer = ecaer ? sd_const(ecaer) : SD{nullptr, 0};
   in.aerp = aerp ? sd_const(aerp) : SD{nullptr, 0};
   rrtmg_sw_prep(c, in, v, tables, rrtmg_lw_consts());
+  if (c.mcica_par) {  // the parallel form's subcolumns, one after another (the GPU batch: KSwMcica)
+    static thread_local McicaJumps jumps{-1, {}};
+    const int d = mcica_draws(c.icld, c.nlayers);
+    if (jumps.d != d) jumps = mcica_jumps(d);
+    for (int isub = 0; isub < 112; ++isub) rrtmg_sw_mcica_stage(c, isub, v, jumps);
+  }
   for (int g = 0; g < 112; ++g) rrtmg_sw_gpoint(c, g, v, tables);
   for (int lev = 0; lev <= c.nlayers; ++lev) rrtmg_sw_level(lev, v, tables);
   out = rrtmg_sw_finish(c, v, sd_const(pi3d), SD{rthratensw, 1}, SD{rthratenswc, 1});

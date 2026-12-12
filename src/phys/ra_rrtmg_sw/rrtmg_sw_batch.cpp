@@ -76,6 +76,16 @@ struct KSwPrep {
   }
 };
 
+// McICA per (column, subcolumn) from the generator checkpoints (mcica_par)
+struct KSwMcica {
+  SwChunk ch;
+  RrtmgSwCallConfig c;
+  McicaJumps jumps;
+  CPPWRF_HD void operator()(int a, int b, int cc) const {
+    rrtmg_sw_mcica_stage(c, SW_X(b, cc), ch.views(SW_CI(a, cc)), jumps);
+  }
+};
+
 // inatm_sw and setcoef_sw per (column, layer), taumol_sw's solar-source layers per column, taumol_sw per (column,
 // layer): the column prep's serial layer loops (KSwPrep was latency-bound) in parallel, the same operations per value
 struct KSwSetcoef {
@@ -185,10 +195,13 @@ void RrtmgSwBatch::run(const RrtmgSwCallConfig& c, const SwBatchInput& in, const
   int* const ip = work_->i();
   const tile::Whole whole;  // (chunk column, x) index space
   const int col_end = in.col_end < 0 ? in.ncol : in.col_end;
+  McicaJumps jumps{};
+  if (c.mcica_par) jumps = mcica_jumps(mcica_draws(c.icld, c.nlayers));
   for (int col0 = in.col_begin; col0 < col_end; col0 += chunk_) {
     const int n = CPPWRF_STD_MIN(chunk_, col_end - col0);
     const SwChunk ch{lay_, d, ip, n, col0};
     sw_per_column(n, KSwPrep{ch, c, in, d_tables_, d_consts_});
+    if (c.mcica_par) parallel_for(sw_range(n, 112), KSwMcica{ch, c, jumps});
     parallel_for(sw_range(n, c.nlayers), KSwSetcoef{ch, d_tables_});
     sw_per_column(n, KSwSolfr{ch, c.nlayers, d_tables_});
     parallel_for(sw_range(n, c.nlayers), KSwLayer{ch, c.nlayers, d_tables_});

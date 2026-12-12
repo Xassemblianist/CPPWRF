@@ -80,14 +80,28 @@ struct KLwPrep {
   }
 };
 
-// setcoef per (column, layer): the serial per-column prep is latency-bound, its layer loop runs here in parallel
+// McICA per (column, subcolumn) from the generator checkpoints (mcica_par)
+struct KLwMcica {
+  LwChunk ch;
+  RrtmgLwCallConfig c;
+  McicaJumps jumps;
+  CPPWRF_HD void operator()(int a, int b, int cc) const {
+    rrtmg_lw_mcica_stage(c, LW_X(a, b, cc), ch.views(LW_CI(a, b, cc)), jumps);
+  }
+};
+
+// setcoef per (column, layer): the serial per-column prep is latency-bound, its layer loop runs here in parallel;
+// mcica_par: the layer's cloudy-layer flag from KLwMcica's bits first (rrtmg_lw_mcica_layer)
 struct KLwSetcoef {
   LwChunk ch;
   const rb* tsk;
   const RrtmgLwTables* t;
+  int mcica_par;
   CPPWRF_HD void operator()(int a, int b, int cc) const {
     const int ci = LW_CI(a, b, cc);
-    rrtmg_lw_setcoef_stage(LW_X(a, b, cc), tsk[ch.col0 + ci], ch.views(ci), *t);
+    const LwViews v = ch.views(ci);
+    if (mcica_par) rrtmg_lw_mcica_layer(LW_X(a, b, cc), v);
+    rrtmg_lw_setcoef_stage(LW_X(a, b, cc), tsk[ch.col0 + ci], v, *t);
   }
 };
 
@@ -224,11 +238,14 @@ void RrtmgLwBatch::run(const RrtmgLwCallConfig& c, const LwBatchInput& in, const
   int* const ip = work_->i();
   const tile::Whole whole;  // (chunk column, x) index space
   const int col_end = in.col_end < 0 ? in.ncol : in.col_end;
+  McicaJumps jumps{};
+  if (c.mcica_par) jumps = mcica_jumps(mcica_draws(c.icld, c.nlayers));
   for (int col0 = in.col_begin; col0 < col_end; col0 += chunk_) {
     const int n = CPPWRF_STD_MIN(chunk_, col_end - col0);
     const LwChunk ch{lay_, d, ip, n, col0};
     lw_per_column(n, KLwPrep{ch, c, in, d_tables_, d_consts_, out.o3});
-    parallel_for(lw_range(n, c.nlayers), KLwSetcoef{ch, in.tsk, d_tables_});
+    if (c.mcica_par) parallel_for(lw_range(n, 140), KLwMcica{ch, c, jumps});
+    parallel_for(lw_range(n, c.nlayers), KLwSetcoef{ch, in.tsk, d_tables_, c.mcica_par});
 #if defined(CPPWRF_USE_GPU)
     parallel_for(lw_range(n, c.nlayers), KLwLayer<0, 3>{ch, c.nlayers, d_tables_});
     parallel_for(lw_range(n, c.nlayers), KLwLayer<3, 6>{ch, c.nlayers, d_tables_});
