@@ -10,10 +10,14 @@
 //  3. alpha of icld 4 in the FP64 build: WRF's real*8 loop over ilev = 2 .. nlay uses libmvec's 2-lane exp on level
 //     pairs from its start and the scalar exp in an odd last trip (fcontract mcica_subcol_sw M3); icld 5 and the
 //     FP32 build the scalar exp. Checked against _ZGVbN2v_exp / exp directly, with arguments where the two differ.
+//     The host's libmvec is the reference only on glibc 2.41 (WRF's references; the CUDA FP64 build's glibc::mvec
+//     port): on another glibc (2.39's _ZGVbN2v_exp differs in the last bit) the lane mismatches are reported and the
+//     test exits 77 (skipped) when they are its only failures, as test_libm_special.
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <gnu/libc-version.h>
 #include <random>
 #include <vector>
 
@@ -24,6 +28,7 @@ using namespace cppwrf;
 using namespace cppwrf::phys;
 
 static int fails = 0;
+static int lane_fails = 0;  // alpha of icld 4 against the host libmvec (meaningful on glibc 2.41 only)
 
 namespace {
 
@@ -143,7 +148,9 @@ int main() {
 #endif
         const rb got4 = mcica_alpha_exp(4, x, l, nlay), got5 = mcica_alpha_exp(5, x, l, nlay);
         ++nalpha;
-        if (std::memcmp(&got4, &want4, sizeof(rb)) != 0 || got5 != libm::exp(x)) {
+        const bool bad4 = std::memcmp(&got4, &want4, sizeof(rb)) != 0, bad5 = got5 != libm::exp(x);
+        if (bad4 || bad5) {
+          lane_fails += bad4 && !bad5;
           if (fails++ < 10)
             std::printf("FAIL alpha nlay=%d l=%d x=%a: icld 4 %a (want %a), icld 5 %a\n", nlay, l, double(x),
                         double(got4), double(want4), double(got5));
@@ -154,11 +161,17 @@ int main() {
 #if defined(CPPWRF_DOUBLE) && defined(CPPWRF_HAVE_LIBMVEC)
   if (ndiff == 0) {
     ++fails;
+    ++lane_fails;
     std::printf("FAIL alpha: no argument where libmvec's exp and exp differ (the check would not see the lanes)\n");
   }
 #endif
   std::printf("mcica_checkpoint: %d D values x %zu seeds x 256 subcolumns, %d flag sets, %d alpha values (%d where "
               "the lanes differ from exp): %s\n",
               nd, seeds.size(), nflag, nalpha, ndiff, fails ? "FAIL" : "ok");
+  if (fails && fails == lane_fails && std::strcmp(gnu_get_libc_version(), "2.41") != 0) {
+    std::printf("test_mcica_checkpoint SKIPPED (77): glibc %s, not the reference glibc 2.41: %d icld 4 alpha values "
+                "differ from this host's libmvec lanes (every other check passed)\n", gnu_get_libc_version(), lane_fails);
+    return 77;
+  }
   return fails ? 1 : 0;
 }
