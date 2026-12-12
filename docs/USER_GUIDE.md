@@ -689,11 +689,9 @@ non-default value is an error unless it only concerns WPS / real.exe or I/O quil
 | Nesting | nests from input stream 2 (FIS3) | - | D G S I | D | D G S I | - |
 | Nesting | offline one-way nesting on cppwrf_ndown's / ndown.exe's files (NDF, NDC) | - | D G S I | - | - | - |
 | Moving nests | prescribed moves (MV1, MV2, MNC, MNT) | `domains.num_moves=2,4` | D G | - | D G | - |
-| Moving nests | MV1 against WRF real\*4 | `domains.num_moves=4` | S I | - | S I | - |
-| Moving nests | MV2 against WRF real\*4 | `domains.num_moves=2` | S | - | S | - |
+| Moving nests | MV1 and MV2 against WRF real\*4 | `domains.num_moves=2,4` | S I | - | S I | - |
 | Vortex-following nests | vortex following (VX1, VX2) | `domains.vortex_following=true` | D G | - | D G | - |
-| Vortex-following nests | VX1 against WRF real\*4 | `domains.vortex_following=true` | S I | - | S I | - |
-| Vortex-following nests | VX2 against WRF real\*4 | `domains.vortex_following=true` | S | - | S | - |
+| Vortex-following nests | VX1 and VX2 against WRF real\*4 | `domains.vortex_following=true` | S I | - | S I | - |
 | Namelist | physics_suite CONUS / tropical configurations (D0, D0V, CONL, MNC, TROP, MNT) | - | D G | D | D G | D G |
 | Initialisation | dfi_opt 2, 3 | `dfi.opt=2,3` | D G | - | - | - |
 | Initialisation | restarted after the DFI (DFI3R) | `dfi.opt=3` | D | D | - | - |

@@ -239,13 +239,11 @@ claim	nest	offline one-way nesting on cppwrf_ndown's / ndown.exe's files (NDF, N
 
 row	nest-move	Moving nests	verified	Prescribed moves (`num_moves`, `move_id`, `move_interval`, `move_cd_x` / `move_cd_y` of -1, 0, 1, `corral_dist`) of one nest of domain 1 without nests of its own or siblings, `parent_grid_ratio` up to 3, the nest's interpolation window inside domain 1. The moving nest's physics: `mp_physics` 0 / 6 / 8, `cu_physics` 0 / 1 / 6 / 16, `bl_pbl_physics` 0 / 1 / 2, `sf_sfclay_physics` 0 / 1 / 2, `sf_surface_physics` 0 / 2, `ra_lw` / `ra_sw_physics` 0 / 4 (without urban, the lake model, `fractional_seaice`, `sst_update`, `tmn_update`, `usemonalb`, `gwd_opt` on the moving nest, the terrain options and `grid_fdda`; Thompson, Tiedtke, New Tiedtke and MYJ / Eta in FP64 only). Fixed time step, no tiles or MPI ranks, not resumed from a restart file; `time_to_move` with prescribed moves is not ported. Compared with WRF dmpar built with preset moves: MV1 (four moves) and MV2 (moves cancelled by the corral) on both domains in CPU and CUDA FP64, MV1 and MV2 also in CPU FP32 against WRF real\*4; MNC (WRF's CONUS suite, `gwd_opt` 1 on domain 1) and MNT (the tropical suite) with MV1's moves against WRF -r8 -fdefault-double-8 in CPU and CUDA FP64.
 claim	nest-move	prescribed moves (MV1, MV2, MNC, MNT)	domains.num_moves=2,4	-	DG N:DG
-claim	nest-move	MV1 against WRF real\*4	domains.num_moves=4	mv1	SI N:SI
-claim	nest-move	MV2 against WRF real\*4	domains.num_moves=2	mv2	S N:S
+claim	nest-move	MV1 and MV2 against WRF real\*4	domains.num_moves=2,4	mv1,mv2	SI N:SI
 
 row	nest-vortex	Vortex-following nests	verified	`[domains] vortex_following = true` (`vortex_interval` and `max_vortex_speed` (no active case: the suite runs it without reaching its code), `track_level`, `time_to_move`, `corral_dist`) with the limits of the moving-nests row, one nest (`max_dom = 2`) and no restart file written within the run. Compared with WRF dmpar built with `-DVORTEX_CENTER` (differential test `tests/nest/vortex`; VX1 and VX2 on both domains in CPU and CUDA FP64, VX1 and VX2 also in CPU FP32 against WRF real\*4; VX2's `vortex_interval` and `max_vortex_speed` do not change its moves, so the FP32 builds refuse values of those two other than the defaults).
 claim	nest-vortex	vortex following (VX1, VX2)	domains.vortex_following=true	vx1,vx2	DG N:DG
-claim	nest-vortex	VX1 against WRF real\*4	domains.vortex_following=true	vx1	SI N:SI
-claim	nest-vortex	VX2 against WRF real\*4	domains.vortex_following=true	vx2	S N:S
+claim	nest-vortex	VX1 and VX2 against WRF real\*4	domains.vortex_following=true	vx1,vx2	SI N:SI
 
 row	namelist	Namelist	verified	physics_suite CONUS and tropical (the -1 options), in tools/wrf2cppwrf.py and in the WRF I/O schema
 claim	namelist	physics_suite CONUS / tropical configurations (D0, D0V, CONL, MNC, TROP, MNT)	-	d0,d0v,conl,mnc,trop,mnt	DG R:D N:DG T:DG

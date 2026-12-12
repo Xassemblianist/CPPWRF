@@ -36,11 +36,11 @@ class LegCheck(unittest.TestCase):
         self.assertEqual(claims.failures(real, claims.evaluate(real, CASES)), [])
 
     def test_fp64_only_case_under_fp32_fails(self):
-        old = ["vortex following (VX1, VX2)\tdomains.vortex_following=true\t-\tDGSI N:DGSI",
+        old = ["prescribed moves (MV1, MNC)\tdomains.num_moves=2,4\t-\tDGSI N:DGSI",
                "MYNN WRF defaults (MYNN, MYNNSF1, MYNNSF2)\t-\tmynn,mynnsf1,mynnsf2\tDGSI R:DG",
                "adaptive time step on a two-way nest (ADN3, ADN3B, ADN3R)\ttime.adaptive=true\tadn3,adn3b,adn3r\t"
                "DGSI R:DG N:DGSI RN:DG"]
-        for line, tags in zip(old, (["vx2"], ["mynnsf1", "mynnsf2"], ["adn3b", "adn3r"])):
+        for line, tags in zip(old, (["mnc"], ["mynnsf1", "mynnsf2"], ["adn3b", "adn3r"])):
             c = read_claims([line])
             # the claim check alone passes them: one named case per build is enough for it
             self.assertEqual(claims.failures(c, claims.evaluate(c, CASES)), [], line)
