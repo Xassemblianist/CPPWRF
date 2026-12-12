@@ -24,7 +24,16 @@ for i in $(seq -f %03g 0 199); do  # parts until the first 404; any other failur
   case $code in 200) ;; 404) rm -f dl/p$i; break ;; *) echo "part$i: $code"; exit 1 ;; esac
 done
 [ -s dl/p000 ] || { echo "no $STAGEA refs tar"; exit 1; }
+n=$(ls dl | wc -l)  # every part but the last is the workflow's 1900 MiB; completeness: contents.json below
+for i in $(seq -f %03g 0 $((n - 2))); do [ "$(stat -c %s dl/p$i)" = 1992294400 ] || { echo "part$i short"; exit 1; }; done
 cat dl/p* | tar xf - base_LR7_$FL base_LRKAGGLE
+python3 - base_LR7_$FL <<'EOF'
+import hashlib, json, os, sys
+d = sys.argv[1]
+want = json.load(open(os.path.join(d, "contents.json")))
+have = {f: hashlib.sha256(open(os.path.join(d, f), "rb").read()).hexdigest() for f in os.listdir(d) if f != "contents.json"}
+sys.exit(0 if have == want else f"{d} is not as its contents.json")
+EOF
 rm -rf dl
 K=$PWD/base_LRKAGGLE R=$PWD/run
 mkdir -p "$R"

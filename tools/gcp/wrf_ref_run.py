@@ -155,8 +155,7 @@ def segmented(R, nl, seg, parts_prefix, parts=None):
             os.remove(f)
     if parts:  # each part's own history files, overlap frames included (tools/longrun/assemble.py)
         open(os.path.join(R, "namelist.input"), "w").write(nl)
-        manifest(R, nl, seg, first, kend, seeds)
-        return None
+        return manifest(R, nl, seg, first, kend, seeds)
     import netCDF4
     adaptive = re.search(r"^\s*use_adaptive_time_step\s*=\s*\.true\.", nl, re.M | re.I) is not None
     for d in range(1, ndom + 1):  # one history file per domain, as an uninterrupted run with frames_per_outfile
@@ -201,23 +200,35 @@ def sha256(path):
 def manifest(R, nl, seg, first, kend, seeds):
     """R/longrun_manifest.json, written only when every part of run.parts succeeded (tools/longrun/assemble.py
     and prep_stage_b.sh accept a job's parts only with it): the part range and segment, the simulation start, the
-    sha256 of wrf.exe, of BASE's input files and namelist, of the seed wrfrst files the first part started from and
-    of every output file (history and wrfrst) of the job, of the reference's namelist.input it leaves in R (the
-    schedule assemble.py checks) and the CPPWRF commit of these tools (git HEAD)."""
+    sha256 of wrf.exe, of the LD_PRELOAD libraries, of every input file of BASE (lrcommon.input_hashes: inputs,
+    tables, namelist, myoutfields, stage A's record), of the seed wrfrst files the first part started from, of every
+    output file (history and wrfrst) of the job and of the reference's namelist.input it leaves in R (the schedule
+    assemble.py checks), and the CPPWRF commit of these tools (read from its .git files: the workflow's container has
+    no git). None, or the error lines (no manifest) when that commit cannot be read."""
     import json
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "longrun"))
+    import lrcommon
+    head = lrcommon.head(os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__)))))
+    if not head:
+        return ["the tools' commit cannot be read (.git of the CPPWRF checkout): no manifest"]
     out = {"parts": [first, kend], "segment": seg, "run_seconds": nlint(nl, "run_seconds"),
            "start": [nlint(nl, f"start_{k}", 0) for k in ("year", "month", "day", "hour", "minute", "second")],
-           "src": subprocess.run(["git", "-C", os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__)))),
-                                  "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip(),
-           "wrf_exe": sha256(os.path.realpath(wrfexe_run)),
-           "inputs": {f: sha256(os.path.join(src, f)) for f in sorted(os.listdir(src))
-                      if re.match(INPUTS, f) or f == "namelist.input"},
+           "src": head, "wrf_exe": sha256(os.path.realpath(wrfexe_run)),
+           "preload": {os.path.basename(x): sha256(x) for x in preload()},
+           "inputs": lrcommon.input_hashes(src),
            "seeds": {os.path.basename(f): sha256(f) for f in seeds},
            "namelist": sha256(os.path.join(R, "namelist.input")),
            "outputs": {f: sha256(os.path.join(R, f)) for f in sorted(os.listdir(R))
                        if re.match(r"(wrfout|wrfrst)_d\d\d_", f) and not os.path.islink(os.path.join(R, f))}}
     with open(os.path.join(R, "longrun_manifest.json"), "w") as f:
         json.dump(out, f, indent=1, sort_keys=True)
+    return None
+
+
+def preload():
+    """LD_PRELOAD's libraries (the references' libmvec_intel.so); a missing one is an error (ld.so would only warn
+    and run wrf.exe with glibc's own libmvec)."""
+    return [x for x in re.split(r"[:\s]+", os.environ.get("LD_PRELOAD", "")) if x]
 
 
 def trim(f, end):
@@ -315,6 +326,10 @@ for pair in filter(None, special.get("run.copy", "").split(",")):
 if prepare_only:
     sys.exit(0)
 seg = int(special.get("run.segment", "0"))
+missing = [x for x in preload() if not os.path.isfile(x)]
+if missing:
+    print(f"{name} WRF-FAILED ['LD_PRELOAD {missing}: missing']", flush=True)
+    sys.exit(1)
 if "run.parts" in special and not re.fullmatch(r"\d+(-\d+)?", special["run.parts"]):
     print(f"{name} WRF-FAILED ['run.parts={special['run.parts']}: not A or A-B']", flush=True)
     sys.exit(1)

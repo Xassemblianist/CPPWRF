@@ -6,10 +6,10 @@ restart-only state H from wrfinput_d01 (or, restart = .true., from wrfrst_d01_<s
 XTIME in minutes since the simulation start 2026-10-12, X, Y; SIMULATION_START_DATE; no frame at the start of a
 restarted run, as WRF's write_hist_at_0h_rst default) to wrfout_d01_<first frame> and wrfrst_d01_<t> every
 restart_interval (X, Y, H in FAKE_PRECISION bytes, default 8), and prints WRF's success line. Mutants:
-FAKE_RESTART_BUG=1 perturbs X read from a wrfrst file; FAKE_DELAYED_BUG=H perturbs only H when restarting at hour H
+FAKE_RESTART_BUG=1 (or =DELTA) perturbs X read from a wrfrst file by 1e-12 (DELTA); FAKE_DELAYED_BUG=H perturbs only H when restarting at hour H
 of the run (H reaches X at hour 23 of each day: the next history frame still agrees); FAKE_NO_Y=1 leaves Y out of the
 history; FAKE_FAIL=1 exits 1 without the success line; FAKE_SILENT=1 exits 0 with no output (an empty log);
-FAKE_EXIT=N prints the success line and then exits N."""
+FAKE_EXIT=N prints the success line and then exits N; FAKE_HIST_F4=1 writes the history's X as float32."""
 import datetime
 import os
 import re
@@ -42,8 +42,8 @@ with netCDF4.Dataset(src) as ds:
     x = np.array(ds["X"][0], dtype=np.float64)
     y = np.array(ds["Y"][0], dtype=np.float64) if "Y" in ds.variables else x * 0.5
     h = float(ds["H"][0]) if "H" in ds.variables else 0.0
-if restart and os.environ.get("FAKE_RESTART_BUG") == "1":
-    x = x + 1e-12
+if restart and os.environ.get("FAKE_RESTART_BUG"):
+    x = x + (1e-12 if os.environ["FAKE_RESTART_BUG"] == "1" else float(os.environ["FAKE_RESTART_BUG"]))
 if restart and os.environ.get("FAKE_DELAYED_BUG") == str(int((t0 - EPOCH).total_seconds() // 3600)):
     h += 1.0
 
@@ -58,7 +58,8 @@ def write(name, t, rst):
             ds.createDimension("west_east", x.shape[1])
             ds.createVariable("Times", "S1", ("Time", "DateStrLen"))
             ds.createVariable("XTIME", prec if rst else "f4", ("Time",))
-            ds.createVariable("X", prec if rst else "f8", ("Time", "south_north", "west_east"))
+            ds.createVariable("X", prec if rst else "f4" if os.environ.get("FAKE_HIST_F4") == "1" else "f8",
+                              ("Time", "south_north", "west_east"))
             if rst or os.environ.get("FAKE_NO_Y") != "1":
                 ds.createVariable("Y", prec if rst else "f8", ("Time", "south_north", "west_east"))
             if rst:

@@ -917,6 +917,9 @@ def restarted_case(b, cfg, sets, refs, t, mid, out, native=False, rst_waive=(), 
             bad += start_dates(stream_files(resumed, "wrfout", d), split)
         straight = history_schedule(origin, cadence[d], end, initial=True)
         shared[d] = straight & ({s for s in history_first if s <= split} | history_resumed)
+        if ref_seg and shared[d] != straight:  # a long segmented reference: every one of its frames is compared
+            bad.append(f"{d}: {len(straight - shared[d])} of WRF's {len(straight)} frames not on CPPWRF's legs' "
+                       f"schedules: {sorted(straight - shared[d])[:3]}")
         reference_schedules[d] = straight
         aux_enabled, aux_iv = auxhist3_settings(sets, cfg, d)
         aux_ref, aux_shared = set(), set()

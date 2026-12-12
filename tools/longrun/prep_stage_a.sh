@@ -5,7 +5,14 @@
 # -> base_LRMET (29 met_em files; the 13 of f000..f072 must equal the existing ones byte for byte) -> real.exe of
 # WRF-4.8.0-r8 and -r4 for 7 days (run_P4_72h_r8's namelist: P4, radt 1) -> base_LR7_r8 / base_LR7_r4 (tables of that build, the
 # real*8 ones from the _DBL files as run_P4_r8 has them, wrfinput_d01, wrfbdy_d01, namelist.input, myoutfields.txt).
+# Refuses to start after a failed workflow setup (setup.out), without the libmvec_intel.so preload or when the
+# CPPWRF checkout is not SRC (filled by tools/longrun/dispatch.sh). Each base directory gets contents.json (the
+# sha256 of its files, which stages B and C and make_data_tar.py check), base_LR7_FL also stage_a.json (the record).
 set -euo pipefail
+SRC=@SRC@
+[ ! -s /w/out/setup.out ] || { echo "workflow setup failed:"; cat /w/out/setup.out; exit 1; }
+[ -n "${LD_PRELOAD:-}" ] && [ -f "$LD_PRELOAD" ] || { echo "LD_PRELOAD ${LD_PRELOAD:-unset}: missing"; exit 1; }
+python3 /w/src/tools/longrun/lrcommon.py head /w/src $SRC
 KIT_URL=https://github.com/Xassemblianist/cppwrf-data/releases/download/wrfref/LR-wpskit.tar.gz
 KIT_SHA=391b5a09725cb71a1e18cb93acd10af4d448c04a6b71149cfad1f44ea161a260
 apt-get -qq install -y libpng16-16t64 libgomp1 > /dev/null 2>&1 || apt-get -qq install -y libpng16-16 libgomp1 > /dev/null
@@ -185,15 +192,18 @@ ldd $K/wrf_r8.exe | awk '{print $1}' > $K/LIBS.txt
 # the stage's record (tools/longrun/README.md): the tools' commit, the kit, the builds, the met_em files
 for fl in r8 r4; do
   python3 - $P $fl $T/kit.tgz /w/wrf/WRF-4.8.0-$fl/main > $P/base_LR7_$fl/stage_a.json <<'EOF'
-import hashlib, json, os, subprocess, sys
+import json, os, sys
+sys.path.insert(0, "/w/src/tools/longrun")
+from lrcommon import head, sha256 as sha
 p, fl, kit, main = sys.argv[1:]
-sha = lambda f: hashlib.sha256(open(f, "rb").read()).hexdigest()
+src = head("/w/src")
+assert src, "the tools' commit cannot be read"
 met = os.path.join(p, "base_LRMET")
-print(json.dumps({"flavor": fl, "src": subprocess.run(["git", "-C", "/w/src", "rev-parse", "HEAD"], capture_output=True,
-                  text=True).stdout.strip(), "kit": sha(kit), "real_exe": sha(os.path.join(main, "real.exe")),
-                  "wrf_exe": sha(os.path.join(main, "wrf.exe")),
+print(json.dumps({"flavor": fl, "src": src, "kit": sha(kit), "real_exe": sha(os.path.join(main, "real.exe")),
+                  "wrf_exe": sha(os.path.join(main, "wrf.exe")), "preload": sha(os.environ["LD_PRELOAD"]),
                   "met_em": {f: sha(os.path.join(met, f)) for f in sorted(os.listdir(met))}}, indent=1, sort_keys=True))
 EOF
 done
+for d in $P/base_*; do python3 /w/src/tools/longrun/lrcommon.py contents $d; done
 mv $P/base_* $W/
 rm -rf $T

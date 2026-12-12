@@ -44,20 +44,31 @@ history fields 3 h after a restart: a difference in restart-only state that reac
 field outside the history, is not seen there. Equality with WRF's uninterrupted run is shown only where an
 uninterrupted run was compared: real\*8 for hours 0–72. For real\*4, nothing is compared until the Kaggle run below.
 
-Accepted only with records. `wrf_ref_run.py` writes `longrun_manifest.json` only after every part of a job has exited
-with status 0 and printed WRF's success line. The manifest holds the sha256 of wrf.exe, the inputs, the namelist,
-the seed wrfrst files and every output, plus the tools' commit. Stage B resumes from PREV only through PREV's
-manifest. `assemble.py` checks:
-- the manifests;
-- the chain of seeds (each job started from the wrfrst files the previous job wrote);
-- that parts 0–13 are all there, each exactly once;
-- each part's frames, XTIME and SIMULATION_START_DATE;
-- the 57 merged frames and the 14 wrfrst files;
-- the restart files' precision (8 or 4 bytes);
-- real\*4's model fields, which must match real\*8's.
+Accepted only with records.
+- Every prep refuses to start after a failed workflow setup (`setup.out`), without the libmvec_intel.so preload, or
+  when the CPPWRF checkout is not the dispatched `SRC`. The commit is read from the checkout's `.git` files, because
+  the container has no git.
+- `wrf_ref_run.py` writes `longrun_manifest.json` only after every part of a job has exited with status 0 and printed
+  WRF's success line. It holds the sha256 of wrf.exe, the LD_PRELOAD library, every input file (tables and
+  myoutfields included), the namelist, the seed wrfrst files and every output, plus the tools' commit.
+- Stage A gives each directory a `contents.json` (the sha256 of its files) and `base_LR7_FL` a `stage_a.json` (commit,
+  kit, real.exe, wrf.exe, preload, met_em). Stage B starts only from a stage A directory that matches its
+  `contents.json`, and resumes from PREV only through PREV's manifest (its parts end at A − 1, same commit, same
+  inputs, the seed it wrote).
+- `assemble.py` checks:
+  - the manifests against the week's schedule given independently (604800 s, 14 × 43200 s, history 10800 s, wrfrst
+    43200 s), against `SRC` and against stage A's record;
+  - the chain of seeds, and that parts 0–13 are all there, each exactly once;
+  - each part's frames, XTIME and SIMULATION_START_DATE, the 57 merged frames, and the 14 wrfrst files (each its
+    own time, the run's origin, the floating variables 8 or 4 bytes);
+  - real\*8's first 72 h against `run_P4_72h_r8` (exactly the run's first 25 frames, in order);
+  - real\*4's fields against real\*8's (names, dimensions, types).
 
-It writes nothing on a failure. Stage A also publishes its directories only after every step passes. A failed
-dispatch therefore uploads logs and run directories without a manifest, and the next stage refuses them.
+  It writes nothing on a failure, never removes an existing directory (an existing OUT is refused), and gives its
+  result a `contents.json`. Stage C publishes both precisions or neither.
+- `make_data_tar.py` packs a directory only when its files match its `contents.json` exactly.
+
+A failed dispatch therefore uploads logs and run directories without a manifest, and the next stage refuses them.
 
 `tests/tools/test_longrun.py` (ctest `longrun_tools`) runs `run.parts`, `assemble.py`, `compare_straight.py`, the
 stage B / C prep scripts as `dispatch.sh` fills them, `make_data_tar.py` and `stage_local_tars.sh`. It uses a

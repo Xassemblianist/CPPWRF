@@ -1,20 +1,26 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 """assemble.py OUT BASE DIR... [--check REF]... [--check-frames N] [--precision 4|8] [--same-vars-as WRFOUT]
-                  [--domains N]
+                  [--domains N] [--expect-run S] [--expect-segment S] [--expect-history S] [--expect-restart S]
+                  [--src SHA] [--stage-a] [--require-preload] [--replace]
 
 A long WRF reference made in parts (tools/gcp/wrf_ref_run.py run.segment + run.parts, one CI job per group of
 parts; tools/longrun/README.md), assembled as the reference directory OUT: BASE's inputs and tables, the jobs'
 namelist.input (the whole run's, as wrf_ref_run.py leaves it),
 one history file per domain wrfout_dNN_<start> with every frame of the run, and the wrfrst files of all parts.
 DIR...: the jobs' run directories (any order), each with the longrun_manifest.json wrf_ref_run.py writes only when
-all of its parts succeeded. OUT is written only when every check passes (built as OUT.partial, renamed at the end).
+all of its parts succeeded. OUT is written only when every check passes: it is built in a new temporary directory
+beside it and renamed at the end; an existing OUT is refused (--replace: replaced, at the end only). OUT gets a
+contents.json (the sha256 of each file: tools/longrun/make_data_tar.py checks the data tar against it).
 
 The schedule comes from the jobs' namelist.input (start, run_seconds, history_interval_s, restart_interval) and the
 manifests' segment S; N = run_seconds / S parts. Every check prints a line; any FAIL exits 1:
-  MANIFEST  each DIR's manifest: its output files and namelist.input exist with the recorded sha256 and the DIR
-            holds no other history or wrfrst file; segment, start, run_seconds, wrf.exe, tools commit, namelist and
-            BASE's input files and namelist (sha256) the same in every job; the part ranges cover 0..N-1 exactly once; a job starting at part A > 0
+  MANIFEST  each DIR's manifest: its output files and namelist.input exist with the recorded sha256, the DIR holds
+            no other history or wrfrst file and none of a domain above N; segment, start, run_seconds, wrf.exe,
+            LD_PRELOAD libraries, tools commit, namelist and BASE's inputs (sha256 of every file but outputs and
+            records) the same in every job; --expect-*: run_seconds, segment, history_interval_s and restart
+            interval (s) those given; --src: the tools commit that one; --stage-a: BASE as its contents.json and the
+            jobs' wrf.exe and commit those of BASE's stage_a.json; --require-preload: an LD_PRELOAD library; the part ranges cover 0..N-1 exactly once; a job starting at part A > 0
             started from the wrfrst files (sha256) that the job ending at part A - 1 wrote (the chain);
   PARTS     exactly N history files per domain; part k's frames exactly t_k (k = 0) or t_k + h .. t_(k+1) + h (the
             overlap; the last part: .. the end) every h; SIMULATION_START_DATE the run's start and XTIME the minutes
@@ -22,38 +28,36 @@ manifests' segment S; N = run_seconds / S parts. Every check prints a line; any 
   OVERLAP   the N - 1 overlap frames t_(k+1) + h of part k (straight WRF) byte-identical in every variable to part
             k + 1's (WRF resumed from part k's wrfrst files);
   STEP      the merged frames exactly the start .. end every h;
-  RST       the wrfrst files exactly those at every restart_interval of the run (after the start), per domain; one
-            found in several jobs byte-identical; --precision P: every floating variable of them P bytes;
-  CHECK     --check REF (an uninterrupted WRF run of the configuration, e.g. a shorter one): REF's domain one of the
-            run's, REF non-empty (--check-frames N: exactly N frames), the same model fields as the merged file, and
-            every REF frame in the merged file and byte-identical; every --check used exactly once;
-  VARS      --same-vars-as WRFOUT: the merged file's model fields exactly WRFOUT's (e.g. real*4's against real*8's).
+  RST       the wrfrst files exactly those at every restart_interval of the run (after the start), per domain, each
+            with its one frame at its name's time (Times, XTIME) and the run's SIMULATION_START_DATE; one found in
+            several jobs byte-identical; --precision P: floating variables present and every one P bytes;
+  CHECK     --check REF (an uninterrupted WRF run of the configuration from the start, e.g. a shorter one): REF's
+            domain one of the run's, its frames exactly the run's first ones in order (--check-frames N: N of them),
+            the same model fields as the merged file, and every REF frame byte-identical to the merged file's;
+            every --check used exactly once;
+  VARS      --same-vars-as WRFOUT: the merged file's model fields exactly WRFOUT's, with the same dimensions and
+            types (e.g. real*4's against real*8's); its domain one of the run's.
 Global attributes are not compared (a resumed part's START_DATE and a shorter run's END_DATE differ by design)."""
 import argparse
 import datetime
 import filecmp
-import hashlib
 import json
 import os
 import re
 import shutil
 import sys
+import tempfile
 
 import netCDF4
 import numpy as np
 
-OUTPUTS = re.compile(r"(wrfout|wrfrst|auxhist\d+)_d\d\d_.*|rsl\..*|.*\.log|.*\.exe|met_em.*|longrun_manifest\.json")
-INPUTS = re.compile(r"(wrfinput.*|wrfbdy.*|wrflowinp.*|wrffdda.*|namelist\.input)$")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from lrcommon import contents, input_hashes, sha256, verify  # noqa: E402
+
+OUTPUTS = re.compile(r"(wrfout|wrfrst|auxhist\d+)_d\d\d_.*|rsl\..*|.*\.log|.*\.exe|met_em.*|longrun_manifest\.json"
+                     r"|contents\.json")
 CLOCK = ("Times", "XTIME")
 FMT = "%Y-%m-%d_%H:%M:%S"
-
-
-def sha256(path):
-    h = hashlib.sha256()
-    with open(path, "rb") as f:
-        for b in iter(lambda: f.read(1 << 22), b""):
-            h.update(b)
-    return h.hexdigest()
 
 
 def nl_int(nl, key, default=None):
@@ -73,6 +77,11 @@ def frame_vars(ds):
 
 def fields(ds):
     return {v for v in frame_vars(ds) if v not in CLOCK}
+
+
+def schema(ds):
+    """{model field: (dimensions after Time, sizes, dtype)}."""
+    return {v: (ds[v].dimensions[1:], ds[v].shape[1:], str(ds[v].dtype)) for v in fields(ds)}
 
 
 def same_frame(a, ia, b, ib, names):
@@ -97,8 +106,18 @@ def main(argv=None):
     ap.add_argument("--precision", type=int, choices=(4, 8))
     ap.add_argument("--same-vars-as")
     ap.add_argument("--domains", type=int, default=1)
+    for k in ("run", "segment", "history", "restart"):
+        ap.add_argument(f"--expect-{k}", type=int)
+    ap.add_argument("--src")
+    ap.add_argument("--stage-a", action="store_true")
+    ap.add_argument("--require-preload", action="store_true")
+    ap.add_argument("--replace", action="store_true")
     a = ap.parse_args(argv)
     fails = 0
+    out = os.path.realpath(a.out)
+    if os.path.lexists(out) and not a.replace:
+        print(f"ASSEMBLE FAILED: {a.out} exists (--replace to replace it)", flush=True)
+        return 1
 
     def say(ok, line):
         nonlocal fails
@@ -110,7 +129,7 @@ def main(argv=None):
         say(False, f"--domains {a.domains}")
         return 1
     # --- MANIFEST ---
-    base_inputs = {f: sha256(os.path.join(a.base, f)) for f in sorted(os.listdir(a.base)) if INPUTS.match(f)}
+    base_inputs = input_hashes(a.base)
     jobs = []
     for d in a.dirs:
         p = os.path.join(d, "longrun_manifest.json")
@@ -123,6 +142,7 @@ def main(argv=None):
                  if re.match(r"(wrfout|wrfrst)_d\d\d_", f) and not os.path.islink(os.path.join(d, f))}
         bad = sorted(found ^ set(m["outputs"]))
         bad += [f for f in sorted(found & set(m["outputs"])) if sha256(os.path.join(d, f)) != m["outputs"][f]]
+        bad += [f for f in sorted(found) if int(re.match(r"\w+?_d(\d\d)_", f).group(1)) > a.domains]
         nlp = os.path.join(d, "namelist.input")
         bad += [] if os.path.isfile(nlp) and sha256(nlp) == m.get("namelist") else ["namelist.input"]
         say(not bad, f"MANIFEST {d}: parts {m['parts'][0]}-{m['parts'][1]}, {len(found)} output files "
@@ -148,7 +168,7 @@ def main(argv=None):
     seg = jobs[0][3]["segment"]
     n = total // seg if seg > 0 and total % seg == 0 else 0
     say(n > 0, f"MANIFEST segment {seg} s, run {total} s: {n} parts")
-    for key in ("segment", "start", "run_seconds", "wrf_exe", "src", "inputs", "namelist"):
+    for key in ("segment", "start", "run_seconds", "wrf_exe", "preload", "src", "inputs", "namelist"):
         vals = {json.dumps(m[key], sort_keys=True) for _, _, _, m in jobs}
         say(len(vals) == 1, f"MANIFEST {key}: {'the same in every job' if len(vals) == 1 else 'DIFFERS between jobs'}")
     say(jobs[0][3]["start"] == [t0.year, t0.month, t0.day, t0.hour, t0.minute, t0.second]
@@ -156,6 +176,22 @@ def main(argv=None):
     same_in = jobs[0][3]["inputs"] == base_inputs
     say(same_in, "MANIFEST inputs (sha256) those of BASE"
         + ("" if same_in else f": DIFFER {sorted(set(base_inputs.items()) ^ set(jobs[0][3]['inputs'].items()))[:4]}"))
+    m0 = jobs[0][3]
+    for k, want, have in (("run", a.expect_run, total), ("segment", a.expect_segment, seg),
+                          ("history", a.expect_history, hist), ("restart", a.expect_restart, ri)):
+        if want is not None:
+            say(want == have, f"MANIFEST {k} {have} s" + ("" if want == have else f", {want} s expected"))
+    if a.src is not None:
+        say(m0["src"] == a.src, f"MANIFEST tools commit {m0['src']}" + ("" if m0["src"] == a.src else f", not {a.src}"))
+    if a.require_preload:
+        say(bool(m0.get("preload")), f"MANIFEST LD_PRELOAD {sorted(m0.get('preload') or {}) or 'none'}")
+    if a.stage_a:
+        bad = verify(a.base)
+        say(not bad, f"MANIFEST BASE {a.base} " + ("as its contents.json" if not bad else "; ".join(bad[:4])))
+        sa_p = os.path.join(a.base, "stage_a.json")
+        sa = json.load(open(sa_p)) if os.path.isfile(sa_p) else {}
+        ok = sa.get("wrf_exe") == m0["wrf_exe"] and sa.get("src") == m0["src"]
+        say(ok, "MANIFEST wrf.exe and tools commit those of stage A's record" + ("" if ok else f": {sa_p} {sa and {k: sa.get(k) for k in ('wrf_exe', 'src')}}"))
     cover = [k for lo, hi, _, _ in jobs for k in range(lo, hi + 1)]
     say(cover == list(range(n)), f"MANIFEST parts {cover} cover 0..{n - 1} exactly once")
     say(not jobs[0][3]["seeds"] and jobs[0][0] == 0, "MANIFEST the first job starts the run (no seed)")
@@ -169,9 +205,8 @@ def main(argv=None):
         print(f"ASSEMBLE FAILED ({fails})", flush=True)
         return 1
 
-    part = os.path.realpath(a.out) + ".partial"
-    shutil.rmtree(part, ignore_errors=True)
-    os.makedirs(part)
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    part = tempfile.mkdtemp(prefix=f".{os.path.basename(out)}.assemble-", dir=os.path.dirname(out))
     for f in sorted(os.listdir(a.base)):  # the inputs and tables
         p = os.path.join(a.base, f)
         if os.path.isfile(p) and not OUTPUTS.fullmatch(f) and f != "namelist.input":
@@ -194,10 +229,19 @@ def main(argv=None):
     say(set(rst) == due, f"RST {len(rst)} files, {len(due)} due" + (
         "" if set(rst) == due else f": missing {sorted(due - set(rst))[:4]} extra {sorted(set(rst) - due)[:4]}"))
     for f, p in sorted(rst.items()):
-        if a.precision:
-            with netCDF4.Dataset(p) as ds:
-                wrong = [v for v in ds.variables if ds[v].dtype.kind == "f" and ds[v].dtype.itemsize != a.precision]
-            say(not wrong, f"RST {f}: floating variables {a.precision}-byte" + ("" if not wrong else f": NOT {wrong[:6]}"))
+        tf = f[-19:]
+        with netCDF4.Dataset(p) as ds:
+            t = times(ds) if "Times" in ds.variables else []
+            xt = [float(x) for x in ds["XTIME"][:]] if "XTIME" in ds.variables else None
+            mins = (datetime.datetime.strptime(tf, FMT) - t0).total_seconds() / 60
+            bad = ([] if t == [tf] else [f"Times {t}"]) + ([] if xt == [mins] else [f"XTIME {xt}, {mins:g} due"])
+            bad += [] if getattr(ds, "SIMULATION_START_DATE", None) == at(0) else ["SIMULATION_START_DATE"]
+            if a.precision:
+                fl = [v for v in ds.variables if ds[v].dtype.kind == "f"]
+                wrong = [v for v in fl if ds[v].dtype.itemsize != a.precision]
+                bad += [] if fl and not wrong else [f"floating variables not all {a.precision}-byte: {wrong[:6] or 'none'}"]
+        say(not bad, f"RST {f}: " + ("its time, origin" + (f", {a.precision}-byte" if a.precision else "")
+                                     if not bad else "; ".join(bad)))
         shutil.copyfile(p, os.path.join(part, f))
 
     checks = list(a.check)
@@ -277,6 +321,9 @@ def main(argv=None):
                            f"CHECK d{dom:02d} {ref}: {len(rt)} frames"
                            + ("" if a.check_frames is None else f", {a.check_frames} due")):
                     continue
+                if not say(rt == mt[:len(rt)], f"CHECK d{dom:02d} {ref}: frames "
+                           + ("the run's first ones in order" if rt == mt[:len(rt)] else f"{rt[:3]}... NOT the run's first {len(rt)}")):
+                    continue
                 say(fields(R) == mf, f"CHECK d{dom:02d} {ref}: model fields "
                     + ("the merged file's" if fields(R) == mf else f"DIFFER {sorted(fields(R) ^ mf)[:8]}"))
                 ok_n = 0
@@ -291,18 +338,29 @@ def main(argv=None):
                 say(ok_n == len(rt),
                     f"CHECK d{dom:02d} {ref}: {ok_n}/{len(rt)} frames identical ({len(names)} variables)")
         if a.same_vars_as and f"_d{dom:02d}_" in os.path.basename(a.same_vars_as):
-            with netCDF4.Dataset(a.same_vars_as) as O:
-                of = fields(O)
-            say(bool(mf) and of == mf, f"VARS d{dom:02d}: {len(mf)} model fields "
-                + ("those of " if of == mf else "DIFFER from ") + a.same_vars_as)
+            with netCDF4.Dataset(a.same_vars_as) as O, netCDF4.Dataset(main_f) as M:
+                of, ms = schema(O), schema(M)
+            diff = sorted(v for v in set(of) | set(ms) if of.get(v) != ms.get(v))
+            say(bool(ms) and not diff, f"VARS d{dom:02d}: {len(ms)} model fields "
+                + (f"those of {a.same_vars_as} (names, dimensions, types)" if not diff
+                   else f"DIFFER from {a.same_vars_as}: {diff[:8]}"))
+            a.same_vars_as_used = True
+    if a.same_vars_as and not getattr(a, "same_vars_as_used", False):
+        say(False, f"VARS {a.same_vars_as}: no domain d01..d{a.domains:02d} of the run compared (not compared)")
     for ref in checks:
         say(False, f"CHECK {ref}: no domain d01..d{a.domains:02d} of the run in its name (not compared)")
     if fails:
-        shutil.rmtree(part, ignore_errors=True)
+        shutil.rmtree(part, ignore_errors=True)  # (its own new directory only)
         print(f"ASSEMBLE FAILED ({fails}): {a.out} not written", flush=True)
         return 1
-    shutil.rmtree(a.out, ignore_errors=True)
-    os.replace(part, a.out)
+    contents(part)
+    if os.path.lexists(out):  # --replace
+        old = tempfile.mkdtemp(prefix=f".{os.path.basename(out)}.old-", dir=os.path.dirname(out))
+        os.rename(out, os.path.join(old, "x"))
+        os.rename(part, out)
+        shutil.rmtree(old)
+    else:
+        os.rename(part, out)
     print(f"ASSEMBLE OK {a.out}", flush=True)
     return 0
 

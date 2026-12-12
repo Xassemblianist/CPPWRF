@@ -4,13 +4,29 @@
 
 The suite data tar of a long reference from wrfref refs tars downloaded beforehand (their parts PREFIX-refs.tar.partNNN,
 each tar's parts in order, tars one after the other): the top-level directories OLD (e.g. base_LR7R8) packed as
-wrf_runs/NEW (run_LR7_r8), owner and group root, every other directory left out. Refuses links, members outside
-OLD/, a missing OLD and an OLD found twice. The tar then goes through tools/longrun/stage_local_tars.sh (scan, parts,
+wrf_runs/NEW (run_LR7_r8), owner and group root, every other directory left out. Refuses links, special members,
+a missing OLD, an OLD found in two tars and a member found twice; each OLD's files must be exactly those of its
+contents.json (assemble.py / prep_stage_a.sh write it) with their sha256, hashed as they are copied. The tar then goes through tools/longrun/stage_local_tars.sh (scan, parts,
 upload, metadata), so that nothing is published before its scan (cppwrf-data's stage.yml uploads while it scans)."""
+import hashlib
 import io
+import json
 import os
 import sys
 import tarfile
+
+
+class Hashing(io.RawIOBase):  # a member's data, hashed as tarfile copies it
+    def __init__(self, f):
+        self.f, self.h = f, hashlib.sha256()
+
+    def readable(self):
+        return True
+
+    def readinto(self, b):
+        n = self.f.readinto(b)
+        self.h.update(memoryview(b)[:n])
+        return n
 
 
 class Parts(io.RawIOBase):  # the parts of one split tar as one stream
@@ -42,9 +58,9 @@ def main(argv):
     tars = {}  # PREFIX -> its parts in order
     for p in parts:
         tars.setdefault(os.path.basename(p).rsplit("-refs.tar.part", 1)[0], []).append(p)
-    seen, n = {}, 0
+    seen, n, got, records = {}, 0, {}, {}
     try:
-        n = pack(out + ".tmp", ren, tars, seen)
+        n = pack(out + ".tmp", ren, tars, seen, got, records)
     except BaseException:
         if os.path.exists(out + ".tmp"):
             os.remove(out + ".tmp")
@@ -53,13 +69,26 @@ def main(argv):
     if missing:
         os.remove(out + ".tmp")
         raise SystemExit(f"make_data_tar.py: no {', '.join(missing)} in {', '.join(tars)}")
+    bad = []
+    for top in ren:
+        if top not in records:
+            bad.append(f"{top}: no contents.json")
+            continue
+        have = {k: v for k, v in got.items() if k[0] == top}
+        have = {k[1]: v for k, v in have.items()}
+        bad += [f"{top}: missing {f}" for f in sorted(set(records[top]) - set(have))]
+        bad += [f"{top}: extra {f}" for f in sorted(set(have) - set(records[top]))]
+        bad += [f"{top}: changed {f}" for f in sorted(set(have) & set(records[top])) if have[f] != records[top][f]]
+    if bad:
+        os.remove(out + ".tmp")
+        raise SystemExit("make_data_tar.py: not as contents.json: " + "; ".join(bad[:8]))
     os.replace(out + ".tmp", out)
     print(f"{out}: {n} files of {', '.join(f'{k} -> wrf_runs/{v}' for k, v in ren.items())}")
     return 0
 
 
-def pack(tmp, ren, tars, seen):
-    n = 0
+def pack(tmp, ren, tars, seen, got, records):
+    n, names = 0, set()
     with tarfile.open(tmp, "w:", format=tarfile.GNU_FORMAT) as o:
         for prefix, ps in tars.items():
             with tarfile.open(fileobj=io.BufferedReader(Parts(sorted(ps)), 1 << 20), mode="r|") as t:
@@ -67,14 +96,28 @@ def pack(tmp, ren, tars, seen):
                     top, _, rest = m.name.partition("/")
                     if top not in ren:
                         continue
+                    if (prefix, m.name.rstrip("/")) in names:  # (a repeated file is stored as a hard link)
+                        raise SystemExit(f"make_data_tar.py: {prefix}: {m.name} twice")
+                    names.add((prefix, m.name.rstrip("/")))
                     if m.issym() or m.islnk() or ".." in m.name.split("/") or not (m.isfile() or m.isdir()):
                         raise SystemExit(f"make_data_tar.py: {prefix}: {m.name}: a link or special member")
                     if seen.setdefault(top, prefix) != prefix:
                         raise SystemExit(f"make_data_tar.py: {top} in {seen[top]} and {prefix}")
+                    if m.isfile() and "/" in rest:
+                        raise SystemExit(f"make_data_tar.py: {prefix}: {m.name}: below a subdirectory")
                     m.name = f"wrf_runs/{ren[top]}" + (f"/{rest}" if rest else "")
                     m.uid = m.gid = 0
                     m.uname = m.gname = "root"
-                    o.addfile(m, t.extractfile(m) if m.isfile() else None)
+                    if m.isfile() and rest == "contents.json":
+                        data = t.extractfile(m).read()
+                        records[top] = json.loads(data)
+                        o.addfile(m, io.BytesIO(data))
+                    elif m.isfile():
+                        hf = Hashing(t.extractfile(m))
+                        o.addfile(m, io.BufferedReader(hf))
+                        got[(top, rest)] = hf.h.hexdigest()
+                    else:
+                        o.addfile(m)
                     n += m.isfile()
     return n
 

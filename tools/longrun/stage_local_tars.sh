@@ -84,6 +84,11 @@ L=$WORK/meta/live
     cut -f1 "$WORK/meta/TARS.txt.new" | cut -d' ' -f1 | sort -u > "$L/newtars"
     zcat "$L/old/INDEX.tsv.gz" | cut -f1 | sort -u | comm -12 - "$L/newtars" | sed 's/^/INDEX.tsv.gz /')
   [ -z "$bad" ] || { echo "[stage] $TAG already has: $(echo $bad | head -c 400)"; exit 1; }
+  dup=$(  # a key twice among the new rows (e.g. the same tar named twice; the old rows' keys are checked above)
+    awk '{print "TARS.txt " $1}' "$WORK/meta/TARS.txt.new" | sort | uniq -d
+    awk '{print "SHA256SUMS " $2}' "$WORK/meta/SHA256SUMS.new" | sort | uniq -d
+    cut -f1,3 "$WORK/meta/INDEX.tsv.new" | sort | uniq -d | sed 's/^/INDEX.tsv.gz /')
+  [ -z "$dup" ] || { echo "[stage] duplicate keys: $(echo $dup | head -c 400)"; exit 1; }
   while read -r p; do
     ok=0
     for try in 1 2 3; do $GH release upload "$TAG" "$WORK/parts/$p" -R "$R" && { ok=1; break; }; sleep $((${STAGE_RETRY_SLEEP:-60} * try)); done
@@ -100,7 +105,8 @@ L=$WORK/meta/live
   restore="$GH release upload $TAG $L/old/SHA256SUMS $L/old/TARS.txt $L/old/INDEX.tsv.gz -R $R --clobber"
   $GH release upload "$TAG" "$L/new/SHA256SUMS" "$L/new/TARS.txt" "$L/new/INDEX.tsv.gz" -R "$R" --clobber ||
     { echo "[stage] metadata upload failed; to restore the old metadata (under the lock): $restore"; exit 1; }
-  $GH release download "$TAG" -R "$R" -p SHA256SUMS -p TARS.txt -p INDEX.tsv.gz -D "$L/check"
+  $GH release download "$TAG" -R "$R" -p SHA256SUMS -p TARS.txt -p INDEX.tsv.gz -D "$L/check" ||
+    { echo "[stage] the uploaded metadata cannot be downloaded to check; to restore the old one: $restore"; exit 1; }
   for f in SHA256SUMS TARS.txt INDEX.tsv.gz; do
     cmp -s "$L/new/$f" "$L/check/$f" ||
       { echo "[stage] live $f is not the one uploaded (another writer?); old copy: $restore"; exit 1; }
