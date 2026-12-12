@@ -29,15 +29,15 @@ MPI layout.
 
 | Build | Compared with | v<!-- fact:version -->1.8.3<!-- /fact --> results |
 |---|---|---|
-| CPU and CUDA FP64 | WRF real\*8 (`-r8`, or `-r8 -fdefault-double-8` where noted) | CPU FP64 bit-identical: the full CPU CI at <!-- fact:candidate -->[CI PENDING]<!-- /fact --> passed (GitLab pipeline <!-- fact:cpu_ci_pipeline -->[CI PENDING]<!-- /fact -->: <!-- fact:suite_checks -->[CI PENDING]<!-- /fact --> suite checks, <!-- fact:suite_wrf_checks -->[CI PENDING]<!-- /fact --> of them against WRF at tolerance 0, <!-- fact:diff_tests -->[CI PENDING]<!-- /fact --> differential tests, <!-- fact:ctest -->[CI PENDING]<!-- /fact --> ctest tests of the CPU FP64 / FP32 builds). CUDA FP64 bit-identical: <!-- fact:gpu_dp_checks -->[GPU PENDING]<!-- /fact --> `cuda_dp` checks at tolerance 0 on <!-- fact:gpu_dp_host -->[GPU PENDING]<!-- /fact --> |
-| CPU and CUDA FP32 identity (default FP32) | WRF real\*4 (default build) | bit-identical in the cases of [docs/FP32_IDENTITY.md](docs/FP32_IDENTITY.md): CPU FP32 (<!-- fact:fp32_cpu_cases -->[CI PENDING]<!-- /fact --> cases) in the CPU CI above; CUDA FP32 identity: <!-- fact:gpu_id_checks -->[GPU PENDING]<!-- /fact --> checks on <!-- fact:gpu_id_host -->[GPU PENDING]<!-- /fact --> |
-| CUDA FP32 fast (opt-in, `-DCPPWRF_CUDA_FP32_IDENTITY=OFF`; deprecated in 1.8.0, removed in 1.9.0) | WRF, by relative L2 error | not part of the 1.8.0 to 1.8.3 GPU proofs; 1.7.4: 47/47 checks on a Colab G4 (sm_120) |
+| CPU and CUDA FP64 | WRF real\*8 (`-r8`, or `-r8 -fdefault-double-8` where noted) | CPU FP64 bit-identical: the full CPU CI at <!-- fact:candidate -->fd7c0678<!-- /fact --> passed (GitLab pipeline <!-- fact:cpu_ci_pipeline -->3189163349<!-- /fact -->: <!-- fact:suite_checks -->1,164<!-- /fact --> suite checks, <!-- fact:suite_wrf_checks -->1,162<!-- /fact --> of them against WRF at tolerance 0 and <!-- fact:suite_self_checks -->2<!-- /fact --> CPPWRF self-consistency checks, <!-- fact:diff_tests -->58<!-- /fact --> differential tests, <!-- fact:ctest -->104 / 107<!-- /fact --> ctest tests of the CPU FP64 / FP32 builds). CUDA FP64 bit-identical: the <!-- fact:gpu_dp_checks -->32/32<!-- /fact --> `cuda_dp` legs added or changed in 1.8.3 passed on <!-- fact:gpu_dp_host -->a Colab A100 (NVIDIA A100-SXM4-40GB, sm_80, nvcc 13.1.115)<!-- /fact -->: <!-- fact:gpu_dp_wrf_checks -->30<!-- /fact --> against WRF at tolerance 0, 2 restart self-consistency checks; 1.8.3 leaves the CUDA FP64 build's device code as in 1.8.2, whose proof covers the other `cuda_dp` cases |
+| CPU and CUDA FP32 identity (default FP32) | WRF real\*4 (default build) | bit-identical in the cases of [docs/FP32_IDENTITY.md](docs/FP32_IDENTITY.md): CPU FP32 (<!-- fact:fp32_cpu_cases -->384<!-- /fact --> cases) in the CPU CI above; CUDA FP32 identity: <!-- fact:gpu_id_checks -->403/403<!-- /fact --> checks at tolerance 0 on <!-- fact:gpu_id_host -->a Colab L4 (NVIDIA L4, sm_89, nvcc 13.1.115)<!-- /fact --> |
+| CUDA FP32 fast (opt-in, `-DCPPWRF_CUDA_FP32_IDENTITY=OFF`; deprecated in 1.8.0, scheduled for removal in 1.9.0) | WRF, by relative L2 error | not part of the 1.8.0 to 1.8.3 GPU proofs; 1.7.4: 47/47 checks on a Colab G4 (sm_120) |
 
-<!-- fact:candidate -->[CI PENDING]<!-- /fact --> is the 1.8.3 release candidate these results were taken on. Details:
+<!-- fact:candidate -->fd7c0678<!-- /fact --> is the 1.8.3 release candidate that the CPU CI and both GPU runs above tested (no sm_120 GPU ran in the 1.8.3 proof). Details:
 [docs/RELEASE_NOTES.md](docs/RELEASE_NOTES.md#183-verification); the 1.8.2 results: [1.8.2 verification](docs/RELEASE_NOTES.md#182-verification).
 
 Most schemes are also tested alone: the C++ port and WRF's own compiled Fortran object run on the same column inputs
-and must give the same bits (`ctest -L diff`, 58 tests; schemes without such a test, as RRTMG, are checked by the model
+and must give the same bits (`ctest -L diff`, <!-- fact:diff_tests -->58<!-- /fact --> tests; schemes without such a test, as RRTMG, are checked by the model
 runs). FP32 identity covers fewer configurations than FP64: only the cases listed
 in [docs/FP32_IDENTITY.md](docs/FP32_IDENTITY.md) are checked against WRF real\*4. The FP32 builds refuse a few
 options (among them Goddard microphysics, DFI, `nwp_diagnostics` with Thompson, `tslist` and some nest combinations), and every build checks a run's combination of schemes and features against the suite's cases
@@ -86,7 +86,7 @@ the same in an installed CPPWRF.
   on your machine, downloads WRF's own output for a small set of cases from the public data release and compares
   at tolerance 0. Turkish: [docs/tr/DOGRULA.md](docs/tr/DOGRULA.md).
 
-Version <!-- fact:version -->1.8.3<!-- /fact --> ([release notes](docs/RELEASE_NOTES.md), [changelog](CHANGELOG.md#183)). Concept DOI for
+Version <!-- fact:version -->1.8.3<!-- /fact --> ([release notes](docs/RELEASE_NOTES.md), [changelog](CHANGELOG.md#183-2026-12-12)). Concept DOI for
 all versions: [10.5281/zenodo.24442751](https://doi.org/10.5281/zenodo.24442751). Version 1.8.2:
 [10.5281/zenodo.25114011](https://doi.org/10.5281/zenodo.25114011); version 1.8.1:
 [10.5281/zenodo.24916016](https://doi.org/10.5281/zenodo.24916016).

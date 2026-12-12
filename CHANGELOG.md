@@ -5,15 +5,18 @@ a verified configuration, of a configuration key or of an output file is a new m
 restart files (`restart_<step>.nc`) are not a stable interface: they are bound to the commit that wrote them; a run
 resumes across versions from WRF's wrfrst files.
 
-## 1.8.3
+## 1.8.3 (2026-12-12)
 
-Verification of the release candidate <!-- fact:candidate -->[CI PENDING]<!-- /fact --> (docs/RELEASE_NOTES.md, "1.8.3 verification"): the full CPU CI
-(GitLab pipeline <!-- fact:cpu_ci_pipeline -->[CI PENDING]<!-- /fact -->: <!-- fact:suite_checks -->[CI PENDING]<!-- /fact --> suite checks, <!-- fact:diff_tests -->[CI PENDING]<!-- /fact --> differential tests, <!-- fact:ctest -->[CI PENDING]<!-- /fact --> ctest tests of the CPU FP64 /
-FP32 builds); CUDA FP32 identity: <!-- fact:gpu_id_checks -->[GPU PENDING]<!-- /fact --> checks on <!-- fact:gpu_id_host -->[GPU PENDING]<!-- /fact -->; CUDA FP64: <!-- fact:gpu_dp_checks -->[GPU PENDING]<!-- /fact --> checks on
-<!-- fact:gpu_dp_host -->[GPU PENDING]<!-- /fact -->. The release numbers are kept in `data/release_facts.toml` (see Added).
+Verification of the release candidate <!-- fact:candidate -->fd7c0678<!-- /fact --> (docs/RELEASE_NOTES.md, "1.8.3 verification"): the full CPU CI
+passed (GitLab pipeline <!-- fact:cpu_ci_pipeline -->3189163349<!-- /fact -->: <!-- fact:suite_checks -->1,164<!-- /fact --> suite checks, <!-- fact:suite_wrf_checks -->1,162<!-- /fact --> against WRF at tolerance 0 and <!-- fact:suite_self_checks -->2<!-- /fact --> CPPWRF
+self-consistency checks, <!-- fact:files_checks -->44<!-- /fact --> output-file and <!-- fact:idealfiles_checks -->14<!-- /fact --> ideal-file checks, <!-- fact:diff_tests -->58<!-- /fact --> differential tests, <!-- fact:ctest -->104 / 107<!-- /fact --> ctest tests of the
+CPU FP64 / FP32 builds); CUDA FP32 identity: <!-- fact:gpu_id_checks -->403/403<!-- /fact --> checks at tolerance 0 on <!-- fact:gpu_id_host -->a Colab L4 (NVIDIA L4, sm_89, nvcc 13.1.115)<!-- /fact -->; CUDA FP64: the
+<!-- fact:gpu_dp_checks -->32/32<!-- /fact --> legs added or changed in 1.8.3 on <!-- fact:gpu_dp_host -->a Colab A100 (NVIDIA A100-SXM4-40GB, sm_80, nvcc 13.1.115)<!-- /fact -->: <!-- fact:gpu_dp_wrf_checks -->30<!-- /fact --> against WRF at tolerance 0, 2
+restart self-consistency checks; the CUDA FP64 build's device code is that of 1.8.2. The release numbers are kept in
+`data/release_facts.toml` (see Added).
 
 ### Added
-- CUDA twins and GPU switch arms for the GPU coverage gaps: the nested MYNN case N3M, P4 restarted in 2 x 2 tiles
+- CUDA cases and run-time switch arms for the GPU coverage gaps: the nested MYNN case N3M, P4 restarted in 2 x 2 tiles
   (chain), the drop-in RSM case, em_squall2d_y in 1 x 3 tiles, the layout-restart legs, P8's Grell-Freitas chain,
   eight option-restart twins (AER2, AER2S, AER3, NSTS, X4WET1, PX1M, FIS3, A09) and ADTK in CUDA FP64; swint_opt 1
   in 2 x 2 tiles in all four builds; run-time switch arms (`CPPWRF_DEVICE_MEMORY_MIB=512`, the RRTMG switches, the
@@ -25,14 +28,14 @@ FP32 builds); CUDA FP32 identity: <!-- fact:gpu_id_checks -->[GPU PENDING]<!-- /
 - `data/release_facts.toml` and `tools/release_facts.py`: the release numbers that the README, STATUS, USER_GUIDE,
   the release notes and this changelog repeat, in one file; the documents carry them in marked spans, and ctest
   `docs_facts_current` fails when a span differs from the file. `--pending` lists the numbers not filled in yet.
-- FP32 cases against WRF real\*4 for the last option values that had FP64 cases only, so that the FP32 builds accept
-  them: SLAB0 (5-layer thermal diffusion LSM), KTOFD (`kim_tofd`), AER3 (`mp_physics = 28` with `aer_opt = 3`),
+- FP32 cases against WRF real\*4 for the last option values that had FP64 cases only (a value the cases do not
+  show active stays unproven, below): SLAB0 (5-layer thermal diffusion LSM), KTOFD (`kim_tofd`), AER3 (`mp_physics = 28` with `aer_opt = 3`),
   each on P4 at 06 UTC from WRF real\*4's real.exe; U4L (`use_wudapt_lcz = 1`); X4GL (Noah-MP `opt_gla = 2` on an
   X4 input with glacier cells); OBN (observation nudging on N3, `obs_twindo = 0` on the nest); MV2 (`corral_dist`) and
   VX2 (`vortex_interval`, `max_vortex_speed`, `track_level = 70000`, `time_to_move`, `corral_dist`) against WRF
   real\*4 dmpar with moving nests. References `tests/verify/refs/fp32par3_refs.txt`, data `fp32par3_data.tar`.
-  Five of the values stay unproven in FP32 (`python3 tools/verified_options.py --unproven`), because the cases' data
-  do not reach them and a model without the value passes: `ifsnow = 0` (no snow cover), `aer_opt = 3`, `opt_gla = 2`
+  Five of the values stay unproven in FP32 (`python3 tools/verified_options.py --unproven`): the cases do not
+  establish that their code acts: `ifsnow = 0` (SLAB0's reference has no snow cover), `aer_opt = 3`, `opt_gla = 2`
   (the glacier cells stay under snow below freezing), `vortex_interval` and `max_vortex_speed` (the moves are the
   same). AER3, X4GL and VX2 run those values with `cppwrf.allow_unverified`.
 
@@ -43,12 +46,12 @@ FP32 builds); CUDA FP32 identity: <!-- fact:gpu_id_checks -->[GPU PENDING]<!-- /
   4) and SN4CL (spectral nudging for 100 min: `dtramp_min > 0`). ADSM (`min_time_step = 45`) and N2S0
   (`smooth_option = 0` with two-way feedback) match WRF real\*4 too, but no mutant has failed them on their results:
   `min_time_step` and `smooth_option = 0` stay unproven, and ADS / ADSC / ADSH / ADSM (ADN3B's `min_time_step`),
-  N2S0 and the fast build's N2 run with `cppwrf.allow_unverified`. References `tests/verify/refs/fp32par4_refs.txt`, data `fp32par4_data.tar`. GPU twins
-  owed: their 19 `cuda_sp_id` twins have not run on a GPU yet.
+  N2S0 and the fast build's N2 run with `cppwrf.allow_unverified`. References `tests/verify/refs/fp32par4_refs.txt`, data `fp32par4_data.tar`. Their 19
+  `cuda_sp_id` twins passed on the GPU (1.8.3 verification).
 
 ### Changed
 - The CUDA FP32 identity build runs RRTMG shortwave's g-point kernel with layer-chunk gathers and a 16 KB launch pad
-  by default (`CPPWRF_SW_GATHER` 1, `CPPWRF_SW_GPOINT_PAD` 16; measured on the Colab G4 for 1.8.1: C4 -4.6 %): the
+  by default (`CPPWRF_SW_GATHER` 1, `CPPWRF_SW_GPOINT_PAD` 16; measured on the Colab G4 for 1.8.0: C4 time per step -4.6 %): the
   same bits (ctest test_sw_gather); setting both variables to 0 selects the earlier form. The other builds keep
   their forms (CUDA FP64 on the G4: +2.9 % on C4 with the gathers).
 - `aer_opt = 3`: the FP32 build's own refusal in the radiation is removed; the option gate still refuses it (unproven).
@@ -66,8 +69,8 @@ FP32 builds); CUDA FP32 identity: <!-- fact:gpu_id_checks -->[GPU PENDING]<!-- /
   observation-nudging values).
 
 ### Fixed
-- Adaptive time step: `cudt` is reset to 0 on every domain when domain 1's `cu_physics` is BMJ, SAS or Tiedtke
-  (WRF's check_a_mundo tests `cu_physics(1)`); it was reset by each domain's own scheme, so a nest without cumulus
+- Adaptive time step: `cudt` is reset to 0 on every domain when domain 1's `cu_physics` is BMJ (2) or Tiedtke
+  (6) (WRF's check_a_mundo tests `cu_physics(1)`; the translator also handles WRF's SAS values); it was reset by each domain's own scheme, so a nest without cumulus
   kept `cudt` (its wrfrst STEPCU and its files' CUDT differed from WRF's). Suite case ADTK.
 - A run resumed from WRF's wrfrst files with the MYJ or QNSE surface layer starts with U10E / V10E = U10 / V10, as
   WRF's phy_init sets them (they were 0 until the surface layer ran). ctest restart_resume.

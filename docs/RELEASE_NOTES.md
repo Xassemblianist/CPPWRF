@@ -1,50 +1,58 @@
 # CPPWRF 1.8.3 release notes
 
 CPPWRF 1.8.3 adds FP32 cases against WRF real\*4 that reach option values the earlier cases ran without reaching
-their code, so that the FP32 builds accept only values that a suite case reaches (rule: verified = a suite case
-reaches the value's code and a mutant of the value fails it); adds CUDA twins and run-time switch arms for the GPU
-coverage gaps; fixes three differences from WRF found in an audit (the adaptive time step's `cudt` on nests, U10E /
-V10E after a wrfrst resume, MYNN-EDMF with `ishallow`); makes the RRTMG shortwave gathers the CUDA FP32 identity
-build's default; and adds a contributor licence agreement. Details: [CHANGELOG](../CHANGELOG.md#183).
+their code, and applies a stricter rule to the FP32 builds' option values (rule: verified = a suite case reaches the
+value's code and a mutant of the value fails it); adds CUDA cases and run-time switch arms for the GPU coverage gaps;
+fixes three differences from WRF found in an audit (the adaptive time step's `cudt` on nests, U10E / V10E after a
+wrfrst resume, MYNN-EDMF with `ishallow`); makes the RRTMG shortwave gathers the CUDA FP32 identity build's default;
+and adds a contributor licence agreement. Details: [CHANGELOG](../CHANGELOG.md#183-2026-12-12).
 
 ## Changed
 - CUDA FP32 identity: RRTMG shortwave's g-point kernel with layer-chunk gathers and a 16 KB launch pad by default
-  (`CPPWRF_SW_GATHER` 1, `CPPWRF_SW_GPOINT_PAD` 16; the same bits; 0 selects the earlier form). The other builds keep
-  their forms.
-- FP32 builds: an option value is accepted only where a suite case reaches its code. Back to unproven, so refused
-  without `cppwrf.allow_unverified`: `opt_stc = 3`, `opt_runsub = 6, 7`, `bl_mynn_mixscalars = 1`,
+  (`CPPWRF_SW_GATHER` 1, `CPPWRF_SW_GPOINT_PAD` 16; the same bits). Set both `CPPWRF_SW_GATHER=0` and
+  `CPPWRF_SW_GPOINT_PAD=0` to restore the earlier form. The other builds keep their forms.
+- FP32 builds: an option value counts as verified only where a suite case reaches its code. Back to unproven, so
+  refused without `cppwrf.allow_unverified`: `opt_stc = 3`, `opt_runsub = 6, 7`, `bl_mynn_mixscalars = 1`,
   `iccg_method = 2`, `min_time_step`, `smooth_option = 0` with feedback and `kvdif`'s default where it acts
   (`python3 tools/verified_options.py --unproven` lists them per build).
 
 ## Added
 - FP32 cases against WRF real\*4: SLAB0, KTOFD, AER3, U4L, X4GL, OBN, MV2, VX2, W1C, ADSC, ADSH, ADSM, OPDM, TSA0,
   TSA3, TSA4, SN4CL and N2S0, each with a CUDA FP32 identity twin.
-- CUDA twins and switch arms for the GPU coverage gaps (nested MYNN, restarts in tiles, the option-restart cases,
+- CUDA cases and switch arms for the GPU coverage gaps (nested MYNN, restarts in tiles, the option-restart cases,
   ADTK, swint_opt 1 in tiles, the run-time switches).
 - `CLA.md` and the pull-request check `.github/workflows/cla.yml`.
 - `data/release_facts.toml`: the release numbers of the documentation in one file (`tools/release_facts.py`).
 
 ## Fixed
-- Adaptive time step: `cudt` reset by domain 1's `cu_physics` on every domain (suite case ADTK).
+- Adaptive time step: `cudt` reset to 0 on every domain when domain 1 uses BMJ (`cu_physics = 2`) or Tiedtke
+  (`cu_physics = 6`), as WRF's check_a_mundo does (suite case ADTK).
 - U10E / V10E = U10 / V10 after a wrfrst resume with the MYJ or QNSE surface layer.
-- `bl_mynn_edmf > 0` with `ishallow > 0` refused, as WRF's check_a_mundo does.
+- With the MYNN PBL (`bl_pbl_physics = 5`), `bl_mynn_edmf > 0` together with `ishallow > 0` is refused, as WRF's
+  check_a_mundo does.
 
 ## 1.8.3 verification
 
 | Where | Result |
 |---|---|
-| CPU CI | The full GitLab CI of the release candidate <!-- fact:candidate -->[CI PENDING]<!-- /fact --> (pipeline <!-- fact:cpu_ci_pipeline -->[CI PENDING]<!-- /fact -->): <!-- fact:suite_checks -->[CI PENDING]<!-- /fact --> suite checks (<!-- fact:suite_wrf_checks -->[CI PENDING]<!-- /fact --> against WRF at tolerance 0; CPU FP32: <!-- fact:fp32_cpu_cases -->[CI PENDING]<!-- /fact --> cases), <!-- fact:diff_tests -->[CI PENDING]<!-- /fact --> differential tests, <!-- fact:ctest -->[CI PENDING]<!-- /fact --> ctest tests of the CPU FP64 / FP32 builds |
-| <!-- fact:gpu_id_host -->[GPU PENDING]<!-- /fact --> | CUDA FP32 identity: <!-- fact:gpu_id_checks -->[GPU PENDING]<!-- /fact --> `cuda_sp_id` checks at tolerance 0 against WRF real\*4 (the shortwave default above runs in every daylight case) |
-| <!-- fact:gpu_dp_host -->[GPU PENDING]<!-- /fact --> | CUDA FP64: <!-- fact:gpu_dp_checks -->[GPU PENDING]<!-- /fact --> `cuda_dp` checks at tolerance 0 against WRF real\*8 |
+| CPU CI | The full CPU CI on GitLab of the release candidate <!-- fact:candidate -->fd7c0678<!-- /fact --> passed ([pipeline <!-- fact:cpu_ci_pipeline -->3189163349<!-- /fact -->](https://gitlab.com/cppwrf/cppwrf/-/pipelines/3189163349)): <!-- fact:suite_checks -->1,164<!-- /fact --> suite checks (<!-- fact:suite_wrf_checks -->1,162<!-- /fact --> against WRF at tolerance 0, <!-- fact:suite_self_checks -->2<!-- /fact --> CPPWRF self-consistency checks; CPU FP32: <!-- fact:fp32_cpu_cases -->384<!-- /fact --> cases), <!-- fact:files_checks -->44<!-- /fact --> output-file and <!-- fact:idealfiles_checks -->14<!-- /fact --> ideal-file checks, <!-- fact:diff_tests -->58<!-- /fact --> differential tests, <!-- fact:ctest -->104 / 107<!-- /fact --> ctest tests of the CPU FP64 / FP32 builds. |
+| <!-- fact:gpu_id_host -->a Colab L4 (NVIDIA L4, sm_89, nvcc 13.1.115)<!-- /fact --> at `fd7c0678` | CUDA FP32 identity: <!-- fact:gpu_id_checks -->403/403<!-- /fact --> `cuda_sp_id` checks of the 1.8.3 suite at tolerance 0 against WRF real\*4, the whole identity suite (the shortwave default above applies to every RRTMG shortwave call of the build unless a case sets the switches), among them the twins of the cases added in 1.8.3; the 18 unit test programs passed; ctest of the CUDA FP32 identity build: 107 tests, none failed, 4 skipped (`test_libm_special` on the runtime's glibc 2.39, `restart_alarm`, `restart_guard` and `test_wrf_readers` without their input data); the model binary has 1,341 floating-point min/max instructions, none with a zero operand. |
+| <!-- fact:gpu_dp_host -->a Colab A100 (NVIDIA A100-SXM4-40GB, sm_80, nvcc 13.1.115)<!-- /fact --> at `fd7c0678` | CUDA FP64: the <!-- fact:gpu_dp_checks -->32/32<!-- /fact --> `cuda_dp` legs added or changed in 1.8.3 (the 29 CUDA coverage legs, ADTK's twin `real_adtk_r8_fp64_cuda_10m` and 2 RUC legs) passed: <!-- fact:gpu_dp_wrf_checks -->30<!-- /fact --> against WRF real\*8 at tolerance 0 and 2 restart self-consistency checks (`ideal_quarter_ss_k2_fp64_cuda_rst_t2x2`, `real_p4_r8_fp64_cuda_rst_t2x2`: CPPWRF's restart files identical, no WRF comparison); the 18 unit test programs passed; ctest of the CUDA FP64 build: 105 tests, none failed, the same 4 skipped; the model binary has 844 floating-point min/max instructions, none with a zero operand. |
 
-The fast CUDA FP32 build is not part of the 1.8.3 GPU proof.
+The other `cuda_dp` cases rest on the 1.8.2 GPU proof ([1.8.2 verification](#182-verification): 697 checks at
+`8196fa7f` on a Colab G4, sm_120, and a Colab T4, sm_75): of the model source changed after 1.8.2, one file has
+device code, `src/phys/ra_rrtmg_sw/rrtmg_sw_batch.cpp`, and its change selects the shortwave kernel form only in the
+CUDA FP32 identity build (the CUDA FP64 build keeps 1.8.2's form); the other changes (`domain_runner.cpp`,
+`nest_driver.cpp`, `real_physics.cpp`, `radiation.cpp`, `verified_options.cpp` / `.hpp`, `wrf_schema.cpp`) are host
+code: restart loading, configuration and option checks. No sm_120 GPU ran in the 1.8.3 proof, and the fast CUDA FP32
+build is not part of it.
 
-## Known issues and limitations
+## Known issues and limitations of 1.8.3
 - The values that `python3 tools/verified_options.py --unproven` lists are refused by the FP32 builds without
   `cppwrf.allow_unverified`; in the FP64 builds the suite runs some of them without reaching their code (the rows of
   [STATUS.md](STATUS.md) say which).
 - RRTMG shortwave above 48 layers in the CUDA FP32 identity build takes the gathers without the pad; no
-  `cuda_sp_id` case has more than 48 layers yet.
+  `cuda_sp_id` case runs RRTMG shortwave above 48 layers.
 
 # CPPWRF 1.8.2 release notes
 

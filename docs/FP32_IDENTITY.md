@@ -224,11 +224,13 @@ Which option values the FP32 builds accept, and which stop a run, is stated once
 | `real_x4l_fp32_cpu{,_6h}`, `real_x4oa_fp32_cpu{,_6h}`, `real_x4ob_fp32_cpu{,_6h}` | X4L: Noah-MP with the P4 physics (radt 10); X4OA: dveg 5, opt_crs 2, opt_runsrf / opt_runsub 1, opt_rad 1, opt_alb 1, opt_tbot 1, opt_stc 2, opt_snf 4; X4OB: dveg 2, opt_sfc 2, opt_btr 2, opt_frz 2, opt_inf 2, opt_rsf 2, opt_stc 3, opt_runsrf / opt_runsub 4, opt_snf 2 | WRF real\*4 run_X4L_r4, run_X4OA_r4, run_X4OB_r4, 3 steps and 6 h | history | identical |
 | `real_{p1,p4,n3,d0,tn3}_fp32_cpu_1h_{t2x2,t3x1}, real_{tn3r,d0r}_fp32_cpu_1h_t2x2` | P1, P4, N3, D0, TN3 as 2 x 2 and 3 x 1 tiles; TN3R and D0R as 2 x 2 tiles | the same WRF real\*4 runs (1 h) | history | identical |
 
-The suite defines 384 `cpu_sp` cases, each with its `cuda_sp_id` twin; `cuda_sp_id` adds 19 cases that run P4, ICL3,
+The suite defines <!-- fact:fp32_cpu_cases -->384<!-- /fact --> `cpu_sp` cases, each with its `cuda_sp_id` twin; `cuda_sp_id` adds 19 cases that run P4, ICL3,
 AER1, AER2 and MYNN with another form of a GPU kernel or launch selected by a run-time switch
 (tests/verify/cases/87_gpu_switches.py), 403 in all. 1.8.3 makes the RRTMG shortwave gathers the build's default, so
-the 1.8.3 GPU proof is a run of all 403 (pending); the 51 `cuda_sp_id` cases added since 1.8.2 have not run on a GPU
-yet. The [1.8.2 release proof](RELEASE_NOTES.md#182-verification): a Colab L4 run at `8196fa7f` (sm_89, nvcc
+the 1.8.3 GPU proof is a run of all 403: <!-- fact:gpu_id_host -->a Colab L4 (NVIDIA L4, sm_89, nvcc 13.1.115)<!-- /fact --> at `fd7c0678` passed <!-- fact:gpu_id_checks -->403/403<!-- /fact --> CUDA FP32
+identity checks at tolerance 0 ([1.8.3 verification](RELEASE_NOTES.md#183-verification); ctest of the build: 107
+tests, none failed, 4 skipped). Against 1.8.2's 354, 51 case names are new and two switch arms (`_swg1` of ICL3 and
+AER1, whose form is now the default) were replaced by `_swg0` arms, a net increase of 49. The [1.8.2 release proof](RELEASE_NOTES.md#182-verification): a Colab L4 run at `8196fa7f` (sm_89, nvcc
 13.1.115) passed all 354 CUDA FP32 identity checks at tolerance 0, among them the 88 twins of the 1.8.2 cases (ctest
 of the build: 103 tests, none failed, 4 skipped). The [1.8.1 release proof](RELEASE_NOTES.md#181-verification): a Colab T4 run at `db0d1a39` (sm_75, nvcc 13.1.115) passed 22/22 CUDA FP32 identity cases (the 18 new twins OPA, OPB, GFSH, ADS, MYO1, MYO2, X4L, X4OA, X4OB, and P4 3 steps and 1 h, NWP1 1 h, N3 3 minutes), and NWP1 1 h passed on an RTX PRO 6000 Blackwell (sm_120, nvcc 13.1.115, Modal) at `7c574eb9`; no device code changed after `db0d1a39`, and the 1.8.0 results hold for the device code 1.8.1 did not change. The [1.8.0 release proof](RELEASE_NOTES.md#180-verification): Colab A100 80 GB runs (sm_80, nvcc 13.1.115) at `de4a62d6` (241 cases), `fd22ab86` (80) and `f8bcafef` (10) passed all 248 CUDA FP32 identity checks of that version; the Colab G4 run at `0de58c78` (RTX PRO 6000 Blackwell, sm_120, nvcc 13.1.115), before the RRTMG longwave band-sweep default and the late FP32 and nest fixes, passed 228/228. The [1.7.4 release proof](RELEASE_NOTES.md#174-verification):
 the Colab G4 run at `027eeb3b` (RTX PRO 6000 Blackwell, sm_120, nvcc 13.1.115) passed all 176 CUDA FP32 identity
@@ -339,7 +341,7 @@ on the cases above). It differs from the opt-in fast CUDA FP32 build (`-DCPPWRF_
   (`CPPWRF_SPLIT_PATHS`: WSM6 column stages, batched launches, the KF / MYJ / QNSE / EDKF column buffer, Kain-Fritsch
   on a side stream), the RRTMG longwave band sweep with the g-points in registers (`CPPWRF_LW_BANDSWEEP` default 2)
   and, since 1.8.3, the RRTMG shortwave g-point kernel with layer-chunk gathers and a 16 KB launch pad
-  (`CPPWRF_SW_GATHER` default 1, `CPPWRF_SW_GPOINT_PAD` default 16; `0` selects the earlier form, the same bits, ctest
+  (`CPPWRF_SW_GATHER` default 1, `CPPWRF_SW_GPOINT_PAD` default 16; both set to `0` restore the earlier form, the same bits, ctest
   test_sw_gather); the fast build keeps the forms it had. The suite's tolerance-0 checks below are run with the identity build's forms.
 
 Proof:
@@ -427,20 +429,11 @@ C3 1.61 / 1.71, C4 3.32 / 3.80. The identity build is the default from 1.3.0.
 ## What is not identical yet
 
 - **Known limitation (rule: verified = active case + failing mutant).** A value counts as verified only when a suite
-  case reaches the code the value selects and a mutant of the value makes that case fail. A review of the 1.8.2 option
-  rows found values that suite cases set without reaching their code: the branch stays inactive in the cases' data, or
-  the value takes the same code as another one (`opt_runsub` 6 and 7 that of 3, `iccg_method = 2` that of 0;
-  `bl_mynn_mixscalars` has no physics reader, as in WRF). The CPU FP32 and CUDA FP32 identity builds (and the fast
-  CUDA FP32 build, which accepts the identity build's rows) accept these 16 values without an active suite case:
-  `w_damping = 1`; the adaptive time step's `target_cfl`, `min_time_step` and `target_hcfl`; `smooth_option = 0`;
-  `scalar_adv_opt` 0, 3 and 4; `opt_stc = 3`; `opt_runsub` 6 and 7; `p_lev_missing`; `dtramp_min` above 0;
-  `bl_mynn_mixscalars = 1`; `w_crit_cfl`; `iccg_method = 2`. In CPU FP64 and CUDA FP64 (which do not check option
-  values against a table) the "verified" wording of these values has no active case: `scalar_adv_opt = 4`,
-  `w_crit_cfl`, `min_time_step`, `target_cfl`, `target_hcfl`, `p_lev_missing`, `vortex_interval`, `max_vortex_speed`,
-  `bl_mynn_mixscalars = 1`, `ifsnow = 0`, `opt_runsub` 6 and 7, `iccg_method = 2`, `obs_dpsmx`, `obs_sfcfact`,
-  `obs_sfc_scheme_vert = 1` and `obs_nudgezmax` (`opt_gla = 2` in FP64 is still under review). In the next release
-  each of them either gets an active suite case with a failing mutant or returns to unproven (in the FP32
-  builds: refused without `allow_unverified`); this review changed no table, tool or code in 1.8.2.
+  case reaches the code the value selects and a mutant of the value makes that case fail. In 1.8.2 the FP32 builds
+  accepted 16 values without an active suite case; 1.8.3 adds targeted FP32 cases for several of them and returns the values
+  that stay unproven to the `--unproven` lists (refused without `cppwrf.allow_unverified`). See
+  [STATUS](STATUS.md) for the FP64 rows the suite runs without reaching their code and
+  [the FP32 option rule](USER_GUIDE.md#option-values-of-the-fp32-builds) for the current FP32 refusals.
 - The opt-in fast CUDA FP32 build (`-DCPPWRF_CUDA_FP32_IDENTITY=OFF`): FMA contraction and CUDA's math library; it
   stays measured in [FP32_ACCURACY.md](FP32_ACCURACY.md). The default identity build covers the cases above only; hypotf (no FP32
   code calls it) is CUDA's on its device (the optional radar reflectivity's complex logarithm is glibc's port there, as
