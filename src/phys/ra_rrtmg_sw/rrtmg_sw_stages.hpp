@@ -436,6 +436,8 @@ CPPWRF_HD inline void rrtmg_sw_prep(const RrtmgSwCallConfig& c, const SwColumnIn
 // cldfmc of every layer, as rrtmg_sw_prep's serial form; a cloudy layer sets iscal[5] (0 from the prep)
 CPPWRF_FORCEINLINE void rrtmg_sw_mcica_stage(const RrtmgSwCallConfig& c, int isub, const SwViews& v,
                                              const McicaJumps& jumps) {
+  // a night column (prep returned before it set mcst) draws nothing: its mcst is a previous column's
+  if (CSI(v.iscal)[0] == 0) return;
   const int fl = CSI(v.mcst)[4];
   if (!(fl & 1)) return;
   KissRng s0;
