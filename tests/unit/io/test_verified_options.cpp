@@ -418,9 +418,8 @@ int main() {
       CHECK(misses_of(b, bld, q("domain.bc_x", "symmetric"), "domain.bc_x") ==
             "domain.bc_x=symmetric,run.case=em_quarter_ss");
       // the decomposed quarter_ss FP32 cases (ideal_quarter_ss_k2_fp32_cpu_t2x2 and its cuda_sp_id twin) pair
-      // feature.decomposed=1 in cpu_sp and cuda_sp_id; the fast build has no such case
-      CHECK(misses_of(b, bld, q("feature.decomposed", "1"), "feature.decomposed") ==
-            (std::string(bld) == "cuda_fast" ? "feature.decomposed=1,run.case=em_quarter_ss" : ""));
+      // feature.decomposed=1 in cpu_sp and cuda_sp_id; the fast build accepts the identity build's rows
+      CHECK(misses_of(b, bld, q("feature.decomposed", "1"), "feature.decomposed") == "");
       CHECK(misses_of(b, bld, q("feature.restart", "1"), "feature.restart") ==
             "feature.restart=1,run.case=em_quarter_ss");
       // real data: hybrid_opt 2, tiles and restarts have FP32 cases; its boundaries are not looked at; hybrid_opt 0 not
