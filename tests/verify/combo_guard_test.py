@@ -21,6 +21,7 @@ ported), each on P4's inputs (${CPPWRF_WRF_RUNS}/run_P4_r8/steps, one minute):
    (sf_sfclay_physics = 2; BP4, BPL4 and BM4 run sf_sfclay_physics = 1): refused;
  - the 1-D ocean mixed layer (sf_ocean_physics = 1) and the 3-D PWP ocean (2) with fractional_seaice = 1: refused; an
    ocean model without the column physics suite: refused;
+ - MYNN-EDMF (bl_mynn_edmf 1 or 2) with ishallow = 1: refused with check_a_mundo's fatal message;
  - icloud_bl = 2 with YSU (WRF keeps it and takes CLDFRA_BL for the clouds): refused; with the MYNN PBL (three steps)
    icloud_bl = 2 writes icloud_bl = 1's wrfout fields (WRF tests icloud_bl > 0), icloud_bl = 0's differ;
  - IEVA (dyn.zadvect_implicit = 1, proven by IEV / IEVK with moist / scalar_adv_opt 1 and 2, km_opt 4 at a fixed
@@ -227,6 +228,11 @@ def main():
     print(f"{'ok  ' if ok else 'FAIL'} mynn_icloud_bl2_is_1: {len(fields[1])} fields, icloud_bl 2 == 1: {same12}, "
           f"icloud_bl 0 differs in {len(differ01)} ({differ01[:4]})")
     fails += not ok
+    # MYNN-EDMF (bl_mynn_edmf, WRF's default 1) with Grell-Freitas's shallow convection (ishallow = 1): fatal in WRF's
+    # check_a_mundo, refused (the model accepted it from a native configuration; the translator refuses it)
+    edmf = "--- ERROR: bl_mynn_edmf > 0 requires both shcu_physics=0 & ishallow=0"
+    expect("mynn_edmf_ishallow", P4, ["phys.bl_pbl_physics=5", "phys.cu_physics=3", "phys.ishallow=1"], edmf)
+    expect("mynn_edmf2_ishallow", P4, ["phys.bl_pbl_physics=5", "phys.bl_mynn_edmf=2", "phys.ishallow=1"], edmf)
     # IEVA's unproven combinations (refused before the input is read); P4 itself with IEVA runs
     iev = "dyn.zadvect_implicit = 1 (IEVA) with "
     for name, sets, msg in (

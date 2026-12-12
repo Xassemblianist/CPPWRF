@@ -109,6 +109,18 @@ int main() {
     Run n("&domains\n max_dom = 2,\n/\n&physics\n cu_physics = 0, 0,\n/\n&dynamics\n gwd_opt = 0, 0,\n/\n", 2);
     check(n.c.integer("cu_used") == 0 && n.c.integer("gwd_used") == 0, "no domain with cumulus / GWDO: unused");
   }
+  // module_check_a_mundo.F:2156-2174: with the adaptive time step and domain 1's cu_physics BMJ / SAS / Tiedtke,
+  // cudt = 0 on every domain (the files' CUDT), whatever the nest's own cu_physics; Kain-Fritsch on d01 keeps it
+  {
+    const std::string tk = "&domains\n max_dom = 2,\n use_adaptive_time_step = .true.,\n/\n"
+                           "&physics\n cu_physics = 6, 0,\n cudt = 5, 5,\n/\n";
+    check(Run(tk, 1).c.num("cudt") == 0.0 && Run(tk, 2).c.num("cudt") == 0.0,
+          "adaptive, Tiedtke on d01, none on d02: CUDT 0 on both domains");
+    const std::string kf = "&domains\n max_dom = 2,\n use_adaptive_time_step = .true.,\n/\n"
+                           "&physics\n cu_physics = 1, 0,\n cudt = 5, 5,\n/\n";
+    check(Run(kf, 1).c.num("cudt") == 5.0 && Run(kf, 2).c.num("cudt") == 5.0,
+          "adaptive, Kain-Fritsch on d01, none on d02: CUDT 5 on both domains");
+  }
   // check_nml_consistency (module_check_a_mundo.F:974-992, after setup_physics_suite): ghg_input = 0 when a domain
   // has no shortwave; d01's own resolved suite value does not stand for d02's entry
   {

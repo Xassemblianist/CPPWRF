@@ -827,6 +827,28 @@ class TestValidationAndWarnings(unittest.TestCase):
         self.assertIn("QNSESFC_SEAICE_WRAPPER", " ".join(err))
         err, _, _ = phys(4, 4, "mfshconv = 0, isfflx = 0,")
         self.assertIn("4 (QNSE)", " ".join(err))
+        # mfshconv is a max_domains option with Registry default 1 on every domain: "mfshconv = 0" with max_dom 2 runs
+        # d02 with mfshconv(2) = 1 in WRF (pad_max_domains gives [0, 1], refused: one value for every domain); the full
+        # list and the default are one value
+        nest = ("&domains time_step = 60, max_dom = 2, e_we = 100, 61, e_sn = 100, 61, e_vert = 45, 45,"
+                " parent_id = 0, 1, i_parent_start = 1, 30, j_parent_start = 1, 30,"
+                " parent_grid_ratio = 1, 3, parent_time_step_ratio = 1, 3 /")
+
+        def nested(mfs):
+            t = WrfTranslator(parse_namelist(real_case(f"""
+            &time_control /
+            {nest}
+            &physics mp_physics = 6, 6, sf_sfclay_physics = 4, 4, sf_surface_physics = 2, 2,
+             bl_pbl_physics = 4, 4, {mfs} /
+            &dynamics /""")))
+            gen = t.translate()
+            return t.errors, gen
+        err, _ = nested("mfshconv = 0,")
+        self.assertIn("WRF mfshconv = [0, 1]", " ".join(err))
+        for mfs, v in (("mfshconv = 0, 0,", 0), ("", 1), ("mfshconv = 1,", 1)):
+            err, gen = nested(mfs)
+            self.assertNotIn("mfshconv", " ".join(err), mfs)
+            self.assertEqual(gen["phys"]["mfshconv"], v, mfs)
 
     def test_acm2_pleim_xiu(self):
         # bl_pbl_physics = 7 (module_bl_acm.F) over sf_sfclay_physics = 1 or 7 (module_physics_init: 'use sfclay or

@@ -356,3 +356,6 @@ fp32par3_data.tar
 # 88_fp32_options.py ADSC / ADSH / ADSM; 80_wdamp.py W1C; 27_fdda.py SN4CL): run_<CASE>_r4, wrfref flavor r4,
 # tests/verify/refs/fp32par4_refs.txt; on data-v3
 fp32par4_data.tar
+# ADTK (64_adaptive_nests.py: N3 adaptive with Tiedtke on d01, none on d02, cudt 5; wrfrst every 5 min): run_ADTK_r8,
+# wrfref tag fable3fix-adtk2-20261211T033445Z, tests/verify/refs/adtk_refs.txt; on data-v3
+adtk_data.tar

@@ -15,7 +15,8 @@ On N3s (configs/real_n3_steps.ini, d02 at (40, 30), ratio 3) with d02 moved one 
    in FP64 only (no real*4 reference)") and the FP64 build starts;
  - moves no case proves: a moving nest whose cu_physics differs from domain 1's, New Tiedtke with cudt > 0, Noah with
    rdmaxalb = .false., vortex following with New Tiedtke (the FP32 build refuses New Tiedtke on a moving nest first).
-With the adaptive time step: adaptation_domain 2, a one-way nest, d02 without use_adaptive_time_step and a decomposed
+With the adaptive time step: cudt is reset to 0 on every domain by domain 1's cu_physics (Tiedtke on d01, none on
+d02: STEPCU = 1 in both wrfrst files; Kain-Fritsch on d01, none on d02: cudt kept), adaptation_domain 2, a one-way nest, d02 without use_adaptive_time_step and a decomposed
 run (run.tiles) are refused, the plain two-way nest runs; a nested adaptive run as long as interval_seconds (over a
 lateral boundary time) is refused. A nested run without [time] dt is refused (WRF's time_step has no fallback). A nest
 from input stream 2 (d02.fine_input_stream = 2) with the adaptive time step, the Ferrier-Aligo microphysics, the ocean
@@ -262,6 +263,29 @@ def main():
     expect("adapt_mixed", ad + ["d02.time_adaptive=false"], "time.adaptive differs from domain 1's")
     expect("adapt_tiles", ad + ["run.tiles=2x1"], "with nests in a decomposed run")
     expect("adapt_plain", ad, None)
+    # check_a_mundo's adaptive-step reset (module_check_a_mundo.F:2156-2172) tests cu_physics(1), domain 1's, and sets
+    # cudt = 0 on every domain: with Tiedtke on d01 and none on d02, d02's wrfrst has STEPCU = 1 (CPPWRF tested each
+    # domain's own cu_physics: nint(cudt * 60 / dt)); with Kain-Fritsch on d01 and none on d02 both keep cudt (STEPCU
+    # > 1). (A nest's cu_physics is domain 1's or 0: "cu_physics must be equal for all domains (or = zero)")
+    try:
+        import glob
+        import netCDF4
+        for name, cu1, cu2, want in (("adapt_cudt_d01_tiedtke", 6, 0, lambda s1, s2: s1 == 1 and s2 == 1),
+                                     ("adapt_cudt_d01_kf", 1, 0, lambda s1, s2: s1 > 1 and s2 > 1)):
+            rc, out = run(name, ad + [f"phys.cu_physics={cu1}", f"d02.phys_cu_physics={cu2}", "phys.cudt=5",
+                                      "output.format=wrfout", "restart.interval=60", "run.run_time=120"])
+            step = {}
+            for dom in ("d01", "d02"):
+                rst = sorted(glob.glob(os.path.join(work, name, "**", f"wrfrst_{dom}_*"), recursive=True))
+                if rst:
+                    with netCDF4.Dataset(rst[-1]) as nc:
+                        step[dom] = int(nc["STEPCU"][0])
+            ok = rc == 0 and len(step) == 2 and want(step["d01"], step["d02"])
+            print(f"{'ok  ' if ok else 'FAIL'} {name}: exit {rc}, STEPCU {step} {out.strip().splitlines()[-1:]}")
+            fails += not ok
+    except ImportError:
+        print("FAIL adapt_cudt: no python netCDF4 to read the wrfrst files (a skipped check is not a pass)")
+        fails += 1
     # a nested adaptive run as long as interval_seconds reaches a lateral boundary time (the shortened step and the
     # nest's CEILING of it: no case); refused once the domains are built, before the first step
     expect("adapt_bdy_time", ad + ["run.run_time=21600"], "with nests over a lateral boundary time")

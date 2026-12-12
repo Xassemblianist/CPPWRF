@@ -44,6 +44,18 @@ for _tag, _cfg in (("adn3", "configs/real_adn3_r8.ini"), ("adn3b", "configs/real
 for _b in ("cpu", "cuda"):
     CASES.append((f"real_adn3r_r8_fp64_{_b}_1h", f"{_b}_dp", "configs/real_adn3_r8.ini",
                   _long(f"{WR}/run_ADN3S_r8") + ["suite.restart_at=1800"], _refs(f"{WR}/run_ADN3S_r8"), 3600, _TOL))
+# ADTK: Tiedtke on d01 and none on d02 with cudt 5 (check_a_mundo's adaptive-step reset of cudt tests domain 1's
+# cu_physics on every domain: cudt 0 on both, d02's wrfrst STEPCU 1; a nest's cu_physics is domain 1's or 0); 10 min,
+# history and wrfrst every 5 min (suite.wrfrst), against WRF v4.8.0 real*8 (adtk_data.tar,
+# tests/verify/refs/adtk_refs.txt)
+_ADTK_VARS = _VARS + ("RTHCUTEN", "RQVCUTEN")
+_run = f"{WR}/run_ADTK_r8"
+for _b in ("cpu", "cuda"):
+    CASES.append((f"real_adtk_r8_fp64_{_b}_10m", f"{_b}_dp", "configs/real_adn3_r8.ini",
+                  ["run.run_time=600", "real.dir=" + _run, "phys.table_dir=" + _run, "time.history_interval_s=300",
+                   "phys.cu_physics=6", "d02.phys_cu_physics=0", "phys.cudt=5", "restart.interval=300",
+                   "suite.wrfrst"],
+                  _refs(_run), 600, {f"{d}.{x}": 0.0 for d in _DOMS for x in _ADTK_VARS}))
 # FP32 against WRF real*4 (each also a cuda_sp_id case)
 CASES += [
     ("real_adn3_fp32_cpu", "cpu_sp", "configs/real_adn3_r8.ini",
@@ -57,6 +69,8 @@ STATUS = [
     ('ADN3 / ADN3B / ADN3R', 'the two-way nest N3 with the adaptive time step (adaptation_domain 1: the nest\'s step '
      'divides its parent\'s), default and per-domain target_cfl, target_hcfl, max_step_increase_pct, starting / max / '
      'min_time_step; ADN3R restarted at 30 min against WRF\'s resumed run', '3 min, 1 h'),
+    ('ADTK', 'ADN3 with Tiedtke on d01, none on d02 and cudt 5: cudt reset by domain 1\'s cu_physics on every domain; '
+     'the wrfrst files too', '10 min'),
 ]
 
-DATA = {c[0]: 'adtn_data.tar' for c in CASES}
+DATA = {c[0]: 'adtk_data.tar' if c[0].startswith("real_adtk") else 'adtn_data.tar' for c in CASES}
