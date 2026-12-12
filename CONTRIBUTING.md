@@ -93,18 +93,22 @@ src/phys, give it a line in that table (`ctest -R affected_cases` checks this).
 
 - One topic per pull request, on a branch of your fork, with the template's checklist filled in.
 - Commits with a clear message: what changed and why.
-- An external contribution is merged once its contributors have accepted the
+- An external contribution can be merged only after its contributors have accepted the
   [Contributor License Agreement](#contributor-license-agreement) (CLA.md); it stays available under the
   GPL-3.0-or-later, CPPWRF's licence.
 
 ## Contributor License Agreement
 
-Before a pull request from an external contributor can be merged, you need to accept the [Contributor License Agreement](CLA.md). The public repository is licensed under GPL-3.0-or-later, and accepted contributions remain available under GPL-3.0-or-later in the public repository. The CLA grants the project maintainer (Ömer Kaan Yılmaz) the additional right to also distribute the combined codebase under other terms, including commercial or proprietary licenses, so outside pull requests do not lock the project into a single license. You keep the copyright to your work; the CLA is a license grant, not a copyright assignment. Third-party code must be marked with its source and license, and contributions made as part of employment require employer permission.
+Every external contributor must accept the [Contributor License Agreement](CLA.md) (version 1.0) before their contribution can be merged. You keep the copyright to your work; the CLA is a license grant, not a copyright assignment.
 
-To sign, open your pull request and post a comment containing:
+The CLA allows the project maintainer, Ömer Kaan Yılmaz, to use, modify, distribute and sublicense your contribution under any terms, including commercial or proprietary licenses, in CPPWRF and other products. Contributions included in CPPWRF remain publicly available under GPL-3.0-or-later.
+
+If your employer has rights to your work, make sure you meet the requirements in Section 3(c) of the CLA. Submit third-party material separately and identify its source, license and restrictions as described in Section 3(d).
+
+To sign, post a separate comment on the pull request, from your own GitHub account, containing only the following text:
 
 ```text
-I have read the CLA Document and I hereby sign the CLA
+I have read the CLA Document version 1.0 and I hereby sign the CLA
 ```
 
-The CLA bot checks your comment, records your signature on the repository's `cla-signatures` branch (`signatures/cla.json`), and updates the pull request check. You only need to sign once per repository for this version of the CLA. If you are contributing on behalf of an employer or organization, email [omer@cppwrf.org](mailto:omer@cppwrf.org) before submitting.
+The CLA check records your signature (your GitHub username and numeric user ID, the CLA version and the SHA-256 checksum of its text, the pull request, the comment and its timestamps) in `signatures/cla-1.0.json` on the repository's public `cla-signatures` branch, and updates the pull request's `CLA` status. Every author of the pull request's commits needs a GitHub account linked to the commit e-mail address, including co-authors named in `Co-authored-by:` trailers, and each of them signs. You only need to sign once per repository for this version of the CLA. If you have already signed and another pull request still shows a failing CLA check, comment `/cla recheck` on that pull request. If you are contributing on behalf of an employer or organization, email [omer@cppwrf.org](mailto:omer@cppwrf.org) before submitting.
