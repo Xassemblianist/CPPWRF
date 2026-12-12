@@ -97,8 +97,8 @@ OptionEntries option_entries(const OptionTable& t, const Config& cfg);
 // RUC, another value 6) where the domain sets it or sf_surface_physics
 void normalize_option_entries(OptionEntries& e);
 // the key is switched off by the domain's other options (tools/verified_options.py inert): km_opt 0, 1, 4 without
-// diffusion, khdif without diffusion or with km_opt /= 1, kvdif without diffusion (diff_opt's default: 1 when khdif or
-// kvdif > 0, cases/model.cpp)
+// diffusion, khdif without diffusion or with km_opt /= 1, kvdif without diffusion, with a PBL scheme or with diff_opt 2
+// and km_opt /= 1 (diff_opt's default: 1 when khdif or kvdif > 0, cases/model.cpp)
 bool option_inert(const std::string& key, const std::string& value, const OptionEntries& e);
 // the key's code runs in the domain (the table's acts rows; tools/verified_options.py acts): a nodefault key at its
 // default is refused only where it acts

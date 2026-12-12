@@ -1,0 +1,33 @@
+# WRF v4.8.0 real*4 reference runs of the FP32 cases that make option values active (RULES 15: a suite case reaches
+# the value's code and a mutant of the value fails it; tests/verify/cases/89_fp32_parity.py, 88_fp32_options.py,
+# 80_wdamp.py, 60_nests.py, 27_fdda.py), for the cppwrf-data wrfref workflow (lines NAME BASE_RUN FLAVOR
+# section.key=value ...; tools/gcp/wrf_ref_run.py) with the prep script tests/verify/refs/fp32par4_prep.sh. Each
+# reference: run_NAME (the long run) and run_NAME/steps (3 steps, history every step) unless run.steps=0.
+# Data: fp32par4_data.tar.
+#
+# Dispatches (branch main, flavor r4, data_tag data-v1, src_ref main, prep fp32par4_prep.sh with a BASES line before
+# it): fp32par4a = OPDM, TSA*, N2S0, ADS* (data fp32id_data.tar,fp32id4_data.tar; BASES="P4 N1 N3"); fp32par4b = SN4CL
+# (data suite_data.tar,port_b03_data.tar,real_exe_data.tar; BASES="R3 SN4"; its W1C stopped without
+# reasonable_time_step_ratio); fp32par4c = W1C (data suite_data.tar; BASES="R3").
+# W1C: R3 (dry, WRF real*4's real.exe inputs) with dt 450 s (vertical CFL above 1: w_damping acts) and
+# w_crit_cfl 1.2 (reasonable_time_step_ratio 31: WRF stops above 6 s/km otherwise); 75 min (10 steps), history
+# every 15 min
+W1C_r4 /w/wrf_runs/base_CR3R4 r4 domains.time_step=450 domains.reasonable_time_step_ratio=31 dynamics.w_damping=1 dynamics.w_crit_cfl=1.2 time_control.run_seconds=4500 time_control.history_interval_s=900
+# OPDM: OPD with extrap_below_grnd 1 (p_lev_missing -888 below the ground); 1 h
+OPDM_r4 /w/wrf_runs/base_CP4R4 r4 dynamics.damp_opt=1 dynamics.dampcoef=0.01 dynamics.moist_adv_opt=0 dynamics.scalar_adv_opt=0 dynamics.h_mom_adv_order=6 dynamics.h_sca_adv_order=6 dynamics.v_mom_adv_order=4 dynamics.v_sca_adv_order=4 physics.cldovrlp=0 diags.p_lev_diags=1 diags.num_press_levels=6 diags.press_levels=101000,95000,85000,60000,40000,10000 diags.use_tot_or_hyd_p=1 diags.extrap_below_grnd=1 diags.p_lev_missing=-888 time_control.auxhist23_interval=10 time_control.io_form_auxhist23=2 time_control.frames_per_auxhist23=1 time_control.run_seconds=3600 time_control.history_interval_s=600
+# TSA0 / TSA3 / TSA4: P4 with Thompson (mp_physics 8: QNICE / QNRAIN are WRF scalars), moist_adv_opt 1 and
+# scalar_adv_opt 0 / 3 / 4; 1 h, history every 10 min
+TSA0_r4 /w/wrf_runs/base_CP4R4 r4 physics.mp_physics=8 dynamics.moist_adv_opt=1 dynamics.scalar_adv_opt=0 time_control.run_seconds=3600 time_control.history_interval_s=600
+TSA3_r4 /w/wrf_runs/base_CP4R4 r4 physics.mp_physics=8 dynamics.moist_adv_opt=1 dynamics.scalar_adv_opt=3 time_control.run_seconds=3600 time_control.history_interval_s=600
+TSA4_r4 /w/wrf_runs/base_CP4R4 r4 physics.mp_physics=8 dynamics.moist_adv_opt=1 dynamics.scalar_adv_opt=4 time_control.run_seconds=3600 time_control.history_interval_s=600
+# N2S0: N1 (dry, real*4 inputs) with two-way feedback and smooth_option 0; 1 h, history every 10 min
+N2S0_r4 /w/wrf_runs/base_CN1R4 r4 domains.feedback=1 domains.smooth_option=0 time_control.run_seconds=3600 time_control.history_interval_s=600,600
+# ADSC / ADSH / ADSM: ADS (fp32cov2_refs.txt) with domain 1's targets below the run's CFL, so that the step
+# shrinks: target_cfl 0.15 (the vertical limit binds) / target_hcfl 0.1 (the horizontal one) / target_hcfl 0.05 with
+# min_time_step 45 (the lower clamp binds); 1 h
+ADSC_r4 /w/wrf_runs/base_CN3R4 r4 domains.smooth_option=1 domains.use_adaptive_time_step=.true. domains.step_to_output_time=.true. domains.max_step_increase_pct=25,51 domains.starting_time_step=50,15 domains.max_time_step=90,30 domains.adaptation_domain=1 time_control.run_seconds=3600 time_control.history_interval_s=600,600 domains.target_cfl=0.15,0.9 domains.target_hcfl=0.8,0.7 domains.min_time_step=30,8
+ADSH_r4 /w/wrf_runs/base_CN3R4 r4 domains.smooth_option=1 domains.use_adaptive_time_step=.true. domains.step_to_output_time=.true. domains.max_step_increase_pct=25,51 domains.starting_time_step=50,15 domains.max_time_step=90,30 domains.adaptation_domain=1 time_control.run_seconds=3600 time_control.history_interval_s=600,600 domains.target_cfl=1.0,0.9 domains.target_hcfl=0.1,0.7 domains.min_time_step=30,8
+ADSM_r4 /w/wrf_runs/base_CN3R4 r4 domains.smooth_option=1 domains.use_adaptive_time_step=.true. domains.step_to_output_time=.true. domains.max_step_increase_pct=25,51 domains.starting_time_step=50,15 domains.max_time_step=90,30 domains.adaptation_domain=1 time_control.run_seconds=3600 time_control.history_interval_s=600,600 domains.target_cfl=1.0,0.9 domains.target_hcfl=0.05,0.7 domains.min_time_step=45,8
+# SN4CL: SN4C (spectral nudging ending at 1 h with if_ramping 1, dtramp_min 30: the ramp from 60 to 90 min) for
+# 100 min, history every 10 min; no 3-step run
+SN4CL_r4 /w/wrf_runs/base_SN4 r4 fdda.grid_fdda=2 fdda.xwavenum=2 fdda.ywavenum=6 fdda.if_zfac_uv=1 fdda.k_zfac_uv=8 fdda.dk_zfac_uv=4 fdda.if_zfac_t=1 fdda.k_zfac_t=5 fdda.dk_zfac_t=2 fdda.if_zfac_ph=1 fdda.k_zfac_ph=6 fdda.dk_zfac_ph=3 fdda.if_zfac_q=1 fdda.k_zfac_q=4 fdda.dk_zfac_q=2 fdda.gfdda_end_h=1 fdda.if_ramping=1 fdda.dtramp_min=30 time_control.run_seconds=6000 time_control.history_interval_s=600 fdda.gph=0.0003 run.steps=0

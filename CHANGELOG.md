@@ -5,6 +5,47 @@ a verified configuration, of a configuration key or of an output file is a new m
 restart files (`restart_<step>.nc`) are not a stable interface: they are bound to the commit that wrote them; a run
 resumes across versions from WRF's wrfrst files.
 
+## Unreleased
+
+GPU twins owed: the 14 `cuda_sp_id` twins of the FP32 cases below have not run on a GPU yet.
+
+### Added
+- FP32 cases against WRF real\*4 for the last option values that had FP64 cases only, so that the FP32 builds accept
+  them: SLAB0 (5-layer thermal diffusion LSM), KTOFD (`kim_tofd`), AER3 (`mp_physics = 28` with `aer_opt = 3`),
+  each on P4 at 06 UTC from WRF real\*4's real.exe; U4L (`use_wudapt_lcz = 1`); X4GL (Noah-MP `opt_gla = 2` on an
+  X4 input with glacier cells); OBN (observation nudging on N3, `obs_twindo = 0` on the nest); MV2 (`corral_dist`) and
+  VX2 (`vortex_interval`, `max_vortex_speed`, `track_level = 70000`, `time_to_move`, `corral_dist`) against WRF
+  real\*4 dmpar with moving nests. References `tests/verify/refs/fp32par3_refs.txt`, data `fp32par3_data.tar`.
+  Five of the values stay unproven in FP32 (`python3 tools/verified_options.py --unproven`), because the cases' data
+  do not reach them and a model without the value passes: `ifsnow = 0` (no snow cover), `aer_opt = 3`, `opt_gla = 2`
+  (the glacier cells stay under snow below freezing), `vortex_interval` and `max_vortex_speed` (the moves are the
+  same). AER3, X4GL and VX2 run those values with `cppwrf.allow_unverified`.
+
+- FP32 cases against WRF real\*4 that reach option values the earlier cases ran without reaching their code (rule:
+  verified = a suite case reaches the value's code and a mutant of the value fails it): W1C (R3 at dt 450 s:
+  `w_damping = 1`, `w_crit_cfl`), ADSC / ADSH (`target_cfl`, `target_hcfl` below the run's CFL), OPDM
+  (`extrap_below_grnd = 1`: `p_lev_missing`), TSA0 / TSA3 / TSA4 (Thompson's scalars with `scalar_adv_opt` 0 / 3 /
+  4) and SN4CL (spectral nudging for 100 min: `dtramp_min > 0`). ADSM (`min_time_step = 45`) and N2S0
+  (`smooth_option = 0` with two-way feedback) match WRF real\*4 too, but no mutant has failed them on their results:
+  `min_time_step` and `smooth_option = 0` stay unproven, and ADS / ADSC / ADSH / ADSM (ADN3B's `min_time_step`),
+  N2S0 and the fast build's N2 run with `cppwrf.allow_unverified`. References `tests/verify/refs/fp32par4_refs.txt`, data `fp32par4_data.tar`. GPU twins
+  owed: their 19 `cuda_sp_id` twins have not run on a GPU yet.
+
+### Changed
+- `aer_opt = 3`: the FP32 build's own refusal in the radiation is removed; the option gate still refuses it (unproven).
+- The FP32 builds' option table credits a value only where its code runs: `scalar_adv_opt` only with WRF scalars
+  (number-concentration schemes, MYNN's advected QKE), `smooth_option` only with feedback, `p_lev_missing` only with
+  `extrap_below_grnd = 1`, `kvdif` only where the vertical diffusion reads it (no PBL scheme; diff_opt 1 or km_opt 1;
+  also in the model's check), and the data-dependent values only from the cases above. Back to unproven, so refused
+  without `cppwrf.allow_unverified`: `opt_stc = 3` (no case's snow reaches it), `opt_runsub = 6, 7`,
+  `bl_mynn_mixscalars = 1` and `iccg_method = 2` (no code of their own: never proven), and `kvdif`'s default where it
+  acts. X4OB, X4OD, X4OE, MYO2 and LT1B run those values with `cppwrf.allow_unverified`. `smooth_option` without
+  feedback is not checked (the smoother runs only in the feedback; also in the model's check).
+- STATUS and USER_GUIDE no longer call FP64 values verified that the suite runs without reaching their code
+  (`scalar_adv_opt = 4`, `w_crit_cfl`, the adaptive step's targets and `min_time_step`, `p_lev_missing`, the vortex
+  search values, `bl_mynn_mixscalars = 1`, `ifsnow = 0`, `opt_runsub = 6, 7`, `iccg_method = 2`, four
+  observation-nudging values).
+
 ## 1.8.2 (2026-12-11)
 
 Verification of the release candidate `8196fa7f` (docs/RELEASE_NOTES.md, "1.8.2 verification"): the full CPU CI

@@ -308,6 +308,14 @@ def ignored_atts(sets):
     return tuple(filter(None, v.split(",")))
 
 
+def namelist_waived(sets):
+    """suite.namelist_waive=section.key,...: options whose configuration value may differ from the reference's
+    namelist.input, for values the reference's data never reach (the case's comment gives the reason; a mutant run
+    shows the outputs are the same)."""
+    v = next((x.split("=", 1)[1] for x in sets if x.startswith("suite.namelist_waive=")), "")
+    return tuple(filter(None, v.split(",")))
+
+
 def expected_marks(sets):
     """suite.expect_mark=TEXT (repeatable): every wrfout / wrfrst file of a straight run must carry TEXT in its
     CPPWRF_UNVERIFIED_OPTIONS attribute (a documented mark, e.g. a value WRF leaves undefined; exact.py does not compare
@@ -1946,6 +1954,7 @@ def main():
         lrst = layout_restart_at(sets)
         tile_env = case_env(sets)
         skip_atts = ignored_atts(sets)
+        nl_waive = namelist_waived(sets)
         marks = expected_marks(sets)
         if marks and (mid or chain or lrst):
             return False, f"FAIL  {name:22s} suite.expect_mark is for straight runs (no restart, chain or layout_restart)"
@@ -1970,7 +1979,7 @@ def main():
         if exact:  # WRF history output; with the reference's namelist.input CPPWRF writes WRF's global attributes
             nl = os.path.join(os.path.dirname(next(iter(refs.values()))), "namelist.input")
             if os.path.exists(nl):  # the configuration is the WRF run's that made the reference
-                dif = config_vs_namelist(cfg, sets, nl)
+                dif = [x for x in config_vs_namelist(cfg, sets, nl) if x.split(":", 1)[0] not in nl_waive]
                 if dif:
                     return False, f"FAIL  {name:22s} configuration differs from {nl}: {'; '.join(dif)}"
             sets = sets + ["output.format=wrfout"] + ([f"output.wrf_namelist={nl}"] if os.path.exists(nl) else [])

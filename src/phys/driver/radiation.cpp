@@ -483,9 +483,6 @@ RadiationDriver::RadiationDriver(const Grid& g, const RadiationOptions& o, const
   // aer_opt = 3 without the aerosol-aware Thompson (F_QNWFA) leaves the shortwave without aerosols in WRF: unproven
   if (o.aer_opt == 3 && !o.aer_qnwfa)
     throw std::runtime_error("radiation: aer_opt = 3 is ported with mp_physics = 28 (QNWFA, QNIFA) only");
-  // aer_opt = 3 is proven against WRF r8d8 only (no real*4 reference of the aerosol-aware Thompson with it)
-  if (o.aer_opt == 3 && sizeof(rb) == 4)
-    throw std::runtime_error("radiation: aer_opt = 3 is not ported in the FP32 builds (FP64 only)");
   if (o.aer_opt >= 2)  // calc_aerosol_rrtmg_sw's checks; aod_rate and the tables of aer_type
     p_->aer = aer_rrtmg_params(o.aer_opt, o.aer_type, o.aer_aod550_opt, o.aer_angexp_opt, o.aer_ssa_opt,
                                o.aer_asy_opt, o.aer_aod550_val, o.aer_angexp_val, o.aer_ssa_val, o.aer_asy_val,

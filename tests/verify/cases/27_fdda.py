@@ -104,6 +104,14 @@ for _sn in ("SN5A", "SN5B", "SN5C"):
          f"{WR}/run_{_sn}/wrfout_d01_{_D}", 3600, _SNT),
     ]
 
+# SN4CL (tests/verify/refs/fp32par4_refs.txt; data fp32par4_data.tar): SN4C for 100 min, through the ramp after the
+# end (60 to 90 min with dtramp_min 30) and 10 min past it: the 1 h cases end before the ramp (RULES 15,
+# tools/verified_options.py DATA_ACTIVE)
+CASES += [
+    ("real_sn4cl_r4_fp32_cpu_100m", "cpu_sp", f"dropin:{WR}/run_SN4CL_r4", _SERIAL_Q,
+     f"{WR}/run_SN4CL_r4/wrfout_d01_{_D}", 6000, _SNT),
+]
+
 # the rows of docs/STATUS.md's table of the CPU FP64 cases (wrf_suite.py --status-table): case, configuration,
 # duration
 STATUS = [
@@ -121,6 +129,7 @@ DATA = {c[0]: 'port_b03n_data.tar' if c[0].startswith('real_fdn') else 'port_b03
 # the spectral nudging runs (wrfref v17sn4 and v17sn5dm2, portable: their inputs and tables with them): to be
 # staged as this tar
 DATA.update({c[0]: 'port_v17sn_data.tar' for c in CASES if c[0].startswith(('real_sn4', 'real_sn5'))})
+DATA["real_sn4cl_r4_fp32_cpu_100m"] = 'fp32par4_data.tar'
 
 # the suite case of each drop-in case's physics and domains (tools/verified_combos.py): run_SN4* / run_SN5* are FD7
 # (the P4 physics on one domain with grid nudging until 12 h; run_SN4's namelist is FD7's, v17sn_prep) in FP32

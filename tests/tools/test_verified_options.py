@@ -21,6 +21,8 @@ sys.path.insert(0, os.path.join(REPO, "tools"))
 import verified_combos as vc  # noqa: E402
 import verified_options as vo  # noqa: E402
 import wrf2cppwrf as tr  # noqa: E402
+sys.path.insert(0, os.path.join(REPO, "tests", "verify"))
+import combo_cases_test as cc  # noqa: E402
 
 SMALL = """
 sections phys dyn fdda stoch diags
@@ -39,7 +41,7 @@ cuda_sp_id phys.cld  3    case_b
 cuda_fast  phys.cld  4    case_c
 """
 # a real case's proven options (damp_opt 3; OPC (89_fp32_parity.py) runs its default 0 too)
-P4 = {"dyn.damp_opt": "3", "dyn.diff_opt": "1", "dyn.km_opt": "4"}
+P4 = {"dyn.damp_opt": "3", "dyn.diff_opt": "1", "dyn.km_opt": "4", "phys.bl_pbl_physics": "1"}
 
 
 def misses(table, build, *domains):
@@ -54,8 +56,13 @@ def suite_runs():
     for build, name, cfg, sets, _ in legs:
         if build in vo.BUILDS:
             c = vc.configuration(cfg, [s.replace("${CPPWRF_SCRATCH:-/nonexistent}", "/nonexistent") for s in sets])
+            if vo.canon(c.get("cppwrf.allow_unverified", "0")) == 1.0:
+                ALLOW_UNVERIFIED.add(name)
             out.append((build, name, vo.domain_configs(c)))
     return out
+
+
+ALLOW_UNVERIFIED = set()  # the FP32 runs with cppwrf.allow_unverified (suite_runs)
 
 
 class Values(unittest.TestCase):
@@ -191,11 +198,19 @@ class Domains(unittest.TestCase):
         self.assertTrue(vo.inert("dyn.km_opt", "1", {}))                       # diff_opt's default 0
         self.assertFalse(vo.inert("dyn.km_opt", "1", {"dyn.khdif": "100"}))    # khdif > 0: diff_opt 1
         self.assertFalse(vo.inert("dyn.km_opt", "2", {"dyn.diff_opt": "0"}))   # the TKE fields
+        self.assertTrue(vo.inert("domains.smooth_option", "0", {"domains.feedback": "0"}))  # no feedback, no smoother
+        self.assertFalse(vo.inert("domains.smooth_option", "0", {}))                         # feedback's default 1
         self.assertFalse(vo.inert("dyn.km_opt", "1", {"dyn.diff_opt": "1"}))
         self.assertTrue(vo.inert("dyn.khdif", "100", {"dyn.diff_opt": "2", "dyn.km_opt": "2"}))
         self.assertFalse(vo.inert("dyn.khdif", "100", {"dyn.diff_opt": "1", "dyn.km_opt": "1"}))
-        self.assertFalse(vo.inert("dyn.kvdif", "1", {"dyn.diff_opt": "2", "dyn.km_opt": "2"}))
+        # kvdif: only the vertical diffusion without a PBL scheme reads it (diff_opt 1's, or diff_opt 2's with km_opt
+        # 1's constant K)
+        self.assertTrue(vo.inert("dyn.kvdif", "1", {"dyn.diff_opt": "2", "dyn.km_opt": "2"}))
         self.assertTrue(vo.inert("dyn.kvdif", "1", {"dyn.diff_opt": "0"}))
+        self.assertFalse(vo.inert("dyn.kvdif", "1", {"dyn.diff_opt": "1", "dyn.km_opt": "4"}))
+        self.assertTrue(vo.inert("dyn.kvdif", "1", {"dyn.diff_opt": "1", "dyn.km_opt": "4", "phys.bl_pbl_physics": "1"}))
+        self.assertFalse(vo.inert("dyn.kvdif", "1", {"dyn.diff_opt": "2", "dyn.km_opt": "1"}))
+        self.assertTrue(vo.inert("dyn.kvdif", "1", {"dyn.diff_opt": "2", "dyn.km_opt": "1", "phys.bl_pbl_physics": "1"}))
 
 
 class Rule(unittest.TestCase):
@@ -326,8 +341,22 @@ class Table(unittest.TestCase):
         builds = {b for b, _, _ in self.runs}
         self.assertEqual(builds, set(vo.BUILDS))
         self.assertGreater(len(self.runs), 400)
+        allowed = 0
         for build, name, doms in self.runs:
-            self.assertEqual(vo.option_misses(self.table, build, doms), [], f"{name} ({build})")
+            miss = vo.option_misses(self.table, build, doms)
+            if name in ALLOW_UNVERIFIED:
+                # a case that runs its reference's unproven values with cppwrf.allow_unverified: only the keys its data
+                # do not prove (DATA_ACTIVE / DATA_INERT)
+                allowed += 1
+                self.assertNotEqual(miss, [], f"{name} ({build}) needs no cppwrf.allow_unverified")
+                for k, _, _ in miss:
+                    self.assertTrue(vo.unproven_by_data(k, name, doms, self.table[0]), (name, k))
+                continue
+            self.assertEqual(miss, [], f"{name} ({build})")
+        # real_{aer3,x4gl,myo2,lt1b}_fp32_{cpu,cuda_id}{,_1h}, real_{x4ob,x4od,x4oe}_fp32_{cpu,cuda_id}{,_6h},
+        # real_vx2_fp32_{cpu,cuda_id}, real_{ads,adsc,adsh,adsm,n2s0}_fp32_{cpu,cuda_id}{,_1h} (min_time_step,
+        # smooth_option 0), real_n2_fp32_1h
+        self.assertEqual(allowed, 51)
 
     def test_every_row_is_needed(self):
         """Mutants of the table: without any one row, a suite run of the row's build is refused."""
@@ -357,7 +386,7 @@ class Table(unittest.TestCase):
         cases; the values the cases run and the defaults are accepted."""
         t = self.table
         for b in ("cpu_sp", "cuda_sp_id"):
-            for k, v in (("phys.kim_tofd", "1"), ("phys.ifsnow", "0"), ("phys.use_wudapt_lcz", "1"),
+            for k, v in (("dyn.smdiv", "0.2"), ("dyn.emdiv", "0.02"), ("phys.tofd_factor", "0.004"), ("phys.ifsnow", "0"),
                          ("phys.aer_opt", "3"), ("phys.bl_mynn_closure", "2.7"), ("dyn.diff_6th_opt", "3"),
                          ("phys.sst_skin", "2")):
                 self.assertEqual(misses(t, b, {**P4, k: v}), [(k, v, [1])], (b, k))
@@ -367,13 +396,15 @@ class Table(unittest.TestCase):
                          ("phys.kfeta_trigger", "3"), ("dyn.damp_opt", "0"), ("dyn.moist_adv_opt", "4"),
                          ("dyn.momentum_adv_opt", "3"), ("phys.opt_thcnd", "2"),
                          ("phys.swrad_scat", "2"), ("phys.topo_wind", "1"), ("phys.opt_runsrf", "7"),
-                         ("dyn.damp_opt", "2"), ("dyn.top_lid", "1")):
+                         ("dyn.damp_opt", "2"), ("dyn.top_lid", "1"),
+                         # the last FP64-only values, FP32 cases since FP32 parity 3 (KTOFD, U4L, AER3)
+                         ("phys.kim_tofd", "1"), ("phys.use_wudapt_lcz", "1")):
                 self.assertEqual(misses(t, b, {**P4, k: v}), [], (b, k))
             # the idealized cases with the hybrid_opt and boundaries their FP32 cases run (PAIRED: test_paired)
             for k, v, bc in (("run.case", "em_quarter_ss", "periodic"), ("run.case", "em_squall2d_x", "open")):
                 self.assertEqual(misses(t, b, {**P4, k: v, "dyn.hybrid_opt": "0", "domain.bc_x": bc}), [], (b, k))
             # the review's findings: values no FP32 case runs (km_opt 1 without khdif: its default 0 where it acts,
-            # the moving nests' and tracers' options, other boundary widths) are refused; damp_opt 2 and a ramp
+            # tracers' options, other boundary widths) are refused (the moving nests' since FP32 parity 3: MV2, VX2); damp_opt 2 and a ramp
             # before end_h (dtramp_min < 0) have FP32 cases since FP32 parity 2 (SQX, FDY)
             for extra, want in (({"dyn.km_opt": "1"}, ("dyn.khdif", "0")),
                                 ({"tracers.names": "tr1"}, ("tracers.names", "tr1"))):
@@ -383,8 +414,7 @@ class Table(unittest.TestCase):
             d1, d2 = vo.domain_configs({**P4, "domains.max_dom": "2", "domains.track_level": "70000",
                                         "d02.corral_dist": "28", "d02.time_to_move": "2", "domains.blend_width": "6"})
             got = {k for k, _, _ in misses(t, b, d1, d2)}
-            self.assertEqual(got, {"domains.track_level", "domains.corral_dist", "domains.time_to_move",
-                                   "domains.blend_width"}, b)
+            self.assertEqual(got, {"domains.blend_width"}, b)
             # the aliases and derived values of verified runs pass: stoch_force_opt / stoch_vertstruc_opt (skebs,
             # skebs_vertstruc), hrrr_cycling (no option value), prec_acc_opt with prec_acc_dt, the real cases'
             # hypsometric_opt and WRF's convtrans_avglen_m
@@ -395,8 +425,8 @@ class Table(unittest.TestCase):
                 self.assertEqual(misses(t, b, vo.domain_configs({**P4, **extra})[0]), [], (b, extra))
         # a nest's value counts on its domain
         self.assertEqual(misses(t, "cpu_sp", {**P4, "phys.radt": "30"},
-                                {**P4, "phys.radt": "30", "phys.kim_tofd": "1"}),
-                         [("phys.kim_tofd", "1", [2])])
+                                {**P4, "phys.radt": "30", "dyn.smdiv": "0.2"}),
+                         [("dyn.smdiv", "0.2", [2])])
 
     def test_scheme_defaults_where_they_act(self):
         """A default credited only by cases where its scheme is off is refused where the scheme runs (REV181 H1), and
@@ -505,15 +535,46 @@ class Table(unittest.TestCase):
         self.assertEqual(set(un), set(vo.BUILDS))
         ids = {(k, v) for k, v, _ in un["cuda_sp_id"]}
         self.assertEqual(ids, {(k, v) for k, v, _ in un["cpu_sp"]})
-        self.assertIn(("phys.kim_tofd", "1"), ids)
-        self.assertIn(("phys.aer_opt", "3"), ids)
+        # the last FP64-only values have FP32 cases since FP32 parity 3; five not: their cases' data do not reach
+        # them (a mutant without the value passes: DATA_ACTIVE / DATA_INERT)
+        for kv in (("phys.ifsnow", "0"), ("phys.aer_opt", "3"), ("phys.opt_gla", "2"),
+                   ("domains.vortex_interval", "*"), ("domains.max_vortex_speed", "*")):
+            self.assertIn(kv, ids)
+        self.assertEqual(vo.DATA_ACTIVE["phys.ifsnow"], ())
+        self.assertEqual(vo.DATA_ACTIVE["phys.opt_gla"], ())
+        # RULES 15 (FP32PAR4): values whose cases ran without reaching their code; four have no code of their own
+        # (aliases, never proven), opt_stc 3 no case whose snow reaches it; kvdif's default where kvdif acts (diff_opt
+        # 1 without a PBL scheme or km_opt 1): no FP32 case
+        for kv in (("phys.opt_stc", "3"), ("phys.opt_runsub", "6"), ("phys.opt_runsub", "7"),
+                   ("phys.bl_mynn_mixscalars", "1"), ("phys.iccg_method", "2"), ("dyn.kvdif", "0")):
+            self.assertIn(kv, ids)
+        for k in ("phys.opt_runsub=6", "phys.opt_runsub=7", "phys.bl_mynn_mixscalars=1", "phys.iccg_method=2",
+                  "phys.opt_stc=3"):
+            self.assertEqual(vo.DATA_ACTIVE[k], ())
+        # min_time_step and smooth_option 0: their cases run, but no mutant has failed them on their results (GitLab
+        # 3184048343): unproven
+        for kv in (("time.min_time_step", "*"), ("domains.smooth_option", "0")):
+            self.assertIn(kv, ids)
+        self.assertEqual(vo.DATA_ACTIVE["time.min_time_step"], ())
+        self.assertEqual(vo.DATA_ACTIVE["domains.smooth_option=0"], ())
+        # ... and the ones whose new cases reach them (each with a mutant failing the case)
+        for kv in (("dyn.w_damping", "1"), ("dyn.w_crit_cfl", "*"), ("time.target_cfl", "*"),
+                   ("time.target_hcfl", "*"),
+                   ("dyn.scalar_adv_opt", "0"), ("dyn.scalar_adv_opt", "3"), ("dyn.scalar_adv_opt", "4"),
+                   ("diags.p_lev_missing", "*"), ("fdda.dtramp_min", "*")):
+            self.assertNotIn(kv, ids)
+        for kv in (("phys.kim_tofd", "1"), ("phys.use_wudapt_lcz", "1"), ("fdda.obs_twindo", "0"),
+                   ("domains.track_level", "70000"), ("domains.corral_dist", "*"), ("domains.time_to_move", "*")):
+            self.assertNotIn(kv, ids)
         self.assertNotIn(("dyn.momentum_adv_opt", "3"), ids)
         self.assertNotIn(("run.case", "em_squall2d_x"), ids)
         self.assertNotIn(("run.case", "em_quarter_ss"), ids)
         self.assertNotIn(("phys.sst_skin", "1"), ids)
         for k, v, _ in un["cpu_sp"]:
             val = {"*": "12345.5", "-*": "-12345.5"}.get(v, v)
-            base = P4 if not vo.inert(k, val, {**P4, k: val}) else {**P4, "dyn.km_opt": "1"}  # khdif: constant K
+            # khdif: constant K; kvdif: constant K without a PBL scheme
+            base = next(b for b in (P4, {**P4, "dyn.km_opt": "1"}, {**P4, "dyn.km_opt": "1", "phys.bl_pbl_physics": "0"})
+                        if not vo.inert(k, val, {**b, k: val}))
             if not vo.acts(k, {**base, k: val}, self.table[0]):  # a default refused where the key acts: switch it on
                 for ctl, _, values, inside in vo._terms(self.table[0].acts[k][0]):
                     off = next(str(x) for x in (1, 0, 2) if float(x) not in values)
@@ -532,6 +593,65 @@ NAMELIST = """
 """
 
 
+class ComboCheck5(unittest.TestCase):
+    """tests/verify/combo_cases_test.py check 5 (suite_option_failures) on model verdicts made from the Python rule
+    (the model's list lines, as combo_cases check 6 compares them): the suite passes, and its mutants fail."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.table = vo.load_table()
+        cls.legs, missing = vc.suite_legs()
+        assert not missing, missing
+        cls.verdicts, cls.allow, cls.plain = [], [], []
+        for i, (b, name, cfg, sets, _) in enumerate(cls.legs):
+            c = cc._cfg(cfg, sets)
+            miss = vo.option_misses(cls.table, b, vo.domain_configs(c)) if b in vo.BUILDS else []
+            toks = " ".join(f"{k}={v}@{','.join(str(d) for d in ds)}" for k, v, ds in miss)
+            cls.verdicts.append((not miss, f"{i} not verified: {b} options: {toks}" if miss else f"{i} verified"))
+            if b in vo.BUILDS and vo.canon(c.get("cppwrf.allow_unverified", "0")) == 1.0:
+                cls.allow.append(i)
+            elif b in vo.BUILDS:
+                cls.plain.append(i)
+
+    def fails(self, verdicts):
+        return cc.suite_option_failures(verdicts, self.legs, self.table)
+
+    def test_suite_passes(self):
+        bad, allowed = self.fails(self.verdicts)
+        self.assertEqual(bad, [])
+        self.assertEqual(allowed, 51)
+        self.assertEqual(len(self.allow), 51)
+
+    def test_allow_unverified_refused_for_an_extra_value(self):
+        """Mutant (a): an allow_unverified run refused for one more value than option_misses lists."""
+        for i in self.allow:
+            v = list(self.verdicts)
+            v[i] = (False, v[i][1] + " dyn.smdiv=0.2@1")
+            bad, _ = self.fails(v)
+            self.assertEqual(len(bad), 1, (self.legs[i][1], bad))
+            self.assertIn("with cppwrf.allow_unverified", bad[0])
+
+    def test_allow_unverified_accepted(self):
+        """An allow_unverified run the model accepts: it needs no cppwrf.allow_unverified (or the model misses a value)."""
+        v = list(self.verdicts)
+        i = self.allow[0]
+        v[i] = (True, f"{i} verified")
+        self.assertEqual(len(self.fails(v)[0]), 1)
+
+    def test_plain_run_refused(self):
+        """Mutant (b): a run without cppwrf.allow_unverified refused (the first, the last and the AER2 / VX1 runs)."""
+        picks = {self.plain[0], self.plain[-1]} | {i for i in self.plain
+                                                    if self.legs[i][1] in ("real_aer2_fp32_cpu", "real_vx1_fp32_cpu")}
+        self.assertGreaterEqual(len(picks), 4)
+        for i in picks:
+            b = self.legs[i][0]
+            v = list(self.verdicts)
+            v[i] = (False, f"{i} not verified: {b} options: dyn.smdiv=0.2@1")
+            bad, _ = self.fails(v)
+            self.assertEqual(len(bad), 1, (self.legs[i][1], bad))
+            self.assertIn(f"options: {self.legs[i][1]} ({b}): ", bad[0])
+
+
 class Translator(unittest.TestCase):
     def translate(self, physics="", dynamics="", more="", km_opt=4, damp_opt=3):
         t = tr.WrfTranslator(tr.parse_namelist(NAMELIST.format(physics=physics, dynamics=dynamics, more=more,
@@ -546,12 +666,12 @@ class Translator(unittest.TestCase):
         self.assertFalse(any("Verified option values" in n for n in t.notices), t.notices)
 
     def test_unproven_value_is_named(self):
-        t = self.translate(physics=", kim_tofd = .true.")
-        self.assertIn("phys.kim_tofd = true", t.fp32_options)
+        t = self.translate(dynamics=", smdiv = 0.2")
+        self.assertIn("dyn.smdiv = 0.2", t.fp32_options)
         self.assertIn("an FP32 build's model stops on them unless &cppwrf allow_unverified = .true.", t.fp32_options)
         self.assertIn("the FP64 builds are not checked against this table", t.fp32_options)
         self.assertIn(t.fp32_options, t.notices)
-        t = self.translate(physics=", kim_tofd = .true.", more="&cppwrf allow_unverified = .true. /")
+        t = self.translate(dynamics=", smdiv = 0.2", more="&cppwrf allow_unverified = .true. /")
         self.assertIn("runs there because &cppwrf allow_unverified = .true.", t.fp32_options)
 
     def test_review_cases(self):
