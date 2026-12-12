@@ -104,3 +104,7 @@ if(TARGET cppwrf)
   list(APPEND _suggest_env "CPPWRF_BIN=$<TARGET_FILE:cppwrf>")
 endif()
 set_tests_properties(suggest_tool PROPERTIES LABELS unit ENVIRONMENT "${_suggest_env}")
+# tools/gcp/wrf_ref_run.py run.parts (a long WRF reference in several CI jobs) and tools/longrun/assemble.py (the parts
+# merged, each overlap frame and a straight run compared byte for byte), with a stand-in wrf.exe
+add_test(NAME longrun_tools COMMAND python3 tests/tools/test_longrun.py -v WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+set_tests_properties(longrun_tools PROPERTIES LABELS unit SKIP_RETURN_CODE 77)

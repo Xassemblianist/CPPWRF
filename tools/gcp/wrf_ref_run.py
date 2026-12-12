@@ -19,6 +19,10 @@ resumed adaptive run is not its uninterrupted run (the CFL maxima are not in wrf
 run restarted at the same time, whose resumed files carry the step and start of WRF's resumed files (DT, START_DATE);
 with the environment WRFREF_PARTS (a bucket
 prefix) the run directory goes there after each part and a new run continues after the last part found there.
+run.parts=A-B (with run.segment, not with WRFREF_PARTS; for runs longer than one CI job, tools/longrun): only parts
+A..B (0-based) of that segmentation; part A > 0 resumes from BASE's wrfrst files at its start (one per domain, linked
+in for the part and removed after it), and each part keeps its own history files with their overlap frames, not
+merged (tools/longrun/assemble.py merges the parts of all jobs and checks each overlap frame against the next part's).
 run.copy=SRC:DEST,... copies the repository files SRC (paths from the repository root, e.g. an
 observation file of tests/data/obs) into run_NAME and run_NAME/steps as DEST (a copy, so that the reference's data
 tar carries it).
@@ -38,7 +42,7 @@ args = [a for a in sys.argv[1:] if a != "--prepare-only"]
 prepare_only = len(args) != len(sys.argv) - 1
 runs, dest, wrfexe, name, base = args[:5]
 sets = [a.split("=", 1) for a in args[5:]]
-special = {k: v for k, v in sets if k in ("run.real", "run.steps", "run.segment", "run.copy", "run.wrf")}
+special = {k: v for k, v in sets if k in ("run.real", "run.steps", "run.segment", "run.parts", "run.copy", "run.wrf")}
 sets = [(k, v) for k, v in sets if k not in special]
 wrfexe_run = special.get("run.wrf", wrfexe)
 src = os.path.join(runs, base)
@@ -80,7 +84,7 @@ def nlint(nl, key, default=None):
     return int(m.group(1)) if m else default
 
 
-def segmented(R, nl, seg, parts_prefix):
+def segmented(R, nl, seg, parts_prefix, parts=None):
     """wrf.exe in R in parts of `seg` seconds (run.segment), each but the last one history interval longer, the wrfrst
     files of the namelist's restart_interval kept; then each domain's history files appended to the first part's file
     up to the next part's start. None or the error lines."""
@@ -92,7 +96,23 @@ def segmented(R, nl, seg, parts_prefix):
     t0 = datetime.datetime(*(nlint(nl, f"start_{k}", 0 if k in ("minute", "second") else None)
                              for k in ("year", "month", "day", "hour", "minute", "second")))
     tag = lambda t: t.strftime("%Y-%m-%d_%H:%M:%S")
-    first = 0
+    first, kend = 0, total // seg - 1
+    if parts:  # run.parts=A-B: parts A..B only, part A > 0 from BASE's wrfrst files at its start
+        m = re.fullmatch(r"(\d+)(?:-(\d+))?", parts)
+        if not m:
+            return [f"run.parts {parts}: not A or A-B"]
+        first, kend = int(m.group(1)), int(m.group(2) or m.group(1))
+        if parts_prefix or not 0 <= first <= kend <= total // seg - 1:
+            return [f"run.parts {parts}: outside parts 0-{total // seg - 1} or with WRFREF_PARTS"]
+        t = t0 + datetime.timedelta(seconds=first * seg)
+        seeds = sorted(glob.glob(os.path.join(src, f"wrfrst_d??_{tag(t)}"))) if first else []
+        if first and len(seeds) != ndom:
+            return [f"run.parts {parts}: BASE has {len(seeds)} wrfrst files at {tag(t)} for {ndom} domains"]
+        for f in seeds:
+            dst = os.path.join(R, os.path.basename(f))
+            if os.path.lexists(dst):
+                os.remove(dst)
+            os.symlink(os.path.realpath(f), dst)
     if parts_prefix:  # the last part a previous VM kept
         ls = subprocess.run(["gcloud", "storage", "ls", f"{parts_prefix}-part*.tar"], capture_output=True, text=True)
         done = sorted(int(m.group(1)) for m in re.finditer(r"-part(\d+)\.tar", ls.stdout))
@@ -100,7 +120,7 @@ def segmented(R, nl, seg, parts_prefix):
             subprocess.run(f"gcloud storage cat {parts_prefix}-part{done[-1]}.tar | tar xf - -C {os.path.dirname(R)}",
                            shell=True, check=True)
             first = done[-1]
-    for k in range(first, total // seg):
+    for k in range(first, kend + 1):
         t = t0 + datetime.timedelta(seconds=k * seg)
         n = nl
         last = k == total // seg - 1
@@ -119,7 +139,7 @@ def segmented(R, nl, seg, parts_prefix):
             return [f"part {k}"] + bad
         if k:  # the wrfrst files this part started from, unless at a restart time of the reference's namelist
             for f in glob.glob(os.path.join(R, f"wrfrst_d??_{tag(t)}")):
-                if (k * seg) % ri:
+                if (k * seg) % ri or os.path.islink(f):  # (a link: run.parts' seed from BASE)
                     os.remove(f)
         if parts_prefix:
             subprocess.run(f"tar cf - -C {os.path.dirname(R)} {os.path.basename(R)} | "
@@ -128,6 +148,9 @@ def segmented(R, nl, seg, parts_prefix):
         tf = datetime.datetime.strptime(f[-19:], "%Y-%m-%d_%H:%M:%S")
         if (tf - t0).total_seconds() % ri:
             os.remove(f)
+    if parts:  # each part's own history files, overlap frames included (tools/longrun/assemble.py)
+        open(os.path.join(R, "namelist.input"), "w").write(nl)
+        return None
     import netCDF4
     adaptive = re.search(r"^\s*use_adaptive_time_step\s*=\s*\.true\.", nl, re.M | re.I) is not None
     for d in range(1, ndom + 1):  # one history file per domain, as an uninterrupted run with frames_per_outfile
@@ -255,11 +278,14 @@ for pair in filter(None, special.get("run.copy", "").split(",")):
 if prepare_only:
     sys.exit(0)
 seg = int(special.get("run.segment", "0"))
+if special.get("run.parts") and not seg:
+    print(f"{name} WRF-FAILED ['run.parts needs run.segment']", flush=True)
+    sys.exit(1)
 jobs = {d: subprocess.Popen("./wrf.exe > wrf.log 2>&1", shell=True, cwd=d, env=wrf_env) for d in runs_now
         if not (seg and d == R)}
 failed = False
 if seg:
-    bad = segmented(R, nl, seg, os.environ.get("WRFREF_PARTS"))
+    bad = segmented(R, nl, seg, os.environ.get("WRFREF_PARTS"), special.get("run.parts"))
     if bad:
         failed = True
     print(f"{name} SUCCESS" if not bad else f"{name} WRF-FAILED {bad}", flush=True)
