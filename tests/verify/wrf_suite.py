@@ -293,6 +293,21 @@ def restart_at(sets):
     return next((float(x.split("=", 1)[1]) for x in sets if x.startswith("suite.restart_at=")), None)
 
 
+def ref_segment(sets):
+    """suite.ref_segment=S: the WRF reference was made in parts of S s, each resumed from the previous part's wrfrst
+    files (tools/gcp/wrf_ref_run.py run.segment / run.parts, tools/longrun): its wrfrst files at the restart time
+    were written by the part that started S s before it, so their START_DATE and run-start / restart alarms are
+    that part's. restarted_case then checks each side's clock on its own (WRF's: the part's start and S; CPPWRF's:
+    the simulation start and the restart time) and compares the files without those three attributes; every
+    variable and every other attribute stays exact. None without the key."""
+    v = next((x.split("=", 1)[1] for x in sets if x.startswith("suite.ref_segment=")), None)
+    if v is None:
+        return None
+    if not v.isdigit() or int(v) <= 0:
+        raise ValueError(f"suite.ref_segment={v}: a positive whole number of seconds")
+    return int(v)
+
+
 def rst_waived(sets):
     """suite.rst_waive=VAR,...: wrfrst variables at the restart time that are not compared with WRF's (only where WRF
     itself reads uninitialised memory: the case's comment gives the reason); the resumed run's history is still
@@ -739,13 +754,13 @@ def wrfrst_case(refs, out, cfg, sets):
     return bad, f"{n} wrfrst files" + (" identical" if not bad else "") + f" ({exact.summary(stats, [(noise, 'WRF leaves them uninitialised')])})"
 
 
-def wrfrst_pair(mine, ref, stats, noise, waive=()):
+def wrfrst_pair(mine, ref, stats, noise, waive=(), ignore_atts=()):
     """One wrfrst file of CPPWRF's against WRF's at tolerance 0 (every variable, attribute and global attribute;
     the variables WRF leaves uninitialised, wrf_suite.uninitialised, and the case's suite.rst_waive ones not counted:
     added to `noise` when they differ): ([differences], number of frames); `stats`: exact.compare_stream's counts."""
     import exact
     with _NC:
-        dif, n = exact.compare_stream([mine], [ref], stats=stats, wrf_reference=True,
+        dif, n = exact.compare_stream([mine], [ref], stats=stats, wrf_reference=True, ignore_atts=ignore_atts,
                                       waive=lambda ds: uninitialised(ds) + list(waive), noise=noise)
     return [f"{k}: {v}" for k, v in dif.items()], n
 
@@ -827,7 +842,7 @@ def reference_domain_errors(cfg, sets, refs):
             if not os.path.basename(w).startswith(f"wrfout_{d}_")]
 
 
-def restarted_case(b, cfg, sets, refs, t, mid, out, native=False, rst_waive=()):
+def restarted_case(b, cfg, sets, refs, t, mid, out, native=False, rst_waive=(), ref_seg=None):
     """A run to `t` s restarted at `mid` s from its own wrfrst files: the first run (to one step past mid, wrfrst files
     at mid only: written within the run, as WRF's, not at its last step, where WRF's history alarm is still ringing)
     and the resumed one (mid to t) together against WRF's uninterrupted run at tolerance 0 (every reference frame;
@@ -867,7 +882,17 @@ def restarted_case(b, cfg, sets, refs, t, mid, out, native=False, rst_waive=()):
             bad += errors + errors_c
             if errors or errors_c:
                 continue
-            b2, _ = wrfrst_pair(mine[split], ref[0], stats, noise, rst_waive)
+            seg_atts = ()
+            if ref_seg:  # suite.ref_segment: each side's clock checked on its own, then left out of the comparison
+                if mid % ref_seg or mid < ref_seg:
+                    bad.append(f"{d}: suite.ref_segment {ref_seg} does not divide the restart time {mid:g}")
+                    continue
+                bad += [f"{d}.wrfrst (WRF part) {x}" for x in
+                        start_dates(ref, times_at(origin, mid - ref_seg), restart_times={split: ref_seg})]
+                bad += [f"{d}.wrfrst (CPPWRF) {x}" for x in
+                        start_dates([mine[split]], origin, restart_times={split: mid})]
+                seg_atts = ("START_DATE", RUN_START_ALARM, RESTART_ALARM)
+            b2, _ = wrfrst_pair(mine[split], ref[0], stats, noise, rst_waive, seg_atts)
             bad += [f"{d}.wrfrst.{x}" for x in b2]
             seeds[d] = mine[split]
             os.symlink(seeds[d], os.path.join(rst, name))
@@ -1942,6 +1967,12 @@ def main():
         rst_check = wrfrst_check(sets)
         native = "suite.native_restart" in sets
         rst_waive = rst_waived(sets)
+        try:
+            ref_seg = ref_segment(sets)
+        except ValueError as e:
+            return False, f"FAIL  {name:22s} {e}"
+        if ref_seg and not mid:
+            return False, f"FAIL  {name:22s} suite.ref_segment is for cases restarted in the middle (suite.restart_at)"
         chain = chain_at(sets)
         lrst = layout_restart_at(sets)
         tile_env = case_env(sets)
@@ -1975,7 +2006,7 @@ def main():
                     return False, f"FAIL  {name:22s} configuration differs from {nl}: {'; '.join(dif)}"
             sets = sets + ["output.format=wrfout"] + ([f"output.wrf_namelist={nl}"] if os.path.exists(nl) else [])
         if exact and mid:
-            bad, what = restarted_case(b, cfg, sets, refs, t, mid, out, native, rst_waive)
+            bad, what = restarted_case(b, cfg, sets, refs, t, mid, out, native, rst_waive, ref_seg)
             done(out, not bad)
             return not bad, (f"{'PASS' if not bad else 'FAIL'}  {name:22s} t={t:g}s exact: {what}"
                              + (f"  [{'; '.join(x[:300] for x in bad[:6])}{' ...' if len(bad) > 6 else ''}]" if bad else ""))

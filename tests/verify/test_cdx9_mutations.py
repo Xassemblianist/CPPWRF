@@ -282,6 +282,48 @@ class RestartEvidenceMutations(ScratchMutationCase):
             bad, _ = suite.restarted_case("stub", cfg, [], {"": str(ref)}, 1800, 600, self.root / "extra")
         self.assertIn("only-wrf ['2026-10-12_00:07:30']", "\n".join(bad))
 
+    def test_segmented_reference_restart_clock(self):
+        """suite.ref_segment (tools/longrun): WRF's wrfrst at the restart was written by the part that started S s
+        before it (START_DATE, run-start and restart alarms of that part), CPPWRF's by its run from the start: each
+        clock checked on its own, every variable still compared. Mutants: no ref_segment, WRF's file with CPPWRF's
+        clock, CPPWRF's file with the part's clock, a variable that differs, a segment that does not divide."""
+        cfg = output_config(self.root, "[time]\ndt=300\n[output]\nout_interval=3\n")
+        part = suite.times_at(START, 300)
+        for mutation in (None, "no-segment", "wrf-clock", "cppwrf-clock", "value", "segment-7"):
+            with self.subTest(mutation=mutation):
+                job = self.root / str(mutation)
+                ref = fixture(job / "ref", (0, 900, 1800))
+                ref.with_name("namelist.input").write_text("&domains\n time_step = 300,\n/\n")
+
+                def seed(path, start, alarm, value=0):
+                    f = fixture(path, (600,), kind="wrfrst", start=start, alarm=alarm)
+                    with Dataset(f, "a") as ds:
+                        ds.setncattr("WRF_ALARM_SECS_TIL_NEXT_RING_01", 300)
+                        ds["T"][0, 0] += value
+
+                seed(ref.parent, START if mutation == "wrf-clock" else part, 600 if mutation == "wrf-clock" else 300)
+
+                def stub(_binary, _cfg, _sets, out):
+                    out = Path(out)
+                    if out.name == "a_first":
+                        fixture(out, (0, 900))
+                        seed(out, part if mutation == "cppwrf-clock" else START, 300 if mutation == "cppwrf-clock" else 600,
+                             1e-9 if mutation == "value" else 0)
+                    else:
+                        fixture(out, (900, 1200, 1500, 1800), start=suite.times_at(START, 600))
+                    return 0, ""
+
+                seg = None if mutation == "no-segment" else 420 if mutation == "segment-7" else 300
+                with patch.object(suite, "run", stub):
+                    bad, _ = suite.restarted_case("stub", cfg, [], {"": str(ref)}, 1800, 600, job / "job", ref_seg=seg)
+                text = "\n".join(bad)
+                if mutation is None:
+                    self.assertFalse(bad, bad)
+                else:
+                    self.assertTrue(bad, mutation)
+                    self.assertIn({"no-segment": "START_DATE", "wrf-clock": "(WRF part)", "cppwrf-clock": "(CPPWRF)",
+                                   "value": "wrfrst.T", "segment-7": "does not divide"}[mutation], text)
+
     def test_special_native_snapshot_requires_payload_step_and_descriptors(self):
         inputs = self.root / "inputs"
         inputs.mkdir()

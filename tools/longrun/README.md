@@ -28,19 +28,40 @@ real\*8, but a job may run at most 345 min, so the reference is made in 12 h par
 | kit | `LR-wpskit.tar.gz` uploaded to the `wrfref` release | the WPS inputs (below) |
 | A `lr7a` | `prep_stage_a.sh`: GFS download, WPS one time at a time, md5 check of f000–f072, real.exe r8 and r4 | `base_LRMET` (29 met_em), `base_LR7_r8`, `base_LR7_r4`, `base_LRKAGGLE` |
 | B `lr7bN` | `prep_stage_b.sh` + `tools/gcp/wrf_ref_run.py ... run.segment=43200 run.parts=A-B` for r8 and r4 in parallel | each part's history file (with its overlap frame) and wrfrst files |
-| C `lr7c` | `prep_stage_c.sh`: `tools/longrun/assemble.py` on all parts | `base_LR7R8`, `base_LR7R4`: one wrfout with the 57 frames, wrfrst every 12 h, inputs, namelist |
-| stage | cppwrf-data `stage.yml` | `longrun7_data.tar` in data-v3 (`run_LR7_r8`, `run_LR7_r4`, `met_LR7`) |
+| C `lr7c` | `prep_stage_c.sh`: `tools/longrun/assemble.py` on all parts | only if every check passes: `base_LR7R8`, `base_LR7R4`: one wrfout with the 57 frames, wrfrst every 12 h, inputs, namelist |
+| stage (local) | `make_data_tar.py` + `stage_local_tars.sh` | `longrun7_data.tar` in data-v3 (`run_LR7_r8`, `run_LR7_r4`, `met_LR7`), scanned before any upload |
 
 How the parts fit together:
 - Each 12 h part is WRF resumed from the previous part's wrfrst files (`restart = .true.`).
 - Each part runs one history interval (3 h) past its end.
 - `assemble.py` requires that overlap frame to be byte-identical, in every variable, to the resumed part's frame at
-  the same time. Together, the parts are then WRF's uninterrupted run.
-- In stage C, real\*8's first 72 h must also equal the uninterrupted 72 h reference `run_P4_72h_r8`
-  (long72_data.tar) frame by frame. That covers the first five part boundaries.
+  the same time.
+- In stage C, real\*8's first 72 h (25 frames) must also equal the uninterrupted 72 h reference `run_P4_72h_r8`
+  (long72_data.tar) frame by frame, with the same model fields. That covers the first five part boundaries.
 
-`tests/tools/test_longrun.py` (ctest `longrun_tools`) covers `run.parts`, `assemble.py` and the stage B / C prep
-scripts as `dispatch.sh` fills them. It uses a stand-in wrf.exe and local "release assets".
+The result is a restart-chained WRF reference whose part boundaries are checked. An overlap frame shows only the
+history fields 3 h after a restart: a difference in restart-only state that reaches the history later, or a
+field outside the history, is not seen there. Equality with WRF's uninterrupted run is shown only where an
+uninterrupted run was compared: real\*8 for hours 0–72. For real\*4, nothing is compared until the Kaggle run below.
+
+Accepted only with records. `wrf_ref_run.py` writes `longrun_manifest.json` only after every part of a job has exited
+with status 0 and printed WRF's success line. The manifest holds the sha256 of wrf.exe, the inputs, the namelist,
+the seed wrfrst files and every output, plus the tools' commit. Stage B resumes from PREV only through PREV's
+manifest. `assemble.py` checks:
+- the manifests;
+- the chain of seeds (each job started from the wrfrst files the previous job wrote);
+- that parts 0–13 are all there, each exactly once;
+- each part's frames, XTIME and SIMULATION_START_DATE;
+- the 57 merged frames and the 14 wrfrst files;
+- the restart files' precision (8 or 4 bytes);
+- real\*4's model fields, which must match real\*8's.
+
+It writes nothing on a failure. Stage A also publishes its directories only after every step passes. A failed
+dispatch therefore uploads logs and run directories without a manifest, and the next stage refuses them.
+
+`tests/tools/test_longrun.py` (ctest `longrun_tools`) runs `run.parts`, `assemble.py`, `compare_straight.py`, the
+stage B / C prep scripts as `dispatch.sh` fills them, `make_data_tar.py` and `stage_local_tars.sh`. It uses a
+stand-in wrf.exe, local "release assets" and a stand-in gh. Each check has a mutant that fails it.
 
 ## WPS kit
 
@@ -62,17 +83,26 @@ scripts as `dispatch.sh` fills them. It uses a stand-in wrf.exe and local "relea
 3. Continue with `b lr7bN A B PREV`, where PREV is the tag that ran part A − 1. Use two parts per dispatch if part 0
    took under 2.4 h, otherwise one.
 4. `c lr7c "<all lr7b tags>"`. This needs long72_data.tar in the data release.
-5. `stage lr7c`.
+5. Locally, with the release parts of `lr7a` and `lr7c` downloaded (`gh release download wrfref -p 'lr7a-refs.tar.part*' -p 'lr7c-refs.tar.part*'`), run
+   `make_data_tar.py longrun7_data.tar base_LR7R8=run_LR7_r8 base_LR7R4=run_LR7_r4 base_LRMET=met_LR7 -- <parts>`.
+   Then run `stage_local_tars.sh` through the gate: it repacks, scans, splits, uploads and verifies the parts' size
+   and sha256, then updates the metadata under the lock.
 
-A failed dispatch is repeated under a new tag, because a shorter repeat would leave the old tag's later parts in
-place. The next PREV then names the new tag.
+`dispatch.sh` refuses:
+- a tag that is not `lr7` followed by 1–12 of `[a-z0-9]`;
+- a tag that the `wrfref` release already has assets of;
+- a `SRC` that is not a full commit sha;
+- part 0 with a PREV, or a later part without one.
+
+A failed dispatch is therefore repeated under a new tag, and the next PREV names that tag.
 
 ## Fallback
 
-`kaggle_straight.sh FLAVOR HOURS` runs one uninterrupted wrf.exe (up to the 12 h session limit) on a Kaggle CPU
-kernel. It uses the Debian 13 libraries of stage A's `base_LRKAGGLE` through their own ld.so, so that glibc's libm and
-libmvec are those of the references. Uses:
-- the real\*4 run's first 48 h, for which no uninterrupted real\*4 reference exists;
-- the window around a part boundary whose overlap check failed.
+`kaggle_straight.sh FLAVOR HOURS` runs one uninterrupted wrf.exe from the simulation start, up to the 12 h session
+limit, on a Kaggle CPU kernel. It uses the Debian 13 libraries of stage A's `base_LRKAGGLE` through their own ld.so,
+so that glibc's libm and libmvec are those of the references.
 
-`assemble.py OUT BASE base_LR7R4 --check <its wrfout>` compares the result with the chained reference.
+Its main use is the real\*4 run's first 48 h, for which no uninterrupted real\*4 reference exists (recommended
+before the real\*4 week is cited). `compare_straight.py <its wrfout> base_LR7R4/wrfout_d01_2026-10-12_00:00:00
+--frames 17` compares the result with the chained reference. A window starting later is not supported: it would
+need a seed wrfrst, which is the restart under test.

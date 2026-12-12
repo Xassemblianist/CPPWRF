@@ -60,10 +60,13 @@ def setkey(nl, sec, key, val):  # as tools/gcp/matrix_variant.py (keeping the li
     return nl[:m.start(1)] + body + nl[m.end(1):]
 
 
-def wrf_failed(d, logname="wrf.log"):
-    """None when wrf.exe ended with SUCCESS in d, else its error lines. A dmpar wrf.exe (mpiexec -n 1) writes its
-    messages to rsl.error.0000, read when the log lacks the SUCCESS line."""
+def wrf_failed(d, logname="wrf.log", rc=0):
+    """None when wrf.exe exited with status 0 (rc) and with SUCCESS in d, else its error lines (never empty). A dmpar
+    wrf.exe (mpiexec -n 1) writes its messages to rsl.error.0000, read when the log lacks the SUCCESS line."""
     log = open(os.path.join(d, logname), errors="replace").read()
+    if rc:
+        lines = log.strip().splitlines()
+        return [f"exit status {rc}"] + ([l.strip() for l in lines if 'ERROR' in l or 'FATAL' in l][:3] or lines[-1:])
     if "SUCCESS COMPLETE WRF" in log:
         return None
     rsl = os.path.join(d, "rsl.error.0000")
@@ -73,7 +76,7 @@ def wrf_failed(d, logname="wrf.log"):
             return None
         log = log + "\n" + r
     lines = log.strip().splitlines()
-    return [l.strip() for l in lines if 'ERROR' in l or 'FATAL' in l][:4] or lines[-1:]
+    return [l.strip() for l in lines if 'ERROR' in l or 'FATAL' in l][:4] or lines[-1:] or [f"{logname}: empty, no SUCCESS"]
 
 
 def nlint(nl, key, default=None):
@@ -97,8 +100,10 @@ def segmented(R, nl, seg, parts_prefix, parts=None):
                              for k in ("year", "month", "day", "hour", "minute", "second")))
     tag = lambda t: t.strftime("%Y-%m-%d_%H:%M:%S")
     first, kend = 0, total // seg - 1
+    if os.path.lexists(os.path.join(R, "longrun_manifest.json")):  # only this run's success writes one
+        os.remove(os.path.join(R, "longrun_manifest.json"))
     if parts:  # run.parts=A-B: parts A..B only, part A > 0 from BASE's wrfrst files at its start
-        m = re.fullmatch(r"(\d+)(?:-(\d+))?", parts)
+        m = re.fullmatch(r"(\d+)(?:-(\d+))?", parts.strip())
         if not m:
             return [f"run.parts {parts}: not A or A-B"]
         first, kend = int(m.group(1)), int(m.group(2) or m.group(1))
@@ -133,8 +138,8 @@ def segmented(R, nl, seg, parts_prefix, parts=None):
         for f in ("rsl.error.0000", "rsl.out.0000"):  # a dmpar wrf.exe's log of this part only
             if os.path.exists(os.path.join(R, f)):
                 os.remove(os.path.join(R, f))
-        subprocess.run(f"./wrf.exe > wrf_part{k}.log 2>&1", shell=True, cwd=R, env=wrf_env)
-        bad = wrf_failed(R, f"wrf_part{k}.log")
+        rc = subprocess.run(f"./wrf.exe > wrf_part{k}.log 2>&1", shell=True, cwd=R, env=wrf_env).returncode
+        bad = wrf_failed(R, f"wrf_part{k}.log", rc)
         if bad:
             return [f"part {k}"] + bad
         if k:  # the wrfrst files this part started from, unless at a restart time of the reference's namelist
@@ -150,6 +155,7 @@ def segmented(R, nl, seg, parts_prefix, parts=None):
             os.remove(f)
     if parts:  # each part's own history files, overlap frames included (tools/longrun/assemble.py)
         open(os.path.join(R, "namelist.input"), "w").write(nl)
+        manifest(R, nl, seg, first, kend, seeds)
         return None
     import netCDF4
     adaptive = re.search(r"^\s*use_adaptive_time_step\s*=\s*\.true\.", nl, re.M | re.I) is not None
@@ -181,6 +187,37 @@ def segmented(R, nl, seg, parts_prefix, parts=None):
                 os.remove(f)
     open(os.path.join(R, "namelist.input"), "w").write(nl)  # the reference's namelist (suite configuration check)
     return None
+
+
+def sha256(path):
+    import hashlib
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for b in iter(lambda: f.read(1 << 22), b""):
+            h.update(b)
+    return h.hexdigest()
+
+
+def manifest(R, nl, seg, first, kend, seeds):
+    """R/longrun_manifest.json, written only when every part of run.parts succeeded (tools/longrun/assemble.py
+    and prep_stage_b.sh accept a job's parts only with it): the part range and segment, the simulation start, the
+    sha256 of wrf.exe, of BASE's input files and namelist, of the seed wrfrst files the first part started from and
+    of every output file (history and wrfrst) of the job, of the reference's namelist.input it leaves in R (the
+    schedule assemble.py checks) and the CPPWRF commit of these tools (git HEAD)."""
+    import json
+    out = {"parts": [first, kend], "segment": seg, "run_seconds": nlint(nl, "run_seconds"),
+           "start": [nlint(nl, f"start_{k}", 0) for k in ("year", "month", "day", "hour", "minute", "second")],
+           "src": subprocess.run(["git", "-C", os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__)))),
+                                  "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip(),
+           "wrf_exe": sha256(os.path.realpath(wrfexe_run)),
+           "inputs": {f: sha256(os.path.join(src, f)) for f in sorted(os.listdir(src))
+                      if re.match(INPUTS, f) or f == "namelist.input"},
+           "seeds": {os.path.basename(f): sha256(f) for f in seeds},
+           "namelist": sha256(os.path.join(R, "namelist.input")),
+           "outputs": {f: sha256(os.path.join(R, f)) for f in sorted(os.listdir(R))
+                       if re.match(r"(wrfout|wrfrst)_d\d\d_", f) and not os.path.islink(os.path.join(R, f))}}
+    with open(os.path.join(R, "longrun_manifest.json"), "w") as f:
+        json.dump(out, f, indent=1, sort_keys=True)
 
 
 def trim(f, end):
@@ -278,6 +315,9 @@ for pair in filter(None, special.get("run.copy", "").split(",")):
 if prepare_only:
     sys.exit(0)
 seg = int(special.get("run.segment", "0"))
+if "run.parts" in special and not re.fullmatch(r"\d+(-\d+)?", special["run.parts"]):
+    print(f"{name} WRF-FAILED ['run.parts={special['run.parts']}: not A or A-B']", flush=True)
+    sys.exit(1)
 if special.get("run.parts") and not seg:
     print(f"{name} WRF-FAILED ['run.parts needs run.segment']", flush=True)
     sys.exit(1)
@@ -290,8 +330,7 @@ if seg:
         failed = True
     print(f"{name} SUCCESS" if not bad else f"{name} WRF-FAILED {bad}", flush=True)
 for d, p in jobs.items():
-    p.wait()
-    bad = wrf_failed(d)
+    bad = wrf_failed(d, rc=p.wait())
     if bad:
         failed = True
     tag = name if d == R else f"{name}/steps"

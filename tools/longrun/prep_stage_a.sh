@@ -148,8 +148,9 @@ for ((h = 0; h <= 168; h += 6)); do
   echo "WPS f$h $d $(md5sum met_em.d01.$d.nc | cut -c1-32)"
 done
 rm -f FILE:* GRIBFILE.*
-mkdir -p $W/base_LRMET && mv met_em.d01.*.nc $W/base_LRMET/
-cd $W/base_LRMET
+P=$T/pub  # published (moved to $W) only at the end, when every step passed
+mkdir -p $P/base_LRMET && mv met_em.d01.*.nc $P/base_LRMET/
+cd $P/base_LRMET
 [ "$(ls met_em.d01.* | wc -l)" = 29 ]
 md5sum -c $T/known_met_em.md5  # f000..f072: identical to the suite's met_em files (fails the prep otherwise)
 # --- real.exe, both precisions, through wrf_ref_run.py --prepare-only (the namelist exactly as a reference line) ---
@@ -164,10 +165,10 @@ for fl in r8 r4; do
   if [ $fl = r8 ]; then for x in RRTM_DATA RRTMG_LW_DATA RRTMG_SW_DATA; do cp $B/${x}_DBL $B/$x; done; fi
   cp /w/lrin/namelist.input /w/lrin/myoutfields.txt $B/
   python3 /w/src/tools/gcp/wrf_ref_run.py /w/data $T/pre /w/wrf/wrf_$fl.exe LR7_$fl $B $SETS \
-    run.real=WRF-4.8.0-$fl/main/real.exe:$W/base_LRMET --prepare-only
+    run.real=WRF-4.8.0-$fl/main/real.exe:$P/base_LRMET --prepare-only
   ( cd $T/pre/run_LR7_$fl && OMP_NUM_THREADS=1 ./real.exe > real.log 2>&1 )
   grep -q "SUCCESS COMPLETE REAL_EM" $T/pre/run_LR7_$fl/real.log $T/pre/run_LR7_$fl/rsl.error.0000 2>/dev/null
-  O=$W/base_LR7_$fl; mkdir -p $O
+  O=$P/base_LR7_$fl; mkdir -p $O
   cp $B/* $O/
   cp $T/pre/run_LR7_$fl/namelist.input $T/pre/run_LR7_$fl/wrfinput_d01 $T/pre/run_LR7_$fl/wrfbdy_d01 $O/
   cp $T/pre/run_LR7_$fl/real.log $O/real.log.txt
@@ -175,10 +176,24 @@ for fl in r8 r4; do
 done
 # --- the Kaggle fallback (tools/longrun/kaggle_straight.sh): wrf.exe of both builds with the Debian 13 libraries it
 # loads (glibc 2.41's libm / libmvec included: bit identity needs them) and libmvec_intel.so, run through this ld.so ---
-K=$W/base_LRKAGGLE; mkdir -p $K/lib
+K=$P/base_LRKAGGLE; mkdir -p $K/lib
 for fl in r8 r4; do cp -L /w/wrf/WRF-4.8.0-$fl/main/wrf.exe $K/wrf_$fl.exe; done
 cp -L /w/libmvec_intel.so $K/lib/
 for f in $(ldd $K/wrf_r8.exe $K/wrf_r4.exe /w/libmvec_intel.so | awk '/=> \// {print $3}' | sort -u); do cp -L "$f" $K/lib/; done
 cp -L /lib64/ld-linux-x86-64.so.2 $K/
 ldd $K/wrf_r8.exe | awk '{print $1}' > $K/LIBS.txt
+# the stage's record (tools/longrun/README.md): the tools' commit, the kit, the builds, the met_em files
+for fl in r8 r4; do
+  python3 - $P $fl $T/kit.tgz /w/wrf/WRF-4.8.0-$fl/main > $P/base_LR7_$fl/stage_a.json <<'EOF'
+import hashlib, json, os, subprocess, sys
+p, fl, kit, main = sys.argv[1:]
+sha = lambda f: hashlib.sha256(open(f, "rb").read()).hexdigest()
+met = os.path.join(p, "base_LRMET")
+print(json.dumps({"flavor": fl, "src": subprocess.run(["git", "-C", "/w/src", "rev-parse", "HEAD"], capture_output=True,
+                  text=True).stdout.strip(), "kit": sha(kit), "real_exe": sha(os.path.join(main, "real.exe")),
+                  "wrf_exe": sha(os.path.join(main, "wrf.exe")),
+                  "met_em": {f: sha(os.path.join(met, f)) for f in sorted(os.listdir(met))}}, indent=1, sort_keys=True))
+EOF
+done
+mv $P/base_* $W/
 rm -rf $T

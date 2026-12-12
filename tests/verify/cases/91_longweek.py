@@ -15,6 +15,7 @@ from cases.common import WR  # noqa: F401
 _V = {v: 0.0 for v in ("U", "W", "THM", "QV", "QCLOUD", "QRAIN", "QICE")}
 _D = "2026-10-12_00:00:00"
 _SETS = ["run.run_time=604800", "output.out_interval=180", "output.diag_interval=180", "suite.restart_at=345600",
+         "suite.ref_segment=43200",
          "suite.slow"]
 CASES = [
     ("real_p4_r8_fp64_cpu_7d", "cpu_dp", "configs/real_p4_r8.ini", [f"real.dir={WR}/run_LR7_r8"] + _SETS,
