@@ -13,12 +13,15 @@ OVL1 (random), OVL3 (maximum), OVL4I (exponential, idcor 1), OVL5 (exponential-r
 real*4 run of an OVL configuration exists, so the overlaps other than maximum-random have FP64 arms only.
 
 CPPWRF_SW_GATHER (src/phys/ra_rrtmg_sw/rrtmg_sw_batch.cpp; tests/unit/test_sw_gather.cpp): RRTMG SW's g-point kernel
-with layer-chunk gathers (rrtmg_sw_gpoint_gather) at 1; default 0 = rrtmg_sw_gpoint. Arms (daylight: the 06 UTC
-cases of 52_aerrad.py): ICL3 (icloud 3) and AER1 (aer_opt 1: the aerosol arrays) in the FP32 identity build, AER1 in
-the FP64 build.
+with layer-chunk gathers (rrtmg_sw_gpoint_gather) at 1, rrtmg_sw_gpoint at 0; default 1 together with
+CPPWRF_SW_GPOINT_PAD=16 in the CUDA FP32 identity build (whose plain cases run that form, in daylight and at night),
+0 without padding in the others. Arms (daylight: the 06 UTC cases of 52_aerrad.py): ICL3 (icloud 3) and AER1 (aer_opt
+1: the aerosol arrays) in the FP32 identity build with 0 (rrtmg_sw_gpoint with the default padding), AER1 in the
+FP64 build with 1; AER1 in the FP32 identity build also with CPPWRF_SW_GPOINT_PAD=0 (the gathers without padding)
+and with both switches 0 (swold0: the identity build's form before 1.8.3).
 
 CPPWRF_LW_BANDSWEEP=2 also on L90P4 (89 layers, 74_levels.py: rrtmg_lw_bandsweep2 above 60 layers in the FP64 build).
-CPPWRF_SW_GATHER=1 also on AER2 (aer_opt 2) in the FP32 identity build.
+CPPWRF_SW_GATHER=0 also on AER2 (aer_opt 2) in the FP32 identity build.
 
 The other switches, each a non-default form of the same computation (the arms keep the A/B forms exercised), on P4
 (WSM6, Kain-Fritsch, YSU, Noah, RRTMG: the schemes the switches select forms of) in the FP64 build and the FP32
@@ -30,12 +33,13 @@ identity build (whose plain cases run the default forms):
   CPPWRF_COLUMN_BLOCK=16x1 (half-warp column blocks), CPPWRF_KF_COLUMN_BLOCK=8x1 (KF's own column block),
   CPPWRF_HALO_OVERLAP=0 (2 x 2 tiles: the halo exchange without the interior overlap),
   CPPWRF_LW_GPOINT_PAD=16 (FP64: the per-g-point LW kernel with a launch pad; the FP32 identity build sweeps bands),
-  CPPWRF_SW_GPOINT_PAD=16 (on AER1, 06 UTC daylight).
+  CPPWRF_SW_GPOINT_PAD=16 (FP64, on AER1, 06 UTC daylight; 0 in the FP32 identity build, whose default is 16).
 
 CASES: see tests/verify/cases/__init__.py. Each case is NAME_SFXV: the case NAME (with run.tiles=LAYOUT: NAME_tLAYOUT)
 with suite.env=SWITCH=V added (same configuration, reference, time, tolerances and data); SFX: lwbs
 (CPPWRF_LW_BANDSWEEP), swg (CPPWRF_SW_GATHER), mem, kfsw, dyng, wsm6l, ysul, cuov, graphs, colb, kfcolb, halov,
-lwpad, swpad; a cpu_sp NAME gives its cuda_sp_id case."""
+lwpad, swpad, swold (CPPWRF_SW_GATHER and CPPWRF_SW_GPOINT_PAD both set to V); a cpu_sp NAME gives its cuda_sp_id
+case."""
 import importlib.util
 import os
 
@@ -65,8 +69,10 @@ _LWBS = [("real_p4_fp32_cpu_1h", 1), ("real_p4_fp32_cpu_1h", 0), ("real_icl3_fp3
 _LWBS += [(f"real_{t}_r8_fp64_cuda_1h", 2) for t in ("ovl1", "ovl3", "ovl4i", "ovl5")]
 _LWBS += [("real_l90p4_r8_fp64_cuda_10m", 2)]
 _ARMS = [(n, "CPPWRF_LW_BANDSWEEP", v, "lwbs") for n, v in _LWBS]
-_ARMS += [(n, "CPPWRF_SW_GATHER", 1, "swg") for n in ("real_icl3_fp32_cpu_1h", "real_aer1_fp32_cpu_1h",
-                                                       "real_aer1_r8_fp64_cuda_1h", "real_aer2_fp32_cpu_1h")]
+# the FP32 identity build's default is CPPWRF_SW_GATHER=1 with CPPWRF_SW_GPOINT_PAD=16: its arms set the other form
+_ARMS += [(n, "CPPWRF_SW_GATHER", 0, "swg") for n in ("real_icl3_fp32_cpu_1h", "real_aer1_fp32_cpu_1h",
+                                                       "real_aer2_fp32_cpu_1h")]
+_ARMS += [("real_aer1_r8_fp64_cuda_1h", "CPPWRF_SW_GATHER", 1, "swg")]
 _P4 = ("real_p4_r8_fp64_cuda_1h", "real_p4_fp32_cpu_1h")
 _ARMS += [(n, "CPPWRF_DEVICE_MEMORY_MIB", 512, "mem") for n in _P4 + ("real_mynn_fp32_cpu_1h",)]
 _ARMS += [(n, env, v, sfx) for env, v, sfx in (
@@ -75,7 +81,9 @@ _ARMS += [(n, env, v, sfx) for env, v, sfx in (
     ("CPPWRF_COLUMN_BLOCK", "16x1", "colb"), ("CPPWRF_KF_COLUMN_BLOCK", "8x1", "kfcolb")) for n in _P4]
 _ARMS += [(n, "CPPWRF_HALO_OVERLAP", 0, "halov", "2x2") for n in _P4]
 _ARMS += [("real_p4_r8_fp64_cuda_1h", "CPPWRF_LW_GPOINT_PAD", 16, "lwpad")]
-_ARMS += [(n, "CPPWRF_SW_GPOINT_PAD", 16, "swpad") for n in ("real_aer1_r8_fp64_cuda_1h", "real_aer1_fp32_cpu_1h")]
+_ARMS += [("real_aer1_r8_fp64_cuda_1h", "CPPWRF_SW_GPOINT_PAD", 16, "swpad"),
+          ("real_aer1_fp32_cpu_1h", "CPPWRF_SW_GPOINT_PAD", 0, "swpad"),
+          ("real_aer1_fp32_cpu_1h", ("CPPWRF_SW_GATHER", "CPPWRF_SW_GPOINT_PAD"), 0, "swold")]
 
 CASES, DATA = [], {}
 for _n, _env, _v, _sfx, *_lay in _ARMS:
@@ -83,6 +91,7 @@ for _n, _env, _v, _sfx, *_lay in _ARMS:
     _name, _key = (_id_name(_n), "cuda_sp_id") if _c[1] == "cpu_sp" else (_n, _c[1])
     _tiles = [f"run.tiles={_lay[0]}"] if _lay else []
     _name += f"_t{_lay[0]}" if _lay else ""
-    CASES.append((f"{_name}_{_sfx}{_v}", _key, _c[2], list(_c[3]) + _tiles + [f"suite.env={_env}={_v}"], _c[4],
+    _envs = [f"suite.env={e}={_v}" for e in (_env if isinstance(_env, tuple) else (_env,))]
+    CASES.append((f"{_name}_{_sfx}{_v}", _key, _c[2], list(_c[3]) + _tiles + _envs, _c[4],
                   _c[5], dict(_c[6])))
     DATA[f"{_name}_{_sfx}{_v}"] = _BASE_DATA[_n]

@@ -110,6 +110,18 @@ struct KSwGpoint {
   }
 };
 
+// The g-point kernel's form when CPPWRF_SW_GATHER / CPPWRF_SW_GPOINT_PAD are unset. The CUDA FP32 identity build: the
+// layer-chunk gathers with 16 KB of launch padding (the same bits as KSwGpoint, tests/unit/test_sw_gather.cpp; faster
+// on the Colab G4, sm_120: C4 -4.6 %). Every other build (CPU, CUDA FP64, the fast CUDA FP32 build, HIP): KSwGpoint
+// without padding (CUDA FP64 on the G4: the gathers +2.9 % on C4).
+#if defined(CPPWRF_USE_CUDA) && defined(CPPWRF_FP32_IDENTITY) && !defined(CPPWRF_DOUBLE)
+constexpr bool kSwGatherDefault = true;
+constexpr int kSwGpointPadDefault = 16;
+#else
+constexpr bool kSwGatherDefault = false;
+constexpr int kSwGpointPadDefault = 0;
+#endif
+
 // CPPWRF_SW_GATHER=1: the g-point kernel with layer-chunk gathers (rrtmg_sw_gpoint_gather; the same bits,
 // tests/unit/test_sw_gather.cpp), same launch
 template <int ML>
@@ -180,12 +192,16 @@ void RrtmgSwBatch::run(const RrtmgSwCallConfig& c, const SwBatchInput& in, const
     parallel_for(sw_range(n, c.nlayers), KSwSetcoef{ch, d_tables_});
     sw_per_column(n, KSwSolfr{ch, c.nlayers, d_tables_});
     parallel_for(sw_range(n, c.nlayers), KSwLayer{ch, c.nlayers, d_tables_});
-    // CPPWRF_SW_GPOINT_PAD: fewer resident blocks per SM (the threads' stack arrays nearer to fitting L2)
-    static const int pad_kb = launch_pad_kb("CPPWRF_SW_GPOINT_PAD");
-    // CPPWRF_SW_GATHER=1: KSwGpointGather (default 0: KSwGpoint)
+    // CPPWRF_SW_GPOINT_PAD: fewer resident blocks per SM (the threads' stack arrays nearer to fitting L2); unset: the
+    // build's default (kSwGpointPadDefault), set (also to 0): that value
+    static const int pad_kb = [] {
+      const char* e = std::getenv("CPPWRF_SW_GPOINT_PAD");
+      return e && *e ? launch_pad_kb("CPPWRF_SW_GPOINT_PAD") : kSwGpointPadDefault;
+    }();
+    // CPPWRF_SW_GATHER=1: KSwGpointGather, =0: KSwGpoint; unset: the build's default (kSwGatherDefault)
     static const bool gather = [] {
       const char* e = std::getenv("CPPWRF_SW_GATHER");
-      return e && e[0] == '1';
+      return e && *e ? e[0] == '1' : kSwGatherDefault;
     }();
     if (gather) {
       if (c.nlayers <= 48)

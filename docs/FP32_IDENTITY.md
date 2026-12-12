@@ -335,8 +335,10 @@ on the cases above). It differs from the opt-in fast CUDA FP32 build (`-DCPPWRF_
   the identity build also takes the forms that keep or precompute values (the acoustic step's three precomputing
   forms, the large step's gather, lean YSU, the Kain-Fritsch sweep forms), the split and batched paths
   (`CPPWRF_SPLIT_PATHS`: WSM6 column stages, batched launches, the KF / MYJ / QNSE / EDKF column buffer, Kain-Fritsch
-  on a side stream) and the RRTMG longwave band sweep with the g-points in registers (`CPPWRF_LW_BANDSWEEP` default 2);
-  the fast build keeps the forms it had. The suite's tolerance-0 checks below are run with the identity build's forms.
+  on a side stream), the RRTMG longwave band sweep with the g-points in registers (`CPPWRF_LW_BANDSWEEP` default 2)
+  and, since 1.8.3, the RRTMG shortwave g-point kernel with layer-chunk gathers and a 16 KB launch pad
+  (`CPPWRF_SW_GATHER` default 1, `CPPWRF_SW_GPOINT_PAD` default 16; `0` selects the earlier form, the same bits, ctest
+  test_sw_gather); the fast build keeps the forms it had. The suite's tolerance-0 checks below are run with the identity build's forms.
 
 Proof:
 

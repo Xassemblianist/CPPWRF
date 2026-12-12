@@ -1145,8 +1145,8 @@ cuda_sp_id fdda.ywavenum                 *            real_sn4a_r4_fp32_cuda_id
 cuda_sp_id phys.aer_angexp_opt           3            real_aer2s_fp32_cuda_id
 cuda_sp_id phys.aer_aod550_val           *            real_aer2s_fp32_cuda_id
 cuda_sp_id phys.aer_asy_opt              3            real_aer2s_fp32_cuda_id
-cuda_sp_id phys.aer_opt                  1            real_aer1_fp32_cuda_id_1h_swg1
-cuda_sp_id phys.aer_opt                  2            real_aer2_fp32_cuda_id_1h_swg1
+cuda_sp_id phys.aer_opt                  1            real_aer1_fp32_cuda_id_1h_swg0
+cuda_sp_id phys.aer_opt                  2            real_aer2_fp32_cuda_id_1h_swg0
 cuda_sp_id phys.aer_ssa_opt              3            real_aer2s_fp32_cuda_id
 cuda_sp_id phys.aer_type                 3            real_aer2s_fp32_cuda_id
 cuda_sp_id phys.auxhist3_interval        *            real_opc_fp32_cuda_id
