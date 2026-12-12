@@ -22,7 +22,16 @@ import time
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent.parent
 SCRATCH = Path(os.environ.get("CPPWRF_SCRATCH", Path.home() / "cppwrf_scratch"))
-DATA_URL = "https://github.com/Xassemblianist/cppwrf-data/releases/download/data-v1"
+DATA_RELEASES = "https://github.com/Xassemblianist/cppwrf-data/releases/download"
+DATA_TAG = "data-v1"
+DATA_URL = f"{DATA_RELEASES}/{DATA_TAG}"
+# The tar releases after data-v1 (a GitHub release holds at most 1000 assets); a tar comes from the first release that
+# lists it, as in tools/verify/verify_manifest.py and cppwrf-data's ci/fetch_data.sh. epssm32_data.tar (the N3E5
+# FP64 twins) is on data-v3 only.
+EXTRA_TAGS = "data-v3"
+# Extracted reference data per batch: the largest batch of the FP64 list (suite_data + v05_files_data and their
+# companions, 47 GiB) fits; with the reserve, the builds and a download part it stays within SESSION_DISK_GIB.
+DISK_GIB = 50
 GIB = 2**30
 PART_BYTES = 512 * 2**20
 ASSET_LIMIT = 2 * GIB
@@ -80,27 +89,42 @@ def suite_line(count):
 
 
 class ReleaseData:
-    def __init__(self, metadata, g4):
+    """The data releases' metadata: `metadata` holds data-v1's, `extra` is [(tag, directory)] of the later releases.
+    A tar, its parts and its .links tar come from the first release that lists the tar."""
+
+    def __init__(self, metadata, g4, extra=()):
         self.sums = {}
-        for line in lines(metadata / "SHA256SUMS"):
-            digest, asset = line.split()
-            asset = asset.removeprefix("*")
-            if not SHA.fullmatch(digest) or not NAME.fullmatch(asset) or asset in self.sums:
-                raise ValueError(f"invalid or repeated asset in SHA256SUMS: {asset}")
-            self.sums[asset] = digest.lower()
         self.sizes = {}
-        for line in lines(metadata / "TARS.txt"):
-            name, size, digest, count = line.split()
-            if not NAME.fullmatch(name) or not SHA.fullmatch(digest) or name in self.sizes:
-                raise ValueError(f"invalid or repeated tar in TARS.txt: {name}")
-            self.sizes[name] = int(size), digest.lower(), int(count)
-        index = metadata / "INDEX.tsv.gz"
-        with (gzip.open(index, "rt") if index.is_file() else (metadata / "INDEX.tsv").open()) as f:
-            self.index = defaultdict(set)
-            for line in f:
-                name, typ, path, *_ = line.rstrip("\n").split("\t")
-                if typ == "0":
-                    self.index[name].add(path.removeprefix("./"))
+        self.release = {}  # tar or asset -> tag
+        self.index = defaultdict(set)
+        for tag, directory in [(DATA_TAG, metadata), *extra]:
+            sums, sizes = {}, {}
+            for line in lines(directory / "SHA256SUMS"):
+                digest, asset = line.split()
+                asset = asset.removeprefix("*")
+                if not SHA.fullmatch(digest) or not NAME.fullmatch(asset) or asset in sums:
+                    raise ValueError(f"invalid or repeated asset in {tag} SHA256SUMS: {asset}")
+                sums[asset] = digest.lower()
+            for line in lines(directory / "TARS.txt"):
+                name, size, digest, count = line.split()
+                if not NAME.fullmatch(name) or not SHA.fullmatch(digest) or name in sizes:
+                    raise ValueError(f"invalid or repeated tar in {tag} TARS.txt: {name}")
+                sizes[name] = int(size), digest.lower(), int(count)
+            new = {name for name in sizes if name not in self.release}
+            for asset, digest in sums.items():
+                if asset not in self.sums:
+                    self.sums[asset] = digest
+                    self.release.setdefault(asset, tag)
+            for name in new:
+                self.sizes[name] = sizes[name]
+                self.release[name] = tag
+            index = directory / "INDEX.tsv.gz"
+            with (gzip.open(index, "rt") if index.is_file() else (directory / "INDEX.tsv").open()) as f:
+                for line in f:
+                    name, typ, path, *_ = line.rstrip("\n").split("\t")
+                    if typ == "0" and (tag == DATA_TAG or name in new):
+                        self.index[name].add(path.removeprefix("./"))
+        self.tags = [DATA_TAG, *(tag for tag, _ in extra)]
         self.g4 = g4
         self.specs = {}
 
@@ -118,7 +142,11 @@ class ReleaseData:
         )
         assets = [name] if name in self.sums else [asset for _, asset in parts]
         if not assets or (name not in self.sums and [i for i, _ in parts] != list(range(len(parts)))):
-            raise ValueError(f"missing or noncontiguous assets for {name} in SHA256SUMS")
+            raise ValueError(f"missing or noncontiguous assets for {name} in the SHA256SUMS of {', '.join(self.tags)}")
+        links = name + ".links"
+        tag = self.release.get(name, self.release[assets[0]])
+        if any(self.release[a] != tag for a in assets + ([links] if links in self.sums else [])):
+            raise ValueError(f"the assets of {name} are spread over several data releases")
         size, digest, count = self.sizes.get(name, (0, None, len(assets)))
         if count != len(assets):
             raise ValueError(f"SHA256SUMS and TARS.txt disagree on the asset count for {name}")
@@ -137,8 +165,8 @@ class ReleaseData:
                 raise ValueError(f"{name} overlay members missing from INDEX: {sorted(missing)}")
             sizes = {n: int(b) for n, b in (line.split() for line in lines(self.g4 / "data_sizes.tsv"))}
             disk = min(transfer, sum(sizes[p] for p in set(packs)) + GIB)
-        links = name + ".links"
-        return {"name": name, "bytes": transfer, "exact": bool(size), "sha256": digest, "disk": disk,
+        return {"name": name, "url": f"{DATA_RELEASES}/{tag}", "bytes": transfer, "exact": bool(size),
+                "sha256": digest, "disk": disk,
                 "assets": [[a, self.sums[a]] for a in assets], "members": members,
                 "links": [links, self.sums[links]] if links in self.sums else None}
 
@@ -720,7 +748,11 @@ def main():
     parser.add_argument("action", nargs="?", choices=("run", "collect"), default="run")
     parser.add_argument("--rev", default="HEAD")
     parser.add_argument("--cases-dir", type=Path, default=SCRATCH / "g4v15", help="G4 dp/id/sp case lists and timing data")
-    parser.add_argument("--metadata-dir", type=Path, help="data-v1 TARS.txt, SHA256SUMS and INDEX.tsv[.gz]")
+    parser.add_argument("--metadata-dir", type=Path, help="data-v1 TARS.txt, SHA256SUMS and INDEX.tsv[.gz]; those of "
+                        "each --extra-tags release in the subdirectory of its name (METADATA_DIR/data-v3/...)")
+    parser.add_argument("--extra-tags", default=EXTRA_TAGS,
+                        help="comma list of the data releases after data-v1, searched in order (default %(default)s; "
+                             "'' for data-v1 only)")
     parser.add_argument("--out", type=Path, required=True, help="plan, staging files, downloads and summary directory")
     parser.add_argument("--owner", help="Kaggle username (alternatively KAGGLE_USERNAME)")
     parser.add_argument("--shards", help="comma-separated one-based shard numbers")
@@ -728,7 +760,8 @@ def main():
     parser.add_argument("--dry-run", action="store_true", help="write the plan and stage upload files offline")
     parser.add_argument("--no-wait", action="store_true", help="push selected shards and return")
     parser.add_argument("--local", action="store_true", help="collect existing local artifacts only")
-    parser.add_argument("--disk-gib", type=float, default=38, help="max extracted reference data per batch (default 38)")
+    parser.add_argument("--disk-gib", type=float, default=DISK_GIB,
+                        help="max extracted reference data per batch (default %(default)g)")
     parser.add_argument("--session-disk-gib", type=float, default=SESSION_DISK_GIB,
                         help="scratch the Kaggle session really allows: builds, extracted data and reserve together "
                              f"(default {SESSION_DISK_GIB:g}; statvfs there reports the host disk)")
@@ -774,6 +807,13 @@ def main():
     if args.disk_gib + args.reserve_gib + BUILD_GIB + part_gib > args.session_disk_gib:
         parser.error(f"--disk-gib {args.disk_gib:g} + --reserve-gib {args.reserve_gib:g} + {BUILD_GIB:g} GiB of builds "
                      f"+ a {part_gib:g} GiB download part exceed --session-disk-gib {args.session_disk_gib:g}")
+    extra = [(tag, args.metadata_dir / tag) for tag in dict.fromkeys(t.strip() for t in args.extra_tags.split(","))
+             if tag]
+    for tag, directory in extra:
+        if not NAME.fullmatch(tag) or tag == DATA_TAG or not (directory / "SHA256SUMS").is_file() \
+                or not (directory / "TARS.txt").is_file():
+            parser.error(f"--extra-tags {tag}: put the release's SHA256SUMS, TARS.txt and INDEX.tsv.gz in {directory} "
+                         "(or leave the release out with --extra-tags '')")
     ctest_tests, skip_allow = {}, {}
     if args.ctest:
         try:
@@ -790,7 +830,7 @@ def main():
         archive = root / "src.tgz"
         run("git", "-C", str(REPO), "archive", "--format=tar.gz", "-o", str(archive), commit)
         run("tar", "xzf", str(archive), "-C", str(src))
-        release = ReleaseData(args.metadata_dir, args.cases_dir)
+        release = ReleaseData(args.metadata_dir, args.cases_dir, extra)
         shards = plan_shards(src, args, release)
         plan = {"commit": commit, "reserve": int(args.reserve_gib * GIB), "limit": round(args.limit_hours * 3600),
                 "session_disk": int(args.session_disk_gib * GIB), "build_disk": BUILD_GIB * GIB,

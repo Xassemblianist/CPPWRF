@@ -318,7 +318,7 @@ def overlay_cli(dest, member_file, ceiling):
 
 
 def fetch_tar(job, spec, scratch, dest, log, *, links=False):
-    url = job["data_url"]
+    url = spec.get("url", job["data_url"])  # the tar's data release (data-v1, data-v3, ...)
     assets = [spec["links"]] if links else spec["assets"]
     size = 0
     maximum = job["asset_limit"] if links else spec["bytes"]

@@ -91,6 +91,10 @@ class ProofFixture(unittest.TestCase):
         (self.root / "TARS.txt").write_text("".join(f"{name} {sizes[name]} {digest} 1\n" for name in sorted(names)))
         (self.root / "SHA256SUMS").write_text("".join(f"{digest}  {name}.part000\n" for name in sorted(names)))
         (self.root / "INDEX.tsv").write_text("")
+        v3 = self.root / "data-v3"  # the later data release: nothing of this plan comes from it
+        v3.mkdir()
+        for name in ("TARS.txt", "SHA256SUMS", "INDEX.tsv"):
+            (v3 / name).write_text("")
         result = self.launcher("--rev", "HEAD", "--dry-run", "--shards", "1", "--owner", "fixture", "--cases-dir",
                                str(case_dir), "--metadata-dir", str(self.root), "--disk-gib", "0.015",
                                *(extra or ("--ctest-tests", "dp=20,id=20")))
@@ -236,12 +240,13 @@ class ProofFixture(unittest.TestCase):
         # Through the collector: a skip in the CTest batch fails shard 1 and the proof.
         plan = self.dry_run()
         self.assertEqual(plan["ctest_tests"], {"dp": 20, "id": 20})
-        self.artifact(plan, 1, ctest={"dp": skipped})
+        # (test_wrf_readers itself is on the default allowlist: a test that is not.)
+        self.artifact(plan, 1, ctest={"dp": skipped.replace("test_wrf_readers", "test_unlisted")})
         self.artifact(plan, 2)
         result = self.launcher("collect", "--local")
         self.assertEqual(result.returncode, 1)
         self.assertIn("SHARD 01 FAIL", result.stdout)
-        self.assertIn("ctest b-dp: FAIL Skipped test_wrf_readers", result.stdout)
+        self.assertIn("ctest b-dp: FAIL Skipped test_unlisted", result.stdout)
         self.assertIn("KAGGLE PROOF FAIL", result.stdout)
         # The allowlist and the counts are part of the plan, so a different list is a different plan.
         allow = self.root / "allow.txt"
