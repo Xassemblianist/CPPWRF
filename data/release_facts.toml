@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# The numbers of the current release that the documentation repeats: tools/release_facts.py writes each value into
+# the spans <!-- fact:KEY -->VALUE<!-- /fact --> of README.md, CHANGELOG.md, docs/STATUS.md, docs/USER_GUIDE.md,
+# docs/RELEASE_NOTES.md and docs/FP32_IDENTITY.md, and the version into CMakeLists.txt, python/cppwrf/_version.py and
+# CITATION.cff (with date-released once release_date is a date). ctest docs_facts_current: the spans are current.
+# A value not known yet is a placeholder "[CI PENDING]" / "[GPU PENDING]" / "[DATE PENDING]";
+# tools/release_facts.py --pending lists them (it must print nothing before the tag).
+# Values are strings, written as the documents show them (thousands with a comma, "PASSED / TOTAL" for ctest).
+
+version = "1.8.3"
+release_date = "[DATE PENDING]"
+
+# the full CPU CI of the release candidate (tools/ci/gitlab_submit.sh <sha> --full)
+candidate = "[CI PENDING]"           # commit, 8 hex digits
+cpu_ci_pipeline = "[CI PENDING]"     # GitLab pipeline id
+suite_checks = "[CI PENDING]"        # suite checks in all
+suite_wrf_checks = "[CI PENDING]"    # of them against WRF at tolerance 0
+diff_tests = "[CI PENDING]"          # differential tests (ctest -L diff)
+ctest = "[CI PENDING]"               # "PASSED / TOTAL" ctest tests of the CPU FP64 / FP32 builds
+fp32_cpu_cases = "[CI PENDING]"      # cpu_sp cases among the suite checks
+
+# the GPU proof
+gpu_id_checks = "[GPU PENDING]"      # "PASSED/TOTAL" cuda_sp_id checks at tolerance 0
+gpu_id_host = "[GPU PENDING]"        # e.g. "a Colab G4 (RTX PRO 6000 Blackwell, sm_120, nvcc 13.1.115)"
+gpu_dp_checks = "[GPU PENDING]"      # "PASSED/TOTAL" cuda_dp checks at tolerance 0
+gpu_dp_host = "[GPU PENDING]"

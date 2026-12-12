@@ -203,7 +203,7 @@ NetCDF file, so it does not depend on the NetCDF or HDF5 version.
 ## 6. Release tarballs
 
 The GitHub releases do not attach prebuilt tarballs at present. A tarball is made from a build, one per flavour, for
-example `cppwrf-1.8.2-cpu-fp64-linux-x86_64.tar.gz` or `cppwrf-1.8.2-gpu-fp32-sm80-86-89-90-120-linux-x86_64.tar.gz`:
+example `cppwrf-1.8.3-cpu-fp64-linux-x86_64.tar.gz` or `cppwrf-1.8.3-gpu-fp32-sm80-86-89-90-120-linux-x86_64.tar.gz`:
 
 ```bash
 cmake --build build-cpu --target package       # in build-cpu: cppwrf-<version>-cpu-fp64-linux-x86_64.tar.gz

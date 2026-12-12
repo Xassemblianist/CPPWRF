@@ -27,14 +27,14 @@ matched with NaN) in the verified configurations of [docs/STATUS.md](docs/STATUS
 gfortran 14.2 and glibc 2.41 and run as one process. WRF's own last bits change with the compiler, its flags and the
 MPI layout.
 
-| Build | Compared with | v1.8.2 results |
+| Build | Compared with | v<!-- fact:version -->1.8.3<!-- /fact --> results |
 |---|---|---|
-| CPU and CUDA FP64 | WRF real\*8 (`-r8`, or `-r8 -fdefault-double-8` where noted) | CPU FP64 bit-identical: the full CPU CI at `8196fa7f` passed (GitLab pipeline 3177591354: 1,127 suite checks, 58 differential tests, 100 / 103 ctest tests of the CPU FP64 / FP32 builds; the full CPU CI passed again at `1e91a5e5`, the last commit that changes code, tools or data, GitLab pipeline 3184323397: the same 1,127 suite checks, 1,125 against WRF at tolerance 0 and 2 CPPWRF self-consistency checks, and 101 / 104 ctest tests with the claims-table test `claims_tool`; no commit after `8196fa7f` changes model source, and later commits change docs only). CUDA FP64 bit-identical: at `8196fa7f` the 1.8.2 CUDA FP64 suite's 697 checks are credited at tolerance 0 across a Colab G4 and a Colab T4 (the G4 run's own summary: 695 passed, 2 failed; credited: 686 on the G4, RTX PRO 6000 Blackwell, sm_120, and 11 rerun on the T4, sm_75, after a data-staging error of the GPU runner; [1.8.2 verification](docs/RELEASE_NOTES.md#182-verification)) |
-| CPU and CUDA FP32 identity (default FP32) | WRF real\*4 (default build) | bit-identical in the cases of [docs/FP32_IDENTITY.md](docs/FP32_IDENTITY.md): CPU FP32 (349 cases) in the CPU CI above; CUDA FP32 identity: 354/354 checks of the 1.8.2 suite on a Colab L4 (sm_89, nvcc 13.1.115) at `8196fa7f` |
-| CUDA FP32 fast (opt-in, `-DCPPWRF_CUDA_FP32_IDENTITY=OFF`; deprecated in 1.8.0, removed in 1.9.0) | WRF, by relative L2 error | not part of the 1.8.0, 1.8.1 or 1.8.2 GPU proofs; 1.7.4: 47/47 checks on a Colab G4 (sm_120) |
+| CPU and CUDA FP64 | WRF real\*8 (`-r8`, or `-r8 -fdefault-double-8` where noted) | CPU FP64 bit-identical: the full CPU CI at <!-- fact:candidate -->[CI PENDING]<!-- /fact --> passed (GitLab pipeline <!-- fact:cpu_ci_pipeline -->[CI PENDING]<!-- /fact -->: <!-- fact:suite_checks -->[CI PENDING]<!-- /fact --> suite checks, <!-- fact:suite_wrf_checks -->[CI PENDING]<!-- /fact --> of them against WRF at tolerance 0, <!-- fact:diff_tests -->[CI PENDING]<!-- /fact --> differential tests, <!-- fact:ctest -->[CI PENDING]<!-- /fact --> ctest tests of the CPU FP64 / FP32 builds). CUDA FP64 bit-identical: <!-- fact:gpu_dp_checks -->[GPU PENDING]<!-- /fact --> `cuda_dp` checks at tolerance 0 on <!-- fact:gpu_dp_host -->[GPU PENDING]<!-- /fact --> |
+| CPU and CUDA FP32 identity (default FP32) | WRF real\*4 (default build) | bit-identical in the cases of [docs/FP32_IDENTITY.md](docs/FP32_IDENTITY.md): CPU FP32 (<!-- fact:fp32_cpu_cases -->[CI PENDING]<!-- /fact --> cases) in the CPU CI above; CUDA FP32 identity: <!-- fact:gpu_id_checks -->[GPU PENDING]<!-- /fact --> checks on <!-- fact:gpu_id_host -->[GPU PENDING]<!-- /fact --> |
+| CUDA FP32 fast (opt-in, `-DCPPWRF_CUDA_FP32_IDENTITY=OFF`; deprecated in 1.8.0, removed in 1.9.0) | WRF, by relative L2 error | not part of the 1.8.0 to 1.8.3 GPU proofs; 1.7.4: 47/47 checks on a Colab G4 (sm_120) |
 
-`8196fa7f` is the 1.8.2 release candidate these results were taken on. Details:
-[docs/RELEASE_NOTES.md](docs/RELEASE_NOTES.md#182-verification).
+<!-- fact:candidate -->[CI PENDING]<!-- /fact --> is the 1.8.3 release candidate these results were taken on. Details:
+[docs/RELEASE_NOTES.md](docs/RELEASE_NOTES.md#183-verification); the 1.8.2 results: [1.8.2 verification](docs/RELEASE_NOTES.md#182-verification).
 
 Most schemes are also tested alone: the C++ port and WRF's own compiled Fortran object run on the same column inputs
 and must give the same bits (`ctest -L diff`, 58 tests; schemes without such a test, as RRTMG, are checked by the model
@@ -86,7 +86,7 @@ the same in an installed CPPWRF.
   on your machine, downloads WRF's own output for a small set of cases from the public data release and compares
   at tolerance 0. Turkish: [docs/tr/DOGRULA.md](docs/tr/DOGRULA.md).
 
-Version 1.8.2 ([release notes](docs/RELEASE_NOTES.md), [changelog](CHANGELOG.md#182-2026-12-11)). Concept DOI for
+Version <!-- fact:version -->1.8.3<!-- /fact --> ([release notes](docs/RELEASE_NOTES.md), [changelog](CHANGELOG.md#183)). Concept DOI for
 all versions: [10.5281/zenodo.24442751](https://doi.org/10.5281/zenodo.24442751). Version 1.8.1:
 [10.5281/zenodo.24916016](https://doi.org/10.5281/zenodo.24916016); version 1.8.0:
 [10.5281/zenodo.24886360](https://doi.org/10.5281/zenodo.24886360).

@@ -5,11 +5,26 @@ a verified configuration, of a configuration key or of an output file is a new m
 restart files (`restart_<step>.nc`) are not a stable interface: they are bound to the commit that wrote them; a run
 resumes across versions from WRF's wrfrst files.
 
-## Unreleased
+## 1.8.3
 
-GPU twins owed: the 14 `cuda_sp_id` twins of the FP32 cases below have not run on a GPU yet.
+Verification of the release candidate <!-- fact:candidate -->[CI PENDING]<!-- /fact --> (docs/RELEASE_NOTES.md, "1.8.3 verification"): the full CPU CI
+(GitLab pipeline <!-- fact:cpu_ci_pipeline -->[CI PENDING]<!-- /fact -->: <!-- fact:suite_checks -->[CI PENDING]<!-- /fact --> suite checks, <!-- fact:diff_tests -->[CI PENDING]<!-- /fact --> differential tests, <!-- fact:ctest -->[CI PENDING]<!-- /fact --> ctest tests of the CPU FP64 /
+FP32 builds); CUDA FP32 identity: <!-- fact:gpu_id_checks -->[GPU PENDING]<!-- /fact --> checks on <!-- fact:gpu_id_host -->[GPU PENDING]<!-- /fact -->; CUDA FP64: <!-- fact:gpu_dp_checks -->[GPU PENDING]<!-- /fact --> checks on
+<!-- fact:gpu_dp_host -->[GPU PENDING]<!-- /fact -->. The release numbers are kept in `data/release_facts.toml` (see Added).
 
 ### Added
+- CUDA twins and GPU switch arms for the GPU coverage gaps: the nested MYNN case N3M, P4 restarted in 2 x 2 tiles
+  (chain), the drop-in RSM case, em_squall2d_y in 1 x 3 tiles, the layout-restart legs, P8's Grell-Freitas chain,
+  eight option-restart twins (AER2, AER2S, AER3, NSTS, X4WET1, PX1M, FIS3, A09) and ADTK in CUDA FP64; swint_opt 1
+  in 2 x 2 tiles in all four builds; run-time switch arms (`CPPWRF_DEVICE_MEMORY_MIB=512`, the RRTMG switches, the
+  column-physics and launch forms) on P4 in CUDA FP64 and CUDA FP32 identity. The selftest checks every CPU FP64
+  combination row against the CUDA FP64 combination rule.
+- `CLA.md`: the contributor licence agreement, and its section in CONTRIBUTING.md; a pull request is checked by the
+  workflow `.github/workflows/cla.yml` (a contributor signs by commenting on the pull request; the logic in
+  `tools/ci/cla_check.py`, ctest `cla_check`).
+- `data/release_facts.toml` and `tools/release_facts.py`: the release numbers that the README, STATUS, USER_GUIDE,
+  the release notes and this changelog repeat, in one file; the documents carry them in marked spans, and ctest
+  `docs_facts_current` fails when a span differs from the file. `--pending` lists the numbers not filled in yet.
 - FP32 cases against WRF real\*4 for the last option values that had FP64 cases only, so that the FP32 builds accept
   them: SLAB0 (5-layer thermal diffusion LSM), KTOFD (`kim_tofd`), AER3 (`mp_physics = 28` with `aer_opt = 3`),
   each on P4 at 06 UTC from WRF real\*4's real.exe; U4L (`use_wudapt_lcz = 1`); X4GL (Noah-MP `opt_gla = 2` on an
@@ -32,6 +47,10 @@ GPU twins owed: the 14 `cuda_sp_id` twins of the FP32 cases below have not run o
   owed: their 19 `cuda_sp_id` twins have not run on a GPU yet.
 
 ### Changed
+- The CUDA FP32 identity build runs RRTMG shortwave's g-point kernel with layer-chunk gathers and a 16 KB launch pad
+  by default (`CPPWRF_SW_GATHER` 1, `CPPWRF_SW_GPOINT_PAD` 16; measured on the Colab G4 for 1.8.1: C4 -4.6 %): the
+  same bits (ctest test_sw_gather); setting both variables to 0 selects the earlier form. The other builds keep
+  their forms (CUDA FP64 on the G4: +2.9 % on C4 with the gathers).
 - `aer_opt = 3`: the FP32 build's own refusal in the radiation is removed; the option gate still refuses it (unproven).
 - The FP32 builds' option table credits a value only where its code runs: `scalar_adv_opt` only with WRF scalars
   (number-concentration schemes, MYNN's advected QKE), `smooth_option` only with feedback, `p_lev_missing` only with
@@ -45,6 +64,15 @@ GPU twins owed: the 14 `cuda_sp_id` twins of the FP32 cases below have not run o
   (`scalar_adv_opt = 4`, `w_crit_cfl`, the adaptive step's targets and `min_time_step`, `p_lev_missing`, the vortex
   search values, `bl_mynn_mixscalars = 1`, `ifsnow = 0`, `opt_runsub = 6, 7`, `iccg_method = 2`, four
   observation-nudging values).
+
+### Fixed
+- Adaptive time step: `cudt` is reset to 0 on every domain when domain 1's `cu_physics` is BMJ, SAS or Tiedtke
+  (WRF's check_a_mundo tests `cu_physics(1)`); it was reset by each domain's own scheme, so a nest without cumulus
+  kept `cudt` (its wrfrst STEPCU and its files' CUDT differed from WRF's). Suite case ADTK.
+- A run resumed from WRF's wrfrst files with the MYJ or QNSE surface layer starts with U10E / V10E = U10 / V10, as
+  WRF's phy_init sets them (they were 0 until the surface layer ran). ctest restart_resume.
+- `bl_mynn_edmf > 0` with `ishallow > 0` and the MYNN PBL is refused with WRF's check_a_mundo message (the model ran
+  it from a native configuration; the translator refused it). ctest combo_guard.
 
 ## 1.8.2 (2026-12-11)
 

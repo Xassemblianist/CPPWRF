@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """tools/claims.py's leg check: each case a claim of data/claims.tsv names (its CASES selectors and the case tags in
 parentheses in its label) runs in each build the claim lists. The claims of data/claims.tsv pass; rows that named an
-FP64-only case under S I (VX2, MYNNSF1/2, ADN3B/ADN3R before 1.8.2) fail; and every mutant that drops one named
+FP64-only case under S I (MNC, MYNNSF1/2, ADN3B/ADN3R) fail; and every mutant that drops one named
 case's leg in one listed build fails (no model binary, no data)."""
 
 import os

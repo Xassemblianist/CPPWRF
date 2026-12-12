@@ -32,6 +32,13 @@ set_tests_properties(docs_options_current PROPERTIES LABELS unit)
 # every claim there has suite cases in each build and composition it states (tools/claims.py --check)
 add_test(NAME docs_claims_current COMMAND python3 tools/claims.py --check WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(docs_claims_current PROPERTIES LABELS unit)
+# the release numbers of README, STATUS, USER_GUIDE, RELEASE_NOTES and CHANGELOG and the version lines are
+# data/release_facts.toml's (tools/release_facts.py --check); the tool itself with mutants
+add_test(NAME docs_facts_current COMMAND python3 tools/release_facts.py --check WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+set_tests_properties(docs_facts_current PROPERTIES LABELS unit)
+add_test(NAME release_facts_tool COMMAND python3 -m unittest discover -v -s tests/tools -p test_release_facts.py
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+set_tests_properties(release_facts_tool PROPERTIES LABELS unit)
 # tools/claims.py's leg check: each case a claim names runs in each build it lists, with mutants that drop one leg
 add_test(NAME claims_tool COMMAND python3 -m unittest discover -v -s tests/tools -p test_claims.py
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})

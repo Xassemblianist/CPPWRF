@@ -1,3 +1,51 @@
+# CPPWRF 1.8.3 release notes
+
+CPPWRF 1.8.3 adds FP32 cases against WRF real\*4 that reach option values the earlier cases ran without reaching
+their code, so that the FP32 builds accept only values that a suite case reaches (rule: verified = a suite case
+reaches the value's code and a mutant of the value fails it); adds CUDA twins and run-time switch arms for the GPU
+coverage gaps; fixes three differences from WRF found in an audit (the adaptive time step's `cudt` on nests, U10E /
+V10E after a wrfrst resume, MYNN-EDMF with `ishallow`); makes the RRTMG shortwave gathers the CUDA FP32 identity
+build's default; and adds a contributor licence agreement. Details: [CHANGELOG](../CHANGELOG.md#183).
+
+## Changed
+- CUDA FP32 identity: RRTMG shortwave's g-point kernel with layer-chunk gathers and a 16 KB launch pad by default
+  (`CPPWRF_SW_GATHER` 1, `CPPWRF_SW_GPOINT_PAD` 16; the same bits; 0 selects the earlier form). The other builds keep
+  their forms.
+- FP32 builds: an option value is accepted only where a suite case reaches its code. Back to unproven, so refused
+  without `cppwrf.allow_unverified`: `opt_stc = 3`, `opt_runsub = 6, 7`, `bl_mynn_mixscalars = 1`,
+  `iccg_method = 2`, `min_time_step`, `smooth_option = 0` with feedback and `kvdif`'s default where it acts
+  (`python3 tools/verified_options.py --unproven` lists them per build).
+
+## Added
+- FP32 cases against WRF real\*4: SLAB0, KTOFD, AER3, U4L, X4GL, OBN, MV2, VX2, W1C, ADSC, ADSH, ADSM, OPDM, TSA0,
+  TSA3, TSA4, SN4CL and N2S0, each with a CUDA FP32 identity twin.
+- CUDA twins and switch arms for the GPU coverage gaps (nested MYNN, restarts in tiles, the option-restart cases,
+  ADTK, swint_opt 1 in tiles, the run-time switches).
+- `CLA.md` and the pull-request check `.github/workflows/cla.yml`.
+- `data/release_facts.toml`: the release numbers of the documentation in one file (`tools/release_facts.py`).
+
+## Fixed
+- Adaptive time step: `cudt` reset by domain 1's `cu_physics` on every domain (suite case ADTK).
+- U10E / V10E = U10 / V10 after a wrfrst resume with the MYJ or QNSE surface layer.
+- `bl_mynn_edmf > 0` with `ishallow > 0` refused, as WRF's check_a_mundo does.
+
+## 1.8.3 verification
+
+| Where | Result |
+|---|---|
+| CPU CI | The full GitLab CI of the release candidate <!-- fact:candidate -->[CI PENDING]<!-- /fact --> (pipeline <!-- fact:cpu_ci_pipeline -->[CI PENDING]<!-- /fact -->): <!-- fact:suite_checks -->[CI PENDING]<!-- /fact --> suite checks (<!-- fact:suite_wrf_checks -->[CI PENDING]<!-- /fact --> against WRF at tolerance 0; CPU FP32: <!-- fact:fp32_cpu_cases -->[CI PENDING]<!-- /fact --> cases), <!-- fact:diff_tests -->[CI PENDING]<!-- /fact --> differential tests, <!-- fact:ctest -->[CI PENDING]<!-- /fact --> ctest tests of the CPU FP64 / FP32 builds |
+| <!-- fact:gpu_id_host -->[GPU PENDING]<!-- /fact --> | CUDA FP32 identity: <!-- fact:gpu_id_checks -->[GPU PENDING]<!-- /fact --> `cuda_sp_id` checks at tolerance 0 against WRF real\*4 (the shortwave default above runs in every daylight case) |
+| <!-- fact:gpu_dp_host -->[GPU PENDING]<!-- /fact --> | CUDA FP64: <!-- fact:gpu_dp_checks -->[GPU PENDING]<!-- /fact --> `cuda_dp` checks at tolerance 0 against WRF real\*8 |
+
+The fast CUDA FP32 build is not part of the 1.8.3 GPU proof.
+
+## Known issues and limitations
+- The values that `python3 tools/verified_options.py --unproven` lists are refused by the FP32 builds without
+  `cppwrf.allow_unverified`; in the FP64 builds the suite runs some of them without reaching their code (the rows of
+  [STATUS.md](STATUS.md) say which).
+- RRTMG shortwave above 48 layers in the CUDA FP32 identity build takes the gathers without the pad; no
+  `cuda_sp_id` case has more than 48 layers yet.
+
 # CPPWRF 1.8.2 release notes
 
 CPPWRF 1.8.2 makes the acoustic small steps of the dynamics and the Kain-Fritsch cumulus scheme do less work (in the
