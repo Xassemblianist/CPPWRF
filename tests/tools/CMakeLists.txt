@@ -39,6 +39,10 @@ set_tests_properties(docs_facts_current PROPERTIES LABELS unit)
 add_test(NAME release_facts_tool COMMAND python3 -m unittest discover -v -s tests/tools -p test_release_facts.py
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(release_facts_tool PROPERTIES LABELS unit)
+# tools/ci/cla_check.js (the CLA workflow's decision logic) through node with mutants, and .github/workflows/cla.yml's
+# hardening (no checkout, no run: step, pinned actions); skipped (77) without node, the workflow checks still run first
+add_test(NAME cla_check COMMAND python3 tests/tools/test_cla_check.py WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+set_tests_properties(cla_check PROPERTIES LABELS unit SKIP_RETURN_CODE 77)
 # tools/claims.py's leg check: each case a claim names runs in each build it lists, with mutants that drop one leg
 add_test(NAME claims_tool COMMAND python3 -m unittest discover -v -s tests/tools -p test_claims.py
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})

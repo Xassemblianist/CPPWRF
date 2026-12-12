@@ -21,7 +21,7 @@ FP32 builds); CUDA FP32 identity: <!-- fact:gpu_id_checks -->[GPU PENDING]<!-- /
   combination row against the CUDA FP64 combination rule.
 - `CLA.md`: the contributor licence agreement, and its section in CONTRIBUTING.md; a pull request is checked by the
   workflow `.github/workflows/cla.yml` (a contributor signs by commenting on the pull request; the logic in
-  `tools/ci/cla_check.py`, ctest `cla_check`).
+  `tools/ci/cla_check.js`, ctest `cla_check`).
 - `data/release_facts.toml` and `tools/release_facts.py`: the release numbers that the README, STATUS, USER_GUIDE,
   the release notes and this changelog repeat, in one file; the documents carry them in marked spans, and ctest
   `docs_facts_current` fails when a span differs from the file. `--pending` lists the numbers not filled in yet.

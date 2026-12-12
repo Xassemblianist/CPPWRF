@@ -1,0 +1,114 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Contributor License Agreement check (CLA.md, CONTRIBUTING.md "Contributor License Agreement"). Sets the commit
+# status "CLA" on the pull request's head commit: success when the pull request's author and every commit author have
+# signed (or are allowlisted: Xassemblianist, *[bot]). A contributor signs by commenting on the pull request with the
+# phrase of CLA.md section 6; the signature is stored as JSON (signatures/cla.json) on the branch cla-signatures.
+#
+# Security: pull_request_target runs this file from the base branch with a token that can write, so the job never
+# checks out or runs the pull request's code and has no run: steps. The decision logic (tools/ci/cla_check.js) is read
+# through the contents API at github.sha, the workflow's own commit (base branch / default branch), never at the pull
+# request's head. Comment bodies and names are compared as strings only.
+name: CLA
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened]
+  issue_comment:
+    types: [created]
+
+permissions: {}
+
+concurrency:
+  group: cla-${{ github.event.pull_request.number || github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  cla:
+    if: github.event_name == 'pull_request_target' || github.event.issue.pull_request
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write       # signatures/cla.json on the branch cla-signatures
+      statuses: write       # the commit status "CLA"
+      pull-requests: write  # the bot comment
+    steps:
+      - name: Check the CLA signatures
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd  # v8.0.0
+        with:
+          script: |
+            const BRANCH = 'cla-signatures';
+            const PATH = 'signatures/cla.json';
+            const { owner, repo } = context.repo;
+            // the logic, from the workflow's own commit (never the pull request's)
+            const src = await github.rest.repos.getContent({ owner, repo, path: 'tools/ci/cla_check.js', ref: context.sha });
+            const mod = { exports: {} };
+            new Function('module', 'exports', Buffer.from(src.data.content, 'base64').toString('utf8'))(mod, mod.exports);
+            const cla = mod.exports;
+
+            const number = context.eventName === 'pull_request_target' ? context.payload.pull_request.number
+                                                                        : context.payload.issue.number;
+            const pr = (await github.rest.pulls.get({ owner, repo, pull_number: number })).data;
+            if (context.eventName === 'issue_comment' && !cla.isSignComment(context.payload.comment.body)) {
+              core.info('not a signing comment');
+              return;
+            }
+            const commits = await github.paginate(github.rest.pulls.listCommits, { owner, repo, pull_number: number, per_page: 100 });
+            const { signers, unlinked } = cla.requiredSigners({ login: pr.user.login, id: pr.user.id }, commits);
+
+            // the signature record (the branch must exist: an orphan branch made once by the maintainer)
+            async function readRecord() {
+              try {
+                const f = await github.rest.repos.getContent({ owner, repo, path: PATH, ref: BRANCH });
+                return { record: JSON.parse(Buffer.from(f.data.content, 'base64').toString('utf8')), sha: f.data.sha };
+              } catch (e) {
+                if (e.status === 404) return { record: cla.emptyRecord(), sha: undefined };
+                throw e;
+              }
+            }
+            let { record, sha } = await readRecord();
+
+            if (context.eventName === 'issue_comment') {
+              const u = context.payload.comment.user;
+              const signer = signers.find((s) => s.login.toLowerCase() === u.login.toLowerCase());
+              if (!signer) {
+                core.info(`${u.login} is not a contributor of this pull request: nothing recorded`);
+              } else if (!cla.isAllowlisted(u.login) && !cla.hasSigned(record, signer)) {
+                for (let attempt = 0; ; attempt++) {
+                  const next = cla.addSignature(record, {
+                    login: u.login, id: u.id, pullRequestNo: number, repository: `${owner}/${repo}`,
+                    commentId: context.payload.comment.id, createdAt: context.payload.comment.created_at,
+                  });
+                  try {
+                    await github.rest.repos.createOrUpdateFileContents({
+                      owner, repo, path: PATH, branch: BRANCH, sha,
+                      message: `CLA signed by ${u.login} (pull request #${number})`,
+                      content: Buffer.from(JSON.stringify(next, null, 2) + '\n').toString('base64'),
+                    });
+                    record = next;
+                    break;
+                  } catch (e) {
+                    if (attempt >= 4 || (e.status !== 409 && e.status !== 422)) throw e;
+                    ({ record, sha } = await readRecord());  // another signature landed first
+                    if (cla.hasSigned(record, signer)) break;
+                  }
+                }
+              }
+            }
+
+            const decision = cla.decide(signers, unlinked, record);
+            const claUrl = `https://github.com/${owner}/${repo}/blob/${pr.base.ref}/CLA.md`;
+            await github.rest.repos.createCommitStatus({
+              owner, repo, sha: pr.head.sha, state: decision.state, context: 'CLA',
+              description: decision.description, target_url: claUrl,
+            });
+
+            // one bot comment per pull request: posted when the check fails, updated when the state changes
+            const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number: number, per_page: 100 });
+            const mine = comments.find((c) => c.user && c.user.type === 'Bot' && (c.body || '').startsWith(cla.MARKER));
+            const body = cla.commentBody(decision, claUrl);
+            if (mine) {
+              if (mine.body !== body) await github.rest.issues.updateComment({ owner, repo, comment_id: mine.id, body });
+            } else if (decision.state !== 'success') {
+              await github.rest.issues.createComment({ owner, repo, issue_number: number, body });
+            }
+            core.info(`${decision.state}: ${decision.description}`);

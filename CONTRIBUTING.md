@@ -93,4 +93,18 @@ src/phys, give it a line in that table (`ctest -R affected_cases` checks this).
 
 - One topic per pull request, on a branch of your fork, with the template's checklist filled in.
 - Commits with a clear message: what changed and why.
-- By contributing you agree that your contribution is licensed under the GPL-3.0-or-later, CPPWRF's licence.
+- An external contribution is merged once its contributors have accepted the
+  [Contributor License Agreement](#contributor-license-agreement) (CLA.md); it stays available under the
+  GPL-3.0-or-later, CPPWRF's licence.
+
+## Contributor License Agreement
+
+Before a pull request from an external contributor can be merged, you need to accept the [Contributor License Agreement](CLA.md). The public repository is licensed under GPL-3.0-or-later, and accepted contributions remain available under GPL-3.0-or-later in the public repository. The CLA grants the project maintainer (Ömer Kaan Yılmaz) the additional right to also distribute the combined codebase under other terms, including commercial or proprietary licenses, so outside pull requests do not lock the project into a single license. You keep the copyright to your work; the CLA is a license grant, not a copyright assignment. Third-party code must be marked with its source and license, and contributions made as part of employment require employer permission.
+
+To sign, open your pull request and post a comment containing:
+
+```text
+I have read the CLA Document and I hereby sign the CLA
+```
+
+The CLA bot checks your comment, records your signature on the repository's `cla-signatures` branch (`signatures/cla.json`), and updates the pull request check. You only need to sign once per repository for this version of the CLA. If you are contributing on behalf of an employer or organization, email [omer@cppwrf.org](mailto:omer@cppwrf.org) before submitting.
