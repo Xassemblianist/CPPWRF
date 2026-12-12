@@ -499,7 +499,9 @@ DATA = {
 # reference and variables (cases.gpu_twin_gaps: wrf_suite.py --cuda-dp skipped them)
 _GPU_TWINS = ("nmpn3", "nmpn3r", "tan3", "tan3r", "tan3w", "tan3wr", "p3n3", "p3n3r", "p3ncn3", "rucn3", "rucn3r", "ucn3", "ucn3r", "lkn3", "lkn3r",
               "lkn3m", "nsn3", "nsn3r", "d6n3", "d6n3r", "d5n3", "d6hn3", "d6cn3", "twn3", "twn3r", "tw2n3", "srn3",
-              "srn3r", "tsn3", "tsn3r", "pl1", "pl2", "zl1", "zl2", "nmpsn", "nmpsz", "lkin", "lkino")
+              "srn3r", "tsn3", "tsn3r", "pl1", "pl2", "zl1", "zl2", "nmpsn", "nmpsz", "lkin", "lkino",
+              # MYNN on nests (N3M: the domains' scalars paired by name, QKE advected on both domains)
+              "n3m")
 _names = {c[0] for c in CASES}
 _twins = [(c[0].replace("_fp64_cpu", "_fp64_cuda"), "cuda_dp") + tuple(c[2:]) for c in CASES
           if c[1] == "cpu_dp" and c[0].split("_")[1] in _GPU_TWINS and c[0].replace("_fp64_cpu", "_fp64_cuda") not in _names]

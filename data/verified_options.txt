@@ -615,26 +615,27 @@ paired feature.decomposed=0 run.case=real -
 paired feature.restart=0 run.case=real -
 paired feature.restart=0 phys.lightning_option=0 -
 
-# pairs: 81 (key, controller) values of the builds' runs
+# pairs: 83 (key, controller) values of the builds' runs
 pair cpu_sp     domain.bc_x=periodic         run.case=em_grav2d_x         ideal_grav2d_x_fp32_cpu
 pair cpu_sp     domain.bc_x=periodic         run.case=em_hill2d_x         ideal_hill2d_x_fp32_cpu
-pair cpu_sp     domain.bc_x=periodic         run.case=em_quarter_ss       ideal_quarter_ss_fp32_cpu
+pair cpu_sp     domain.bc_x=periodic         run.case=em_quarter_ss       ideal_quarter_ss_k2_fp32_cpu_t2x2
 pair cpu_sp     domain.bc_x=open             run.case=em_squall2d_x       ideal_squall2d_x_fp32_cpu
 pair cpu_sp     domain.bc_x=periodic         run.case=em_squall2d_y       ideal_squall2d_y_fp32_cpu
 pair cpu_sp     domain.bc_y=periodic         run.case=em_grav2d_x         ideal_grav2d_x_fp32_cpu
 pair cpu_sp     domain.bc_y=periodic         run.case=em_hill2d_x         ideal_hill2d_x_fp32_cpu
-pair cpu_sp     domain.bc_y=periodic         run.case=em_quarter_ss       ideal_quarter_ss_fp32_cpu
+pair cpu_sp     domain.bc_y=periodic         run.case=em_quarter_ss       ideal_quarter_ss_k2_fp32_cpu_t2x2
 pair cpu_sp     domain.bc_y=periodic         run.case=em_squall2d_x       ideal_squall2d_x_fp32_cpu
 pair cpu_sp     domain.bc_y=open             run.case=em_squall2d_y       ideal_squall2d_y_fp32_cpu
 pair cpu_sp     dyn.hybrid_opt=0             run.case=em_grav2d_x         ideal_grav2d_x_fp32_cpu
 pair cpu_sp     dyn.hybrid_opt=0             run.case=em_hill2d_x         ideal_hill2d_x_fp32_cpu
-pair cpu_sp     dyn.hybrid_opt=0             run.case=em_quarter_ss       ideal_quarter_ss_fp32_cpu
+pair cpu_sp     dyn.hybrid_opt=0             run.case=em_quarter_ss       ideal_quarter_ss_k2_fp32_cpu_t2x2
 pair cpu_sp     dyn.hybrid_opt=0             run.case=em_squall2d_x       ideal_squall2d_x_fp32_cpu
 pair cpu_sp     dyn.hybrid_opt=0             run.case=em_squall2d_y       ideal_squall2d_y_fp32_cpu
 pair cpu_sp     dyn.hybrid_opt=2             run.case=real                real_p1_fp32_cpu
 pair cpu_sp     feature.decomposed=0         run.case=em_grav2d_x         ideal_grav2d_x_fp32_cpu
 pair cpu_sp     feature.decomposed=0         run.case=em_hill2d_x         ideal_hill2d_x_fp32_cpu
 pair cpu_sp     feature.decomposed=0         run.case=em_quarter_ss       ideal_quarter_ss_fp32_cpu
+pair cpu_sp     feature.decomposed=1         run.case=em_quarter_ss       ideal_quarter_ss_k2_fp32_cpu_t2x2
 pair cpu_sp     feature.decomposed=0         run.case=em_squall2d_x       ideal_squall2d_x_fp32_cpu
 pair cpu_sp     feature.decomposed=0         run.case=em_squall2d_y       ideal_squall2d_y_fp32_cpu
 pair cpu_sp     feature.decomposed=0         run.case=real                real_p1_fp32_cpu
@@ -647,34 +648,35 @@ pair cpu_sp     feature.restart=0            phys.lightning_option=2      real_l
 pair cpu_sp     feature.restart=0            phys.lightning_option=3      real_lt3_fp32_cpu
 pair cpu_sp     feature.restart=0            run.case=em_grav2d_x         ideal_grav2d_x_fp32_cpu
 pair cpu_sp     feature.restart=0            run.case=em_hill2d_x         ideal_hill2d_x_fp32_cpu
-pair cpu_sp     feature.restart=0            run.case=em_quarter_ss       ideal_quarter_ss_fp32_cpu
+pair cpu_sp     feature.restart=0            run.case=em_quarter_ss       ideal_quarter_ss_k2_fp32_cpu_t2x2
 pair cpu_sp     feature.restart=0            run.case=em_squall2d_x       ideal_squall2d_x_fp32_cpu
 pair cpu_sp     feature.restart=0            run.case=em_squall2d_y       ideal_squall2d_y_fp32_cpu
 pair cpu_sp     feature.restart=0            run.case=real                real_p1_fp32_cpu
 pair cpu_sp     feature.restart=1            run.case=real                real_p3mp_fp32_cpu_1h_rst
 pair cuda_sp_id domain.bc_x=periodic         run.case=em_grav2d_x         ideal_grav2d_x_fp32_cuda_id
 pair cuda_sp_id domain.bc_x=periodic         run.case=em_hill2d_x         ideal_hill2d_x_fp32_cuda_id
-pair cuda_sp_id domain.bc_x=periodic         run.case=em_quarter_ss       ideal_quarter_ss_fp32_cuda_id
+pair cuda_sp_id domain.bc_x=periodic         run.case=em_quarter_ss       ideal_quarter_ss_k2_fp32_cuda_id_t2x2
 pair cuda_sp_id domain.bc_x=open             run.case=em_squall2d_x       ideal_squall2d_x_fp32_cuda_id
 pair cuda_sp_id domain.bc_x=periodic         run.case=em_squall2d_y       ideal_squall2d_y_fp32_cuda_id
 pair cuda_sp_id domain.bc_y=periodic         run.case=em_grav2d_x         ideal_grav2d_x_fp32_cuda_id
 pair cuda_sp_id domain.bc_y=periodic         run.case=em_hill2d_x         ideal_hill2d_x_fp32_cuda_id
-pair cuda_sp_id domain.bc_y=periodic         run.case=em_quarter_ss       ideal_quarter_ss_fp32_cuda_id
+pair cuda_sp_id domain.bc_y=periodic         run.case=em_quarter_ss       ideal_quarter_ss_k2_fp32_cuda_id_t2x2
 pair cuda_sp_id domain.bc_y=periodic         run.case=em_squall2d_x       ideal_squall2d_x_fp32_cuda_id
 pair cuda_sp_id domain.bc_y=open             run.case=em_squall2d_y       ideal_squall2d_y_fp32_cuda_id
 pair cuda_sp_id dyn.hybrid_opt=0             run.case=em_grav2d_x         ideal_grav2d_x_fp32_cuda_id
 pair cuda_sp_id dyn.hybrid_opt=0             run.case=em_hill2d_x         ideal_hill2d_x_fp32_cuda_id
-pair cuda_sp_id dyn.hybrid_opt=0             run.case=em_quarter_ss       ideal_quarter_ss_fp32_cuda_id
+pair cuda_sp_id dyn.hybrid_opt=0             run.case=em_quarter_ss       ideal_quarter_ss_k2_fp32_cuda_id_t2x2
 pair cuda_sp_id dyn.hybrid_opt=0             run.case=em_squall2d_x       ideal_squall2d_x_fp32_cuda_id
 pair cuda_sp_id dyn.hybrid_opt=0             run.case=em_squall2d_y       ideal_squall2d_y_fp32_cuda_id
 pair cuda_sp_id dyn.hybrid_opt=2             run.case=real                real_p4_fp32_cuda_id_1h_lwbs1
 pair cuda_sp_id feature.decomposed=0         run.case=em_grav2d_x         ideal_grav2d_x_fp32_cuda_id
 pair cuda_sp_id feature.decomposed=0         run.case=em_hill2d_x         ideal_hill2d_x_fp32_cuda_id
 pair cuda_sp_id feature.decomposed=0         run.case=em_quarter_ss       ideal_quarter_ss_fp32_cuda_id
+pair cuda_sp_id feature.decomposed=1         run.case=em_quarter_ss       ideal_quarter_ss_k2_fp32_cuda_id_t2x2
 pair cuda_sp_id feature.decomposed=0         run.case=em_squall2d_x       ideal_squall2d_x_fp32_cuda_id
 pair cuda_sp_id feature.decomposed=0         run.case=em_squall2d_y       ideal_squall2d_y_fp32_cuda_id
 pair cuda_sp_id feature.decomposed=0         run.case=real                real_p4_fp32_cuda_id_1h_lwbs1
-pair cuda_sp_id feature.decomposed=1         run.case=real                real_p1_fp32_cuda_id_1h_t2x2
+pair cuda_sp_id feature.decomposed=1         run.case=real                real_p4_fp32_cuda_id_1h_t2x2_halov0
 pair cuda_sp_id feature.restart=0            phys.lightning_option=0      real_p4_fp32_cuda_id_1h_lwbs1
 pair cuda_sp_id feature.restart=1            phys.lightning_option=0      real_p3mp_fp32_cuda_id_1h_rst
 pair cuda_sp_id feature.restart=0            phys.lightning_option=1      real_lt1_fp32_cuda_id
@@ -683,7 +685,7 @@ pair cuda_sp_id feature.restart=0            phys.lightning_option=2      real_l
 pair cuda_sp_id feature.restart=0            phys.lightning_option=3      real_lt3_fp32_cuda_id
 pair cuda_sp_id feature.restart=0            run.case=em_grav2d_x         ideal_grav2d_x_fp32_cuda_id
 pair cuda_sp_id feature.restart=0            run.case=em_hill2d_x         ideal_hill2d_x_fp32_cuda_id
-pair cuda_sp_id feature.restart=0            run.case=em_quarter_ss       ideal_quarter_ss_fp32_cuda_id
+pair cuda_sp_id feature.restart=0            run.case=em_quarter_ss       ideal_quarter_ss_k2_fp32_cuda_id_t2x2
 pair cuda_sp_id feature.restart=0            run.case=em_squall2d_x       ideal_squall2d_x_fp32_cuda_id
 pair cuda_sp_id feature.restart=0            run.case=em_squall2d_y       ideal_squall2d_y_fp32_cuda_id
 pair cuda_sp_id feature.restart=0            run.case=real                real_p4_fp32_cuda_id_1h_lwbs1
@@ -724,7 +726,7 @@ cpu_sp     dyn.gwd_diags                 1            real_gs_fp32_cpu
 cpu_sp     dyn.gwd_opt                   1            real_g2_fp32_cpu
 cpu_sp     dyn.gwd_opt                   3            real_gs_fp32_cpu
 cpu_sp     dyn.h_adv_order               6            real_opd_fp32_cpu
-cpu_sp     dyn.hybrid_opt                0            ideal_quarter_ss_fp32_cpu
+cpu_sp     dyn.hybrid_opt                0            ideal_quarter_ss_k2_fp32_cpu_t2x2
 cpu_sp     dyn.hypsometric_opt           1            real_opc_fp32_cpu
 cpu_sp     dyn.khdif                     *            ideal_quarter_ss_fp32_cpu
 cpu_sp     dyn.km_opt                    2            real_plk2n3_fp32_cpu
@@ -732,7 +734,7 @@ cpu_sp     dyn.km_opt                    3            real_pln3_fp32_cpu
 cpu_sp     dyn.km_opt                    4            real_p4_fp32_cpu
 cpu_sp     dyn.km_opt                    5            real_sms1_fp32_cpu
 cpu_sp     dyn.kvdif                     *            ideal_quarter_ss_fp32_cpu
-cpu_sp     dyn.mix_full_fields           1            ideal_quarter_ss_fp32_cpu
+cpu_sp     dyn.mix_full_fields           1            ideal_quarter_ss_k2_fp32_cpu_t2x2
 cpu_sp     dyn.mix_isotropic             1            real_oph_fp32_cpu
 cpu_sp     dyn.moist_adv_opt             0            real_opd_fp32_cpu
 cpu_sp     dyn.moist_adv_opt             2            real_mon3_fp32_cpu
@@ -747,11 +749,11 @@ cpu_sp     dyn.scalar_adv_opt            3            real_tsa3_fp32_cpu
 cpu_sp     dyn.scalar_adv_opt            4            real_tsa4_fp32_cpu
 cpu_sp     dyn.scalar_mix2_off           1            real_opk_fp32_cpu
 cpu_sp     dyn.scalar_mix6_off           1            real_opl_fp32_cpu
-cpu_sp     dyn.tke_adv_opt               0            ideal_quarter_ss_k2_fp32_cpu
+cpu_sp     dyn.tke_adv_opt               0            ideal_quarter_ss_k2_fp32_cpu_t2x2
 cpu_sp     dyn.tke_adv_opt               2            real_opg_fp32_cpu
 cpu_sp     dyn.tke_adv_opt               4            real_oph_fp32_cpu
-cpu_sp     dyn.tke_drag_coefficient      *            ideal_quarter_ss_k2_fp32_cpu
-cpu_sp     dyn.tke_heat_flux             *            ideal_quarter_ss_k2_fp32_cpu
+cpu_sp     dyn.tke_drag_coefficient      *            ideal_quarter_ss_k2_fp32_cpu_t2x2
+cpu_sp     dyn.tke_heat_flux             *            ideal_quarter_ss_k2_fp32_cpu_t2x2
 cpu_sp     dyn.tke_mix2_off              1            real_oph_fp32_cpu
 cpu_sp     dyn.tke_mix6_off              1            real_oph_fp32_cpu
 cpu_sp     dyn.top_lid                   1            real_opf_fp32_cpu
@@ -891,7 +893,7 @@ cpu_sp     phys.icloud                   2            real_icl2_fp32_cpu
 cpu_sp     phys.icloud                   3            real_icl3_fp32_cpu
 cpu_sp     phys.icloud_bl                0            real_myo2_fp32_cpu
 cpu_sp     phys.idcor                    1            real_opa_fp32_cpu
-cpu_sp     phys.isfflx                   0            real_ope_fp32_cpu
+cpu_sp     phys.isfflx                   0            ideal_quarter_ss_k2_fp32_cpu_t2x2
 cpu_sp     phys.isftcflx                 1            real_opb_fp32_cpu
 cpu_sp     phys.isftcflx                 2            real_opc_fp32_cpu
 cpu_sp     phys.ishallow                 1            real_gfsh_fp32_cpu
@@ -991,7 +993,7 @@ cpu_sp     phys.wif_input_opt            1            real_tan3w_fp32_cpu
 cpu_sp     phys.ysu_topdown_pblmix       0            real_opb_fp32_cpu
 cpu_sp     run.case                      em_grav2d_x  ideal_grav2d_x_fp32_cpu
 cpu_sp     run.case                      em_hill2d_x  ideal_hill2d_x_fp32_cpu
-cpu_sp     run.case                      em_quarter_ss ideal_quarter_ss_fp32_cpu
+cpu_sp     run.case                      em_quarter_ss ideal_quarter_ss_k2_fp32_cpu_t2x2
 cpu_sp     run.case                      em_squall2d_x ideal_squall2d_x_fp32_cpu
 cpu_sp     run.case                      em_squall2d_y ideal_squall2d_y_fp32_cpu
 cpu_sp     run.case                      real         real_p1_fp32_cpu
@@ -1008,7 +1010,7 @@ cpu_sp     time.max_time_step            *            real_ads_fp32_cpu
 cpu_sp     time.starting_time_step       *            real_ads_fp32_cpu
 cpu_sp     time.target_cfl               *            real_adsc_fp32_cpu
 cpu_sp     time.target_hcfl              *            real_adsh_fp32_cpu
-cpu_sp     time.time_step_sound          *            real_opa_fp32_cpu
+cpu_sp     time.time_step_sound          *            ideal_quarter_ss_k2_fp32_cpu_t2x2
 
 # cuda_sp_id: 310 rows
 cuda_sp_id diags.extrap_below_grnd       2            real_opd_fp32_cuda_id
@@ -1036,7 +1038,7 @@ cuda_sp_id dyn.gwd_diags                 1            real_gs_fp32_cuda_id
 cuda_sp_id dyn.gwd_opt                   1            real_g2_fp32_cuda_id
 cuda_sp_id dyn.gwd_opt                   3            real_gs_fp32_cuda_id
 cuda_sp_id dyn.h_adv_order               6            real_opd_fp32_cuda_id
-cuda_sp_id dyn.hybrid_opt                0            ideal_quarter_ss_fp32_cuda_id
+cuda_sp_id dyn.hybrid_opt                0            ideal_quarter_ss_k2_fp32_cuda_id_t2x2
 cuda_sp_id dyn.hypsometric_opt           1            real_opc_fp32_cuda_id
 cuda_sp_id dyn.khdif                     *            ideal_quarter_ss_fp32_cuda_id
 cuda_sp_id dyn.km_opt                    2            real_plk2n3_fp32_cuda_id
@@ -1044,7 +1046,7 @@ cuda_sp_id dyn.km_opt                    3            real_pln3_fp32_cuda_id
 cuda_sp_id dyn.km_opt                    4            real_p4_fp32_cuda_id_1h_lwbs1
 cuda_sp_id dyn.km_opt                    5            real_sms1_fp32_cuda_id
 cuda_sp_id dyn.kvdif                     *            ideal_quarter_ss_fp32_cuda_id
-cuda_sp_id dyn.mix_full_fields           1            ideal_quarter_ss_fp32_cuda_id
+cuda_sp_id dyn.mix_full_fields           1            ideal_quarter_ss_k2_fp32_cuda_id_t2x2
 cuda_sp_id dyn.mix_isotropic             1            real_oph_fp32_cuda_id
 cuda_sp_id dyn.moist_adv_opt             0            real_opd_fp32_cuda_id
 cuda_sp_id dyn.moist_adv_opt             2            real_mon3_fp32_cuda_id
@@ -1059,11 +1061,11 @@ cuda_sp_id dyn.scalar_adv_opt            3            real_tsa3_fp32_cuda_id
 cuda_sp_id dyn.scalar_adv_opt            4            real_tsa4_fp32_cuda_id
 cuda_sp_id dyn.scalar_mix2_off           1            real_opk_fp32_cuda_id
 cuda_sp_id dyn.scalar_mix6_off           1            real_opl_fp32_cuda_id
-cuda_sp_id dyn.tke_adv_opt               0            ideal_quarter_ss_k2_fp32_cuda_id
+cuda_sp_id dyn.tke_adv_opt               0            ideal_quarter_ss_k2_fp32_cuda_id_t2x2
 cuda_sp_id dyn.tke_adv_opt               2            real_opg_fp32_cuda_id
 cuda_sp_id dyn.tke_adv_opt               4            real_oph_fp32_cuda_id
-cuda_sp_id dyn.tke_drag_coefficient      *            ideal_quarter_ss_k2_fp32_cuda_id
-cuda_sp_id dyn.tke_heat_flux             *            ideal_quarter_ss_k2_fp32_cuda_id
+cuda_sp_id dyn.tke_drag_coefficient      *            ideal_quarter_ss_k2_fp32_cuda_id_t2x2
+cuda_sp_id dyn.tke_heat_flux             *            ideal_quarter_ss_k2_fp32_cuda_id_t2x2
 cuda_sp_id dyn.tke_mix2_off              1            real_oph_fp32_cuda_id
 cuda_sp_id dyn.tke_mix6_off              1            real_oph_fp32_cuda_id
 cuda_sp_id dyn.top_lid                   1            real_opf_fp32_cuda_id
@@ -1144,7 +1146,7 @@ cuda_sp_id phys.aer_angexp_opt           3            real_aer2s_fp32_cuda_id
 cuda_sp_id phys.aer_aod550_val           *            real_aer2s_fp32_cuda_id
 cuda_sp_id phys.aer_asy_opt              3            real_aer2s_fp32_cuda_id
 cuda_sp_id phys.aer_opt                  1            real_aer1_fp32_cuda_id_1h_swg1
-cuda_sp_id phys.aer_opt                  2            real_aer2_fp32_cuda_id
+cuda_sp_id phys.aer_opt                  2            real_aer2_fp32_cuda_id_1h_swg1
 cuda_sp_id phys.aer_ssa_opt              3            real_aer2s_fp32_cuda_id
 cuda_sp_id phys.aer_type                 3            real_aer2s_fp32_cuda_id
 cuda_sp_id phys.auxhist3_interval        *            real_opc_fp32_cuda_id
@@ -1203,7 +1205,7 @@ cuda_sp_id phys.icloud                   2            real_icl2_fp32_cuda_id
 cuda_sp_id phys.icloud                   3            real_icl3_fp32_cuda_id_1h_lwbs0
 cuda_sp_id phys.icloud_bl                0            real_myo2_fp32_cuda_id
 cuda_sp_id phys.idcor                    1            real_opa_fp32_cuda_id
-cuda_sp_id phys.isfflx                   0            real_ope_fp32_cuda_id
+cuda_sp_id phys.isfflx                   0            ideal_quarter_ss_k2_fp32_cuda_id_t2x2
 cuda_sp_id phys.isftcflx                 1            real_opb_fp32_cuda_id
 cuda_sp_id phys.isftcflx                 2            real_opc_fp32_cuda_id
 cuda_sp_id phys.ishallow                 1            real_gfsh_fp32_cuda_id
@@ -1303,7 +1305,7 @@ cuda_sp_id phys.wif_input_opt            1            real_tan3w_fp32_cuda_id
 cuda_sp_id phys.ysu_topdown_pblmix       0            real_opb_fp32_cuda_id
 cuda_sp_id run.case                      em_grav2d_x  ideal_grav2d_x_fp32_cuda_id
 cuda_sp_id run.case                      em_hill2d_x  ideal_hill2d_x_fp32_cuda_id
-cuda_sp_id run.case                      em_quarter_ss ideal_quarter_ss_fp32_cuda_id
+cuda_sp_id run.case                      em_quarter_ss ideal_quarter_ss_k2_fp32_cuda_id_t2x2
 cuda_sp_id run.case                      em_squall2d_x ideal_squall2d_x_fp32_cuda_id
 cuda_sp_id run.case                      em_squall2d_y ideal_squall2d_y_fp32_cuda_id
 cuda_sp_id run.case                      real         real_p4_fp32_cuda_id_1h_lwbs1
@@ -1320,7 +1322,7 @@ cuda_sp_id time.max_time_step            *            real_ads_fp32_cuda_id
 cuda_sp_id time.starting_time_step       *            real_ads_fp32_cuda_id
 cuda_sp_id time.target_cfl               *            real_adsc_fp32_cuda_id
 cuda_sp_id time.target_hcfl              *            real_adsh_fp32_cuda_id
-cuda_sp_id time.time_step_sound          *            real_opa_fp32_cuda_id
+cuda_sp_id time.time_step_sound          *            ideal_quarter_ss_k2_fp32_cuda_id_t2x2
 
 # cuda_fast: 47 rows
 cuda_fast  domains.feedback              0            real_n1_fp32_1h

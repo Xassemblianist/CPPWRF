@@ -79,6 +79,10 @@ CASES = [
      _ref("CHP4"), 900, {}),
     ("real_n3_r8_fp64_cuda_chain", "cuda_dp", "configs/real_n3.ini", _N3 + ["suite.chain=600,300", _wrf("CHN3")],
      _ref("CHN3", ("d01", "d02")), 1200, {}),
+    # P8: Grell-Freitas-Li (ishallow 1) with cudt 5 resumed between its calls on the GPU
+    ("real_p8_r8_fp64_cuda_chain", "cuda_dp", "configs/real_p8_r8.ini",
+     ["real.dir=" + f"{WR}/run_CHP8_r8", "phys.bldt=5", "phys.cudt=5", "output.out_interval=3",
+      "output.diag_interval=3", "suite.chain=360,180", _wrf("CHP8")], _ref("CHP8"), 900, {}),
 ]
 
 STATUS = [
@@ -101,4 +105,5 @@ DATA = {
     'real_p4_r8_fp64_cuda_chain': 'chain_wrf_data.tar',
     'real_d0_r8_fp64_cuda_chain': 'suite_data.tar',
     'real_n3_r8_fp64_cuda_chain': 'chain_wrf_data.tar',
+    'real_p8_r8_fp64_cuda_chain': 'chain_wrf_data.tar',
 }
