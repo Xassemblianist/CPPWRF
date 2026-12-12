@@ -322,8 +322,9 @@ or 1.8.2 GPU proofs.
   [Option values of the FP32 builds](USER_GUIDE.md#option-values-of-the-fp32-builds). A `cppwrf_ndown` run whose unverified values
   `&cppwrf allow_unverified` lets run marks `wrfinput_d02` and `wrfbdy_d02` (`CPPWRF_UNVERIFIED_OPTIONS`, `ndown:<option>=<value>:unverified`).
 
-See [the 1.8.2 changelog](../CHANGELOG.md#182-2026-12-11). Cite with the
-[concept DOI 10.5281/zenodo.24442751](https://doi.org/10.5281/zenodo.24442751) for all versions.
+See [the 1.8.2 changelog](../CHANGELOG.md#182-2026-12-11). Cite this version with
+[DOI 10.5281/zenodo.25114011](https://doi.org/10.5281/zenodo.25114011), or all versions with the
+[concept DOI 10.5281/zenodo.24442751](https://doi.org/10.5281/zenodo.24442751).
 Project contact is `omer@cppwrf.org`.
 
 # CPPWRF 1.8.1 release notes
