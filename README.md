@@ -33,7 +33,7 @@ MPI layout.
 | CPU and CUDA FP32 identity (default FP32) | WRF real\*4 (default build) | bit-identical in the cases of [docs/FP32_IDENTITY.md](docs/FP32_IDENTITY.md): CPU FP32 (<!-- fact:fp32_cpu_cases -->384<!-- /fact --> cases) in the CPU CI above; CUDA FP32 identity: <!-- fact:gpu_id_checks -->403/403<!-- /fact --> checks at tolerance 0 on <!-- fact:gpu_id_host -->a Colab L4 (NVIDIA L4, sm_89, nvcc 13.1.115)<!-- /fact --> |
 | CUDA FP32 fast (opt-in, `-DCPPWRF_CUDA_FP32_IDENTITY=OFF`; deprecated in 1.8.0, scheduled for removal in 1.9.0) | WRF, by relative L2 error | not part of the 1.8.0 to 1.8.3 GPU proofs; 1.7.4: 47/47 checks on a Colab G4 (sm_120) |
 
-<!-- fact:candidate -->fd7c0678<!-- /fact --> is the 1.8.3 release candidate that the CPU CI and both GPU runs above tested (no sm_120 GPU ran in the 1.8.3 proof). Details:
+<!-- fact:candidate -->fd7c0678<!-- /fact --> is the 1.8.3 release candidate that the CPU CI and both GPU runs above tested; after the release the same 403/403 CUDA FP32 identity checks also passed at tolerance 0 on a Colab G4 (NVIDIA RTX PRO 6000 Blackwell Server Edition, sm_120, nvcc 13.1.115); the CUDA FP64 build did not run on sm_120 for 1.8.3. Details:
 [docs/RELEASE_NOTES.md](docs/RELEASE_NOTES.md#183-verification); the 1.8.2 results: [1.8.2 verification](docs/RELEASE_NOTES.md#182-verification).
 
 Most schemes are also tested alone: the C++ port and WRF's own compiled Fortran object run on the same column inputs
@@ -87,9 +87,9 @@ the same in an installed CPPWRF.
   at tolerance 0. Turkish: [docs/tr/DOGRULA.md](docs/tr/DOGRULA.md).
 
 Version <!-- fact:version -->1.8.3<!-- /fact --> ([release notes](docs/RELEASE_NOTES.md), [changelog](CHANGELOG.md#183-2026-12-12)). Concept DOI for
-all versions: [10.5281/zenodo.24442751](https://doi.org/10.5281/zenodo.24442751). Version 1.8.2:
-[10.5281/zenodo.25114011](https://doi.org/10.5281/zenodo.25114011); version 1.8.1:
-[10.5281/zenodo.24916016](https://doi.org/10.5281/zenodo.24916016).
+all versions: [10.5281/zenodo.24442751](https://doi.org/10.5281/zenodo.24442751). Version 1.8.3:
+[10.5281/zenodo.25130207](https://doi.org/10.5281/zenodo.25130207); version 1.8.2:
+[10.5281/zenodo.25114011](https://doi.org/10.5281/zenodo.25114011).
 
 ## What is ported
 

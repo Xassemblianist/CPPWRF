@@ -55,7 +55,8 @@ For v1.8.3, the full CPU CI of the release candidate <!-- fact:candidate -->fd7c
 it. CUDA FP64: the <!-- fact:gpu_dp_checks -->32/32<!-- /fact --> `cuda_dp` legs added or changed in 1.8.3 passed on <!-- fact:gpu_dp_host -->a Colab A100 (NVIDIA A100-SXM4-40GB, sm_80, nvcc 13.1.115)<!-- /fact -->:
 <!-- fact:gpu_dp_wrf_checks -->30<!-- /fact --> against WRF real\*8 at tolerance 0, 2 restart self-consistency checks; 1.8.3 leaves the CUDA FP64 build's
 device code as in 1.8.2 (the one changed file with device code, `src/phys/ra_rrtmg_sw/rrtmg_sw_batch.cpp`, keeps
-1.8.2's form in that build), so 1.8.2's proof covers the other `cuda_dp` cases. No sm_120 GPU ran in the 1.8.3 proof.
+1.8.2's form in that build), so 1.8.2's proof covers the other `cuda_dp` cases. After the release the CUDA FP32 identity build at `fd7c0678` also passed
+403/403 checks at tolerance 0 on a Colab G4 (NVIDIA RTX PRO 6000 Blackwell Server Edition, sm_120, nvcc 13.1.115); the CUDA FP64 build did not run on sm_120 for 1.8.3.
 Details: [RELEASE_NOTES.md](RELEASE_NOTES.md#183-verification).
 
 For v1.8.2, the full CPU CI of the release candidate `8196fa7f` passed (GitLab pipeline 3177591354: 1,127 suite

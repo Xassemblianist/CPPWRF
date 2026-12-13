@@ -36,16 +36,20 @@ and adds a contributor licence agreement. Details: [CHANGELOG](../CHANGELOG.md#1
 | Where | Result |
 |---|---|
 | CPU CI | The full CPU CI on GitLab of the release candidate <!-- fact:candidate -->fd7c0678<!-- /fact --> passed ([pipeline <!-- fact:cpu_ci_pipeline -->3189163349<!-- /fact -->](https://gitlab.com/cppwrf/cppwrf/-/pipelines/3189163349)): <!-- fact:suite_checks -->1,164<!-- /fact --> suite checks (<!-- fact:suite_wrf_checks -->1,162<!-- /fact --> against WRF at tolerance 0, <!-- fact:suite_self_checks -->2<!-- /fact --> CPPWRF self-consistency checks; CPU FP32: <!-- fact:fp32_cpu_cases -->384<!-- /fact --> cases), <!-- fact:files_checks -->44<!-- /fact --> output-file and <!-- fact:idealfiles_checks -->14<!-- /fact --> ideal-file checks, <!-- fact:diff_tests -->58<!-- /fact --> differential tests, <!-- fact:ctest -->104 / 107<!-- /fact --> ctest tests of the CPU FP64 / FP32 builds. |
-| <!-- fact:gpu_id_host -->a Colab L4 (NVIDIA L4, sm_89, nvcc 13.1.115)<!-- /fact --> at `fd7c0678` | CUDA FP32 identity: <!-- fact:gpu_id_checks -->403/403<!-- /fact --> `cuda_sp_id` checks of the 1.8.3 suite at tolerance 0 against WRF real\*4, the whole identity suite (the shortwave default above applies to every RRTMG shortwave call of the build unless a case sets the switches), among them the twins of the cases added in 1.8.3; the 18 unit test programs passed; ctest of the CUDA FP32 identity build: 107 tests, none failed, 4 skipped (`test_libm_special` on the runtime's glibc 2.39, `restart_alarm`, `restart_guard` and `test_wrf_readers` without their input data); the model binary has 1,341 floating-point min/max instructions, none with a zero operand. |
-| <!-- fact:gpu_dp_host -->a Colab A100 (NVIDIA A100-SXM4-40GB, sm_80, nvcc 13.1.115)<!-- /fact --> at `fd7c0678` | CUDA FP64: the <!-- fact:gpu_dp_checks -->32/32<!-- /fact --> `cuda_dp` legs added or changed in 1.8.3 (the 29 CUDA coverage legs, ADTK's twin `real_adtk_r8_fp64_cuda_10m` and 2 RUC legs) passed: <!-- fact:gpu_dp_wrf_checks -->30<!-- /fact --> against WRF real\*8 at tolerance 0 and 2 restart self-consistency checks (`ideal_quarter_ss_k2_fp64_cuda_rst_t2x2`, `real_p4_r8_fp64_cuda_rst_t2x2`: CPPWRF's restart files identical, no WRF comparison); the 18 unit test programs passed; ctest of the CUDA FP64 build: 105 tests, none failed, the same 4 skipped; the model binary has 844 floating-point min/max instructions, none with a zero operand. |
+| <!-- fact:gpu_id_host -->a Colab L4 (NVIDIA L4, sm_89, nvcc 13.1.115)<!-- /fact --> at `fd7c0678` | CUDA FP32 identity: <!-- fact:gpu_id_checks -->403/403<!-- /fact --> `cuda_sp_id` checks of the 1.8.3 suite at tolerance 0 against WRF real\*4, the whole identity suite (the shortwave default above applies to every RRTMG shortwave call of the build unless a case sets the switches), among them the twins of the cases added in 1.8.3; the 18 unit test runs passed; ctest of the CUDA FP32 identity build: 107 tests, none failed, 4 skipped (`test_libm_special` on the runtime's glibc 2.39, `restart_alarm`, `restart_guard` and `test_wrf_readers` without their input data); the model binary has 1,341 floating-point min/max instructions, none with a zero operand. |
+| <!-- fact:gpu_dp_host -->a Colab A100 (NVIDIA A100-SXM4-40GB, sm_80, nvcc 13.1.115)<!-- /fact --> at `fd7c0678` | CUDA FP64: the <!-- fact:gpu_dp_checks -->32/32<!-- /fact --> `cuda_dp` legs added or changed in 1.8.3 (the 29 CUDA coverage legs, ADTK's twin `real_adtk_r8_fp64_cuda_10m` and 2 RUC legs) passed: <!-- fact:gpu_dp_wrf_checks -->30<!-- /fact --> against WRF real\*8 at tolerance 0 and 2 restart self-consistency checks (`ideal_quarter_ss_k2_fp64_cuda_rst_t2x2`, `real_p4_r8_fp64_cuda_rst_t2x2`: CPPWRF's restart files identical, no WRF comparison); the 18 unit test runs passed; ctest of the CUDA FP64 build: 105 tests, none failed, the same 4 skipped; the model binary has 844 floating-point min/max instructions, none with a zero operand. |
 
 The other `cuda_dp` cases rest on the 1.8.2 GPU proof ([1.8.2 verification](#182-verification): 697 checks at
 `8196fa7f` on a Colab G4, sm_120, and a Colab T4, sm_75): of the model source changed after 1.8.2, one file has
 device code, `src/phys/ra_rrtmg_sw/rrtmg_sw_batch.cpp`, and its change selects the shortwave kernel form only in the
 CUDA FP32 identity build (the CUDA FP64 build keeps 1.8.2's form); the other changes (`domain_runner.cpp`,
 `nest_driver.cpp`, `real_physics.cpp`, `radiation.cpp`, `verified_options.cpp` / `.hpp`, `wrf_schema.cpp`) are host
-code: restart loading, configuration and option checks. No sm_120 GPU ran in the 1.8.3 proof, and the fast CUDA FP32
-build is not part of it.
+code: restart loading, configuration and option checks. The fast CUDA FP32 build is not part of the proof.
+
+After the release (2026-12-12), the CUDA FP32 identity build at `fd7c0678` also ran on a Colab G4 (NVIDIA RTX PRO 6000 Blackwell Server Edition, sm_120, nvcc 13.1.115):
+403/403 `cuda_sp_id` checks at tolerance 0 against WRF real\*4, the 18 unit test runs passed, ctest 107 tests, none
+failed, the same 4 skipped; the sm_120 model binary has 1,851 floating-point min/max instructions, none with a zero operand.
+The CUDA FP64 build did not run on sm_120 for 1.8.3.
 
 ## Known issues and limitations of 1.8.3
 - The values that `python3 tools/verified_options.py --unproven` lists are refused by the FP32 builds without
@@ -53,6 +57,9 @@ build is not part of it.
   [STATUS.md](STATUS.md) say which).
 - RRTMG shortwave above 48 layers in the CUDA FP32 identity build takes the gathers without the pad; no
   `cuda_sp_id` case runs RRTMG shortwave above 48 layers.
+
+Cite this version with [DOI 10.5281/zenodo.25130207](https://doi.org/10.5281/zenodo.25130207), or all versions with the
+[concept DOI 10.5281/zenodo.24442751](https://doi.org/10.5281/zenodo.24442751).
 
 # CPPWRF 1.8.2 release notes
 
