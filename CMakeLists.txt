@@ -502,6 +502,9 @@ set_tests_properties(test_core_reducer_onepass PROPERTIES LABELS unit
 # without FMA contraction in every CUDA build, the fast FP32 build's (--fmad=true for its kernels) included
 set_source_files_properties(${CMAKE_SOURCE_DIR}/tests/unit/test_device_ieee.cpp
                             PROPERTIES COMPILE_OPTIONS "$<$<COMPILE_LANGUAGE:CUDA>:--fmad=false>")
+# test_reftra_nan computes RRTMG SW's table indices on the device as the RRTMG batch files do (--fmad=false)
+set_source_files_properties(${CMAKE_SOURCE_DIR}/tests/unit/test_reftra_nan.cpp
+                            PROPERTIES COMPILE_OPTIONS "$<$<COMPILE_LANGUAGE:CUDA>:--fmad=false>")
 # test_libm_special also checks the C float functions an FP32 executable defines (src/core/glibc_mathf_host.cpp),
 # in every x86-64 build; exit 77 (skipped): a glibc other than 2.41, whose libm is not the reference
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
