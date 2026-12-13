@@ -2,23 +2,28 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The release numbers of the documentation in one file: data/release_facts.toml.
 
-The README, STATUS, USER_GUIDE, RELEASE_NOTES and the CHANGELOG repeat the numbers of a release (its version, the
-commit and pipeline of the CPU CI, the suite / differential / ctest counts, the GPU checks and hosts). Each repeated
-number stands in a span
+The README, STATUS, USER_GUIDE, RELEASE_NOTES, FP32_IDENTITY and CHANGELOG repeat the numbers of a release (its
+version, the commit and pipeline of the CPU CI, the suite / differential / ctest counts, the GPU checks and hosts). Each
+repeated number stands in a span
 
     <!-- fact:KEY -->VALUE<!-- /fact -->
 
 (on one line; the comments do not show in the rendered Markdown), and data/release_facts.toml holds KEY = "VALUE".
 The version also goes to CMakeLists.txt (project VERSION), python/cppwrf/_version.py and CITATION.cff (version; and
-date-released once release_date is a date).
+date-released once release_date is a date). release_date is either a calendar date YYYY-MM-DD or the placeholder
+"[DATE PENDING]"; any other value is refused (a malformed date would otherwise leave the last release's date-released
+in CITATION.cff without a word).
 
   release_facts.py            rewrite every span (and the version lines) from data/release_facts.toml
   release_facts.py --check    exit 1 when a span or a version line differs from the facts, a span names a key the
                               facts lack, or a key of the facts is in no span (ctest docs_facts_current)
-  release_facts.py --pending  print the keys whose value is still a placeholder ("[... PENDING]") and that a span
-                              shows; exit 1 when there is one (run before tagging)
+  release_facts.py --pending  print every key whose value is still a placeholder ("[... PENDING]"), with the
+                              documents whose spans show it and the version-line files it goes to (release_date:
+                              CITATION.cff, in no span); exit 1 when there is one or the facts have an error (run
+                              before tagging: it must print nothing)
   --root DIR                  the repository (default: this checkout)
 """
+import datetime
 import os
 import re
 import sys
@@ -48,7 +53,21 @@ def load(root):
     for k in ("version", "release_date"):
         if k not in facts:
             raise SystemExit(f"release_facts.toml: no {k}")
+    if not (PENDING.fullmatch(facts["release_date"]) or is_date(facts["release_date"])):
+        raise SystemExit(f"release_facts.toml: release_date = \"{facts['release_date']}\" is neither a date "
+                         "YYYY-MM-DD nor \"[DATE PENDING]\"")
     return facts
+
+
+def is_date(value):
+    """A calendar date written YYYY-MM-DD (2026-02-30 is not one)."""
+    if not DATE.match(value):
+        return False
+    try:
+        datetime.date.fromisoformat(value)
+    except ValueError:
+        return False
+    return True
 
 
 def render_text(text, facts, used, errors, where):
@@ -67,8 +86,8 @@ def render_versions(root, facts, texts):
     out = {}
     for rel, pat, key in VERSION_LINES:
         value = facts[key]
-        if key == "release_date" and not DATE.match(value):
-            continue  # a placeholder: CITATION.cff keeps the last release's date until the date is known
+        if key == "release_date" and not is_date(value):
+            continue  # the placeholder (load refuses anything else): CITATION.cff keeps the last release's date until the date is known
         path = os.path.join(root, rel)
         if not os.path.exists(path):
             continue
@@ -104,9 +123,13 @@ def run(root, mode):
     unused = sorted(set(facts) - used)
     errors += [f"data/release_facts.toml: the key '{k}' is in no span of {', '.join(DOCS)}" for k in unused]
     if mode == "pending":
-        pend = sorted(k for k in facts if PENDING.search(facts[k]) and (k in shown or k == "version"))
+        # every placeholder, shown in a span or not: release_date is in no span, only in CITATION.cff
+        pend = sorted(k for k, v in facts.items() if PENDING.search(v))
         for k in pend:
-            print(f"pending: {k} = {facts[k]} ({', '.join(sorted(set(shown.get(k, []))))})")
+            where = sorted(set(shown.get(k, []))) + sorted({rel for rel, _, key in VERSION_LINES if key == k})
+            print(f"pending: {k} = {facts[k]} ({', '.join(where) or 'in no document'})")
+        for e in errors:
+            print(e)
         return 1 if pend or errors else 0
     if mode == "check":
         for rel, _ in changed:
