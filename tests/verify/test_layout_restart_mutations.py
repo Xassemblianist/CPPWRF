@@ -39,7 +39,7 @@ class LayoutRestartMutations(ScratchMutationCase):
         root_in_subdir = nested and mutation not in ("mixed root", "nested native")
         launches = []
 
-        def launch(cmd, *, cwd, env, capture_output, text):
+        def launch(cmd, *, cwd, env, capture_output, text, timeout=None):
             sets = dict(arg.split("=", 1) for arg in cmd[3::2])
             output = Path(sets["output.dir"])
             side = output.name

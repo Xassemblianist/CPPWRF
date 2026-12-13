@@ -541,6 +541,13 @@ set_tests_properties(varmax PROPERTIES LABELS unit)
 add_test(NAME varmax_const COMMAND python3 ${CMAKE_SOURCE_DIR}/tools/varmax.py const --bad
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(varmax_const PROPERTIES LABELS unit)
+# the verification harness's own mutation tests (tests/verify/test_*_mutations.py: exact.py, wrf_suite.py's restart,
+# inventory and layout checks, stage_data.py, the Colab runner's suite command) on tiny NetCDF fixtures with stub model
+# runs; no model binary, no data
+add_test(NAME verify_harness_mutations COMMAND python3 -B -m unittest discover -s tests/verify -p "test_*_mutations.py"
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+set_tests_properties(verify_harness_mutations PROPERTIES LABELS unit
+                     ENVIRONMENT "CPPWRF_MUTATION_SCRATCH=${CMAKE_BINARY_DIR}/verify_mutations;OMP_NUM_THREADS=1")
 # deliberate faults the model refuses: unknown configuration keys, nz above a column limit, a restart with other
 # options; the non-finite check of every step (tests/robustness/run_test.sh, analytic cases)
 if(TARGET cppwrf)
