@@ -8,8 +8,8 @@
 //                            port took the NaN, the table index became INT_MIN and the read went out of bounds.
 //   conservative branch      ze1 = min(zto1 / prmuz, 500): `minss 500, x`, the variable wins (a NaN index in WRF
 //                            too, undefined behaviour in C++: not run here).
-// Checked: reftra_sw_index's two indices against the index of 500 where the constant wins, and the index of the
-// operand itself elsewhere; reftra_sw_elem's outputs for a NaN zto1 against those for zto1 = +inf (zto1 enters the
+// Checked: reftra_sw_index's two indices are in the table, and equal the index of 500 where the constant wins (an
+// unclamped operand's own index is checked only through reftra_sw_tab against reftra_sw_elem below); reftra_sw_elem's outputs for a NaN zto1 against those for zto1 = +inf (zto1 enters the
 // non-conservative branch only through the two clamps), and reftra_sw_tab with the table values at reftra_sw_index's
 // indices against reftra_sw_elem, bit for bit; the same on physical inputs (indices in the table). GPU builds also
 // compute the indices on the device, against the host.
@@ -84,8 +84,8 @@ int main() {
   std::memset(tables.get(), 0, sizeof(RrtmgSwTables));
   for (int i = 0; i < kTbl; ++i) tables->exp_tbl[i] = rb(std::exp(-double(i) / 1000.0));
 
-  // expected indices: -1 = not checked (the operand's own value is finite and not clamped: its index); -2 = the index
-  // of 500 (the constant wins the NaN); otherwise the index itself
+  // expected indices: -2 = the index of 500 (the constant wins the NaN, or the operand is >= 500); -1 = only in the
+  // table (the operand's own index: reftra_sw_tab, with the table values there, must equal reftra_sw_elem)
   struct Case {
     In in;
     int want1, want2;

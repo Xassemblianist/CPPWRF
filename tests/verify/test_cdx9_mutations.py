@@ -175,7 +175,7 @@ class RestartEvidenceMutations(ScratchMutationCase):
             shutil.copytree(candidate, out)
             return 0, ""
 
-        with patch.object(suite, "dropin_run", side_effect=stub):
+        with patch.object(suite, "dropin_run", autospec=True, side_effect=stub):
             return run_cli([(target, "cpu_dp", cfg, sets, str(ref), 600, {})],
                            ["--cpu-dp", "/bin/true", "--only", target, "--exact", "--out", str(self.root / "out")], stub)
 

@@ -35,6 +35,7 @@ DOCS = ("README.md", "CHANGELOG.md", "docs/STATUS.md", "docs/USER_GUIDE.md", "do
 SPAN = re.compile(r"<!-- fact:([A-Za-z0-9_]+) -->(.*?)<!-- /fact -->")
 PENDING = re.compile(r"\[[A-Z0-9 ]*PENDING\]")
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+DATE_PENDING = "[DATE PENDING]"
 # (file, pattern with one group: the value, the fact key it holds, required)
 VERSION_LINES = (
     ("CMakeLists.txt", re.compile(r"^(project\(CPPWRF VERSION )([0-9.]+)( .*)$", re.M), "version"),
@@ -53,7 +54,7 @@ def load(root):
     for k in ("version", "release_date"):
         if k not in facts:
             raise SystemExit(f"release_facts.toml: no {k}")
-    if not (PENDING.fullmatch(facts["release_date"]) or is_date(facts["release_date"])):
+    if not (facts["release_date"] == DATE_PENDING or is_date(facts["release_date"])):
         raise SystemExit(f"release_facts.toml: release_date = \"{facts['release_date']}\" is neither a date "
                          "YYYY-MM-DD nor \"[DATE PENDING]\"")
     return facts

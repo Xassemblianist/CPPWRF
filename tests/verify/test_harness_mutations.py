@@ -93,7 +93,7 @@ class HarnessMutations(ScratchMutationCase):
         ref_restart = fixture(rsm, (120,), kind="wrfrst", start=wrf_suite.times_at(START, 60))
         (rsm / "namelist.input").write_text(RESUME_NAMELIST)
 
-        def run_stub(_binary, _cfg, _sets, out):
+        def run_stub(_binary, _cfg, _sets, out, _extra_env=None, *, clear_env=()):
             out = Path(out)
             out.mkdir(parents=True, exist_ok=True)
             if out.name in ("straight", "restarted"):
@@ -109,7 +109,7 @@ class HarnessMutations(ScratchMutationCase):
         def check():
             return wrf_suite.restart_check("stub", self.root / "restart", "p1", cfg, "run_P1_r8")
 
-        with patch.object(wrf_suite, "WR", str(self.root)), patch.object(wrf_suite, "run", run_stub), \
+        with patch.object(wrf_suite, "WR", str(self.root)), patch.object(wrf_suite, "run", autospec=True, side_effect=run_stub), \
                 patch.object(wrf_suite, "config_vs_namelist", return_value=[]):
             ok, msg = check()
             self.assertTrue(ok, msg)
@@ -152,7 +152,7 @@ class HarnessMutations(ScratchMutationCase):
             refs = {"": str(ref)}
         (refdir / "namelist.input").touch()
 
-        def run_stub(_binary, _cfg, _sets, out):
+        def run_stub(_binary, _cfg, _sets, out, _extra_env=None, *, clear_env=()):
             out = Path(out)
             straight = out.name == "a_straight"
             run_start = wrf_suite.times_at(START, mid) if out.name == "b_resumed" else START
@@ -183,7 +183,7 @@ class HarnessMutations(ScratchMutationCase):
                 (out / f"restart_{round(mid / dt):06d}.nc").touch()
             return 0, ""
 
-        with patch.object(wrf_suite, "run", run_stub), patch.object(wrf_suite, "config_vs_namelist", return_value=[]), \
+        with patch.object(wrf_suite, "run", autospec=True, side_effect=run_stub), patch.object(wrf_suite, "config_vs_namelist", return_value=[]), \
                 patch.object(wrf_suite, "chain_first_step", return_value=[]), redirect_stdout(io.StringIO()):
             return wrf_suite.restart_chain("stub", cfg, sets, refs, end, mid, interval,
                                            str(self.root / name / "out"), native, str(ref))

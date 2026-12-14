@@ -120,7 +120,7 @@ class Facts(unittest.TestCase):
     def test_malformed_date_refused(self):
         self.run_tool()
         for bad in ("2026-12-32", "2026-02-30", "2026-2-01", "12/12/2026", "2026-12-12 ", "TBD", "[DATE]",
-                    "[DATE PENDING] 2026-12-12"):
+                    "[DATE PENDING] 2026-12-12", "[PENDING]", "[CI PENDING]", "[DATE  PENDING]"):
             self.write("data/release_facts.toml", FACTS.replace("[DATE PENDING]", bad))
             for mode in ((), ("--check",), ("--pending",)):
                 with self.subTest(date=bad, mode=mode), self.assertRaises(SystemExit) as cm:
