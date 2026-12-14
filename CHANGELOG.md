@@ -5,13 +5,49 @@ a verified configuration, of a configuration key or of an output file is a new m
 restart files (`restart_<step>.nc`) are not a stable interface: they are bound to the commit that wrote them; a run
 resumes across versions from WRF's wrfrst files.
 
+## 1.8.4 (unreleased)
+
+Verification of the release candidate <!-- fact:candidate -->[CI PENDING]<!-- /fact --> (docs/RELEASE_NOTES.md, "1.8.4 verification"): the full CPU CI
+passed (GitLab pipeline <!-- fact:cpu_ci_pipeline -->[CI PENDING]<!-- /fact -->: <!-- fact:suite_checks -->[CI PENDING]<!-- /fact --> suite checks, <!-- fact:suite_wrf_checks -->[CI PENDING]<!-- /fact --> against WRF at tolerance 0 and <!-- fact:suite_self_checks -->[CI PENDING]<!-- /fact --> CPPWRF
+self-consistency checks, <!-- fact:files_checks -->[CI PENDING]<!-- /fact --> output-file and <!-- fact:idealfiles_checks -->[CI PENDING]<!-- /fact --> ideal-file checks, <!-- fact:diff_tests -->[CI PENDING]<!-- /fact --> differential tests, <!-- fact:ctest -->[CI PENDING]<!-- /fact --> ctest tests of the
+CPU FP64 / FP32 builds); CUDA FP32 identity: <!-- fact:gpu_id_checks -->[GPU PENDING]<!-- /fact --> checks at tolerance 0 on <!-- fact:gpu_id_host -->[GPU PENDING]<!-- /fact -->; CUDA FP64:
+<!-- fact:gpu_dp_checks -->[GPU PENDING]<!-- /fact --> legs on <!-- fact:gpu_dp_host -->[GPU PENDING]<!-- /fact -->, <!-- fact:gpu_dp_wrf_checks -->[GPU PENDING]<!-- /fact --> of them against WRF at tolerance 0.
+
+### Changed
+- RRTMG longwave and shortwave McICA draw their subcolumns in parallel (`CPPWRF_MCICA_PAR`, default 1): each
+  subcolumn starts from its exact generator state, computed in closed form from the column's permuted seed, so the
+  draws are those of the serial loop (ctest test_mcica_checkpoint); the GPU batch runs one thread per (column,
+  subcolumn). `CPPWRF_MCICA_PAR=0` selects the earlier serial form. Shortwave night columns draw no subcolumns (no
+  result read them).
+- `cldovrlp = 4` in the FP64 builds: the overlap parameter alpha is computed with WRF real\*8's two-lane libmvec exp
+  on level pairs (the scalar exp in an odd last trip), as WRF does; before, the scalar exp, which differs in the last
+  bit for some levels. No suite output changed (alpha only enters a comparison with a draw on the generator's
+  2^32-point grid).
+
+### Fixed
+- RRTMG shortwave `reftra_sw`: each `min(.., 500)` returns WRF's operand on a NaN (the constant in the
+  non-conservative branch, as gfortran's `minss`), on the host and the device; a NaN optical depth took an index
+  outside the exponential table before. Physical inputs are unchanged (ctest test_reftra_nan).
+- RRTMG shortwave `taumol`: with `laytrop = 0` (every layer above about 96 hPa) band 26's solar source stays 0, as in
+  WRF's taumol26, which writes it only inside its lower-atmosphere layer loop. Not reachable in the verified
+  configurations; ctest test_taumol_solfr checks all bands' solar-source layers against WRF's loops at the extremes
+  of `laytrop`.
+
+### Tests and tools
+- ctest `verify_harness_mutations` runs the verification harness's mutation tests (`tests/verify/test_*_mutations.py`);
+  their stubs take the signatures of `wrf_suite.run` and `dropin_run`.
+- `tools/release_facts.py --pending` lists every placeholder, `release_date` included; a `release_date` that is
+  neither a calendar date nor `[DATE PENDING]` is refused.
+- test_mcica_checkpoint exits 77 (skipped) when its only differences are `cldovrlp = 4` alpha lanes against a host
+  glibc other than 2.41 (glibc 2.39's two-lane exp differs in the last bit).
+
 ## 1.8.3 (2026-12-12)
 
-Verification of the release candidate <!-- fact:candidate -->fd7c0678<!-- /fact --> (docs/RELEASE_NOTES.md, "1.8.3 verification"): the full CPU CI
-passed (GitLab pipeline <!-- fact:cpu_ci_pipeline -->3189163349<!-- /fact -->: <!-- fact:suite_checks -->1,164<!-- /fact --> suite checks, <!-- fact:suite_wrf_checks -->1,162<!-- /fact --> against WRF at tolerance 0 and <!-- fact:suite_self_checks -->2<!-- /fact --> CPPWRF
-self-consistency checks, <!-- fact:files_checks -->44<!-- /fact --> output-file and <!-- fact:idealfiles_checks -->14<!-- /fact --> ideal-file checks, <!-- fact:diff_tests -->58<!-- /fact --> differential tests, <!-- fact:ctest -->104 / 107<!-- /fact --> ctest tests of the
-CPU FP64 / FP32 builds); CUDA FP32 identity: <!-- fact:gpu_id_checks -->403/403<!-- /fact --> checks at tolerance 0 on <!-- fact:gpu_id_host -->a Colab L4 (NVIDIA L4, sm_89, nvcc 13.1.115)<!-- /fact -->; CUDA FP64: the
-<!-- fact:gpu_dp_checks -->32/32<!-- /fact --> legs added or changed in 1.8.3 on <!-- fact:gpu_dp_host -->a Colab A100 (NVIDIA A100-SXM4-40GB, sm_80, nvcc 13.1.115)<!-- /fact -->: <!-- fact:gpu_dp_wrf_checks -->30<!-- /fact --> against WRF at tolerance 0, 2
+Verification of the release candidate fd7c0678 (docs/RELEASE_NOTES.md, "1.8.3 verification"): the full CPU CI
+passed (GitLab pipeline 3189163349: 1,164 suite checks, 1,162 against WRF at tolerance 0 and 2 CPPWRF
+self-consistency checks, 44 output-file and 14 ideal-file checks, 58 differential tests, 104 / 107 ctest tests of the
+CPU FP64 / FP32 builds); CUDA FP32 identity: 403/403 checks at tolerance 0 on a Colab L4 (NVIDIA L4, sm_89, nvcc 13.1.115); CUDA FP64: the
+32/32 legs added or changed in 1.8.3 on a Colab A100 (NVIDIA A100-SXM4-40GB, sm_80, nvcc 13.1.115): 30 against WRF at tolerance 0, 2
 restart self-consistency checks; the CUDA FP64 build's device code is that of 1.8.2. The release numbers are kept in
 `data/release_facts.toml` (see Added).
 

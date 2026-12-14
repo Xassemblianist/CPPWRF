@@ -48,12 +48,12 @@ match WRF v4.8.0 real\*8 (gfortran 14.2, glibc 2.41, one process, `-r8` or `-r8 
 CPU and default CUDA FP32 identity match WRF v4.8.0 default real\*4 (gfortran 14.2, glibc 2.41, one process) in the [FP32 case list](FP32_IDENTITY.md).
 Fast CUDA FP32 uses FMA contraction and CUDA math. See [FP32_ACCURACY.md](FP32_ACCURACY.md) for its error norms.
 
-For v1.8.3, the full CPU CI of the release candidate <!-- fact:candidate -->fd7c0678<!-- /fact --> passed (pipeline <!-- fact:cpu_ci_pipeline -->3189163349<!-- /fact -->: <!-- fact:suite_checks -->1,164<!-- /fact --> suite checks, <!-- fact:suite_wrf_checks -->1,162<!-- /fact --> of them against WRF at tolerance 0 and
-<!-- fact:suite_self_checks -->2<!-- /fact --> CPPWRF self-consistency checks, <!-- fact:files_checks -->44<!-- /fact --> output-file and <!-- fact:idealfiles_checks -->14<!-- /fact --> ideal-file checks, <!-- fact:diff_tests -->58<!-- /fact --> differential tests and
-<!-- fact:ctest -->104 / 107<!-- /fact --> ctest tests of the CPU FP64 / FP32 builds). CUDA FP32 identity: <!-- fact:gpu_id_checks -->403/403<!-- /fact --> checks at tolerance 0 on
-<!-- fact:gpu_id_host -->a Colab L4 (NVIDIA L4, sm_89, nvcc 13.1.115)<!-- /fact -->; 1.8.3 changes that build's RRTMG shortwave form (the same bits), so this run, not 1.8.2's, covers
-it. CUDA FP64: the <!-- fact:gpu_dp_checks -->32/32<!-- /fact --> `cuda_dp` legs added or changed in 1.8.3 passed on <!-- fact:gpu_dp_host -->a Colab A100 (NVIDIA A100-SXM4-40GB, sm_80, nvcc 13.1.115)<!-- /fact -->:
-<!-- fact:gpu_dp_wrf_checks -->30<!-- /fact --> against WRF real\*8 at tolerance 0, 2 restart self-consistency checks; 1.8.3 leaves the CUDA FP64 build's
+For v1.8.3, the full CPU CI of the release candidate <!-- fact:candidate -->[CI PENDING]<!-- /fact --> passed (pipeline <!-- fact:cpu_ci_pipeline -->[CI PENDING]<!-- /fact -->: <!-- fact:suite_checks -->[CI PENDING]<!-- /fact --> suite checks, <!-- fact:suite_wrf_checks -->[CI PENDING]<!-- /fact --> of them against WRF at tolerance 0 and
+<!-- fact:suite_self_checks -->[CI PENDING]<!-- /fact --> CPPWRF self-consistency checks, <!-- fact:files_checks -->[CI PENDING]<!-- /fact --> output-file and <!-- fact:idealfiles_checks -->[CI PENDING]<!-- /fact --> ideal-file checks, <!-- fact:diff_tests -->[CI PENDING]<!-- /fact --> differential tests and
+<!-- fact:ctest -->[CI PENDING]<!-- /fact --> ctest tests of the CPU FP64 / FP32 builds). CUDA FP32 identity: <!-- fact:gpu_id_checks -->[GPU PENDING]<!-- /fact --> checks at tolerance 0 on
+<!-- fact:gpu_id_host -->[GPU PENDING]<!-- /fact -->; 1.8.3 changes that build's RRTMG shortwave form (the same bits), so this run, not 1.8.2's, covers
+it. CUDA FP64: the <!-- fact:gpu_dp_checks -->[GPU PENDING]<!-- /fact --> `cuda_dp` legs added or changed in 1.8.3 passed on <!-- fact:gpu_dp_host -->[GPU PENDING]<!-- /fact -->:
+<!-- fact:gpu_dp_wrf_checks -->[GPU PENDING]<!-- /fact --> against WRF real\*8 at tolerance 0, 2 restart self-consistency checks; 1.8.3 leaves the CUDA FP64 build's
 device code as in 1.8.2 (the one changed file with device code, `src/phys/ra_rrtmg_sw/rrtmg_sw_batch.cpp`, keeps
 1.8.2's form in that build), so 1.8.2's proof covers the other `cuda_dp` cases. After the release the CUDA FP32 identity build at `fd7c0678` also passed
 403/403 checks at tolerance 0 on a Colab G4 (NVIDIA RTX PRO 6000 Blackwell Server Edition, sm_120, nvcc 13.1.115); the CUDA FP64 build did not run on sm_120 for 1.8.3.

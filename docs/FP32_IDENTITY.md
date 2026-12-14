@@ -224,10 +224,10 @@ Which option values the FP32 builds accept, and which stop a run, is stated once
 | `real_x4l_fp32_cpu{,_6h}`, `real_x4oa_fp32_cpu{,_6h}`, `real_x4ob_fp32_cpu{,_6h}` | X4L: Noah-MP with the P4 physics (radt 10); X4OA: dveg 5, opt_crs 2, opt_runsrf / opt_runsub 1, opt_rad 1, opt_alb 1, opt_tbot 1, opt_stc 2, opt_snf 4; X4OB: dveg 2, opt_sfc 2, opt_btr 2, opt_frz 2, opt_inf 2, opt_rsf 2, opt_stc 3, opt_runsrf / opt_runsub 4, opt_snf 2 | WRF real\*4 run_X4L_r4, run_X4OA_r4, run_X4OB_r4, 3 steps and 6 h | history | identical |
 | `real_{p1,p4,n3,d0,tn3}_fp32_cpu_1h_{t2x2,t3x1}, real_{tn3r,d0r}_fp32_cpu_1h_t2x2` | P1, P4, N3, D0, TN3 as 2 x 2 and 3 x 1 tiles; TN3R and D0R as 2 x 2 tiles | the same WRF real\*4 runs (1 h) | history | identical |
 
-The suite defines <!-- fact:fp32_cpu_cases -->384<!-- /fact --> `cpu_sp` cases, each with its `cuda_sp_id` twin; `cuda_sp_id` adds 19 cases that run P4, ICL3,
+The suite defines <!-- fact:fp32_cpu_cases -->[CI PENDING]<!-- /fact --> `cpu_sp` cases, each with its `cuda_sp_id` twin; `cuda_sp_id` adds 19 cases that run P4, ICL3,
 AER1, AER2 and MYNN with another form of a GPU kernel or launch selected by a run-time switch
 (tests/verify/cases/87_gpu_switches.py), 403 in all. 1.8.3 makes the RRTMG shortwave gathers the build's default, so
-the 1.8.3 GPU proof is a run of all 403: <!-- fact:gpu_id_host -->a Colab L4 (NVIDIA L4, sm_89, nvcc 13.1.115)<!-- /fact --> at `fd7c0678` passed <!-- fact:gpu_id_checks -->403/403<!-- /fact --> CUDA FP32
+the 1.8.3 GPU proof is a run of all 403: a Colab L4 (NVIDIA L4, sm_89, nvcc 13.1.115) at `fd7c0678` passed 403/403 CUDA FP32
 identity checks at tolerance 0 ([1.8.3 verification](RELEASE_NOTES.md#183-verification); ctest of the build: 107
 tests, none failed, 4 skipped); after the release the same 403/403 also passed on a Colab G4 (NVIDIA RTX PRO 6000 Blackwell Server Edition, sm_120, nvcc 13.1.115). Against 1.8.2's 354, 51 case names are new and two switch arms (`_swg1` of ICL3 and
 AER1, whose form is now the default) were replaced by `_swg0` arms, a net increase of 49. The [1.8.2 release proof](RELEASE_NOTES.md#182-verification): a Colab L4 run at `8196fa7f` (sm_89, nvcc

@@ -1,3 +1,30 @@
+# CPPWRF 1.8.4 release notes
+
+CPPWRF 1.8.4 draws the RRTMG McICA subcolumns in parallel from exact generator states (the same draws), computes
+`cldovrlp = 4`'s overlap parameter as WRF real\*8 does, and fixes two differences from WRF on inputs outside the
+verified configurations (a NaN optical depth in RRTMG shortwave's `reftra_sw`; `laytrop = 0` in its band 26).
+Details: [CHANGELOG](../CHANGELOG.md#184-unreleased).
+
+## Changed
+- RRTMG McICA subcolumns in parallel (`CPPWRF_MCICA_PAR`, default 1; `CPPWRF_MCICA_PAR=0` selects the earlier serial
+  form, with the same draws).
+- `cldovrlp = 4` (FP64 builds): alpha with WRF real\*8's two-lane exp.
+
+## Fixed
+- RRTMG shortwave `reftra_sw`: WRF's operand of `min(.., 500)` on a NaN, on the host and the device.
+- RRTMG shortwave band 26: no solar source with `laytrop = 0`, as in WRF.
+
+## 1.8.4 verification
+
+| Where | Result |
+|---|---|
+| CPU CI | The full CPU CI on GitLab of the release candidate <!-- fact:candidate -->[CI PENDING]<!-- /fact --> passed (pipeline <!-- fact:cpu_ci_pipeline -->[CI PENDING]<!-- /fact -->): <!-- fact:suite_checks -->[CI PENDING]<!-- /fact --> suite checks (<!-- fact:suite_wrf_checks -->[CI PENDING]<!-- /fact --> against WRF at tolerance 0, <!-- fact:suite_self_checks -->[CI PENDING]<!-- /fact --> CPPWRF self-consistency checks; CPU FP32: <!-- fact:fp32_cpu_cases -->[CI PENDING]<!-- /fact --> cases), <!-- fact:files_checks -->[CI PENDING]<!-- /fact --> output-file and <!-- fact:idealfiles_checks -->[CI PENDING]<!-- /fact --> ideal-file checks, <!-- fact:diff_tests -->[CI PENDING]<!-- /fact --> differential tests, <!-- fact:ctest -->[CI PENDING]<!-- /fact --> ctest tests of the CPU FP64 / FP32 builds. |
+| <!-- fact:gpu_id_host -->[GPU PENDING]<!-- /fact --> | CUDA FP32 identity: <!-- fact:gpu_id_checks -->[GPU PENDING]<!-- /fact --> `cuda_sp_id` checks at tolerance 0 against WRF real\*4. |
+| <!-- fact:gpu_dp_host -->[GPU PENDING]<!-- /fact --> | CUDA FP64: <!-- fact:gpu_dp_checks -->[GPU PENDING]<!-- /fact --> `cuda_dp` legs, <!-- fact:gpu_dp_wrf_checks -->[GPU PENDING]<!-- /fact --> against WRF real\*8 at tolerance 0. |
+
+## Known issues and limitations of 1.8.4
+- As in 1.8.3 (below).
+
 # CPPWRF 1.8.3 release notes
 
 CPPWRF 1.8.3 adds FP32 cases against WRF real\*4 that reach option values the earlier cases ran without reaching
@@ -35,9 +62,9 @@ and adds a contributor licence agreement. Details: [CHANGELOG](../CHANGELOG.md#1
 
 | Where | Result |
 |---|---|
-| CPU CI | The full CPU CI on GitLab of the release candidate <!-- fact:candidate -->fd7c0678<!-- /fact --> passed ([pipeline <!-- fact:cpu_ci_pipeline -->3189163349<!-- /fact -->](https://gitlab.com/cppwrf/cppwrf/-/pipelines/3189163349)): <!-- fact:suite_checks -->1,164<!-- /fact --> suite checks (<!-- fact:suite_wrf_checks -->1,162<!-- /fact --> against WRF at tolerance 0, <!-- fact:suite_self_checks -->2<!-- /fact --> CPPWRF self-consistency checks; CPU FP32: <!-- fact:fp32_cpu_cases -->384<!-- /fact --> cases), <!-- fact:files_checks -->44<!-- /fact --> output-file and <!-- fact:idealfiles_checks -->14<!-- /fact --> ideal-file checks, <!-- fact:diff_tests -->58<!-- /fact --> differential tests, <!-- fact:ctest -->104 / 107<!-- /fact --> ctest tests of the CPU FP64 / FP32 builds. |
-| <!-- fact:gpu_id_host -->a Colab L4 (NVIDIA L4, sm_89, nvcc 13.1.115)<!-- /fact --> at `fd7c0678` | CUDA FP32 identity: <!-- fact:gpu_id_checks -->403/403<!-- /fact --> `cuda_sp_id` checks of the 1.8.3 suite at tolerance 0 against WRF real\*4, the whole identity suite (the shortwave default above applies to every RRTMG shortwave call of the build unless a case sets the switches), among them the twins of the cases added in 1.8.3; the 18 unit test runs passed; ctest of the CUDA FP32 identity build: 107 tests, none failed, 4 skipped (`test_libm_special` on the runtime's glibc 2.39, `restart_alarm`, `restart_guard` and `test_wrf_readers` without their input data); the model binary has 1,341 floating-point min/max instructions, none with a zero operand. |
-| <!-- fact:gpu_dp_host -->a Colab A100 (NVIDIA A100-SXM4-40GB, sm_80, nvcc 13.1.115)<!-- /fact --> at `fd7c0678` | CUDA FP64: the <!-- fact:gpu_dp_checks -->32/32<!-- /fact --> `cuda_dp` legs added or changed in 1.8.3 (the 29 CUDA coverage legs, ADTK's twin `real_adtk_r8_fp64_cuda_10m` and 2 RUC legs) passed: <!-- fact:gpu_dp_wrf_checks -->30<!-- /fact --> against WRF real\*8 at tolerance 0 and 2 restart self-consistency checks (`ideal_quarter_ss_k2_fp64_cuda_rst_t2x2`, `real_p4_r8_fp64_cuda_rst_t2x2`: CPPWRF's restart files identical, no WRF comparison); the 18 unit test runs passed; ctest of the CUDA FP64 build: 105 tests, none failed, the same 4 skipped; the model binary has 844 floating-point min/max instructions, none with a zero operand. |
+| CPU CI | The full CPU CI on GitLab of the release candidate fd7c0678 passed ([pipeline 3189163349](https://gitlab.com/cppwrf/cppwrf/-/pipelines/3189163349)): 1,164 suite checks (1,162 against WRF at tolerance 0, 2 CPPWRF self-consistency checks; CPU FP32: 384 cases), 44 output-file and 14 ideal-file checks, 58 differential tests, 104 / 107 ctest tests of the CPU FP64 / FP32 builds. |
+| a Colab L4 (NVIDIA L4, sm_89, nvcc 13.1.115) at `fd7c0678` | CUDA FP32 identity: 403/403 `cuda_sp_id` checks of the 1.8.3 suite at tolerance 0 against WRF real\*4, the whole identity suite (the shortwave default above applies to every RRTMG shortwave call of the build unless a case sets the switches), among them the twins of the cases added in 1.8.3; the 18 unit test runs passed; ctest of the CUDA FP32 identity build: 107 tests, none failed, 4 skipped (`test_libm_special` on the runtime's glibc 2.39, `restart_alarm`, `restart_guard` and `test_wrf_readers` without their input data); the model binary has 1,341 floating-point min/max instructions, none with a zero operand. |
+| a Colab A100 (NVIDIA A100-SXM4-40GB, sm_80, nvcc 13.1.115) at `fd7c0678` | CUDA FP64: the 32/32 `cuda_dp` legs added or changed in 1.8.3 (the 29 CUDA coverage legs, ADTK's twin `real_adtk_r8_fp64_cuda_10m` and 2 RUC legs) passed: 30 against WRF real\*8 at tolerance 0 and 2 restart self-consistency checks (`ideal_quarter_ss_k2_fp64_cuda_rst_t2x2`, `real_p4_r8_fp64_cuda_rst_t2x2`: CPPWRF's restart files identical, no WRF comparison); the 18 unit test runs passed; ctest of the CUDA FP64 build: 105 tests, none failed, the same 4 skipped; the model binary has 844 floating-point min/max instructions, none with a zero operand. |
 
 The other `cuda_dp` cases rest on the 1.8.2 GPU proof ([1.8.2 verification](#182-verification): 697 checks at
 `8196fa7f` on a Colab G4, sm_120, and a Colab T4, sm_75): of the model source changed after 1.8.2, one file has
