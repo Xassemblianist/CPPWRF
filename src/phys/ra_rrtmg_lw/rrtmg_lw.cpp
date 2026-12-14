@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 
 namespace cppwrf::phys {
 
@@ -112,7 +113,16 @@ RrtmgLwCallConfig rrtmg_lw_call_config(int num_levels, const RrtmgLwConfig& conf
   c.has_reqc = hrc; c.has_reqi = hri; c.has_reqs = hrs;
   c.icld = config.cldovrlp; c.idcor = config.idcor; c.icloud = config.icloud;
   c.juldat = int(config.julian);  // juldat = julian (INTEGER)
+  c.mcica_par = mcica_par_env();
   return c;
+}
+
+int mcica_par_env() {
+  static const int par = [] {
+    const char* e = std::getenv("CPPWRF_MCICA_PAR");
+    return (e && e[0] == '0' && e[1] == '\0') ? 0 : 1;
+  }();
+  return par;
 }
 
 
@@ -230,6 +240,13 @@ void rrtmg_lw_column(
   in.has_qc = in.has_qi = in.has_qs = true;  // absent species are passed as zero arrays
   in.o3_out = SD{o3_out, 1};
   rrtmg_lw_prep(c, in, v, tables, rrtmg_lw_consts());
+  if (c.mcica_par) {  // the parallel form's stages, one after another (the GPU batch: KLwMcica, KLwSetcoef)
+    static thread_local McicaJumps jumps{-1, {}};
+    const int d = mcica_draws(c.icld, c.nlayers);
+    if (jumps.d != d) jumps = mcica_jumps(d);
+    for (int isub = 0; isub < 140; ++isub) rrtmg_lw_mcica_stage(c, isub, v, jumps);
+    for (int l = 0; l < c.nlayers; ++l) rrtmg_lw_mcica_layer(l, v);
+  }
   for (int l = 0; l < c.nlayers; ++l) rrtmg_lw_layer(c.nlayers, l, v, tables);
   for (int b = 0; b < 16; ++b) rrtmg_lw_bandstage(c.nlayers, b, v, tables);
   for (int lev = 0; lev <= c.nlayers; ++lev) rrtmg_lw_level(lev, v, tables);

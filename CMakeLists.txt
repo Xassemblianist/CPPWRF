@@ -511,6 +511,8 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
   target_sources(test_libm_special PRIVATE ${CMAKE_SOURCE_DIR}/src/core/glibc_mathf_host.cpp)
 endif()
 set_tests_properties(test_libm_special PROPERTIES SKIP_RETURN_CODE 77)
+# test_mcica_checkpoint: the icld 4 lanes against the host libmvec off glibc 2.41 exit 77
+set_tests_properties(test_mcica_checkpoint PROPERTIES SKIP_RETURN_CODE 77)
 
 # Namelist translator (tools/wrf2cppwrf.py; python3, no WRF data needed)
 add_subdirectory(tests/tools)
