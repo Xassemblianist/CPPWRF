@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """tools/release_facts.py on a small repository copy: the spans and version lines rendered from the facts, and every
 mutant of a document (a changed number, an unknown key, a stale version line) or of the facts (an unused key, a
-non-string value) failing --check; --pending lists placeholders shown in the documents. The checkout's own documents
+non-string value, a release_date that is neither a date nor the placeholder) failing; --pending lists every
+placeholder (release_date included, which only CITATION.cff shows). The checkout's own documents
 are current (also ctest docs_facts_current)."""
 
 import io
@@ -95,11 +96,37 @@ class Facts(unittest.TestCase):
         self.run_tool()
         rc, out = self.run_tool("--pending")
         self.assertEqual(rc, 1)
-        self.assertIn("suite_checks", out)
-        self.assertNotIn("release_date", out)  # in no span
+        self.assertIn("pending: suite_checks = [CI PENDING] (README.md)", out)
+        # in no span, but CITATION.cff's date-released would keep the last release's date
+        self.assertIn("pending: release_date = [DATE PENDING] (CITATION.cff)", out)
         self.write("data/release_facts.toml", FACTS.replace("[CI PENDING]", "1,127"))
         self.run_tool()
-        self.assertEqual(self.run_tool("--pending")[0], 0)
+        rc, out = self.run_tool("--pending")
+        self.assertEqual(rc, 1, out)  # the date alone still blocks the tag
+        self.assertEqual(out.splitlines(), ["pending: release_date = [DATE PENDING] (CITATION.cff)"])
+        self.write("data/release_facts.toml", FACTS.replace("[CI PENDING]", "1,127").replace("[DATE PENDING]",
+                                                                                            "2026-12-20"))
+        self.run_tool()
+        self.assertEqual(self.run_tool("--pending"), (0, ""))
+        self.assertIn('date-released: "2026-12-20"', self.read("CITATION.cff"))
+        # an error of the facts (a key in no span) is printed and fails --pending too
+        self.write("data/release_facts.toml", FACTS.replace("[CI PENDING]", "1,127").replace("[DATE PENDING]",
+                                                                                            "2026-12-20")
+                   + 'unused_key = "1"\n')
+        rc, out = self.run_tool("--pending")
+        self.assertEqual(rc, 1)
+        self.assertIn("unused_key", out)
+
+    def test_malformed_date_refused(self):
+        self.run_tool()
+        for bad in ("2026-12-32", "2026-02-30", "2026-2-01", "12/12/2026", "2026-12-12 ", "TBD", "[DATE]",
+                    "[DATE PENDING] 2026-12-12"):
+            self.write("data/release_facts.toml", FACTS.replace("[DATE PENDING]", bad))
+            for mode in ((), ("--check",), ("--pending",)):
+                with self.subTest(date=bad, mode=mode), self.assertRaises(SystemExit) as cm:
+                    self.run_tool(*mode)
+                self.assertIn("release_date", str(cm.exception))
+        self.assertIn('date-released: "2026-01-01"', self.read("CITATION.cff"))  # nothing written
 
     def test_checkout_current(self):
         out = io.StringIO()

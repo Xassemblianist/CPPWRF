@@ -59,7 +59,12 @@ CPPWRF_FORCEINLINE void reftra_sw_elem(
     rb za1 = za - zgamma3;
     rb zgt = zgamma1 * zto1;
 
-    rb ze1 = std::min(zto1 / prmuz, rb(500.0));
+    // The operand order of each min(.., 500) is WRF's object code's (gfortran 14.2 -O2 minss / minsd: a NaN returns
+    // the source operand; tools/data/varmaxc_*.json.gz): here `minss 500, x`, so a NaN x wins, as std::min(x, 500)
+    // returns it; the non-conservative branch's two compile to `minss x, 500`, where the constant wins, as in
+    // std::min(500, x). The same in reftra_sw_index / reftra_sw_tab. CPPWRF_STD_MIN: std::min on the host, on the
+    // device the same selection (nvcc would fold a plain std::min into PTX min, which drops a NaN operand).
+    rb ze1 = CPPWRF_STD_MIN(zto1 / prmuz, rb(500.0));
     rb ze2;
     if (ze1 <= od_lo) {
       ze2 = rb(1.0) - ze1 + rb(0.5) * ze1 * ze1;
@@ -105,8 +110,8 @@ CPPWRF_FORCEINLINE void reftra_sw_elem(
 
     rb zbeta = (zgamma1 - zrk) / zrkg;
 
-    rb ze1 = std::min(zrk * zto1, rb(500.0));
-    rb ze2 = std::min(zto1 / prmuz, rb(500.0));
+    rb ze1 = CPPWRF_STD_MIN(rb(500.0), zrk * zto1);
+    rb ze2 = CPPWRF_STD_MIN(rb(500.0), zto1 / prmuz);
 
     rb zem1, zep1, zem2, zep2;
     if (ze1 <= od_lo) {
@@ -178,7 +183,7 @@ CPPWRF_FORCEINLINE int reftra_sw_tblidx(rb ze) {
 
 CPPWRF_FORCEINLINE void reftra_sw_index(rb zg, rb prmuz, rb zto1, rb zw, int& it1, int& it2) {
   if (reftra_sw_conservative(zg, zw)) {
-    it1 = reftra_sw_tblidx(std::min(zto1 / prmuz, rb(500.0)));
+    it1 = reftra_sw_tblidx(CPPWRF_STD_MIN(zto1 / prmuz, rb(500.0)));
     it2 = 0;
     return;
   }
@@ -186,8 +191,8 @@ CPPWRF_FORCEINLINE void reftra_sw_index(rb zg, rb prmuz, rb zto1, rb zw, int& it
   rb zgamma1 = (rb(8.0) - zw * (rb(5.0) + zg3)) * rb(0.25);
   rb zgamma2 = rb(3.0) * (zw * (rb(1.0) - zg)) * rb(0.25);
   rb zrk = std::sqrt(zgamma1 * zgamma1 - zgamma2 * zgamma2);
-  it1 = reftra_sw_tblidx(std::min(zrk * zto1, rb(500.0)));
-  it2 = reftra_sw_tblidx(std::min(zto1 / prmuz, rb(500.0)));
+  it1 = reftra_sw_tblidx(CPPWRF_STD_MIN(rb(500.0), zrk * zto1));
+  it2 = reftra_sw_tblidx(CPPWRF_STD_MIN(rb(500.0), zto1 / prmuz));
 }
 
 CPPWRF_FORCEINLINE void reftra_sw_tab(rb zg, rb prmuz, rb zto1, rb zw, rb tb1, rb tb2, rb& pref, rb& prefd, rb& ptra,
@@ -208,7 +213,7 @@ CPPWRF_FORCEINLINE void reftra_sw_tab(rb zg, rb prmuz, rb zto1, rb zw, rb tb1, r
     rb za1 = za - zgamma3;
     rb zgt = zgamma1 * zto1;
 
-    rb ze1 = std::min(zto1 / prmuz, rb(500.0));
+    rb ze1 = CPPWRF_STD_MIN(zto1 / prmuz, rb(500.0));
     rb ze2;
     if (ze1 <= od_lo) {
       ze2 = rb(1.0) - ze1 + rb(0.5) * ze1 * ze1;
@@ -252,8 +257,8 @@ CPPWRF_FORCEINLINE void reftra_sw_tab(rb zg, rb prmuz, rb zto1, rb zw, rb tb1, r
 
     rb zbeta = (zgamma1 - zrk) / zrkg;
 
-    rb ze1 = std::min(zrk * zto1, rb(500.0));
-    rb ze2 = std::min(zto1 / prmuz, rb(500.0));
+    rb ze1 = CPPWRF_STD_MIN(rb(500.0), zrk * zto1);
+    rb ze2 = CPPWRF_STD_MIN(rb(500.0), zto1 / prmuz);
 
     rb zem1, zep1, zem2, zep2;
     if (ze1 <= od_lo) {

@@ -502,6 +502,9 @@ set_tests_properties(test_core_reducer_onepass PROPERTIES LABELS unit
 # without FMA contraction in every CUDA build, the fast FP32 build's (--fmad=true for its kernels) included
 set_source_files_properties(${CMAKE_SOURCE_DIR}/tests/unit/test_device_ieee.cpp
                             PROPERTIES COMPILE_OPTIONS "$<$<COMPILE_LANGUAGE:CUDA>:--fmad=false>")
+# test_reftra_nan computes RRTMG SW's table indices on the device as the RRTMG batch files do (--fmad=false)
+set_source_files_properties(${CMAKE_SOURCE_DIR}/tests/unit/test_reftra_nan.cpp
+                            PROPERTIES COMPILE_OPTIONS "$<$<COMPILE_LANGUAGE:CUDA>:--fmad=false>")
 # test_libm_special also checks the C float functions an FP32 executable defines (src/core/glibc_mathf_host.cpp),
 # in every x86-64 build; exit 77 (skipped): a glibc other than 2.41, whose libm is not the reference
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
@@ -538,6 +541,13 @@ set_tests_properties(varmax PROPERTIES LABELS unit)
 add_test(NAME varmax_const COMMAND python3 ${CMAKE_SOURCE_DIR}/tools/varmax.py const --bad
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(varmax_const PROPERTIES LABELS unit)
+# the verification harness's own mutation tests (tests/verify/test_*_mutations.py: exact.py, wrf_suite.py's restart,
+# inventory and layout checks, stage_data.py, the Colab runner's suite command) on tiny NetCDF fixtures with stub model
+# runs; no model binary, no data
+add_test(NAME verify_harness_mutations COMMAND python3 -B -m unittest discover -s tests/verify -p "test_*_mutations.py"
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+set_tests_properties(verify_harness_mutations PROPERTIES LABELS unit
+                     ENVIRONMENT "CPPWRF_MUTATION_SCRATCH=${CMAKE_BINARY_DIR}/verify_mutations;OMP_NUM_THREADS=1")
 # deliberate faults the model refuses: unknown configuration keys, nz above a column limit, a restart with other
 # options; the non-finite check of every step (tests/robustness/run_test.sh, analytic cases)
 if(TARGET cppwrf)

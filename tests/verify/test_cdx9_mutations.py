@@ -33,7 +33,7 @@ class RestartClockMutations(ScratchMutationCase):
                 for d, iv in (("d01", 300), ("d02", 900))}
         (self.root / "ref" / "namelist.input").touch()
 
-        def run_stub(_binary, _cfg, _sets, out):
+        def run_stub(_binary, _cfg, _sets, out, _extra_env=None, *, clear_env=()):
             straight = Path(out).name == "a_straight"
             origin = 0 if straight else int(mid)
             for dom, iv in (("d01", 300), ("d02", 900 if straight else 300)):
@@ -86,7 +86,8 @@ def run_cli(cases, argv, stub=None):
     stdout, stderr = io.StringIO(), io.StringIO()
     with patch.object(suite, "CASES", cases), patch.object(sys, "argv", ["wrf_suite.py", *argv]), \
             patch.object(suite, "RESTARTS", []), patch.object(suite, "SPECIAL", []), \
-            patch.object(suite, "run", side_effect=stub), redirect_stdout(stdout), redirect_stderr(stderr):
+            patch.object(suite, "run", autospec=True, side_effect=stub), redirect_stdout(stdout), \
+            redirect_stderr(stderr):
         try:
             suite.main()
         except SystemExit as exc:
@@ -109,7 +110,7 @@ class RestartEvidenceMutations(ScratchMutationCase):
         ref.with_name("namelist.input").touch()
         for mutation in ("missing-restarts", "missing-native-seed", None):
             with self.subTest(mutation=mutation):
-                def run_stub(_binary, _cfg, _sets, out):
+                def run_stub(_binary, _cfg, _sets, out, _extra_env=None, *, clear_env=()):
                     out = Path(out)
                     straight = out.name == "a_straight"
                     origin = int(mid) if out.name == "b_resumed" else 0
@@ -169,7 +170,7 @@ class RestartEvidenceMutations(ScratchMutationCase):
                     ds["T"][0, 0] = 777
             fixture(candidate, (sec,), kind="wrfrst")
 
-        def stub(_binary, _cfg, _sets, out):
+        def stub(_binary, _cfg, _sets, out, _extra_env=None, *, clear_env=()):
             shutil.rmtree(out, ignore_errors=True)
             shutil.copytree(candidate, out)
             return 0, ""
@@ -231,7 +232,7 @@ class RestartEvidenceMutations(ScratchMutationCase):
                 ref = fixture(self.root / str(mutation) / "ref", (0, 60, 120, 180))
                 ref.with_name("namelist.input").write_text("&domains\n time_step = 60,\n/\n")
 
-                def stub(_binary, _cfg, _sets, out):
+                def stub(_binary, _cfg, _sets, out, _extra_env=None, *, clear_env=()):
                     out = Path(out)
                     out.mkdir(parents=True, exist_ok=True)
                     if out.name == "a_first":
@@ -265,7 +266,7 @@ class RestartEvidenceMutations(ScratchMutationCase):
 
         seed(ref.parent)
 
-        def stub(_binary, _cfg, _sets, out):
+        def stub(_binary, _cfg, _sets, out, _extra_env=None, *, clear_env=()):
             out = Path(out)
             if out.name == "a_first":
                 fixture(out, (0, 900))
@@ -288,7 +289,7 @@ class RestartEvidenceMutations(ScratchMutationCase):
         (inputs / "wrfinput_d01").touch()
         for mutation in ("missing-seed", "empty", "wrong-step", "wrong-time", "bad-descriptor", None):
             with self.subTest(mutation=mutation):
-                def stub(_binary, _cfg, _sets, out):
+                def stub(_binary, _cfg, _sets, out, _extra_env=None, *, clear_env=()):
                     out = Path(out)
                     out.mkdir(parents=True)
                     if mutation != "missing-seed":
@@ -315,7 +316,7 @@ class RestartEvidenceMutations(ScratchMutationCase):
         (self.root / "rsm_P8_r8").mkdir()
         invoked = []
 
-        def stub(_binary, _cfg, sets, _out):
+        def stub(_binary, _cfg, sets, _out, _extra_env=None, *, clear_env=()):
             invoked.append([s for s in sets if s.startswith("run.run_time=")][-1])
             return 1, "stop after inspecting the effective run length"
 
@@ -335,7 +336,7 @@ class InventoryMutations(ScratchMutationCase):
                  for name, backend, sets in (("demo_cpu", "cpu_dp", []), ("demo_cuda", "cuda_dp", []),
                                              ("demo_cpu_slow", "cpu_dp", ["suite.slow"]))]
 
-        def stub(_binary, _cfg, _sets, out):
+        def stub(_binary, _cfg, _sets, out, _extra_env=None, *, clear_env=()):
             shutil.copytree(candidate, out, dirs_exist_ok=True)
             return 0, ""
 
@@ -418,7 +419,7 @@ done
         candidate = self.root / "candidate"
         fixture(candidate, (0, 60))
 
-        def stub(_binary, _cfg, _sets, out):
+        def stub(_binary, _cfg, _sets, out, _extra_env=None, *, clear_env=()):
             shutil.copytree(candidate, out, dirs_exist_ok=True)
             return 0, ""
 
@@ -465,7 +466,7 @@ class ContentMutations(ScratchMutationCase):
 
         for missing_tick in (False, True):
             with self.subTest(missing_tick=missing_tick):
-                def run_stub(_binary, _cfg, _sets, out):
+                def run_stub(_binary, _cfg, _sets, out, _extra_env=None, *, clear_env=()):
                     out = Path(out)
                     if out.name == "a_first":
                         fixture(out, tuple(range(0, mid + 1, 600)))
@@ -722,7 +723,7 @@ class StagingAndL2Mutations(ScratchMutationCase):
                           isinstance(node.args[0], ast.JoinedStr) and any(isinstance(part, ast.Constant) and
                           "tests/verify/wrf_suite.py" in str(part.value) for part in node.args[0].values))
         command = eval(compile(ast.Expression(expression), "<offline CLI template>", "eval"),
-                       {"args": "--cpu-dp /bin/true", "cases": "demo_cpu"})
+                       {"args": "--cpu-dp /bin/true", "cases": "demo_cpu", "R": str(self.root / "job")})
         args = shlex.split(command)[2:]
         args[args.index("--out") + 1] = str(self.root / "out")
         cases, stub = InventoryMutations.cli_input(self)
