@@ -12,7 +12,8 @@ namespace cppwrf::phys {
 
 // taumol_sw's solar source: WRF zeroes sfluxzen first (module_ra_rrtmg_sw.F taumol_sw): with laytrop = nlayers
 // (model top at more than ~191 hPa) bands 16, 17, 27, 28 and 29 never reach their laysolfr and keep 0. Band 26's
-// sfluxzen is constant. The other bands write it at the layer where lay == laysolfr inside their layer loops, with
+// sfluxzen is constant, written at lay == laysolfr = laytrop inside do lay = 1, laytrop: with laytrop = 0 it keeps 0
+// too (as bands 18 - 25 do). The other bands write it at the layer where lay == laysolfr inside their layer loops, with
 // laysolfr updated in the same loop from jp; taumol_sw_solfr runs those integer loops alone, in WRF's order, and
 // stores per band the last layer that writes (WRF's later writes replace the earlier ones) or -1 in solfr[band - 16];
 // taumol_sw_layers writes sfluxzen at that layer with the layer's own values, the same writes WRF's last one makes.
@@ -22,7 +23,8 @@ template <class JP>
 CPPWRF_FORCEINLINE void taumol_sw_solfr(int nlayers, int laytrop, JP jp, SD sfluxzen, SI solfr,
                                         const RrtmgSwTables& CPPWRF_RESTRICT tables) {
   for (int ig = 0; ig < 112; ++ig) sfluxzen[ig] = rb(0.0);
-  for (int ig = 1; ig <= 6; ++ig) sfluxzen[80 + ig - 1] = tables.b26.sfluxref[ig - 1];
+  if (laytrop > 0)
+    for (int ig = 1; ig <= 6; ++ig) sfluxzen[80 + ig - 1] = tables.b26.sfluxref[ig - 1];
   // bands 16, 17, 27, 28, 29: laysolfr from the upper-atmosphere loop
   auto upper = [&](int layreffr) {
     int laysolfr = nlayers - 1, w = -1;
