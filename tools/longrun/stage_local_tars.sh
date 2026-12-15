@@ -6,7 +6,8 @@
 #   SCAN_WORDS=user,host,mailname tools/longrun/stage_local_tars.sh SRC_DIR WORK_DIR SCAN_TAR_PY TAR... [--upload]
 #
 # For each SRC_DIR/TAR: (1) repacked into WORK_DIR/TAR with owner and group root (0/0; members, modes and times as
-# they are), (2) scanned by SCAN_TAR_PY (cppwrf-data's upload/scan_tar.py) for /home/ and the SCAN_WORDS: any hit, a
+# they are; the source's PAX records dropped; a member with an absolute or '..' path, a special or sparse file, a hard
+# link to no earlier member or a symlink leaving the tar stops the script), (2) scanned by SCAN_TAR_PY (cppwrf-data's upload/scan_tar.py) for /home/ and the SCAN_WORDS: any hit, a
 # link outside the tar or an owner other than root stops the script, (3) split into the releases' 512 MiB parts
 # TAR.partNNN with their sha256. Without --upload it stops there (WORK_DIR/meta/*.new: the rows it would add).
 # WORK_DIR must be new (or empty): only the parts this run made and scanned (WORK_DIR/meta/parts.txt) are uploaded.
@@ -37,11 +38,24 @@ mkdir -p "$WORK/meta" "$WORK/parts"
 for t in "$@"; do
   echo "[stage] $t: repack"
   python3 - "$SRC/$t" "$WORK/$t" <<'EOF'
-import sys, tarfile
+import posixpath, sys, tarfile
+def safe(n):  # a relative path inside the tar
+    return n and not n.startswith("/") and ".." not in n.split("/")
+seen = set()
 with tarfile.open(sys.argv[1], "r:") as a, tarfile.open(sys.argv[2], "w:", format=a.format) as b:
     for m in a:
+        bad = ([] if safe(m.name) else ["path"]) + ([] if m.isfile() or m.isdir() or m.issym() or m.islnk() else ["type"])
+        bad += ["sparse"] if m.issparse() else []
+        if m.islnk() and (not safe(m.linkname) or m.linkname.rstrip("/") not in seen):
+            bad.append(f"hard link to {m.linkname!r} (not an earlier member)")
+        if m.issym() and (m.linkname.startswith("/") or not safe(posixpath.normpath(posixpath.join(posixpath.dirname(m.name), m.linkname)))):
+            bad.append(f"symlink to {m.linkname!r} (outside the tar)")
+        if bad:
+            sys.exit(f"[stage] {sys.argv[1]}: member {m.name!r}: {', '.join(bad)}")
+        seen.add(m.name.rstrip("/"))
         m.uid = m.gid = 0
         m.uname = m.gname = "root"
+        m.pax_headers = {}  # no source PAX records (owner names, xattrs, comments): tarfile writes only what it needs
         b.addfile(m, a.extractfile(m) if m.isfile() else None)
 EOF
   echo "[stage] $t: scan"

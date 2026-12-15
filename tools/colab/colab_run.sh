@@ -8,7 +8,8 @@
 #                            [--fallback T4|L4|G4|A100|H100] (one request for it when --gpu has no capacity)
 #                            [--cases NAME,...] [--files NAME,...] [--bench NAME[@cuda|@cuda_dp],...]
 #                            [--env K=V]... [--nsys] [--ncu REGEX|top] [--base REV] [--device-mib N]
-#                            [--wrf-tables] [--keep] [--out DIR] [--release-data [--data-source drive|release]]
+#                            [--wrf-tables] [--keep] [--out DIR] [--release-data [--data-source drive|release]
+#                            [--data-tag TAG]] [--builds cuda,cuda_dp,cuda_sp_id]
 #
 #   --attach a GPU runtime the owner opened in the Colab web UI (G4 is the fastest per credit): RUNTIME (an ID from
 #            `tools/colab/colab_api.py runtimes`), else $CPPWRF_COLAB_RUNTIME, else the only free one (see
@@ -47,6 +48,10 @@
 #            earlier ones unpack, each checked part by part against the release's SHA256SUMS before tar -x; a tar the
 #            mirror's MANIFEST.tsv lacks for the current SHA256SUMS, or whose download or check fails, comes from the
 #            release. release: every tar from GitHub (slow on Colab: 7042 s for the 11 tars of the PERF16 proof)
+#   --data-tag  the cppwrf-data release --release-data takes the tars and SHA256SUMS from (default data-v1; e.g.
+#            data-v3 for longrun7_data.tar)
+#   --builds the CUDA builds made on the VM (default cuda,cuda_dp): cuda (fast FP32), cuda_dp (FP64), cuda_sp_id (the
+#            FP32 identity build of the *_cuda_id cases)
 #   MAX_UPLOAD_MIN (environment, default 20): stop when the upload would take longer (slow regions)
 #
 # The source is the committed HEAD (git archive); the data come from ${CPPWRF_WRF_RUNS} through
@@ -59,6 +64,7 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 . "$REPO/tools/colab/colab_guard.sh"  # the only way to ask for a runtime: one request per spec, 2 runtimes at most, block lock
 SCRATCH=${CPPWRF_SCRATCH:-$HOME/cppwrf_scratch}
 GPU= ATTACH= ATTACH_RT= CREATE= FALLBACK= KEEP=0 OUT= FILES= NSYS= NCU= BASE= DEVMIB= ENVS=() KEYS= MAX_UPLOAD_MIN=${MAX_UPLOAD_MIN:-20} TABLES=--no-thompson-tables WT= RELDATA= DSRC=drive
+DATA_TAG=data-v1 BUILDS=cuda,cuda_dp
 CASES=real_r1_fp64_cuda,real_p1_r8_fp64_cuda_1h,real_p1_fp32_1h,real_p4_r8_fp64_cuda_1h,real_p8_r8_fp64_cuda_1h,real_t6_r8_fp64_cuda_1h,real_d0_r8_fp64_cuda_1h,real_nmp1_r8_fp64_cuda_1h
 BENCH=real_p1_r8_fp64_cuda_1h,real_p1_fp32_1h,real_d0_r8_fp64_cuda_1h
 while [ $# -gt 0 ]; do
@@ -80,8 +86,11 @@ while [ $# -gt 0 ]; do
     --keep) KEEP=1; shift ;;
     --release-data) RELDATA=1; shift ;;
     --data-source) DSRC=$2; shift 2; case $DSRC in drive|release) ;; *) echo "--data-source drive|release"; exit 2 ;; esac ;;
+    --data-tag) DATA_TAG=$2; shift 2; [[ $DATA_TAG =~ ^data-v[0-9]+$ ]] || { echo "--data-tag data-vN"; exit 2; } ;;
+    --builds) BUILDS=$2; shift 2
+              for b in ${BUILDS//,/ }; do case $b in cuda|cuda_dp|cuda_sp_id) ;; *) echo "--builds: unknown $b"; exit 2 ;; esac; done ;;
     --out) OUT=$2; shift 2 ;;
-    *) sed -n '3,50p' "$0"; exit 2 ;;
+    *) sed -n '3,61p' "$0"; exit 2 ;;
   esac
 done
 if [ -n "$ATTACH" ]; then
@@ -116,7 +125,9 @@ key=$( (echo "$STAGE" | tr ',' '\n' | sort -u; echo "files:$FILES$NOREFS$WT";
          git -C "$REPO" rev-parse HEAD; sha256sum "$REPO/tools/colab/stage_data.py") | tr '\n' ',' | sha256sum | cut -c1-16)
 DATA=$SCRATCH/colab/cache/data_$key.tar
 # GPU runs only: CPPWRF computes the Thompson tables on the VM instead of uploading WRF's 370 MB (--wrf-tables: WRF's)
-DATA_URL=https://github.com/Xassemblianist/cppwrf-data/releases/download/data-v1
+DATA_URL=https://github.com/Xassemblianist/cppwrf-data/releases/download/$DATA_TAG
+# the Drive mirror holds data-v1 only (tools/colab/drive_data.py): another release's tars come from GitHub
+[ "$DATA_TAG" = data-v1 ] || [ "$DSRC" = release ] || { echo "[colab_run] --data-tag $DATA_TAG: the tars come from the release"; DSRC=release; }
 if [ -n "$RELDATA" ]; then
   RELTARS=$(cd "$REPO" && python3 tests/verify/wrf_suite.py --data-for "$STAGE")
   if [ "$DSRC" = drive ] && ! rclone listremotes 2>/dev/null | grep -x "cppwrf-drive:" > /dev/null; then
@@ -205,7 +216,7 @@ if [ -n "$RELDATA" ] && [ "$DSRC" = drive ]; then  # only the Drive remote's sec
 fi
 upload "$OUT/commit.txt" "$RR/commit.txt" || exit 1
 upload "$REPO/tools/colab/remote_job.py" "$RR/remote_job.py" || exit 1
-fenv=("${ENVS[@]}" --env CPPWRF_JOB_ROOT="$RR"); [ -z "$FILES" ] || fenv+=(--env CPPWRF_JOB_FILES="$FILES")
+fenv=("${ENVS[@]}" --env CPPWRF_JOB_ROOT="$RR" --env CPPWRF_JOB_BUILDS="$BUILDS"); [ -z "$FILES" ] || fenv+=(--env CPPWRF_JOB_FILES="$FILES")
 [ -z "$KEYS" ] || fenv+=(--env CPPWRF_JOB_ENV_KEYS="$KEYS")
 [ -z "$NSYS" ] || fenv+=(--env CPPWRF_JOB_NSYS=1)
 [ -z "$NCU" ] || fenv+=(--env CPPWRF_JOB_NCU="$NCU")

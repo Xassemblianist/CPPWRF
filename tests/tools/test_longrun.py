@@ -7,8 +7,10 @@ a mutant here that it fails. Workflow: the week's stage B / C prep scripts as to
 on "release assets" in a local directory (file:// URLs, parts of 40 kB), the 14 parts of 12 h in three dispatches
 (0, 1-4, 5-13) and the assembly with the check against a straight 72 h run. Staging: stage_local_tars.sh with a
 stand-in gh (a local "release") and scan; make_data_tar.py."""
+import atexit
 import hashlib
 import http.server
+import io
 import json
 import os
 import tarfile
@@ -26,7 +28,28 @@ except ImportError:  # ctest: skipped (SKIP_RETURN_CODE 77)
     print("python3 netCDF4 / numpy not found")
     sys.exit(77)
 
-REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+SRC_REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+FIXED_HEAD = "1f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c"
+
+
+def checkout_fixture():
+    """The tools under test in a temporary checkout of their own, whose .git holds only a detached HEAD at FIXED_HEAD
+    (what lrcommon.head reads): the tests need neither git nor this source tree's .git, which CI's `git archive`
+    copies do not have; the tools' requirement of a readable commit is unchanged (test_commit_without_git)."""
+    d = tempfile.mkdtemp(prefix="longrun_checkout_")
+    atexit.register(shutil.rmtree, d, True)
+    shutil.copytree(os.path.join(SRC_REPO, "tools", "longrun"), os.path.join(d, "tools", "longrun"),
+                    ignore=shutil.ignore_patterns("__pycache__"))
+    for rel in (("tools", "gcp", "wrf_ref_run.py"), ("tests", "tools", "fake_wrf_exe.py")):
+        os.makedirs(os.path.join(d, *rel[:-1]), exist_ok=True)
+        shutil.copy2(os.path.join(SRC_REPO, *rel), os.path.join(d, *rel))
+    os.makedirs(os.path.join(d, ".git"))
+    with open(os.path.join(d, ".git", "HEAD"), "w") as f:
+        f.write(FIXED_HEAD + "\n")
+    return d
+
+
+REPO = checkout_fixture()
 sys.path.insert(0, os.path.join(REPO, "tools", "longrun"))
 import lrcommon  # noqa: E402
 
@@ -405,6 +428,54 @@ class LongRun(unittest.TestCase):
         self.assertIn("the tools' commit cannot be read", r.stdout)
         self.assertFalse(os.path.exists(os.path.join(dest, "run_LR", "longrun_manifest.json")))
 
+    def test_upto(self):  # the early check: parts 0-1 of 0-3, the straight run's first frames
+        r = self.ref(os.path.join(self.d, "straight"), self.base, [])
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        r = self.ref(os.path.join(self.d, "j1"), self.base, ["run.segment=21600", "run.parts=0-1"])
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("run_LR PART 0: 32400 s simulated", r.stdout)  # 6 h + the 3 h overlap
+        j1 = os.path.join(self.d, "j1", "run_LR")
+        with open(os.path.join(j1, "longrun_manifest.json")) as f:
+            self.assertEqual(sorted(json.load(f)["part_wall_s"]), ["0", "1"])
+        ref = os.path.join(self.d, self.STRAIGHT)
+        r, out = self.assemble([j1], "--upto", "1", "--check", ref, "--check-frames", "9")
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertIn("OVERLAP d01 2026-10-12_09:00:00", r.stdout)
+        self.assertIn("RST 2 files, 2 due", r.stdout)
+        self.assertIn("STEP d01 6 frames 2026-10-12_00:00:00 .. 2026-10-12_15:00:00", r.stdout)
+        self.assertIn("6/6 frames identical (4 variables), the first 6 of its 9 (parts 0-1)", r.stdout)
+        self.assertIn("(parts 0-1 of 0-3: the early check)", r.stdout)
+        shutil.rmtree(out)
+        r, out = self.assemble([j1], "--check", ref)  # without --upto: the whole run is due
+        self.failed(r, out, "FAIL MANIFEST parts [0, 1] cover 0..3")
+        r, out = self.assemble([j1], "--upto", "3")  # the last part is no early check
+        self.failed(r, out, "FAIL MANIFEST --upto 3: not within 0-2")
+        r, out = self.assemble([j1], "--upto", "2")  # part 2 missing
+        self.failed(r, out, "FAIL MANIFEST parts [0, 1] cover 0..2")
+        bug = os.path.join(self.d, "jb")  # a restart that changes the state: the overlap fails within parts 0-1
+        r = self.ref(bug, self.base, ["run.segment=21600", "run.parts=0-1"], {"FAKE_RESTART_BUG": "1"})
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        r, out = self.assemble([os.path.join(bug, "run_LR")], "--upto", "1", "--check", ref)
+        self.failed(r, out, "FAIL OVERLAP d01 2026-10-12_09:00:00", "FAIL CHECK")
+
+    def test_contents_recursive(self):  # lrcommon contents / verify: subdirectories (base_LRKAGGLE/lib) included
+        d = os.path.join(self.d, "k")
+        os.makedirs(os.path.join(d, "lib"))
+        for f in ("wrf_r8.exe", "lib/libm.so.6"):
+            with open(os.path.join(d, f), "w") as g:
+                g.write(f)
+        self.assertEqual(sorted(lrcommon.contents(d)), ["lib/libm.so.6", "wrf_r8.exe"])
+        self.assertEqual(lrcommon.verify(d), [])
+        with open(os.path.join(d, "lib", "libm.so.6"), "a") as g:
+            g.write("x")
+        self.assertEqual(lrcommon.verify(d), [f"{d}: changed lib/libm.so.6"])
+        os.remove(os.path.join(d, "lib", "libm.so.6"))
+        os.symlink("/etc/hostname", os.path.join(d, "lib", "libm.so.6"))  # a link in its place
+        self.assertEqual(lrcommon.verify(d), [f"{d}: changed lib/libm.so.6"])
+        with open(os.path.join(d, "lib", "extra.so"), "w") as g:
+            g.write("x")
+        self.assertIn(f"{d}: extra lib/extra.so", lrcommon.verify(d))
+
     def test_preload_missing(self):  # LD_PRELOAD naming a missing library (ld.so would only warn)
         r = self.ref(os.path.join(self.d, "p"), self.base, ["run.segment=21600", "run.parts=0-1"],
                      {"LD_PRELOAD": os.path.join(self.d, "libmvec_intel.so")})
@@ -428,6 +499,7 @@ class LongRun(unittest.TestCase):
 
 DISPATCH = os.path.join(REPO, "tools", "longrun", "dispatch.sh")
 HEAD = lrcommon.head(REPO)
+assert HEAD == FIXED_HEAD
 LIBM = next((p for p in ("/lib/x86_64-linux-gnu/libm.so.6", "/usr/lib/x86_64-linux-gnu/libm.so.6", "/lib64/libm.so.6",
                          "/usr/lib64/libm.so.6") if os.path.exists(p)), None)  # a harmless LD_PRELOAD library
 DISPATCH_GH = r'''#!/usr/bin/env python3
@@ -448,13 +520,22 @@ elif a[0] == "api":
 '''
 
 
-@unittest.skipUnless(shutil.which("curl") and shutil.which("split") and LIBM and HEAD, "curl / split / libm / .git")
+@unittest.skipUnless(shutil.which("curl") and shutil.which("split") and LIBM, "curl / split / libm")
 class Workflow(unittest.TestCase):
     def setUp(self):
         self.d = tempfile.mkdtemp(prefix="longrun_wf_")
         self.rel = os.path.join(self.d, "release")
         os.makedirs(self.rel)
-        self.env = dict(os.environ, LD_PRELOAD=LIBM, SRC=HEAD, LR_SRC=REPO, LR_PART="40960")
+        ci = os.path.join(self.d, "ci", ".github", "workflows")  # the gated wrfref workflow's checkout (/w/ci)
+        os.makedirs(ci)
+        with open(os.path.join(ci, "wrfref.yml"), "w") as f:
+            f.write("name: wrfref\n# wrfref-gate: 2\n")
+        wrf = os.path.join(self.d, "wrf")  # /w/wrf/wrf_FL.exe
+        os.makedirs(wrf)
+        for fl in ("r8", "r4"):
+            os.symlink(FAKE, os.path.join(wrf, f"wrf_{fl}.exe"))
+        self.env = dict(os.environ, LD_PRELOAD=LIBM, SRC=HEAD, LR_SRC=REPO, LR_CI=os.path.join(self.d, "ci"),
+                        LR_WRF=wrf)
         self.sets = self.text("sets").split()
         a = os.path.join(self.d, "a")
         for fl, off in (("r8", 0.0), ("r4", 0.25)):  # stage A's base_LR7_FL: inputs, a table, the full-run namelist
@@ -471,7 +552,8 @@ class Workflow(unittest.TestCase):
                 ds.createDimension("west_east", 4)
                 ds.createVariable("X", "f8", ("Time", "south_north", "west_east"))[0] = np.arange(12.0).reshape(3, 4) + off
             with open(os.path.join(b, "stage_a.json"), "w") as f:  # prep_stage_a.sh's record (its keys used here)
-                json.dump({"flavor": fl, "src": HEAD, "wrf_exe": lrcommon.sha256(os.path.realpath(FAKE))}, f)
+                json.dump({"flavor": fl, "src": HEAD, "wrf_exe": lrcommon.sha256(os.path.realpath(FAKE)),
+                           "preload": lrcommon.sha256(LIBM)}, f)
             lrcommon.contents(b)
         self.publish("lr7a", a, ["base_LR7_r8", "base_LR7_r4"])
 
@@ -482,10 +564,16 @@ class Workflow(unittest.TestCase):
         return subprocess.run(["bash", DISPATCH, "text"] + [str(x) for x in args], capture_output=True, text=True,
                               check=True, env=dict(self.env, SRC=src or HEAD)).stdout
 
-    def publish(self, tag, d, dirs, size="40k"):  # the workflow's assets step: the directories' tar in parts
+    def publish(self, tag, d, dirs, size="40k", inventory=True):
+        """the workflow's assets step: the directories' tar in parts, then (last) the completion inventory"""
         tar = subprocess.run(["tar", "cf", "-", "-C", d] + dirs, capture_output=True, check=True).stdout
         subprocess.run(["split", "-b", size, "-d", "-a", "3", "-", os.path.join(self.rel, f"{tag}-refs.tar.part")],
                        input=tar, check=True)
+        if inventory:
+            with open(os.path.join(self.rel, f"{tag}-refs_parts.txt"), "w") as f:
+                for n in sorted(x for x in os.listdir(self.rel) if x.startswith(f"{tag}-refs.tar.part")):
+                    f.write(f"{n} {os.path.getsize(os.path.join(self.rel, n))} "
+                            f"{lrcommon.sha256(os.path.join(self.rel, n))}\n")
 
     def prep(self, text, w, **env):
         e = dict(self.env, LR_URL="file://" + self.rel, LR_W=w)
@@ -510,19 +598,71 @@ class Workflow(unittest.TestCase):
 
     PLAN = (("lr7b1", 0, 0, "-"), ("lr7b2", 1, 4, "lr7b1"), ("lr7b3", 5, 13, "lr7b2"))
 
-    def week(self, tags="lr7b3 lr7b1 lr7b2", plan=PLAN, **kw):
-        for tag, a, b, prev in plan:
-            self.dispatch(tag, a, b, prev, **kw.get(tag, {}))
-        data = os.path.join(self.d, "data", "wrf_runs")  # the straight 72 h reference (long72_data.tar's run)
+    def ref72(self):  # the straight 72 h reference (long72_data.tar's run_P4_72h_r8)
+        data = os.path.join(self.d, "data", "wrf_runs")
         r = subprocess.run([sys.executable, REF_RUN, data, data, FAKE, "P4_72h_r8",
                             os.path.join(self.d, "a", "base_LR7_r8"), "time_control.run_seconds=259200",
                             "time_control.history_interval_s=10800", "run.steps=0"], capture_output=True, text=True,
                            env=self.env)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def week(self, tags="lr7b3 lr7b1 lr7b2", plan=PLAN, **kw):
+        for tag, a, b, prev in plan:
+            self.dispatch(tag, a, b, prev, **kw.get(tag, {}))
+        self.ref72()
         w = os.path.join(self.d, "c", "wrf_runs")
         os.makedirs(w)
         return self.prep(self.text("c", tags), w, LR_C=os.path.join(self.d, "c", "lrc"),
                          LR_DATA=os.path.join(self.d, "data")), w
+
+    def early(self, **kw):  # parts 0 and 1 alone (lr7b1, lr7b2), then the early check of both precisions
+        for tag, a, prev in (("lr7b1", 0, "-"), ("lr7b2", 1, "lr7b1")):
+            self.dispatch(tag, a, a, prev, **kw.get(tag, {}))
+        self.ref72()
+        w = os.path.join(self.d, "e", "wrf_runs")
+        os.makedirs(w)
+        return self.prep(self.text("e", "lr7b1 lr7b2", 1), w, LR_C=os.path.join(self.d, "e", "lrc"),
+                         LR_DATA=os.path.join(self.d, "data")), w
+
+    def test_early_check(self):
+        r, w = self.early()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(r.stdout.count("ASSEMBLE OK"), 2, r.stdout)
+        self.assertEqual(r.stdout.count("OVERLAP d01 2026-10-12_15:00:00"), 2, r.stdout)  # the one boundary, r8 and r4
+        self.assertIn("10/10 frames identical (4 variables), the first 10 of its 25 (parts 0-1)", r.stdout)
+        self.assertIn("VARS d01", r.stdout)
+        self.assertIn("EARLY CHECK OK: parts 0-1", r.stdout)
+        self.assertEqual(os.listdir(w), [])  # nothing to publish
+
+    def test_early_check_catches_restart_bug(self):  # caught after 2 dispatches, not after the week
+        r, w = self.early(lr7b2={"env": {"FAKE_RESTART_BUG": "1"}})
+        self.assertNotEqual(r.returncode, 0, r.stdout)
+        self.assertIn("FAIL OVERLAP d01 2026-10-12_15:00:00", r.stdout)
+        self.assertIn("FAIL CHECK", r.stdout)
+        self.assertNotIn("EARLY CHECK OK", r.stdout)
+
+    def test_early_check_r4_only(self):  # real*4's boundary alone differs: the early check fails too
+        r, w = self.early(lr7b2={"fl_env": {"r4": {"FAKE_RESTART_BUG": "1e-3"}}})
+        self.assertNotEqual(r.returncode, 0, r.stdout)
+        self.assertEqual(r.stdout.count("ASSEMBLE OK"), 1, r.stdout)
+        self.assertNotIn("EARLY CHECK OK", r.stdout)
+
+    def test_budget(self):
+        b = lambda *a: subprocess.run(["bash", DISPATCH, "budget"] + [str(x) for x in a], capture_output=True,
+                                      text=True, env=self.env)
+        r = b(6500, 20)  # 7.2 min per simulated hour: two parts per dispatch
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("dispatch.sh b lr7b3 2 3 lr7b2 --run", r.stdout)
+        self.assertIn("dispatch.sh b lr7b8 12 13 lr7b7 --run", r.stdout)
+        self.assertIn('dispatch.sh c lr7c "lr7b1 lr7b2 lr7b3 lr7b4 lr7b5 lr7b6 lr7b7 lr7b8" --run', r.stdout)
+        self.assertIn("207 simulated h", r.stdout)
+        r = b(9000)  # 10 min per simulated hour: one part per dispatch
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("dispatch.sh b lr7b3 2 2 lr7b2 --run", r.stdout)
+        self.assertNotIn("lr7b3 2 3", r.stdout)
+        r = b(18000)  # 20 min per simulated hour: a 15 h part does not fit a job
+        self.assertNotEqual(r.returncode, 0, r.stdout)
+        self.assertIn("does not fit", r.stderr)
 
     def test_week(self):
         r, w = self.week()
@@ -614,14 +754,53 @@ class Workflow(unittest.TestCase):
         r, w = self.prep_b("lr7g4", 0, "-", text=self.text("b", 0, "-").replace("STAGEA=lr7a", "STAGEA=lr7t"))
         self.assertNotEqual(r.returncode, 0, r.stdout)
         self.assertIn("changed TABLE.TBL", r.stdout)
+        self.assertEqual([f for f in os.listdir(w) if f.startswith("in_")], [])  # r8 passed, r4 did not: neither
+        # input directory (no reference line can start)
+        ungated = os.path.join(self.d, "ci0", ".github", "workflows")  # the default branch's workflow (no --ref)
+        os.makedirs(ungated)
+        with open(os.path.join(ungated, "wrfref.yml"), "w") as f:
+            f.write("name: wrfref\n")
+        r, w = self.prep_b("lr7g5", 0, "-", LR_CI=os.path.join(self.d, "ci0"))
+        self.assertIn("is not the gated one (wrfref-gate: 2): dispatched without --ref?", r.stdout)
+        self.assertEqual(os.listdir(w), [])
+        r = self.prep(self.text("c", "lr7b1"), c, LR_CI=os.path.join(self.d, "ci0"), LR_C=os.path.join(self.d, "g", "lrc"))
+        self.assertIn("is not the gated one", r.stdout)
+        other = os.path.join(self.d, "wrf2")  # this job's wrf.exe is not the one stage A recorded
+        os.makedirs(other)
+        for fl in ("r8", "r4"):
+            shutil.copyfile(LIBM, os.path.join(other, f"wrf_{fl}.exe"))
+        r, w = self.prep_b("lr7g6", 0, "-", LR_WRF=other)
+        self.assertIn("STAGE A r8: wrf_exe", r.stdout)
+        self.assertEqual([f for f in os.listdir(w) if f.startswith("in_")], [])
+        pre = os.path.join(self.d, "pre.so")  # another preload library
+        with open(pre, "w") as f:
+            f.write("x")
+        r, w = self.prep_b("lr7g7", 0, "-", LD_PRELOAD=pre)
+        self.assertIn("STAGE A r8: preload", r.stdout)
+        self.assertEqual([f for f in os.listdir(w) if f.startswith("in_")], [])
 
-    def test_fetch_errors_fail(self):  # an HTTP error or a missing part in the middle is not the end of the parts
+    def test_fetch_errors_fail(self):  # HTTP errors, missing or changed parts, no completion inventory
         self.publish("lr7h", os.path.join(self.d, "a"), ["base_LR7_r8", "base_LR7_r4"], size="4k")
         self.assertTrue(os.path.exists(os.path.join(self.rel, "lr7h-refs.tar.part002")))
         for p in sorted(os.listdir(self.rel)):
             if p.startswith("lr7h-"):
                 shutil.copyfile(os.path.join(self.rel, p), os.path.join(self.rel, p.replace("lr7h", "lr7m")))
         os.remove(os.path.join(self.rel, "lr7m-refs.tar.part001"))
+        with open(os.path.join(self.rel, "lr7m-refs_parts.txt")) as f:  # (lr7h's inventory names lr7h's parts)
+            inv = f.read().replace("lr7h-", "lr7m-")
+        with open(os.path.join(self.rel, "lr7m-refs_parts.txt"), "w") as f:
+            f.write(inv)
+        for p in sorted(os.listdir(self.rel)):  # lr7n: a part's byte changed, its size kept (an upload gone wrong)
+            if p.startswith("lr7m-"):
+                shutil.copyfile(os.path.join(self.rel, p), os.path.join(self.rel, p.replace("lr7m", "lr7n")))
+        shutil.copyfile(os.path.join(self.rel, "lr7h-refs.tar.part001"), os.path.join(self.rel, "lr7n-refs.tar.part001"))
+        with open(os.path.join(self.rel, "lr7n-refs_parts.txt"), "w") as f:
+            f.write(inv.replace("lr7m-", "lr7n-"))
+        with open(os.path.join(self.rel, "lr7n-refs.tar.part002"), "r+b") as f:
+            b = f.read(1)
+            f.seek(0)
+            f.write(bytes([b[0] ^ 1]))
+        self.publish("lr7u", os.path.join(self.d, "a"), ["base_LR7_r8", "base_LR7_r4"], inventory=False)  # stopped
         rel, fail = self.rel, []
 
         class H(http.server.SimpleHTTPRequestHandler):
@@ -642,10 +821,12 @@ class Workflow(unittest.TestCase):
             url = f"http://127.0.0.1:{srv.server_address[1]}"
             for name, stage, f, line in (("ok", "lr7h", [], None), ("bad", "lr7h", ["lr7h-refs.tar.part001"],
                                                                    "fetch lr7h part001: 500"),
-                                         ("gap", "lr7m", [], "")):  # part001 missing: a broken tar
+                                         ("gap", "lr7m", [], "fetch lr7m part001: 404"),
+                                         ("flip", "lr7n", [], "fetch lr7n part002: not the inventory's size and sha256"),
+                                         ("noinv", "lr7u", [], "fetch lr7u: no completion inventory lr7u-refs_parts.txt (404)")):
                 fail[:] = f
                 text = self.text("b", 0, "-").replace("STAGEA=lr7a", f"STAGEA={stage}")
-                r, w = self.prep_b("h" + name, 0, "-", text=text, LR_URL=url, LR_PART="4096")
+                r, w = self.prep_b("h" + name, 0, "-", text=text, LR_URL=url)
                 if line is None:
                     self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
                 else:
@@ -654,6 +835,45 @@ class Workflow(unittest.TestCase):
                     self.assertFalse(os.path.exists(os.path.join(w, "in_LR7_r8")))
         finally:
             srv.shutdown()
+
+    def kaggle(self, tag, change=None):
+        k = os.path.join(self.d, tag, "base_LRKAGGLE")  # stage A's bundle: wrf.exe, ld.so (a stand-in), lib/
+        os.makedirs(os.path.join(k, "lib"))
+        shutil.copyfile(FAKE, os.path.join(k, "wrf_r8.exe"))
+        shutil.copyfile(LIBM, os.path.join(k, "lib", "libmvec_intel.so"))
+        shutil.copyfile(LIBM, os.path.join(k, "lib", "libm.so.6"))
+        with open(os.path.join(k, "ld-linux-x86-64.so.2"), "w") as f:
+            f.write("#!/bin/sh\necho SUCCESS COMPLETE WRF\ntouch wrfout_d01_x wrfrst_d01_x\n")
+        os.chmod(os.path.join(k, "ld-linux-x86-64.so.2"), 0o755)
+        lrcommon.contents(k)
+        if change:
+            change(k)
+        shutil.copytree(os.path.join(self.d, "a", "base_LR7_r8"), os.path.join(self.d, tag, "base_LR7_r8"))
+        self.publish(tag, os.path.join(self.d, tag), ["base_LR7_r8", "base_LRKAGGLE"])
+        out = os.path.join(self.d, tag, "out")
+        return subprocess.run(["bash", os.path.join(REPO, "tools", "longrun", "kaggle_straight.sh"), "r8", "3", out],
+                              capture_output=True, text=True,
+                              env=dict(self.env, LR_URL="file://" + self.rel, STAGEA=tag))
+
+    @unittest.skipUnless(shutil.which("lscpu"), "lscpu")
+    def test_kaggle_bundle(self):
+        r = self.kaggle("lr7k")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("bundle and inputs as stage A recorded them", r.stdout)
+
+        def lib(k):  # a library below lib/ changed after stage A's record
+            with open(os.path.join(k, "lib", "libm.so.6"), "ab") as f:
+                f.write(b"x")
+        r = self.kaggle("lr7kl", lib)
+        self.assertNotEqual(r.returncode, 0, r.stdout)
+        self.assertIn("base_LRKAGGLE: lib/libm.so.6", r.stdout)
+
+        def exe(k):  # another wrf.exe, recorded in contents.json, but not stage A's
+            shutil.copyfile(LIBM, os.path.join(k, "wrf_r8.exe"))
+            lrcommon.contents(k)
+        r = self.kaggle("lr7ke", exe)
+        self.assertNotEqual(r.returncode, 0, r.stdout)
+        self.assertIn("base_LRKAGGLE/wrf_r8.exe: not stage A's wrf_exe", r.stdout)
 
     def test_dispatch_run_gates(self):  # dispatch.sh --run with a stand-in gh: nothing sent unless every check passes
         gh, log = os.path.join(self.d, "gh"), os.path.join(self.d, "gh.log")
@@ -674,8 +894,8 @@ class Workflow(unittest.TestCase):
                 self.assertNotIn("workflow run", calls)
             else:
                 self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-                self.assertIn(f"workflow run wrfref.yml -R Xassemblianist/cppwrf-data -f tag=lr7b1", calls)
                 self.assertIn(f"src_ref={HEAD}", calls)
+                self.assertIn("workflow run wrfref.yml -R Xassemblianist/cppwrf-data --ref tools/LONGRUN", calls)
 
 
 STAGE = os.path.join(REPO, "tools", "longrun", "stage_local_tars.sh")
@@ -829,6 +1049,32 @@ class Staging(unittest.TestCase):
         self.assertIn("cannot be downloaded to check; to restore the old one:", r.stdout)
         self.assertIn("meta/live/old/SHA256SUMS", r.stdout)
 
+    def test_repack_members_checked(self):  # unsafe member paths and dangling hard links stop before any scan
+        for name, add in (("dotdot.tar", lambda t, i: (setattr(i, "name", "wrf_runs/../x"), t.addfile(i, io.BytesIO(b"x")))),
+                          ("abs.tar", lambda t, i: (setattr(i, "name", "/etc/x"), t.addfile(i, io.BytesIO(b"x")))),
+                          ("hard.tar", lambda t, i: (setattr(i, "type", tarfile.LNKTYPE), setattr(i, "linkname", "elsewhere"),
+                                                     setattr(i, "size", 0), t.addfile(i))),
+                          ("fifo.tar", lambda t, i: (setattr(i, "type", tarfile.FIFOTYPE), setattr(i, "size", 0), t.addfile(i)))):
+            with tarfile.open(os.path.join(self.src, name), "w") as t:
+                i = tarfile.TarInfo("wrf_runs/a")
+                i.size = 1
+                add(t, i)
+            r = self.stage(os.path.join(self.d, "w" + name), name)
+            self.assertEqual(r.returncode, 1, (name, r.stdout))
+            self.assertIn(f"{name}: member", r.stdout + r.stderr)
+            self.assertEqual(self.uploads(), 0)
+
+    def test_pax_records_dropped(self):  # a source PAX record (an owner name) does not survive the repack
+        with tarfile.open(os.path.join(self.src, "pax.tar"), "w", format=tarfile.PAX_FORMAT) as t:
+            i = tarfile.TarInfo("wrf_runs/a")
+            i.size = 1
+            i.pax_headers = {"comment": "made by someone", "uname": "someone"}
+            t.addfile(i, io.BytesIO(b"x"))
+        r = self.stage(os.path.join(self.d, "w"), "pax.tar")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        with open(os.path.join(self.rel, "pax.tar.part000"), "rb") as f:
+            self.assertNotIn(b"someone", f.read())
+
     def test_digest_checked(self):
         before = self.meta()
         r = self.stage(os.path.join(self.d, "w"), "one.tar", FAKE_GH_CORRUPT="one.tar.part000")
@@ -865,7 +1111,7 @@ class MakeDataTar(unittest.TestCase):
         return sorted(os.path.join(self.d, f) for f in os.listdir(self.d) if f.startswith(tag + "-refs"))
 
     def make(self, parts, *ren):
-        out = os.path.join(self.d, "longrun7_data.tar")
+        out = os.path.join(self.d, "new_dir", "longrun7_data.tar")  # (a directory make_data_tar.py creates)
         return subprocess.run([sys.executable, MAKE_TAR, out] + list(ren) + ["--"] + parts,
                               capture_output=True, text=True), out
 

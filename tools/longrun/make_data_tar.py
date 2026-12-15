@@ -59,6 +59,7 @@ def main(argv):
     for p in parts:
         tars.setdefault(os.path.basename(p).rsplit("-refs.tar.part", 1)[0], []).append(p)
     seen, n, got, records = {}, 0, {}, {}
+    os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)  # (OUT's directory may be new)
     try:
         n = pack(out + ".tmp", ren, tars, seen, got, records)
     except BaseException:

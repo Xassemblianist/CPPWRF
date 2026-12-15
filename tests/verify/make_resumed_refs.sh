@@ -3,9 +3,12 @@
 # WRF v4.8.0 runs resumed from a restart file, for the wrfrst-restart test of run_wrf_files_test.sh:
 # ${CPPWRF_WRF_RUNS}/rsm_<C> = rst_<C> (make_restart_refs.sh) restarted at minute 1, history every minute.
 # CPPWRF_RESUMED_RESTART_INTERVAL sets the resumed restart cadence in minutes (default 1000).
+# Exit 1 when a case's wrf.exe failed (status, no SUCCESS line, no file written: a line "C: FAILED ..."); a case
+# without its source directory is skipped (a reference made with run.steps=0).
 #   usage: make_resumed_refs.sh P1_r8 ...
 set -uo pipefail
 : "${CPPWRF_WRF_RUNS:?set CPPWRF_WRF_RUNS}"
+bad=0
 interval=${CPPWRF_RESUMED_RESTART_INTERVAL:-1000}
 [[ "$interval" =~ ^[1-9][0-9]*$ ]] || exit 2
 for c in "$@"; do
@@ -33,6 +36,11 @@ for c in "$@"; do
          "$src/namelist.input" > namelist.input
   grep -q start_minute namelist.input || sed -i 's/^\( *start_hour *=.*\)$/\1\n start_minute = 01, 01, 01,/' namelist.input
   # MALLOC_PERTURB_=128: see make_restart_refs.sh (GFL reads an uninitialised buffer)
-  MALLOC_PERTURB_=128 "$(readlink -f "$src/wrf.exe")" > wrf.log 2>&1
+  MALLOC_PERTURB_=128 "$(readlink -f "$src/wrf.exe")" > wrf.log 2>&1; rc=$?
   echo "$c: $(grep -c 'SUCCESS COMPLETE WRF' wrf.log rsl.error.0000 2>/dev/null | tr '\n' ' ') $(ls | grep -c wrfout) history files"
+  # a failed run is no reference: wrf.exe's status, its SUCCESS line and at least one file it wrote
+  if [ $rc != 0 ] || ! grep -qs 'SUCCESS COMPLETE WRF' wrf.log rsl.error.0000 || ! ls | grep -q wrfout; then
+    echo "$c: FAILED (wrf.exe exit $rc, $(ls | grep -c wrfout) history files)"; bad=1
+  fi
 done
+exit $bad

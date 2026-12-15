@@ -5,8 +5,10 @@
                                      workflow's Debian container has no git program); exit 1 when it cannot be read,
                                      is not 40-hex or is not EXPECTED
   lrcommon.py inputs DIR             {file: sha256} of DIR's inputs (input_hashes) as JSON
-  lrcommon.py contents DIR           writes DIR/contents.json: {file: sha256} of every other regular file of DIR
-  lrcommon.py verify DIR             DIR's files exactly those of DIR/contents.json (no missing, extra, changed)
+  lrcommon.py contents DIR           writes DIR/contents.json: {file: sha256} of every other regular file of DIR and
+                                     of its subdirectories (relative paths, e.g. lib/libm.so.6)
+  lrcommon.py verify DIR             DIR's files (subdirectories included) exactly those of DIR/contents.json (no
+                                     missing, extra, changed; a link counts as changed)
 As a module: head(repo) (None when unreadable), sha256(path), input_hashes(dir), contents(dir), verify(dir)."""
 import hashlib
 import json
@@ -31,9 +33,21 @@ def input_hashes(d):
             if os.path.isfile(os.path.join(d, f)) and not NOT_INPUT.fullmatch(f)}
 
 
+def files(d):
+    """DIR's regular files below it, as relative paths (subdirectories included: base_LRKAGGLE/lib), contents.json
+    of DIR itself left out; a link or special file is returned too (verify then reports it as changed)."""
+    out = []
+    for root, dirs, fs in os.walk(d):
+        dirs.sort()
+        for f in fs:
+            r = os.path.relpath(os.path.join(root, f), d)
+            if r != "contents.json":
+                out.append(r)
+    return sorted(out)
+
+
 def contents(d):
-    c = {f: sha256(os.path.join(d, f)) for f in sorted(os.listdir(d))
-         if f != "contents.json" and os.path.isfile(os.path.join(d, f))}
+    c = {f: sha256(os.path.join(d, f)) for f in files(d) if os.path.isfile(os.path.join(d, f))}
     with open(os.path.join(d, "contents.json"), "w") as f:
         json.dump(c, f, indent=1, sort_keys=True)
     return c
@@ -46,10 +60,12 @@ def verify(d):
         return [f"{d}: no contents.json"]
     with open(p) as f:
         want = json.load(f)
-    have = {f for f in os.listdir(d) if f != "contents.json"}
+    have = set(files(d))
     bad = [f"{d}: missing {f}" for f in sorted(set(want) - have)]
     bad += [f"{d}: extra {f}" for f in sorted(have - set(want))]
-    bad += [f"{d}: changed {f}" for f in sorted(set(want) & have) if sha256(os.path.join(d, f)) != want[f]]
+    bad += [f"{d}: changed {f}" for f in sorted(set(want) & have)
+            if os.path.islink(os.path.join(d, f)) or not os.path.isfile(os.path.join(d, f))
+            or sha256(os.path.join(d, f)) != want[f]]
     return bad
 
 HEX = re.compile(r"[0-9a-f]{40}")

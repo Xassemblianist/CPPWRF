@@ -19,20 +19,48 @@ U=${LR_URL:-https://github.com/Xassemblianist/cppwrf-data/releases/download/wrfr
 mkdir -p "$OUT" && cd "$OUT"
 case $H in ''|*[!0-9]*) echo "HOURS=$H"; exit 2 ;; esac
 mkdir -p dl
-for i in $(seq -f %03g 0 199); do  # parts until the first 404; any other failure stops
-  code=$(curl -sSL --retry 5 -o dl/p$i -w '%{http_code}' "$U/$STAGEA-refs.tar.part$i" || echo " curl-failed")
-  case $code in 200) ;; 404) rm -f dl/p$i; break ;; *) echo "part$i: $code"; exit 1 ;; esac
-done
-[ -s dl/p000 ] || { echo "no $STAGEA refs tar"; exit 1; }
-n=$(ls dl | wc -l)  # every part but the last is the workflow's 1900 MiB; completeness: contents.json below
-for i in $(seq -f %03g 0 $((n - 2))); do [ "$(stat -c %s dl/p$i)" = 1992294400 ] || { echo "part$i short"; exit 1; }; done
-cat dl/p* | tar xf - base_LR7_$FL base_LRKAGGLE
-python3 - base_LR7_$FL <<'EOF'
+# the parts as stage A's completion inventory lists them (the wrfref workflow uploads it last), size and sha256 each
+curl -fsSL --retry 5 -o dl/parts.txt "$U/$STAGEA-refs_parts.txt" || { echo "no completion inventory $STAGEA-refs_parts.txt"; exit 1; }
+n=0
+while read -r name size sha; do
+  i=$(printf %03d $n)
+  [ "$name" = "$STAGEA-refs.tar.part$i" ] && [[ $size =~ ^[0-9]+$ && $sha =~ ^[0-9a-f]{64}$ ]] || { echo "inventory line '$name'"; exit 1; }
+  curl -fsSL --retry 5 -o dl/p$i "$U/$name" || { echo "part$i: download failed"; exit 1; }
+  [ "$(stat -c %s dl/p$i)" = "$size" ] && [ "$(sha256sum < dl/p$i | cut -c1-64)" = "$sha" ] || { echo "part$i: not the inventory's"; exit 1; }
+  n=$((n + 1))
+done < dl/parts.txt
+[ $n -gt 0 ] || { echo "empty inventory"; exit 1; }
+cat dl/p[0-9]* | tar xf - base_LR7_$FL base_LRKAGGLE
+# both directories exactly as their contents.json (every file below them: base_LRKAGGLE/lib's libraries too, no
+# link), and the bundle's wrf.exe and libmvec_intel.so those of stage A's record (stage_a.json) for this flavour
+python3 - base_LR7_$FL base_LRKAGGLE "$FL" <<'EOF'
 import hashlib, json, os, sys
-d = sys.argv[1]
-want = json.load(open(os.path.join(d, "contents.json")))
-have = {f: hashlib.sha256(open(os.path.join(d, f), "rb").read()).hexdigest() for f in os.listdir(d) if f != "contents.json"}
-sys.exit(0 if have == want else f"{d} is not as its contents.json")
+def sha(p):
+    h = hashlib.sha256()
+    with open(p, "rb") as f:
+        for b in iter(lambda: f.read(1 << 22), b""):
+            h.update(b)
+    return h.hexdigest()
+bad = []
+for d in sys.argv[1:3]:
+    want = json.load(open(os.path.join(d, "contents.json")))
+    have = {}
+    for root, _, fs in os.walk(d):
+        for f in fs:
+            p = os.path.join(root, f)
+            r = os.path.relpath(p, d)
+            if r != "contents.json":
+                have[r] = "link" if os.path.islink(p) or not os.path.isfile(p) else sha(p)
+    bad += [f"{d}: {r}" for r in sorted(set(want) | set(have)) if want.get(r) != have.get(r)]
+sa = json.load(open(os.path.join(sys.argv[1], "stage_a.json")))
+k = sys.argv[2]
+for f, key in ((f"wrf_{sys.argv[3]}.exe", "wrf_exe"), ("lib/libmvec_intel.so", "preload")):
+    if sha(os.path.join(k, f)) != sa.get(key):
+        bad.append(f"{k}/{f}: not stage A's {key}")
+if sa.get("flavor") != sys.argv[3]:
+    bad.append(f"stage_a.json: flavour {sa.get('flavor')}")
+print("\n".join(bad) if bad else "bundle and inputs as stage A recorded them")
+sys.exit(1 if bad else 0)
 EOF
 rm -rf dl
 K=$PWD/base_LRKAGGLE R=$PWD/run
@@ -47,7 +75,7 @@ for k, v in (("run_seconds", str(int(sys.argv[1]) * 3600)), ("restart", ".false.
 open("namelist.input", "w").write(nl)
 EOF
 grep -E "run_seconds|restart|history_interval_s" namelist.input
-lscpu | grep -E "Model name|Flags" | cut -c1-200 > cpu.txt
+{ LC_ALL=C lscpu | grep -E "Model name|Flags" | cut -c1-200; } > cpu.txt || true
 t0=$SECONDS
 OMP_NUM_THREADS=1 MALLOC_PERTURB_=128 "$K/ld-linux-x86-64.so.2" --library-path "$K/lib" --preload "$K/lib/libmvec_intel.so" \
   "$K/wrf_$FL.exe" > wrf.log 2>&1 && rc=0 || rc=$?

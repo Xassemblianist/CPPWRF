@@ -37,6 +37,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 
 args = [a for a in sys.argv[1:] if a != "--prepare-only"]
 prepare_only = len(args) != len(sys.argv) - 1
@@ -125,6 +126,7 @@ def segmented(R, nl, seg, parts_prefix, parts=None):
             subprocess.run(f"gcloud storage cat {parts_prefix}-part{done[-1]}.tar | tar xf - -C {os.path.dirname(R)}",
                            shell=True, check=True)
             first = done[-1]
+    wall = {}
     for k in range(first, kend + 1):
         t = t0 + datetime.timedelta(seconds=k * seg)
         n = nl
@@ -138,8 +140,13 @@ def segmented(R, nl, seg, parts_prefix, parts=None):
         for f in ("rsl.error.0000", "rsl.out.0000"):  # a dmpar wrf.exe's log of this part only
             if os.path.exists(os.path.join(R, f)):
                 os.remove(os.path.join(R, f))
+        w0 = time.monotonic()
         rc = subprocess.run(f"./wrf.exe > wrf_part{k}.log 2>&1", shell=True, cwd=R, env=wrf_env).returncode
+        wall[k] = round(time.monotonic() - w0)
         bad = wrf_failed(R, f"wrf_part{k}.log", rc)
+        # the part's wall time (tools/longrun/dispatch.sh budget: the week's dispatches from part 0's time)
+        print(f"{os.path.basename(R)} PART {k}: {seg if last else seg + hi} s simulated, {wall[k]} s wall"
+              + (", FAILED" if bad else ""), flush=True)
         if bad:
             return [f"part {k}"] + bad
         if k:  # the wrfrst files this part started from, unless at a restart time of the reference's namelist
@@ -155,7 +162,7 @@ def segmented(R, nl, seg, parts_prefix, parts=None):
             os.remove(f)
     if parts:  # each part's own history files, overlap frames included (tools/longrun/assemble.py)
         open(os.path.join(R, "namelist.input"), "w").write(nl)
-        return manifest(R, nl, seg, first, kend, seeds)
+        return manifest(R, nl, seg, first, kend, seeds, wall)
     import netCDF4
     adaptive = re.search(r"^\s*use_adaptive_time_step\s*=\s*\.true\.", nl, re.M | re.I) is not None
     for d in range(1, ndom + 1):  # one history file per domain, as an uninterrupted run with frames_per_outfile
@@ -197,14 +204,14 @@ def sha256(path):
     return h.hexdigest()
 
 
-def manifest(R, nl, seg, first, kend, seeds):
+def manifest(R, nl, seg, first, kend, seeds, wall=None):
     """R/longrun_manifest.json, written only when every part of run.parts succeeded (tools/longrun/assemble.py
     and prep_stage_b.sh accept a job's parts only with it): the part range and segment, the simulation start, the
     sha256 of wrf.exe, of the LD_PRELOAD libraries, of every input file of BASE (lrcommon.input_hashes: inputs,
     tables, namelist, myoutfields, stage A's record), of the seed wrfrst files the first part started from, of every
     output file (history and wrfrst) of the job and of the reference's namelist.input it leaves in R (the schedule
-    assemble.py checks), and the CPPWRF commit of these tools (read from its .git files: the workflow's container has
-    no git). None, or the error lines (no manifest) when that commit cannot be read."""
+    assemble.py checks), each part's wall time (part_wall_s) and the CPPWRF commit of these tools (read from its .git
+    files: the workflow's container has no git). None, or the error lines (no manifest) when that commit cannot be read."""
     import json
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "longrun"))
     import lrcommon
@@ -219,7 +226,8 @@ def manifest(R, nl, seg, first, kend, seeds):
            "seeds": {os.path.basename(f): sha256(f) for f in seeds},
            "namelist": sha256(os.path.join(R, "namelist.input")),
            "outputs": {f: sha256(os.path.join(R, f)) for f in sorted(os.listdir(R))
-                       if re.match(r"(wrfout|wrfrst)_d\d\d_", f) and not os.path.islink(os.path.join(R, f))}}
+                       if re.match(r"(wrfout|wrfrst)_d\d\d_", f) and not os.path.islink(os.path.join(R, f))},
+           "part_wall_s": {str(k): v for k, v in sorted((wall or {}).items())}}
     with open(os.path.join(R, "longrun_manifest.json"), "w") as f:
         json.dump(out, f, indent=1, sort_keys=True)
     return None

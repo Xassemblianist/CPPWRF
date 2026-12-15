@@ -517,10 +517,18 @@ def job(note):
         note(f"data: release tars {', '.join(rel)} ({time.time() - t:.0f} s)")
     nproc = int(out("nproc") or "4")
     bins = {}
-    for name, dp in (("cuda", "OFF"), ("cuda_dp", "ON")):
+    # CPPWRF_JOB_BUILDS (colab_run.sh --builds; default cuda,cuda_dp): cuda = the fast FP32 build, cuda_dp = FP64,
+    # cuda_sp_id = the FP32 identity build (the *_cuda_id cases); each passed to wrf_suite.py as --cuda / --cuda-dp /
+    # --cuda-sp-id
+    opts = {"cuda": ("OFF", "OFF"), "cuda_dp": ("ON", "OFF"), "cuda_sp_id": ("OFF", "ON")}
+    for name in [x for x in os.environ.get("CPPWRF_JOB_BUILDS", "cuda,cuda_dp").split(",") if x]:
+        if name not in opts:
+            note(f"build {name}: unknown (one of {', '.join(opts)})")
+            continue
+        dp, ident = opts[name]
         b = f"{R}/build-{name}"
         t = time.time()
-        rc = sh(f"cmake -S {SRC} -B {b} -DCMAKE_BUILD_TYPE=Release -DCPPWRF_ENABLE_CUDA=ON -DCPPWRF_DOUBLE={dp} -DCPPWRF_CUDA_FP32_IDENTITY=OFF "
+        rc = sh(f"cmake -S {SRC} -B {b} -DCMAKE_BUILD_TYPE=Release -DCPPWRF_ENABLE_CUDA=ON -DCPPWRF_DOUBLE={dp} -DCPPWRF_CUDA_FP32_IDENTITY={ident} "
                 f"&& cmake --build {b} -j{nproc} --target cppwrf"
                 # cppwrf_real for the cppwrf-run cases that start from met_em files (tests/verify/cases/90_dropin.py)
                 + (" cppwrf_real" if dp == "ON" else ""), f"build-{name}.log")

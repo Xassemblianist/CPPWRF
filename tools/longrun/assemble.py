@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """assemble.py OUT BASE DIR... [--check REF]... [--check-frames N] [--precision 4|8] [--same-vars-as WRFOUT]
                   [--domains N] [--expect-run S] [--expect-segment S] [--expect-history S] [--expect-restart S]
-                  [--src SHA] [--stage-a] [--require-preload] [--replace]
+                  [--src SHA] [--stage-a] [--require-preload] [--replace] [--upto K]
 
 A long WRF reference made in parts (tools/gcp/wrf_ref_run.py run.segment + run.parts, one CI job per group of
 parts; tools/longrun/README.md), assembled as the reference directory OUT: BASE's inputs and tables, the jobs'
@@ -20,7 +20,8 @@ manifests' segment S; N = run_seconds / S parts. Every check prints a line; any 
             LD_PRELOAD libraries, tools commit, namelist and BASE's inputs (sha256 of every file but outputs and
             records) the same in every job; --expect-*: run_seconds, segment, history_interval_s and restart
             interval (s) those given; --src: the tools commit that one; --stage-a: BASE as its contents.json and the
-            jobs' wrf.exe and commit those of BASE's stage_a.json; --require-preload: an LD_PRELOAD library; the part ranges cover 0..N-1 exactly once; a job starting at part A > 0
+            jobs' wrf.exe, commit and LD_PRELOAD library (sha256) those of BASE's stage_a.json; --require-preload: an
+            LD_PRELOAD library; the part ranges cover 0..N-1 exactly once; a job starting at part A > 0
             started from the wrfrst files (sha256) that the job ending at part A - 1 wrote (the chain);
   PARTS     exactly N history files per domain; part k's frames exactly t_k (k = 0) or t_k + h .. t_(k+1) + h (the
             overlap; the last part: .. the end) every h; SIMULATION_START_DATE the run's start and XTIME the minutes
@@ -37,6 +38,10 @@ manifests' segment S; N = run_seconds / S parts. Every check prints a line; any 
             every --check used exactly once;
   VARS      --same-vars-as WRFOUT: the merged file's model fields exactly WRFOUT's, with the same dimensions and
             types (e.g. real*4's against real*8's); its domain one of the run's.
+--upto K (the early check after the first dispatches, K < N - 1): only parts 0..K, which must be there exactly once,
+and the run up to part K's end t_(K+1) + h (its overlap frame kept): the wrfrst files up to t_(K+1), K overlap
+frames, the merged frames start .. t_(K+1) + h, and --check compares REF's frames within that span (REF may be longer:
+its first frames; --check-frames still counts all of REF's). OUT is still written, but it is no reference.
 Global attributes are not compared (a resumed part's START_DATE and a shorter run's END_DATE differ by design)."""
 import argparse
 import datetime
@@ -112,6 +117,7 @@ def main(argv=None):
     ap.add_argument("--stage-a", action="store_true")
     ap.add_argument("--require-preload", action="store_true")
     ap.add_argument("--replace", action="store_true")
+    ap.add_argument("--upto", type=int)
     a = ap.parse_args(argv)
     fails = 0
     out = os.path.realpath(a.out)
@@ -168,6 +174,13 @@ def main(argv=None):
     seg = jobs[0][3]["segment"]
     n = total // seg if seg > 0 and total % seg == 0 else 0
     say(n > 0, f"MANIFEST segment {seg} s, run {total} s: {n} parts")
+    # --upto K (the early check): parts 0..K only (K < the last part), the last one's overlap frame kept
+    m_parts = n if a.upto is None else a.upto + 1
+    if a.upto is not None and not say(0 <= a.upto < n - 1, f"MANIFEST --upto {a.upto}: "
+                                      + (f"parts 0-{a.upto} of 0-{n - 1}" if 0 <= a.upto < n - 1 else f"not within 0-{n - 2}")):
+        print(f"ASSEMBLE FAILED ({fails})", flush=True)
+        return 1
+    end_s = total if a.upto is None else m_parts * seg + hist  # the last frame checked
     for key in ("segment", "start", "run_seconds", "wrf_exe", "preload", "src", "inputs", "namelist"):
         vals = {json.dumps(m[key], sort_keys=True) for _, _, _, m in jobs}
         say(len(vals) == 1, f"MANIFEST {key}: {'the same in every job' if len(vals) == 1 else 'DIFFERS between jobs'}")
@@ -192,8 +205,10 @@ def main(argv=None):
         sa = json.load(open(sa_p)) if os.path.isfile(sa_p) else {}
         ok = sa.get("wrf_exe") == m0["wrf_exe"] and sa.get("src") == m0["src"]
         say(ok, "MANIFEST wrf.exe and tools commit those of stage A's record" + ("" if ok else f": {sa_p} {sa and {k: sa.get(k) for k in ('wrf_exe', 'src')}}"))
+        ok = bool(sa.get("preload")) and sa.get("preload") in (m0.get("preload") or {}).values()
+        say(ok, "MANIFEST LD_PRELOAD (sha256) stage A's" + ("" if ok else f": {sa.get('preload')} not in {m0.get('preload')}"))
     cover = [k for lo, hi, _, _ in jobs for k in range(lo, hi + 1)]
-    say(cover == list(range(n)), f"MANIFEST parts {cover} cover 0..{n - 1} exactly once")
+    say(cover == list(range(m_parts)), f"MANIFEST parts {cover} cover 0..{m_parts - 1} exactly once")
     say(not jobs[0][3]["seeds"] and jobs[0][0] == 0, "MANIFEST the first job starts the run (no seed)")
     for (lo0, hi0, d0, m0), (lo1, hi1, d1, m1) in zip(jobs, jobs[1:]):
         want = {f: m0["outputs"].get(f) for f in m1["seeds"]}
@@ -225,7 +240,8 @@ def main(argv=None):
                 say(same, f"RST {f} {rst[f]} {p} {'identical' if same else 'DIFFERS'}")
             else:
                 rst[f] = p
-    due = {f"wrfrst_d{dom:02d}_{at(s)}" for dom in range(1, a.domains + 1) for s in range(ri, total + 1, ri)}
+    due = {f"wrfrst_d{dom:02d}_{at(s)}" for dom in range(1, a.domains + 1)
+           for s in range(ri, (total if a.upto is None else m_parts * seg) + 1, ri)}
     say(set(rst) == due, f"RST {len(rst)} files, {len(due)} due" + (
         "" if set(rst) == due else f": missing {sorted(due - set(rst))[:4]} extra {sorted(set(rst) - due)[:4]}"))
     for f, p in sorted(rst.items()):
@@ -265,7 +281,7 @@ def main(argv=None):
             for r in mine:
                 checks.remove(r)
                 say(False, f"CHECK d{dom:02d} {r}: not compared ({why})")
-        if not say(len(info) == n, f"PARTS d{dom:02d}: {len(info)} history files, {n} parts"):
+        if not say(len(info) == m_parts, f"PARTS d{dom:02d}: {len(info)} history files, {m_parts} parts"):
             skipped("the parts are incomplete")
             continue
         ok_parts = True
@@ -282,7 +298,7 @@ def main(argv=None):
             skipped("the parts are not as due")
             continue
         # --- OVERLAP ---
-        for k in range(n - 1):
+        for k in range(m_parts - 1):
             p, t, q, u = info[k][1], info[k][2], info[k + 1][1], info[k + 1][2]
             x = at((k + 1) * seg + hist)
             with netCDF4.Dataset(p) as A, netCDF4.Dataset(q) as B:
@@ -293,9 +309,9 @@ def main(argv=None):
             say(not bad, f"OVERLAP d{dom:02d} {x} {p} = {q}: "
                 + (f"identical ({len(names)} variables)" if not bad else f"DIFFERS {' '.join(bad[:20])}"))
         # --- merge, STEP ---
-        keep = [(p, t[:len(t) - (1 if k < n - 1 else 0)]) for k, (_, p, t, _, _, _) in enumerate(info)]
+        keep = [(p, t[:len(t) - (1 if k < m_parts - 1 else 0)]) for k, (_, p, t, _, _, _) in enumerate(info)]
         merged = [x for _, ts in keep for x in ts]
-        say(merged == sched(0, total), f"STEP d{dom:02d} {len(merged)} frames {merged[0]} .. {merged[-1]} every {hist} s")
+        say(merged == sched(0, end_s), f"STEP d{dom:02d} {len(merged)} frames {merged[0]} .. {merged[-1]} every {hist} s")
         main_f = os.path.join(part, f"wrfout_d{dom:02d}_{at(0)}")
         shutil.copyfile(keep[0][0], main_f)
         with netCDF4.Dataset(main_f, "a") as M:
@@ -321,13 +337,15 @@ def main(argv=None):
                            f"CHECK d{dom:02d} {ref}: {len(rt)} frames"
                            + ("" if a.check_frames is None else f", {a.check_frames} due")):
                     continue
-                if not say(rt == mt[:len(rt)], f"CHECK d{dom:02d} {ref}: frames "
-                           + ("the run's first ones in order" if rt == mt[:len(rt)] else f"{rt[:3]}... NOT the run's first {len(rt)}")):
+                # the early check (--upto): REF's frames within the parts so far (all of them when REF is shorter)
+                nc = len(rt) if a.upto is None else min(len(rt), len(mt))
+                if not say(rt[:nc] == mt[:nc], f"CHECK d{dom:02d} {ref}: frames "
+                           + ("the run's first ones in order" if rt[:nc] == mt[:nc] else f"{rt[:3]}... NOT the run's first {nc}")):
                     continue
                 say(fields(R) == mf, f"CHECK d{dom:02d} {ref}: model fields "
                     + ("the merged file's" if fields(R) == mf else f"DIFFER {sorted(fields(R) ^ mf)[:8]}"))
                 ok_n = 0
-                for j, x in enumerate(rt):
+                for j, x in enumerate(rt[:nc]):
                     if x not in mt:
                         say(False, f"CHECK d{dom:02d} {x}: not in the merged run")
                         continue
@@ -335,8 +353,8 @@ def main(argv=None):
                     ok_n += not bad
                     if bad:
                         say(False, f"CHECK d{dom:02d} {x} {ref}: DIFFERS {' '.join(bad[:20])}")
-                say(ok_n == len(rt),
-                    f"CHECK d{dom:02d} {ref}: {ok_n}/{len(rt)} frames identical ({len(names)} variables)")
+                say(ok_n == nc, f"CHECK d{dom:02d} {ref}: {ok_n}/{nc} frames identical ({len(names)} variables)"
+                    + ("" if nc == len(rt) else f", the first {nc} of its {len(rt)} (parts 0-{a.upto})"))
         if a.same_vars_as and f"_d{dom:02d}_" in os.path.basename(a.same_vars_as):
             with netCDF4.Dataset(a.same_vars_as) as O, netCDF4.Dataset(main_f) as M:
                 of, ms = schema(O), schema(M)
@@ -361,7 +379,7 @@ def main(argv=None):
         shutil.rmtree(old)
     else:
         os.rename(part, out)
-    print(f"ASSEMBLE OK {a.out}", flush=True)
+    print(f"ASSEMBLE OK {a.out}" + ("" if a.upto is None else f" (parts 0-{a.upto} of 0-{n - 1}: the early check)"), flush=True)
     return 0
 
 
