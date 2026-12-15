@@ -16,7 +16,7 @@ the 545 `cuda_dp` legs that run RRTMG; the 10 drop-in RRTMG legs did not run for
 no code 1.8.4 changes and rest on the earlier proofs). No sm_120 or A100 GPU ran in the 1.8.4 proof.
 
 ### Changed
-- RRTMG longwave and shortwave McICA draw their subcolumns in parallel (`CPPWRF_MCICA_PAR`, default 1): each
+- RRTMG longwave and shortwave McICA draw their subcolumns from generator checkpoints (`CPPWRF_MCICA_PAR`, default 1): each
   subcolumn starts from its exact generator state, computed in closed form from the column's permuted seed, so the
   draws are those of the serial loop (ctest test_mcica_checkpoint). The GPU batches run one thread per (column,
   subcolumn); the CPU column drivers loop over the subcolumns, each from its checkpoint. `CPPWRF_MCICA_PAR=0` selects
