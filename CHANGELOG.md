@@ -5,13 +5,15 @@ a verified configuration, of a configuration key or of an output file is a new m
 restart files (`restart_<step>.nc`) are not a stable interface: they are bound to the commit that wrote them; a run
 resumes across versions from WRF's wrfrst files.
 
-## 1.8.4 (unreleased)
+## 1.8.4 (2026-12-15)
 
-Verification of the release candidate <!-- fact:candidate -->[CI PENDING]<!-- /fact --> (docs/RELEASE_NOTES.md, "1.8.4 verification"): the full CPU CI
-passed (GitLab pipeline <!-- fact:cpu_ci_pipeline -->[CI PENDING]<!-- /fact -->: <!-- fact:suite_checks -->[CI PENDING]<!-- /fact --> suite checks, <!-- fact:suite_wrf_checks -->[CI PENDING]<!-- /fact --> against WRF at tolerance 0 and <!-- fact:suite_self_checks -->[CI PENDING]<!-- /fact --> CPPWRF
-self-consistency checks, <!-- fact:files_checks -->[CI PENDING]<!-- /fact --> output-file and <!-- fact:idealfiles_checks -->[CI PENDING]<!-- /fact --> ideal-file checks, <!-- fact:diff_tests -->[CI PENDING]<!-- /fact --> differential tests, <!-- fact:ctest -->[CI PENDING]<!-- /fact --> ctest tests of the
-CPU FP64 / FP32 builds); CUDA FP32 identity: <!-- fact:gpu_id_checks -->[GPU PENDING]<!-- /fact --> checks at tolerance 0 on <!-- fact:gpu_id_host -->[GPU PENDING]<!-- /fact -->; CUDA FP64:
-<!-- fact:gpu_dp_checks -->[GPU PENDING]<!-- /fact --> legs on <!-- fact:gpu_dp_host -->[GPU PENDING]<!-- /fact -->, <!-- fact:gpu_dp_wrf_checks -->[GPU PENDING]<!-- /fact --> of them against WRF at tolerance 0.
+Verification of the release candidate <!-- fact:candidate -->d1ec3dcc<!-- /fact --> (docs/RELEASE_NOTES.md, "1.8.4 verification"): the full CPU CI
+passed (GitLab pipeline <!-- fact:cpu_ci_pipeline -->3196437918<!-- /fact -->: <!-- fact:suite_checks -->1,164<!-- /fact --> suite checks, <!-- fact:suite_wrf_checks -->1,162<!-- /fact --> against WRF at tolerance 0 and <!-- fact:suite_self_checks -->2<!-- /fact --> CPPWRF
+self-consistency checks, <!-- fact:files_checks -->44<!-- /fact --> output-file and <!-- fact:idealfiles_checks -->14<!-- /fact --> ideal-file checks, <!-- fact:diff_tests -->58<!-- /fact --> differential tests, <!-- fact:ctest -->108 / 111<!-- /fact --> ctest tests of the
+CPU FP64 / FP32 builds); CUDA FP32 identity: <!-- fact:gpu_id_checks -->403/403<!-- /fact --> checks at tolerance 0 on <!-- fact:gpu_id_host -->a Colab L4 (NVIDIA L4, sm_89, nvcc 13.1.115)<!-- /fact -->; CUDA FP64:
+<!-- fact:gpu_dp_checks -->535/535<!-- /fact --> legs on <!-- fact:gpu_dp_host -->a Colab L4 (NVIDIA L4, sm_89, nvcc 13.1.115)<!-- /fact -->, <!-- fact:gpu_dp_wrf_checks -->534<!-- /fact --> of them against WRF at tolerance 0 and 1 restart self-consistency check (every
+`cuda_dp` leg that runs RRTMG; the other 192 run no code 1.8.4 changes and rest on the 1.8.3 proof). No sm_120 or
+A100 GPU ran in the 1.8.4 proof.
 
 ### Changed
 - RRTMG longwave and shortwave McICA draw their subcolumns in parallel (`CPPWRF_MCICA_PAR`, default 1): each
