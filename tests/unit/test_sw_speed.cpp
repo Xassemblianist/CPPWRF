@@ -12,8 +12,12 @@
 // sky), aerosols off and on (aer_opt 1's arrays: kSwReuse is not taken, rrtmg_sw_speed_flags), the cosine of the zenith
 // angle small and near 1, and three input kinds: the gather test's (optical depths from tiny to beyond 500 x mu0,
 // conservative scattering), every layer within kSwReuse's conditions (the cloudy pass's clear layers from zdbt), and
-// layers outside them (taug < 0, taur = -0, taur = taug = 0, beyond 500 x mu0). The layers inside and outside the
-// conditions and the cloudy subcolumns whose clear pass was all inside are counted and required.
+// layers outside them (taug < 0, taur = -0, taur = taug = 0, beyond 500 x mu0), and the edge values (edge_layer: omega
+// at reftra's zwcrit, ze0 at od_lo and 500 and one ulp beyond, conservative tiny depths, the singular zdenr branch,
+// subnormal depths; mu0 1, 1e-4, 1 / sqrt(1.75); snow, iceflag 5). With aerosols the kSwReuse forms are called too: a
+// direct host call runs the form without kSwReuse (the batch never selects kSwReuse with aerosols). The layers inside
+// and outside the conditions and the cloudy subcolumns whose clear pass was all inside are counted and required.
+// The GPU batch itself (RrtmgSwBatch, its kernels): tests/unit/test_sw_batch_speed.cpp.
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -41,8 +45,33 @@ bool reuse_layer(rb tr, rb tg, rb mu0) {
   return tr >= rb(0.0) && tg >= rb(0.0) && tc > rb(0.0) && tc / mu0 <= rb(500.0);
 }
 
+// kind 3's layer values at the forms' edges (S2): taur < 0; taug = -0 with taur > 0; omega just below / at / above
+// reftra's zwcrit (0.9999995, float and double); conservative and tiny (ze2 = 1); ze0 = ztauc / mu0 at od_lo (0.06)
+// and at 500 and one ulp beyond each; zw = 0.5 (the singular zdenr branch for mu0 = 1 / zrk = 1 / sqrt(1.75));
+// subnormal optical depths (ze0 underflowing to 0)
+constexpr int kEdges = 14;
+void edge_layer(int e, rb mu0, rb& tr, rb& tg) {
+  const rb tiny = std::numeric_limits<rb>::denorm_min();
+  switch (e) {
+    case 0: tr = rb(-1.0e-3); tg = rb(0.5); break;
+    case 1: tr = rb(0.2); tg = rb(-0.0); break;
+    case 2: tr = rb(0.9999994); tg = rb(6.0e-7); break;
+    case 3: tr = rb(0.9999996); tg = rb(4.0e-7); break;
+    case 4: tr = rb(0.9999995); tg = rb(5.0e-7); break;
+    case 5: tr = rb(1.0e-20); tg = rb(0.0); break;
+    case 6: tr = rb(0.0); tg = rb(0.06) * mu0; break;
+    case 7: tr = rb(0.0); tg = std::nextafter(rb(0.06) * mu0, rb(1.0)); break;
+    case 8: tr = rb(0.0); tg = rb(500.0) * mu0; break;
+    case 9: tr = rb(0.0); tg = std::nextafter(rb(500.0) * mu0, rb(1.0e30)); break;
+    case 10: tr = rb(0.15); tg = rb(0.15); break;
+    case 11: tr = tiny; tg = rb(0.0); break;
+    case 12: tr = tiny; tg = tiny; break;
+    default: tr = rb(0.0); tg = rb(0.0); break;
+  }
+}
+
 // deck: 0 clear, 1 top, 2 bottom, 3 several decks, 4 every layer; kind: 0 the gather test's inputs, 1 every layer
-// within kSwReuse's conditions, 2 some layers outside them
+// within kSwReuse's conditions, 2 some layers outside them, 3 the edge values (edge_layer) and snow (iceflag 5)
 void make_column(std::mt19937 gen, int nl, int deck, int kind, bool aer, rb mu0, const SwViews& v) {
   std::uniform_real_distribution<double> U(0.0, 1.0);
   auto in_deck = [&](int l) {
@@ -57,7 +86,7 @@ void make_column(std::mt19937 gen, int nl, int deck, int kind, bool aer, rb mu0,
   v.iscal[0] = 1;
   v.iscal[1] = 0;
   v.iscal[2] = 2;  // inflag
-  v.iscal[3] = 3;  // iceflag
+  v.iscal[3] = kind == 3 ? 5 : 3;  // iceflag (5: snow, cswpth)
   v.iscal[4] = 1;  // liqflag
   v.iscal[5] = deck != 0;
   v.dscal[0] = mu0;
@@ -67,10 +96,10 @@ void make_column(std::mt19937 gen, int nl, int deck, int kind, bool aer, rb mu0,
   for (int l = 0; l < nl; ++l) {
     v.ciwpth[l] = rb(U(gen) < 0.5 ? 40.0 * U(gen) : 0.0);
     v.clwpth[l] = rb(U(gen) < 0.7 ? 200.0 * U(gen) : 0.0);
-    v.cswpth[l] = rb(0.0);
+    v.cswpth[l] = rb(kind == 3 && U(gen) < 0.5 ? 30.0 * U(gen) : 0.0);
     v.reicmc[l] = rb(5.0 + 125.0 * U(gen));
     v.relqmc[l] = rb(2.5 + 57.0 * U(gen));
-    v.resnmc[l] = rb(10.0);
+    v.resnmc[l] = rb(kind == 3 ? 10.0 + 110.0 * U(gen) : 10.0);
     for (int g = 0; g < 112; ++g) {
       const double r = U(gen);
       double tg, tr;
@@ -94,8 +123,10 @@ void make_column(std::mt19937 gen, int nl, int deck, int kind, bool aer, rb mu0,
         else if (e < 0.06) tr = tg = 0.0;          // ztauc = 0
         else if (e < 0.07) { tr = -0.0; tg = -0.0; }
       }
-      v.taug[l][g] = rb(tg);
-      v.taur[l][g] = rb(tr);
+      rb rtg = rb(tg), rtr = rb(tr);
+      if (kind == 3 && U(gen) < 0.6) edge_layer(int(U(gen) * kEdges), mu0, rtr, rtg);
+      v.taug[l][g] = rtg;
+      v.taur[l][g] = rtr;
       v.cldfmc[l][g] = rb(in_deck(l) && U(gen) < 0.6 ? 1.0 : 0.0);
     }
     if (aer)
@@ -203,7 +234,9 @@ const char* field_of(const std::vector<char>& a, const std::vector<char>& b) {
 
 int main() {
   auto tables = std::make_unique<RrtmgSwTables>();
-  const std::string path = data_dir() + "/rrtmg/rrtmg_sw_tables.bin";
+  // the build's tables (radiation.cpp: the FP32 builds read the WRF real*4 dump)
+  const std::string path =
+      data_dir() + (sizeof(rb) == 4 ? "/rrtmg/rrtmg_sw_tables_r4.bin" : "/rrtmg/rrtmg_sw_tables.bin");
   if (!load_rrtmg_sw_tables(path, *tables)) {
     std::printf("FAIL: cannot read %s\n", path.c_str());
     return 1;
@@ -239,9 +272,10 @@ int main() {
   int columns = 0, runs = 0;
   for (int nl : {44, 47, 48})
     for (bool aer : {false, true})
-      for (int kind = 0; kind <= 2; ++kind)
+      for (int kind = 0; kind <= 3; ++kind)
         for (int deck = 0; deck <= 4; ++deck)
-          for (rb mu0 : {rb(0.02), rb(0.31), rb(0.97)}) {
+          for (rb mu0 : kind == 3 ? std::vector<rb>{rb(1.0), rb(1.0e-4), rb(1.0 / std::sqrt(1.75)), rb(0.31)}
+                                  : std::vector<rb>{rb(0.02), rb(0.31), rb(0.97)}) {
             gen.discard(17);
             const std::mt19937 g0 = gen;
             const std::vector<char> ref = run<0>(false, nl, deck, kind, aer, mu0, g0, *tables, aer ? nullptr : &h);
@@ -258,11 +292,10 @@ int main() {
                                             {"gather F0", "gather sfc", "gather reuse", "gather sfc+reuse"}};
               if (ga) check(nm[ga][0], run<0>(ga, nl, deck, kind, aer, mu0, g0, *tables, nullptr));
               check(nm[ga][1], run<kSwSfcDir>(ga, nl, deck, kind, aer, mu0, g0, *tables, nullptr));
-              // kSwReuse never runs with aerosols (rrtmg_sw_speed_flags); its forms ignore them
-              if (!aer) {
-                check(nm[ga][2], run<kSwReuse>(ga, nl, deck, kind, aer, mu0, g0, *tables, nullptr));
-                check(nm[ga][3], run<kSwSfcDir | kSwReuse>(ga, nl, deck, kind, aer, mu0, g0, *tables, nullptr));
-              }
+              // kSwReuse never runs with aerosols in the batch (rrtmg_sw_speed_flags); a direct host call with
+              // aerosols runs the form without kSwReuse (rrtmg_sw_gpoint / rrtmg_sw_gpoint_gather): the same bits
+              check(nm[ga][2], run<kSwReuse>(ga, nl, deck, kind, aer, mu0, g0, *tables, nullptr));
+              check(nm[ga][3], run<kSwSfcDir | kSwReuse>(ga, nl, deck, kind, aer, mu0, g0, *tables, nullptr));
             }
             ++columns;
           }

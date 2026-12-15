@@ -182,9 +182,27 @@ bool sw_env_on(const char* name) {
   const char* e = std::getenv(name);
   return e && e[0] == '1';
 }
-int sw_speed_flags_env(int nlayers, bool aer) {
+int sw_speed_flags_env(int nlayers, bool aer, int forced) {
   static const bool sfc = sw_env_on("CPPWRF_SW_SFCDIR"), reuse = sw_env_on("CPPWRF_SW_REUSE");
+  if (forced >= 0) return rrtmg_sw_speed_flags((forced & kSwSfcDir) != 0, (forced & kSwReuse) != 0, aer, nlayers);
   return rrtmg_sw_speed_flags(sfc, reuse, aer, nlayers);
+}
+// CPPWRF_SW_GPOINT_PAD: fewer resident blocks per SM (the threads' stack arrays nearer to fitting L2); unset: the
+// build's default (kSwGpointPadDefault), set (also to 0): that value
+int sw_pad_env() {
+  static const int pad_kb = [] {
+    const char* e = std::getenv("CPPWRF_SW_GPOINT_PAD");
+    return e && *e ? launch_pad_kb("CPPWRF_SW_GPOINT_PAD") : kSwGpointPadDefault;
+  }();
+  return pad_kb;
+}
+// CPPWRF_SW_GATHER=1: KSwGpointGather, =0: KSwGpoint; unset: the build's default (kSwGatherDefault)
+bool sw_gather_env() {
+  static const bool gather = [] {
+    const char* e = std::getenv("CPPWRF_SW_GATHER");
+    return e && *e ? e[0] == '1' : kSwGatherDefault;
+  }();
+  return gather;
 }
 
 template <bool S = false>
@@ -214,8 +232,10 @@ struct KSwFinish {
 
 }  // namespace
 
-RrtmgSwBatch::RrtmgSwBatch(const RrtmgSwTables& tables, int nlayers, int ncol, bool aer)
-    : flags_(sw_speed_flags_env(nlayers, aer)),
+RrtmgSwBatch::RrtmgSwBatch(const RrtmgSwTables& tables, int nlayers, int ncol, bool aer, SwBatchForms forms)
+    : flags_(sw_speed_flags_env(nlayers, aer, forms.speed)),
+      gather_(forms.gather < 0 ? sw_gather_env() : forms.gather != 0),
+      pad_kb_(forms.pad_kb < 0 ? sw_pad_env() : forms.pad_kb),
       lay_(nlayers, aer, (flags_ & kSwSfcDir) != 0),
       chunk_(rrtmg_chunk_columns(ncol, lay_.nd * sizeof(rb) + lay_.ni * sizeof(int))) {
   if (nlayers > RRTMG_SW_COL_MAX) throw std::runtime_error("RRTMG SW: too many layers");
@@ -237,17 +257,8 @@ void RrtmgSwBatch::run(const RrtmgSwCallConfig& c, const SwBatchInput& in, const
   const int col_end = in.col_end < 0 ? in.ncol : in.col_end;
   McicaJumps jumps{};
   if (c.mcica_par) jumps = mcica_jumps(mcica_draws(c.icld, c.nlayers));
-  // CPPWRF_SW_GPOINT_PAD: fewer resident blocks per SM (the threads' stack arrays nearer to fitting L2); unset: the
-  // build's default (kSwGpointPadDefault), set (also to 0): that value
-  static const int pad_kb = [] {
-    const char* e = std::getenv("CPPWRF_SW_GPOINT_PAD");
-    return e && *e ? launch_pad_kb("CPPWRF_SW_GPOINT_PAD") : kSwGpointPadDefault;
-  }();
-  // CPPWRF_SW_GATHER=1: KSwGpointGather, =0: KSwGpoint; unset: the build's default (kSwGatherDefault)
-  static const bool gather = [] {
-    const char* e = std::getenv("CPPWRF_SW_GATHER");
-    return e && *e ? e[0] == '1' : kSwGatherDefault;
-  }();
+  const int pad_kb = pad_kb_;
+  const bool gather = gather_;
   // one chunk of columns; S: the layout's sfc (flags_ & kSwSfcDir)
   auto run_chunk = [&](auto s_c, int n, int col0) {
     constexpr bool S = decltype(s_c)::value;
@@ -266,13 +277,23 @@ void RrtmgSwBatch::run(const RrtmgSwCallConfig& c, const SwBatchInput& in, const
       else
         sw_launch_pad16(sw_range(n, 112), KSwGpoint<48, FF>{ch, c, d_tables_}, pad_kb);
     };
+    // kSwReuse only with CPPWRF_LOCAL_ROUNDING (rrtmg_sw_speed_flags): its kernels not built otherwise
+#if defined(CPPWRF_LOCAL_ROUNDING)
+    constexpr int RU = kSwReuse;
+#else
+    constexpr int RU = 0;
+#endif
     if constexpr (S) {
-      if (flags_ & kSwReuse)
-        opt(std::integral_constant<int, kSwSfcDir | kSwReuse>{});
-      else
+      if constexpr (RU != 0) {
+        if (flags_ & kSwReuse)
+          opt(std::integral_constant<int, kSwSfcDir | RU>{});
+        else
+          opt(std::integral_constant<int, kSwSfcDir>{});
+      } else {
         opt(std::integral_constant<int, kSwSfcDir>{});
-    } else if (flags_ == kSwReuse) {
-      opt(std::integral_constant<int, kSwReuse>{});
+      }
+    } else if (RU != 0 && flags_ == kSwReuse) {
+      opt(std::integral_constant<int, RU>{});
     } else if (gather) {
       if (c.nlayers <= 48)
         parallel_for_pad(sw_range(n, 112), KSwGpointGather<48>{ch, c, d_tables_}, pad_kb);

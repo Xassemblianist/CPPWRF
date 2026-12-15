@@ -720,9 +720,25 @@ CPPWRF_FORCEINLINE void rrtmg_sw_gpoint_impl(const RrtmgSwCallConfig& c, int iw,
   vrtqdr_sw_direct<ML>(klev, zref, zrefd, ztra, ztrad, zdbt, zincflx, v.cfd, v.cfu, iw);
 }
 
+// kSwReuse's forms have no aerosol terms (rrtmg_sw_speed_flags never selects them with aerosols, so RrtmgSwBatch never
+// launches them on a layout with aerosols). A direct call with aerosols (v.aert set): on the host the form without
+// kSwReuse runs (F & kSwSfcDir: the same bits as F = 0 where finish reads them); in a device kernel the kernel stops
+// (CPPWRF_TRAP: a launch error, not outputs without the aerosols)
+#if defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__)
+#define CPPWRF_SW_REUSE_AER(call_without_reuse) CPPWRF_TRAP()
+#else
+#define CPPWRF_SW_REUSE_AER(call_without_reuse) call_without_reuse
+#endif
+
 template <int ML = RRTMG_SW_COL_MAX, int F = 0>
 CPPWRF_FORCEINLINE void rrtmg_sw_gpoint(const RrtmgSwCallConfig& c, int iw, const SwViews& v,
                                         const RrtmgSwTables& CPPWRF_RESTRICT tables) {
+  if constexpr ((F & kSwReuse) != 0) {
+    if (v.aert.p != nullptr) {
+      CPPWRF_SW_REUSE_AER((rrtmg_sw_gpoint_impl<ML, (F & ~kSwReuse)>(c, iw, v, tables)));
+      return;
+    }
+  }
   rrtmg_sw_gpoint_impl<ML, F>(c, iw, v, tables);
 }
 
@@ -903,7 +919,8 @@ CPPWRF_FORCEINLINE void rrtmg_sw_gpoint_gather_impl(const RrtmgSwCallConfig& c, 
   // Cloudy subcolumn: update only cloudy layers in zref/zrefd/ztra/ztrad/zdbt and run total-sky vrtqdr_sw
   rb ztdbt_nodel = rb(1.0);
   if constexpr (!SFC) v.cfdd[klev][iw] = zincflx;
-  // kSwReuse with every clear-pass layer fast: a clear layer's exponential is zdbt's (no loads, no table read)
+  // kSwReuse with every clear-pass layer fast: a clear layer's exponential is zdbt's (no taur / taug loads, no
+  // divisions, no index; the chunk's four gathers still read exp_tbl[0] for it, unused)
   const bool clear_from_zdbt = RU && all_fast;
 
   auto cloudy_chunk = [&](auto nc, int jk0) {
@@ -1022,8 +1039,15 @@ CPPWRF_FORCEINLINE void rrtmg_sw_gpoint_gather_impl(const RrtmgSwCallConfig& c, 
 template <int ML = RRTMG_SW_COL_MAX, int F = 0>
 CPPWRF_FORCEINLINE void rrtmg_sw_gpoint_gather(const RrtmgSwCallConfig& c, int iw, const SwViews& v,
                                                const RrtmgSwTables& CPPWRF_RESTRICT tables) {
+  if constexpr ((F & kSwReuse) != 0) {  // with aerosols: as rrtmg_sw_gpoint
+    if (v.aert.p != nullptr) {
+      CPPWRF_SW_REUSE_AER((rrtmg_sw_gpoint_gather_impl<ML, (F & ~kSwReuse)>(c, iw, v, tables)));
+      return;
+    }
+  }
   rrtmg_sw_gpoint_gather_impl<ML, F>(c, iw, v, tables);
 }
+#undef CPPWRF_SW_REUSE_AER
 
 // ---- stage 3: per level: spcvmc_sw's sums, g-points in order ------------------------------------
 // SFC (kSwSfcDir, a SwLayout made with sfc): above the surface only fu, fd, cu, cd (the same sums); fddir, cddir,
