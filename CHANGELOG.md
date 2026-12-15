@@ -11,16 +11,16 @@ Verification of the release candidate <!-- fact:candidate -->d1ec3dcc<!-- /fact 
 passed (GitLab pipeline <!-- fact:cpu_ci_pipeline -->3196437918<!-- /fact -->: <!-- fact:suite_checks -->1,164<!-- /fact --> suite checks, <!-- fact:suite_wrf_checks -->1,162<!-- /fact --> against WRF at tolerance 0 and <!-- fact:suite_self_checks -->2<!-- /fact --> CPPWRF
 self-consistency checks, <!-- fact:files_checks -->44<!-- /fact --> output-file and <!-- fact:idealfiles_checks -->14<!-- /fact --> ideal-file checks, <!-- fact:diff_tests -->58<!-- /fact --> differential tests, <!-- fact:ctest -->108 / 111<!-- /fact --> ctest tests of the
 CPU FP64 / FP32 builds); CUDA FP32 identity: <!-- fact:gpu_id_checks -->403/403<!-- /fact --> checks at tolerance 0 on <!-- fact:gpu_id_host -->a Colab L4 (NVIDIA L4, sm_89, nvcc 13.1.115)<!-- /fact -->; CUDA FP64:
-<!-- fact:gpu_dp_checks -->535/535<!-- /fact --> legs on <!-- fact:gpu_dp_host -->a Colab L4 (NVIDIA L4, sm_89, nvcc 13.1.115)<!-- /fact -->, <!-- fact:gpu_dp_wrf_checks -->534<!-- /fact --> of them against WRF at tolerance 0 and 1 restart self-consistency check (every
-`cuda_dp` leg that runs RRTMG; the other 192 run no code 1.8.4 changes and rest on the 1.8.3 proof). No sm_120 or
-A100 GPU ran in the 1.8.4 proof.
+<!-- fact:gpu_dp_checks -->535/535<!-- /fact --> legs on <!-- fact:gpu_dp_host -->a Colab L4 (NVIDIA L4, sm_89, nvcc 13.1.115)<!-- /fact -->, <!-- fact:gpu_dp_wrf_checks -->534<!-- /fact --> of them against WRF at tolerance 0 and 1 restart self-consistency check (535 of
+the 545 `cuda_dp` legs that run RRTMG; the 10 drop-in RRTMG legs did not run for 1.8.4; the legs that run no RRTMG run
+no code 1.8.4 changes and rest on the earlier proofs). No sm_120 or A100 GPU ran in the 1.8.4 proof.
 
 ### Changed
 - RRTMG longwave and shortwave McICA draw their subcolumns in parallel (`CPPWRF_MCICA_PAR`, default 1): each
   subcolumn starts from its exact generator state, computed in closed form from the column's permuted seed, so the
-  draws are those of the serial loop (ctest test_mcica_checkpoint); the GPU batch runs one thread per (column,
-  subcolumn). `CPPWRF_MCICA_PAR=0` selects the earlier serial form. Shortwave night columns draw no subcolumns (no
-  result read them).
+  draws are those of the serial loop (ctest test_mcica_checkpoint). The GPU batches run one thread per (column,
+  subcolumn); the CPU column drivers loop over the subcolumns, each from its checkpoint. `CPPWRF_MCICA_PAR=0` selects
+  the earlier serial form.
 - `cldovrlp = 4` in the FP64 builds: the overlap parameter alpha is computed with WRF real\*8's two-lane libmvec exp
   on level pairs (the scalar exp in an odd last trip), as WRF does; before, the scalar exp, which differs in the last
   bit for some levels. No suite output changed (alpha only enters a comparison with a draw on the generator's

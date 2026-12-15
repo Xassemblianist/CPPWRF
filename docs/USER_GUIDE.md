@@ -51,11 +51,11 @@ Fast CUDA FP32 uses FMA contraction and CUDA math. See [FP32_ACCURACY.md](FP32_A
 For v1.8.4, the full CPU CI of the release candidate <!-- fact:candidate -->d1ec3dcc<!-- /fact --> passed (pipeline <!-- fact:cpu_ci_pipeline -->3196437918<!-- /fact -->: <!-- fact:suite_checks -->1,164<!-- /fact --> suite checks, <!-- fact:suite_wrf_checks -->1,162<!-- /fact --> of them against WRF at tolerance 0 and
 <!-- fact:suite_self_checks -->2<!-- /fact --> CPPWRF self-consistency checks, <!-- fact:files_checks -->44<!-- /fact --> output-file and <!-- fact:idealfiles_checks -->14<!-- /fact --> ideal-file checks, <!-- fact:diff_tests -->58<!-- /fact --> differential tests and
 <!-- fact:ctest -->108 / 111<!-- /fact --> ctest tests of the CPU FP64 / FP32 builds). CUDA FP32 identity: <!-- fact:gpu_id_checks -->403/403<!-- /fact --> checks at tolerance 0 on
-<!-- fact:gpu_id_host -->a Colab L4 (NVIDIA L4, sm_89, nvcc 13.1.115)<!-- /fact -->, the whole identity suite. CUDA FP64: the <!-- fact:gpu_dp_checks -->535/535<!-- /fact --> `cuda_dp` legs that run RRTMG longwave or
-shortwave (every such leg: `cldovrlp` 0 to 5, day and night starts) passed on the same GPU, <!-- fact:gpu_dp_host -->a Colab L4 (NVIDIA L4, sm_89, nvcc 13.1.115)<!-- /fact -->:
-<!-- fact:gpu_dp_wrf_checks -->534<!-- /fact --> against WRF real\*8 at tolerance 0 and 1 restart self-consistency check. The model source 1.8.4 changes is RRTMG
-longwave and shortwave only; the other 192 `cuda_dp` legs run neither, so the 1.8.3 proof covers them (for the legs 1.8.3 did not change, 1.8.2's). No sm_120 or
-A100 GPU ran in the 1.8.4 proof. Details: [RELEASE_NOTES.md](RELEASE_NOTES.md#184-verification).
+<!-- fact:gpu_id_host -->a Colab L4 (NVIDIA L4, sm_89, nvcc 13.1.115)<!-- /fact -->, the whole identity suite. CUDA FP64: <!-- fact:gpu_dp_checks -->535/535<!-- /fact --> `cuda_dp` legs, 535 of the 545 that run RRTMG longwave or
+shortwave (`cldovrlp` 0 to 5, day and night starts), passed on the same GPU, <!-- fact:gpu_dp_host -->a Colab L4 (NVIDIA L4, sm_89, nvcc 13.1.115)<!-- /fact -->:
+<!-- fact:gpu_dp_wrf_checks -->534<!-- /fact --> against WRF real\*8 at tolerance 0 and 1 restart self-consistency check. The 10 drop-in RRTMG legs
+did not run for 1.8.4 (next GPU proof). 1.8.4's model source changes are in RRTMG only, so the 182 `cuda_dp` legs that run no
+RRTMG rest on the earlier proofs of that unchanged code (1.8.3 and 1.8.2). No sm_120 or A100 GPU ran in the 1.8.4 proof. Details: [RELEASE_NOTES.md](RELEASE_NOTES.md#184-verification).
 
 For v1.8.3, the full CPU CI of the release candidate fd7c0678 passed (pipeline 3189163349: 1,164 suite checks, 1,162 of them against WRF at tolerance 0 and
 2 CPPWRF self-consistency checks, 44 output-file and 14 ideal-file checks, 58 differential tests and
