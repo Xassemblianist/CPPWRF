@@ -294,4 +294,104 @@ CPPWRF_FORCEINLINE void reftra_sw_tab(rb zg, rb prmuz, rb zto1, rb zw, rb tb1, r
   }
 }
 
+// ---- reftra_sw_elem (chk true) for zg = +0 with the direct beam's exponential given (CPPWRF_SW_REUSE) ----
+// The g-point stage's clear-sky layers without aerosols (rrtmg_sw_gpoint<ML, F> with F & kSwReuse) call reftra_sw_elem
+// with zg = +0, zw in [0, 1], prmuz finite and > 0 and zto1 / prmuz <= 500, the stage having already computed ze =
+// zto1 / prmuz and its exponential dbt (the same statements, polynomial or exp_tbl). Under those conditions every value
+// below is the one reftra_sw_elem computes, operation for operation:
+//   zg3 = 3 * (+0) = +0; zgamma1 = (8 - zw * (5 + 0)) * 0.25 = (8 - zw * 5) * 0.25;
+//   zgamma2 = 3 * (zw * (1 - 0)) * 0.25 = (3 * zw) * 0.25 (zw * 1 = zw); zgamma3 = (2 - (+0) * prmuz) * 0.25 = 0.5,
+//   zgamma4 = 1 - 0.5 = 0.5; ratio = 0 / 1 = +0, denom = 1 - (1 - zw) * (+0) = 1, zwo = zw / 1 = zw (zw > 0, else 0):
+//   conservative iff zw >= zwcrit;
+//   min(zto1 / prmuz, 500) and min(500, zto1 / prmuz) are ze (ze <= 500), so the conservative ze2 and the
+//   non-conservative zem2 are dbt;
+//   za2 = zgamma1 * zgamma3 + zgamma2 * zgamma4 = zgamma1 * 0.5 + zgamma2 * 0.5 = za1.
+// zrk: reftra_sw_g0_zrk(zw) (the caller may have it from the index phase); tab(ze1): exp_tbl at reftra_sw_tblidx(ze1)
+// (read only when ze1 > 0.06, as reftra_sw_elem reads it).
+CPPWRF_FORCEINLINE rb reftra_sw_g0_gamma1(rb zw) { return (rb(8.0) - zw * rb(5.0)) * rb(0.25); }
+CPPWRF_FORCEINLINE rb reftra_sw_g0_gamma2(rb zw) { return rb(3.0) * zw * rb(0.25); }
+CPPWRF_FORCEINLINE bool reftra_sw_g0_conservative(rb zw) { return zw >= rb(0.9999995); }
+CPPWRF_FORCEINLINE rb reftra_sw_g0_zrk(rb zw) {
+  const rb zgamma1 = reftra_sw_g0_gamma1(zw), zgamma2 = reftra_sw_g0_gamma2(zw);
+  return std::sqrt(zgamma1 * zgamma1 - zgamma2 * zgamma2);
+}
+
+template <class Tab>
+CPPWRF_FORCEINLINE void reftra_sw_g0(rb prmuz, rb zto1, rb zw, rb dbt, rb zrk, const Tab& tab, rb& pref, rb& prefd,
+                                     rb& ptra, rb& ptrad) {
+  constexpr rb od_lo = rb(0.06);
+  constexpr rb eps = rb(1.0e-8);
+  constexpr rb zgamma3 = rb(0.5), zgamma4 = rb(0.5);
+  const rb zgamma1 = reftra_sw_g0_gamma1(zw);
+  const rb zgamma2 = reftra_sw_g0_gamma2(zw);
+
+  if (reftra_sw_g0_conservative(zw)) {
+    rb za = zgamma1 * prmuz;
+    rb za1 = za - zgamma3;
+    rb zgt = zgamma1 * zto1;
+    const rb ze2 = dbt;
+
+    pref = (zgt - za1 * (rb(1.0) - ze2)) / (rb(1.0) + zgt);
+    ptra = rb(1.0) - pref;
+
+    prefd = zgt / (rb(1.0) + zgt);
+    ptrad = rb(1.0) - prefd;
+
+    if (ze2 == rb(1.0)) {
+      pref = rb(0.0);
+      ptra = rb(1.0);
+      prefd = rb(0.0);
+      ptrad = rb(1.0);
+    }
+  } else {
+    rb za1 = zgamma1 * zgamma4 + zgamma2 * zgamma3;
+    rb za2 = za1;
+    rb zrp = zrk * prmuz;
+    rb zrp1 = rb(1.0) + zrp;
+    rb zrm1 = rb(1.0) - zrp;
+    rb zrk2 = rb(2.0) * zrk;
+    rb zrpp = rb(1.0) - zrp * zrp;
+    rb zrkg = zrk + zgamma1;
+    rb zr1 = zrm1 * (za2 + zrk * zgamma3);
+    rb zr2 = zrp1 * (za2 - zrk * zgamma3);
+    rb zr3 = zrk2 * (zgamma3 - za2 * prmuz);
+    rb zr4 = zrpp * zrkg;
+    rb zr5 = zrpp * (zrk - zgamma1);
+    rb zt1 = zrp1 * (za1 + zrk * zgamma4);
+    rb zt2 = zrm1 * (za1 - zrk * zgamma4);
+    rb zt3 = zrk2 * (zgamma4 + za1 * prmuz);
+    rb zt4 = zr4;
+    rb zt5 = zr5;
+
+    rb zbeta = (zgamma1 - zrk) / zrkg;
+
+    rb ze1 = CPPWRF_STD_MIN(rb(500.0), zrk * zto1);
+
+    rb zem1, zep1;
+    if (ze1 <= od_lo) {
+      zem1 = rb(1.0) - ze1 + rb(0.5) * ze1 * ze1;
+    } else {
+      zem1 = tab(ze1);
+    }
+    zep1 = rb(1.0) / zem1;
+    const rb zem2 = dbt;
+    const rb zep2 = rb(1.0) / zem2;
+
+    rb zdenr = zr4 * zep1 + zr5 * zem1;
+    rb zdent = zt4 * zep1 + zt5 * zem1;
+    if (zdenr >= -eps && zdenr <= eps) {
+      pref = eps;
+      ptra = zem2;
+    } else {
+      pref = zw * (zr1 * zep1 - zr2 * zem1 - zr3 * zem2) / zdenr;
+      ptra = zem2 - zem2 * zw * (zt1 * zep1 - zt2 * zem1 - zt3 * zep2) / zdent;
+    }
+
+    rb zemm = zem1 * zem1;
+    rb zdend = rb(1.0) / ((rb(1.0) - zbeta * zemm) * zrkg);
+    prefd = zgamma2 * (rb(1.0) - zemm) * zdend;
+    ptrad = zrk2 * zem1 * zdend;
+  }
+}
+
 }  // namespace cppwrf::phys

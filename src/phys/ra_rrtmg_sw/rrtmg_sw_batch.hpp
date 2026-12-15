@@ -52,6 +52,8 @@ class RrtmgSwBatch {
  private:
   RrtmgSwTables* d_tables_ = nullptr;  // shared device copies (rrtmg_shared_dev_copy)
   RrtmgLwConsts* d_consts_ = nullptr;
+  // the g-point / level stages' optional forms (rrtmg_sw_speed_flags; CPPWRF_SW_SFCDIR, CPPWRF_SW_REUSE)
+  int flags_ = 0;
   SwLayout lay_;
   int chunk_;
   std::unique_ptr<RrtmgScratch> work_;  // the shared work arrays
