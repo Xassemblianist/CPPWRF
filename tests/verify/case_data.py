@@ -78,6 +78,9 @@ def needs(name):
             files.update({rel(f): True for f in links})
             if directory := rel(nl_dir):
                 files[os.path.join(directory, "namelist.input")] = True
+            if met := wrf_suite.dropin_met(sets):
+                if r := rel(met):
+                    files[os.path.join(r, "met_em.*")] = True
         else:
             dirs += config_paths(cfg, [s for s in sets if not s.startswith("suite.")])
         mid = wrf_suite.restart_at(sets)

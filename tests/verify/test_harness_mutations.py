@@ -326,7 +326,9 @@ class HarnessMutations(ScratchMutationCase):
 
     def test_archive_manifest_requires_opted_in_streams(self):
         expected = {"real_g9f2_r8_fp64_cpu": "auxhist3_d01_*", "real_rsa_r8_fp64_cpu": "wrfrst_d01_*",
-                    "restart_p1_fp64": "rsm_P1_r8/wrfout_d01_*"}
+                    "restart_p1_fp64": "rsm_P1_r8/wrfout_d01_*",
+                    "run_met_p4_r8_fp64_cuda": "real/run_P4_r8/met_em.*",
+                    "run_met_su1_r8_fp64_cuda": "real/run_SU1_r8/met_em.*"}
         for name, pattern in expected.items():
             with self.subTest(name=name):
                 needed, _ = case_data.needs(name)
