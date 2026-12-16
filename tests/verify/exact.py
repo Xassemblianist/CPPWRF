@@ -360,6 +360,7 @@ def _compare_stream(A, B, subset, until, global_atts, ignore_atts=(), stats=None
         for v, m in nan.items():
             stats["nan_by_var"][v] = stats["nan_by_var"].get(v, 0) + m
         stats.setdefault("ignored_atts", set()).update(ignore_atts if global_atts else ())
+        stats.setdefault("compared_vars", set()).update((compared | static) - {"Times"})
     return bad, len(common)
 
 

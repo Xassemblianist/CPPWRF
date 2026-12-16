@@ -1040,6 +1040,55 @@ class ReferenceClockAndAttributes(unittest.TestCase):
                 ds.setncattr("TITLE", "x")
             self.assertEqual(len(wrf_suite.mark_check(d, [mark])), 1)
 
+    def test_require_vars_and_env_wrfrst_compare_surface_sw_outputs(self):
+        self.assertEqual(
+            wrf_suite.required_vars(["suite.require_vars=SWDDIR,SWDDIF", "suite.require_vars=SWDDIF,DIFFUSE_FRAC"]),
+            ("SWDDIR", "SWDDIF", "DIFFUSE_FRAC"))
+        with tempfile.TemporaryDirectory(dir=SCRATCH) as tmp:
+            root = Path(tmp)
+            refdir, out = root / "ref", root / "out"
+            ref = fixture(refdir, (0, 180))
+            fixture(out, (0, 180))
+            cfg = root / "run.ini"
+            cfg.write_text("[time]\ndt=60\n[run]\nrun_time=180\n[restart]\ninterval=120\nend=120\n")
+            rst_cpp = fixture(out, (120,), kind="wrfrst")
+            with Dataset(rst_cpp, "a") as ds:
+                ds.createVariable("SWDDIR", "f8", ("Time", "x"))[:] = [[300.0, 400.0]]
+                ds.createVariable("DIFFUSE_FRAC", "f8", ("Time", "x"))[:] = [[0.25, 0.5]]
+
+            # wrfout alone does not contain SWDDIR: compared_vars lacks it
+            seen_hist = set()
+            self.assertFalse(wrf_suite.exact_case({"": str(ref)}, str(out), 180, [], compared_vars=seen_hist)[0])
+            self.assertNotIn("SWDDIR", seen_hist)
+
+            # suite.env_wrfrst runs baseline with tile_env cleared and compares wrfrst bit-for-bit
+            calls = []
+            def stub_run(b, c, sets, dst, extra_env=None, *, clear_env=()):
+                calls.append((sets, clear_env))
+                p = fixture(Path(dst), (120,), kind="wrfrst")
+                with Dataset(p, "a") as ds:
+                    ds.createVariable("SWDDIR", "f8", ("Time", "x"))[:] = [[300.0, 400.0]]
+                    ds.createVariable("DIFFUSE_FRAC", "f8", ("Time", "x"))[:] = [[0.25, 0.5]]
+                return 0, ""
+
+            seen = set(seen_hist)
+            with patch.object(wrf_suite, "run", stub_run):
+                bad, msg = wrf_suite.env_wrfrst_case("stub", str(cfg), ["run.run_time=180"], {"": str(ref)}, 180,
+                                                     str(out), {"CPPWRF_SW_SFCDIR": "1"}, compared_vars=seen)
+            self.assertEqual(bad, [], msg)
+            self.assertIn("identical vs default env", msg)
+            self.assertEqual(calls[0][1], ("CPPWRF_SW_SFCDIR",))
+            self.assertIn("run.run_time=180", calls[0][0])
+            self.assertTrue({"SWDDIR", "DIFFUSE_FRAC"} <= seen)
+
+            # 1-ULP difference in SWDDIR on switched run fails env_wrfrst_case
+            with Dataset(rst_cpp, "r+") as ds:
+                ds["SWDDIR"][0, 0] = np.nextafter(300.0, np.inf)
+            with patch.object(wrf_suite, "run", stub_run):
+                bad, _ = wrf_suite.env_wrfrst_case("stub", str(cfg), ["run.run_time=180"], {"": str(ref)}, 180,
+                                                   str(out), {"CPPWRF_SW_SFCDIR": "1"})
+            self.assertTrue(any("SWDDIR" in e for e in bad), bad)
+
 
 if __name__ == "__main__":
     unittest.main()
