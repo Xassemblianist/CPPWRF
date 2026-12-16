@@ -13,7 +13,8 @@
 # (machine NvidiaTeslaT4: 2 x T4) runs them, and its output is downloaded to OUT/output when it ends (--no-wait:
 # push only; later `kaggle kernels output USER/cppwrf-NAME -p OUT/output`). Layouts: kg_body.sh (L@on / L@off: the halo
 # transport forced, docs/MPI.md section 4; env.txt says whether the node's Open MPI takes device memory). Data: the cases'
-# tars (wrf_suite.py --data-for) from the public release Xassemblianist/cppwrf-data data-v1 unless --data. --hours: the
+# tars (wrf_suite.py --data-for) from the public releases Xassemblianist/cppwrf-data (DATA_TAG, default data-v1, then
+# DATA_EXTRA_TAGS, default data-v3) unless --data. --hours: the
 # job's own limit for its suite runs (the GPU quota counts the whole session, build and data included). --builds: dp (the
 # CUDA FP64 build, default) and / or id (the CUDA FP32 identity build); each build runs the cases of its kind (cuda_dp,
 # cuda_sp_id), so --builds names every kind --cases holds.
@@ -44,6 +45,10 @@ git -C "$REPO" archive --format=tar.gz -o "$DS/src.tgz.dat" "$REV"
 COMMIT=$(git -C "$REPO" rev-parse --short "$REV")
 cp "$REPO/tools/kaggle/kg_body.sh" "$DS/kg_body.sh"
 printf 'CASES=%q\nLAYOUTS=%q\nBUILDS=%q\nDATA=%q\nCOMMIT=%q\nHOURS=%q\n' "$CASES" "$LAYOUTS" "$BUILDS" "$DATA" "$COMMIT" "$HOURS" > "$DS/job.env"
+[ -z "${DATA_REPO:-}" ] || printf 'DATA_REPO=%q\n' "$DATA_REPO" >> "$DS/job.env"
+[ -z "${DATA_TAG:-}" ] || printf 'DATA_TAG=%q\n' "$DATA_TAG" >> "$DS/job.env"
+[ -z "${DATA_EXTRA_TAGS+x}" ] || printf 'DATA_EXTRA_TAGS=%q\n' "$DATA_EXTRA_TAGS" >> "$DS/job.env"
+[ -z "${DATA_URL_BASE:-}" ] || printf 'DATA_URL_BASE=%q\n' "$DATA_URL_BASE" >> "$DS/job.env"
 cat > "$DS/dataset-metadata.json" <<EOF
 {"title": "cppwrf-$NAME-src", "id": "$KU/cppwrf-$NAME-src", "licenses": [{"name": "other"}]}
 EOF

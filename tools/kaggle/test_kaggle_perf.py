@@ -324,6 +324,10 @@ class DryRunTest(unittest.TestCase):
             (meta / "TARS.txt").write_text("\n".join(tars) + "\n")
             with gzip.open(meta / "INDEX.tsv.gz", "wt") as f:
                 f.write("\n".join(index) + "\n")
+            v3 = meta / "data-v3"
+            v3.mkdir()
+            for name in ("SHA256SUMS", "TARS.txt", "INDEX.tsv"):
+                (v3 / name).write_text("")
             out = t / "out"
             env = {k: v for k, v in os.environ.items() if k != "KAGGLE_USERNAME"}
             r = subprocess.run([sys.executable, "-B", str(HERE / "kaggle_perf.py"), "--out", str(out),
@@ -350,6 +354,43 @@ class DryRunTest(unittest.TestCase):
                                 "--metadata-dir", str(meta), "--plan", "--hours", "1"], capture_output=True, text=True)
             self.assertEqual(r.returncode, 2)
             self.assertIn("exceeds --hours", r.stderr)
+
+    def test_multi_release_data_v3_and_extra_tags(self):
+        with tempfile.TemporaryDirectory() as t:
+            t = Path(t)
+            meta = t / "meta"
+            v3 = meta / "data-v3"
+            meta.mkdir()
+            v3.mkdir()
+            rel = FakeRelease()
+            # suite_data.tar in data-v1 (and duplicated in data-v3: data-v1 must win); mgpu3_bench_data.tar in data-v3 only.
+            v1_tars = {"suite_data.tar"}
+            v3_tars = {"mgpu3_bench_data.tar", "suite_data.tar"}
+            for d, names, digest in ((meta, v1_tars, "a" * 64), (v3, v3_tars, "b" * 64)):
+                sums, tars, index = [], [], []
+                for name in sorted(names):
+                    sums.append(f"{digest}  {name}.part000")
+                    tars.append(f"{name} 1000000000 {digest} 1")
+                    index += [f"{name}\t0\t{p}\t" for p in sorted(rel.index[name])]
+                (d / "SHA256SUMS").write_text("\n".join(sums) + "\n")
+                (d / "TARS.txt").write_text("\n".join(tars) + "\n")
+                (d / "INDEX.tsv").write_text("\n".join(index) + "\n")
+            out = t / "out"
+            r = subprocess.run([sys.executable, "-B", str(HERE / "kaggle_perf.py"), "--out", str(out),
+                                "--metadata-dir", str(meta), "--plan", "--blocks", "big", "--reps", "1", "--hours", "4"],
+                               capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+            job = json.loads((out / "plan.json").read_text())
+            self.assertEqual(job["tars"]["suite_data.tar"]["url"], perf.proof.DATA_URL)
+            self.assertEqual(job["tars"]["suite_data.tar"]["assets"][0][1], "a" * 64)
+            self.assertEqual(job["tars"]["mgpu3_bench_data.tar"]["url"], f"{perf.proof.DATA_RELEASES}/data-v3")
+            self.assertEqual(job["tars"]["mgpu3_bench_data.tar"]["assets"][0][1], "b" * 64)
+            # Missing extra-tag directory is refused unless --extra-tags '' is given.
+            r = subprocess.run([sys.executable, "-B", str(HERE / "kaggle_perf.py"), "--out", str(t / "o_bad"),
+                                "--metadata-dir", str(meta), "--extra-tags", "data-v99", "--plan"],
+                               capture_output=True, text=True)
+            self.assertEqual(r.returncode, 2)
+            self.assertIn("--extra-tags data-v99", r.stderr)
 
 
 if __name__ == "__main__":

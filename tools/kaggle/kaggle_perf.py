@@ -2,15 +2,17 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Plan, stage, submit and collect one CPPWRF performance session on Kaggle (2 x Tesla T4).
 
-  kaggle_perf.sh --out DIR --metadata-dir DIR [--plan | --dry-run | --no-wait] [--rev REV] [--owner USER]
-                 [--hours 4] [--reps 3] [--builds dp,id[,sp]] [--blocks mpi,big,single,nest,day,io] [--mbps 30]
+  kaggle_perf.sh --out DIR --metadata-dir DIR [--extra-tags data-v3] [--plan | --dry-run | --no-wait] [--rev REV]
+                 [--owner USER] [--hours 4] [--reps 3] [--builds dp,id[,sp]] [--blocks mpi,big,single,nest,day,io]
+                 [--mbps 30]
   kaggle_perf.sh collect --out DIR [--owner USER]
 
 The session measures what docs/PERF.md and docs/MPI.md leave "not measured yet" and a 2 x T4 node can measure with
 the CUDA builds of one revision (M1-M8 of the NEON78 performance map, checked against the code; the plan's
 `measures` say what each block answers and what is out of reach). Builds: cuda_dp (FP64) and cuda_sp_id (FP32
 identity), both with CPPWRF_MPI, sm_75 (--builds dp,id,sp adds fast FP32). Cases: the suite's real-data domains with
-their own inputs from the public data release (data-v1), only the input files of the runs used (no references, no
+their own inputs from the public data releases (data-v1, then --extra-tags, default data-v3; first release listing a
+tar wins), only the input files of the runs used (no references, no
 WRF output). Every timed configuration runs --reps times in rounds whose order alternates (A B, B A, ...); the
 diagnostic runs (CPPWRF_KTIME, CPPWRF_MEMINFO, CPPWRF_HALO_STATS, CPPWRF_GRAPHS=stats, CPPWRF_IO_TIMING, which
 synchronise or add timers) are run once each, first in their group (they warm it), and are never timed.
@@ -413,7 +415,11 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("action", nargs="?", choices=("run", "collect"), default="run")
     ap.add_argument("--out", type=Path, required=True)
-    ap.add_argument("--metadata-dir", type=Path, help="data-v1 TARS.txt, SHA256SUMS and INDEX.tsv[.gz]")
+    ap.add_argument("--metadata-dir", type=Path, help="data-v1 TARS.txt, SHA256SUMS and INDEX.tsv[.gz]; those of "
+                    "each --extra-tags release in the subdirectory of its name (METADATA_DIR/data-v3/...)")
+    ap.add_argument("--extra-tags", default=proof.EXTRA_TAGS,
+                    help="comma list of the data releases after data-v1, searched in order (default %(default)s; "
+                         "'' for data-v1 only)")
     ap.add_argument("--rev", default="HEAD", help="the model revision to build (default HEAD)")
     ap.add_argument("--owner", help="Kaggle username (else KAGGLE_USERNAME or kaggle config view)")
     ap.add_argument("--plan", action="store_true", help="write and print the plan (offline)")
@@ -439,6 +445,13 @@ def main():
         ap.error("--metadata-dir is required to plan")
     if not 0 < args.hours <= 11 or not 1 <= args.reps <= 9 or args.mbps <= 0:
         ap.error("--hours in (0, 11], --reps in [1, 9], --mbps > 0")
+    extra = [(tag, args.metadata_dir / tag) for tag in dict.fromkeys(t.strip() for t in args.extra_tags.split(","))
+             if tag]
+    for tag, directory in extra:
+        if not proof.NAME.fullmatch(tag) or tag == proof.DATA_TAG or not (directory / "SHA256SUMS").is_file() \
+                or not (directory / "TARS.txt").is_file():
+            ap.error(f"--extra-tags {tag}: put the release's SHA256SUMS, TARS.txt and INDEX.tsv.gz in {directory} "
+                     "(or leave the release out with --extra-tags '')")
     out.mkdir(parents=True, exist_ok=True)
     commit = proof.capture("git", "-C", str(REPO), "rev-parse", "--verify", "--end-of-options", args.rev + "^{commit}")
     with tempfile.TemporaryDirectory(dir=out) as temp:
@@ -450,7 +463,7 @@ def main():
         proof.run("tar", "xzf", str(archive), "-C", str(src))
         if (src / "src/cases/commit.txt").read_text().strip() != commit:
             raise ValueError("src/cases/commit.txt of the archive does not name the revision")
-        release = proof.ReleaseData(args.metadata_dir, args.metadata_dir)
+        release = proof.ReleaseData(args.metadata_dir, args.metadata_dir, extra)
         job = make_job(args, src, commit, release)
         job["bundle"] = {"src.tgz.dat": proof.file_digest(archive),
                          **{n: proof.file_digest(p) for n, p in BUNDLE.items()}}

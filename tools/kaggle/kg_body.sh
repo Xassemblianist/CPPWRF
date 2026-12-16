@@ -19,8 +19,9 @@
 #           @on device buffers handed to MPI (only with an MPI that takes device memory: env.txt names Open MPI's
 #           mpi_built_with_cuda_support), @off pinned host buffers; plain PxQ is auto. tPxQ@on: the tiles take the
 #           device-buffer path (CPPWRF_TILE_DEVICE_BUFFERS=1)
-# DATA: tars of the public release Xassemblianist/cppwrf-data data-v1 (whole or .part* pieces, each checked against
-# its SHA256SUMS), unpacked into /root/kg/data (wrf_runs/, wrf_ref/).
+# DATA: tars of the public releases Xassemblianist/cppwrf-data (DATA_TAG default data-v1, then DATA_EXTRA_TAGS default
+# data-v3; first release listing a tar wins; whole or .part* pieces plus .links, each checked against its SHA256SUMS),
+# unpacked into /root/kg/data (wrf_runs/, wrf_ref/).
 # OUT (in /kaggle/working, kept as the kernel's output): env.txt (GPUs, driver, nvcc, Open MPI, gcc, commit), build.log,
 # data.txt, mpi.txt (smoke test), suite_<layout>.log (the suite's lines and "exit N (S s ...)"), sums_<layout>.txt
 # (sha256 of every output file but logs and files with wall-clock times), same.txt ("SAME layout N files" /
@@ -39,7 +40,11 @@ set -x
 . "$IN/job.env"
 T0=$SECONDS
 END=$((SECONDS + ${HOURS:-3} * 3600))
-GH=https://github.com/Xassemblianist/cppwrf-data/releases/download/data-v1
+DATA_REPO=${DATA_REPO:-Xassemblianist/cppwrf-data}
+DATA_TAG=${DATA_TAG:-data-v1}
+DATA_EXTRA_TAGS=${DATA_EXTRA_TAGS-data-v3}
+DATA_URL_BASE=${DATA_URL_BASE:-https://github.com/$DATA_REPO/releases/download}
+GH=$DATA_URL_BASE/$DATA_TAG
 # --- the runtime
 {
   echo "commit $COMMIT"
@@ -61,30 +66,94 @@ python3 -c 'import netCDF4, numpy' 2> /dev/null || pip install -q netCDF4 > $W/p
 python3 -c 'import netCDF4; print("netCDF4", netCDF4.__version__, "netcdf-c", netCDF4.__netcdf4libversion__)' >> "$OUT/env.txt" 2>&1
 cp $W/apt.log "$OUT/apt.log" 2> /dev/null
 # --- the data, in the background while the program builds
+gh_load_sums() {  # merged SHA256SUMS + ASSETS (asset base-url) across DATA_TAG then DATA_EXTRA_TAGS (first release wins)
+  local x xu seen=" $DATA_TAG "
+  rm -f "$W/SHA256SUMS" "$W/ASSETS"
+  curl -sSfL --retry 5 -o "$W/SHA256SUMS.raw" "$GH/SHA256SUMS" || { rm -f "$W/SHA256SUMS.raw"; return 1; }
+  awk 'NF == 2 { a = $2; sub(/^\*/, "", a); print tolower($1) "  " a }' "$W/SHA256SUMS.raw" > "$W/SHA256SUMS"
+  awk -v u="$GH" '{ print $2, u }' "$W/SHA256SUMS" > "$W/ASSETS"
+  rm -f "$W/SHA256SUMS.raw"
+  if ! grep -qE '  LAYOUT$' "$W/SHA256SUMS" && [ -n "$DATA_EXTRA_TAGS" ]; then
+    for x in ${DATA_EXTRA_TAGS//,/ }; do
+      [ -n "$x" ] || continue
+      case $seen in *" $x "*) continue ;; esac
+      seen="$seen$x "
+      xu=$DATA_URL_BASE/$x
+      if curl -sSfL --retry 3 --connect-timeout 30 -o "$W/SHA256SUMS.$x" "$xu/SHA256SUMS" 2> /dev/null; then
+        awk 'NR == FNR { f = $1; sub(/\.part[0-9a-zA-Z]+$/, "", f); have[f] = 1; next }
+             NF == 2 { a = $2; sub(/^\*/, "", a); f = a; sub(/\.part[0-9a-zA-Z]+$/, "", f);
+                       base = f; sub(/\.links$/, "", base);
+                       if (!(f in have) && !(f ~ /\.links$/ && (base in have))) print tolower($1) "  " a }' \
+          "$W/ASSETS" "$W/SHA256SUMS.$x" > "$W/SHA256SUMS.$x.new"
+        awk -v u="$xu" '{ print $2, u }' "$W/SHA256SUMS.$x.new" >> "$W/ASSETS"
+        cat "$W/SHA256SUMS.$x.new" >> "$W/SHA256SUMS"
+        echo "RELEASE $x $(wc -l < "$W/SHA256SUMS.$x.new") assets"
+        rm -f "$W/SHA256SUMS.$x" "$W/SHA256SUMS.$x.new"
+      else
+        echo "RELEASE $x absent"
+        rm -f "$W/SHA256SUMS.$x"
+      fi
+    done
+  fi
+}
+gh_parts() {  # SHA256SUMS lines for TAR (or TAR.links): whole file if listed, else .part* pieces in order
+  awk -v t="$1" '
+    $2 == t { w = $0; next }
+    index($2, t ".part") == 1 && substr($2, length(t) + 6) ~ /^[0-9a-zA-Z]+$/ { p = p $0 "\n" }
+    END { if (w) print w; else printf "%s", p }
+  ' "$W/SHA256SUMS" | LC_ALL=C sort -k2,2
+}
+gh_url() {  # release base URL of asset $1
+  local u
+  u=$(awk -v n="$1" '$1 == n { print $2; exit }' "$W/ASSETS")
+  echo "${u:-$GH}"
+}
 fetch_data() {
-  local t sum p i ok
-  mkdir -p $W/data $W/parts
-  curl -sSfL --retry 5 -o $W/SHA256SUMS "$GH/SHA256SUMS" || { echo "DATA_FAILED SHA256SUMS"; return 1; }
+  local t sum p i ok got base sleep_s=${KG_RETRY_SLEEP:-20}
+  mkdir -p "$W/data" "$W/parts"
+  gh_load_sums || { echo "DATA_FAILED SHA256SUMS"; return 1; }
   for t in ${DATA//,/ }; do
     local t0=$SECONDS
-    awk -v t="$t" '$2 == t { w = $0 } index($2, t ".part") == 1 { p = p $0 "\n" } END { if (w) print w; else printf "%s", p }' \
-      $W/SHA256SUMS > $W/parts.lst
-    [ -s $W/parts.lst ] || { echo "DATA_FAILED $t (not in the release)"; continue; }
+    gh_parts "$t" > "$W/parts.lst"
+    [ -s "$W/parts.lst" ] || { echo "DATA_FAILED $t (not in the release)"; continue; }
     ok=1
     while read -r sum p; do
+      base=$(gh_url "$p")
+      got=0
       for i in 1 2 3 4 5; do
-        curl -sSfL --retry 5 -o "$W/parts/$p" "$GH/$p" && [ "$(sha256sum "$W/parts/$p" | cut -c1-64)" = "$sum" ] && break
-        rm -f "$W/parts/$p"; sleep 20
+        if curl -sSfL --retry 5 -o "$W/parts/$p" "$base/$p" && [ "$(sha256sum "$W/parts/$p" | cut -c1-64)" = "$sum" ]; then
+          got=1; break
+        fi
+        rm -f "$W/parts/$p"; [ "$i" -lt 5 ] && sleep "$sleep_s"
       done
-      [ -s "$W/parts/$p" ] || { ok=0; echo "DATA_FAILED $t ($p)"; break; }
-    done < $W/parts.lst
+      [ $got = 1 ] || { ok=0; echo "DATA_FAILED $t ($p)"; break; }
+    done < "$W/parts.lst"
     if [ $ok = 1 ]; then
-      awk -v d=$W/parts '{print d "/" $2}' $W/parts.lst | xargs cat | tar xf - -C $W/data || echo "DATA_FAILED $t (unpack)"
-      echo "TAR $t $(du -cb $W/parts | tail -1 | cut -f1) bytes $((SECONDS - t0)) s"
+      ( set -o pipefail; awk -v d="$W/parts" '{print d "/" $2}' "$W/parts.lst" | xargs cat | tar xf - -C "$W/data" ) || echo "DATA_FAILED $t (unpack)"
+      echo "TAR $t $(du -cb "$W/parts"/* | tail -1 | cut -f1) bytes $((SECONDS - t0)) s"
     fi
-    rm -f $W/parts/*
+    rm -f "$W/parts"/*
   done
-  echo "DATA_TOTAL $((SECONDS - T0)) s"
+  for t in ${DATA//,/ }; do
+    gh_parts "$t.links" > "$W/parts.lst"
+    [ -s "$W/parts.lst" ] || continue
+    read -r sum p < "$W/parts.lst"
+    base=$(gh_url "$p")
+    got=0
+    for i in 1 2 3 4 5; do
+      if curl -sSfL --retry 5 -o "$W/parts/$p" "$base/$p" && [ "$(sha256sum "$W/parts/$p" | cut -c1-64)" = "$sum" ]; then
+        got=1; break
+      fi
+      rm -f "$W/parts/$p"; [ "$i" -lt 5 ] && sleep "$sleep_s"
+    done
+    if [ $got = 1 ] && tar xf "$W/parts/$p" -C "$W/data"; then
+      echo "LINKS $p"
+    else
+      echo "DATA_FAILED $p"
+    fi
+    rm -f "$W/parts/$p"
+  done
+  echo "DATA_TOTAL $((SECONDS - ${T0:-$SECONDS})) s"
 }
 fetch_data > "$OUT/data.txt" 2>&1 &
 DPID=$!

@@ -59,47 +59,134 @@ SRC = f"{R}/cppwrf"
 WR = f"{R}/data/wrf_runs"
 
 
-def fetch_release_data(tars, url, dest, log, links=True):
-    """CPPWRF_JOB_DATA_TARS (colab_run.sh --release-data): the cases' data tars of the cppwrf-data release (as
-    tools/kaggle/kg_proof_body.py fetch_tar): each tar's assets (NAME or NAME.partNNN in order) checked against the
-    release's SHA256SUMS and streamed into tar -x in DEST, then NAME.links where the release has one."""
-    import hashlib
-    sums = {}
-    for line in subprocess.run(["curl", "-fsSL", "--retry", "3", f"{url}/SHA256SUMS"], capture_output=True, text=True,
-                               check=True).stdout.splitlines():
-        if line.strip():
+DATA_EXTRA_TAGS = "data-v3"
+
+
+def release_urls(primary, extra_tags=None):
+    """[(tag, url)] in lookup order: primary first, then each extra tag (sibling release of primary)."""
+    if extra_tags is None:
+        extra_tags = os.environ.get("CPPWRF_JOB_DATA_EXTRA_TAGS", os.environ.get("DATA_EXTRA_TAGS", DATA_EXTRA_TAGS))
+    primary = primary.rstrip("/")
+    if "{tag}" in primary:
+        tag0 = "data-v1"
+        make = lambda t: primary.replace("{tag}", t)  # noqa: E731
+    else:
+        base, tag0 = primary.rsplit("/", 1)
+        make = lambda t: f"{base}/{t}"  # noqa: E731
+    out = [(tag0, make(tag0))]
+    seen = {tag0}
+    for raw in extra_tags.replace(" ", "").split(","):
+        if raw and raw not in seen:
+            seen.add(raw)
+            out.append((raw, make(raw)))
+    return out
+
+
+def load_release_sums(url, extra_tags=None, log_path=None):
+    """Fetch and merge SHA256SUMS across primary URL then extra_tags (first release listing a tar/file wins;
+    absent extra releases are skipped; a packs-layout primary release takes no extra tags).
+    Returns (merged_sums_text, {asset: sha256}, {asset: base_url})."""
+    sums, asset_urls, claimed, lines = {}, {}, set(), []
+    for i, (tag, rel_url) in enumerate(release_urls(url, extra_tags)):
+        r = subprocess.run(["curl", "-fsSL", "--retry", "3", "--connect-timeout", "30", f"{rel_url}/SHA256SUMS"],
+                           capture_output=True, text=True)
+        if r.returncode != 0:
+            if i == 0:
+                raise subprocess.CalledProcessError(r.returncode, r.args, r.stdout, r.stderr)
+            if log_path:
+                with open(log_path, "a") as lf:
+                    lf.write(f"RELEASE {tag} absent\n")
+            continue
+        rel_entries, has_layout = [], False
+        for line in r.stdout.splitlines():
+            if not line.strip():
+                continue
             d, a = line.split()
-            sums[a.lstrip("*")] = d.lower()
+            a = a.lstrip("*")
+            if a == "LAYOUT":
+                has_layout = True
+            rel_entries.append((d.lower(), a))
+        new_claimed, added = set(), 0
+        for d, a in rel_entries:
+            owner = re.sub(r"\.part[0-9a-zA-Z]+$", "", a)
+            base = owner[:-6] if owner.endswith(".links") else owner
+            if owner in claimed or (owner.endswith(".links") and base in claimed):
+                continue
+            if a not in sums:
+                sums[a] = d
+                asset_urls[a] = rel_url
+                lines.append(f"{d}  {a}\n")
+                new_claimed.add(owner)
+                added += 1
+        claimed |= new_claimed
+        if i > 0 and log_path:
+            with open(log_path, "a") as lf:
+                lf.write(f"RELEASE {tag} {added} assets\n")
+        if i == 0 and has_layout:
+            break
+    return "".join(lines), sums, asset_urls
+
+
+def fetch_release_data(tars, url, dest, log, links=True, extra_tags=None, release_meta=None):
+    """CPPWRF_JOB_DATA_TARS (colab_run.sh --release-data): the cases' data tars of the cppwrf-data releases (primary
+    URL, then CPPWRF_JOB_DATA_EXTRA_TAGS / DATA_EXTRA_TAGS, default data-v3; first release listing a tar wins): each
+    tar's assets (NAME or NAME.partNNN in order) checked against its release's SHA256SUMS and streamed into tar -x in
+    DEST, then NAME.links where the release has one."""
+    import hashlib
+    log_path = os.path.join(JOB, log)
+    _, sums, asset_urls = release_meta or load_release_sums(url, extra_tags, log_path)
 
     def assets(name):
         if name in sums:
             return [name]
-        parts = sorted(a for a in sums if re.fullmatch(re.escape(name) + r"\.part\d+", a))
+        parts = sorted(
+            (int(a[len(name) + 5:]), a) for a in sums if re.fullmatch(re.escape(name) + r"\.part\d+", a)
+        )
         if not parts:
             raise RuntimeError(f"DATA_FAILED {name}: not in SHA256SUMS")
-        return parts
+        return [a for _, a in parts]
+
+    def sha256_file(path):
+        h = hashlib.sha256()
+        with open(path, "rb") as src:
+            while chunk := src.read(1 << 24):
+                h.update(chunk)
+        return h.hexdigest()
 
     def stream(names):
-        with open(os.path.join(JOB, log), "a") as f, subprocess.Popen(
+        with open(log_path, "a") as f, subprocess.Popen(
                 ["tar", "--no-same-owner", "--ignore-zeros", "-xf", "-", "-C", dest], stdin=subprocess.PIPE) as tar:
-            for a in names:
-                part = f"{R}/data_part"
-                for attempt in range(3):
-                    rc = subprocess.call(["curl", "-fsSL", "--retry", "2", "--connect-timeout", "20", "--max-time", "900",
-                                          "-o", part, f"{url}/{a}"])
-                    if rc == 0 and hashlib.sha256(open(part, "rb").read()).hexdigest() == sums[a]:
-                        break
-                    time.sleep(8)
-                else:
-                    raise RuntimeError(f"DATA_FAILED {a} (download or SHA256)")
-                with open(part, "rb") as src:
-                    while chunk := src.read(1 << 24):
-                        tar.stdin.write(chunk)
-                os.remove(part)
-                f.write(f"data {a} sha256 ok\n")
-            tar.stdin.close()
-            if tar.wait():
-                raise RuntimeError(f"DATA_FAILED {names[0]} (unpack)")
+            try:
+                for a in names:
+                    part = f"{R}/data_part"
+                    part_url = asset_urls[a]
+                    for attempt in range(3):
+                        rc = subprocess.call(["curl", "-fsSL", "--retry", "2", "--connect-timeout", "20", "--max-time", "900",
+                                              "-o", part, f"{part_url}/{a}"])
+                        if rc == 0 and os.path.exists(part) and sha256_file(part) == sums[a]:
+                            break
+                        if os.path.exists(part):
+                            os.remove(part)
+                        if attempt < 2:
+                            time.sleep(8)
+                    else:
+                        raise RuntimeError(f"DATA_FAILED {a} (download or SHA256)")
+                    with open(part, "rb") as src:
+                        while chunk := src.read(1 << 24):
+                            tar.stdin.write(chunk)
+                    os.remove(part)
+                    f.write(f"data {a} sha256 ok\n")
+                tar.stdin.close()
+                if tar.wait():
+                    raise RuntimeError(f"DATA_FAILED {names[0]} (unpack)")
+            except BaseException:
+                tar.kill()
+                tar.wait()
+                try:
+                    tar.stdin.close()
+                except OSError:
+                    pass
+                raise
 
     for name in tars:
         stream(assets(name))
@@ -108,11 +195,11 @@ def fetch_release_data(tars, url, dest, log, links=True):
             stream([name + ".links"])
 
 
-def fetch_drive_data(tars, url, dest, log):
+def fetch_drive_data(tars, url, dest, log, extra_tags=None):
     """CPPWRF_JOB_DATA_SOURCE=drive (colab_run.sh --release-data, the default source): the same tars from the Drive
-    mirror of the release (tools/colab/drive_data.py fetch: rclone with {R}/rclone.conf, several downloads ahead of
-    the unpacking, each tar checked part by part against the release's SHA256SUMS before tar -x); a tar the mirror
-    does not have for this SHA256SUMS, or whose download or check fails, comes from the release. rclone.conf is
+    mirror of the releases (tools/colab/drive_data.py fetch: rclone with {R}/rclone.conf, several downloads ahead of
+    the unpacking, each tar checked part by part against the releases' merged SHA256SUMS before tar -x); a tar the
+    mirror does not have for this SHA256SUMS, or whose download or check fails, comes from its release. rclone.conf is
     deleted afterwards. Returns {name: (source, bytes, seconds)}."""
     sys.path.insert(0, R)
     import drive_data
@@ -120,11 +207,13 @@ def fetch_drive_data(tars, url, dest, log):
     try:
         if subprocess.call("command -v rclone > /dev/null", shell=True):
             sh("apt-get -qq install -y rclone > /dev/null", log)
-        sums = subprocess.run(["curl", "-fsSL", "--retry", "3", f"{url}/SHA256SUMS"], capture_output=True, text=True,
-                              check=True).stdout
-        with open(os.path.join(JOB, log), "a") as f:
+        log_path = os.path.join(JOB, log)
+        meta = load_release_sums(url, extra_tags, log_path)
+        sums = meta[0]
+        with open(log_path, "a") as f:
             return drive_data.fetch(tars, dest, f"{R}/data_dl", conf, sums,
-                                    lambda t: fetch_release_data([t], url, dest, log, links=False), f,
+                                    lambda t: fetch_release_data([t], url, dest, log, links=False,
+                                                                 extra_tags=extra_tags, release_meta=meta), f,
                                     par=int(os.environ.get("CPPWRF_JOB_DATA_PAR", "3")))
     finally:
         for p in (conf, f"{R}/data_dl"):

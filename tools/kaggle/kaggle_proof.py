@@ -97,6 +97,7 @@ class ReleaseData:
         self.sizes = {}
         self.release = {}  # tar or asset -> tag
         self.index = defaultdict(set)
+        claimed = set()  # logical files already provided by an earlier release
         for tag, directory in [(DATA_TAG, metadata), *extra]:
             sums, sizes = {}, {}
             for line in lines(directory / "SHA256SUMS"):
@@ -110,14 +111,19 @@ class ReleaseData:
                 if not NAME.fullmatch(name) or not SHA.fullmatch(digest) or name in sizes:
                     raise ValueError(f"invalid or repeated tar in {tag} TARS.txt: {name}")
                 sizes[name] = int(size), digest.lower(), int(count)
-            new = {name for name in sizes if name not in self.release}
+            new = {name for name in sizes if name not in claimed and name not in self.release}
             for asset, digest in sums.items():
+                owner = re.sub(r"\.part\d+$", "", asset)
+                base = owner[:-6] if owner.endswith(".links") else owner
+                if owner in claimed or (owner.endswith(".links") and base in claimed):
+                    continue
                 if asset not in self.sums:
                     self.sums[asset] = digest
                     self.release.setdefault(asset, tag)
             for name in new:
                 self.sizes[name] = sizes[name]
                 self.release[name] = tag
+            claimed |= {re.sub(r"\.part\d+$", "", a) for a in sums} | set(sizes)
             index = directory / "INDEX.tsv.gz"
             with (gzip.open(index, "rt") if index.is_file() else (directory / "INDEX.tsv").open()) as f:
                 for line in f:

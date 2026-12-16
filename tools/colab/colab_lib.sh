@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # The workstation side of a job in the Debian 13 chroot of a Colab runtime with an Intel CPU
 # (tools/colab/remote_chroot_job.sh), sourced by tools/colab/colab_suite.sh and colab_wrfref.sh. They set REPO, BK
-# (the bucket; empty: no bucket, the tars come from Drive, else from the GitHub release cppwrf-data data-v1), OUT
+# (the bucket; empty: no bucket, the tars come from Drive, else from the GitHub releases cppwrf-data data-v1 / data-v3), OUT
 # (local results; OUT/src.tar.gz is the source to send), TAG (log prefix), S (session; empty: a new one), KEEP (1:
 # leave the session running) and optionally DRIVE_RESULTS (a folder of the Drive remote, e.g.
 # cppwrf-g4results/wrfref_<date>: the runtime also puts results.tar.gz and the job's fetch/ files there, and
@@ -93,6 +93,10 @@ cj_launch() {
   echo "[$TAG] uploaded $(( $(stat -c %s "$OUT/src.tar.gz") / 1024 )) KiB of source and tools in $((SECONDS - t0)) s"
   for a in "${BK:--}" "$data" "$@"; do args="$args '${a//\'/}'"; done
   local env=; [ "${ANY_CPU:-0}" = 1 ] && env="CPPWRF_ANY_CPU=1 "
+  [ -z "${DATA_REPO:-}" ] || env="${env}DATA_REPO='${DATA_REPO//\'/}' "
+  [ -z "${DATA_TAG:-}" ] || env="${env}DATA_TAG='${DATA_TAG//\'/}' "
+  [ -z "${DATA_EXTRA_TAGS+x}" ] || env="${env}DATA_EXTRA_TAGS='${DATA_EXTRA_TAGS//\'/}' "
+  [ -z "${DATA_URL_BASE:-}" ] || env="${env}DATA_URL_BASE='${DATA_URL_BASE//\'/}' "
   echo "import subprocess; subprocess.Popen(\"chmod 600 /content/cpu/rclone.conf /content/cpu/gcs.tok; ${env}nohup bash /content/cpu/remote_chroot_job.sh$args > /dev/null 2>&1 &\", shell=True); print('started')" |
     rx 60 | grep started > /dev/null || { echo "[$TAG] the job did not start"; return 1; }
 }

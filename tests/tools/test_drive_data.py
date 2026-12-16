@@ -5,12 +5,15 @@ a fake rclone (a local directory as the Drive folder): Drive tars checked and un
 ones and those missing from the manifest taken from the release fallback."""
 import hashlib
 import io
+import json
 import os
 import subprocess
 import sys
 import tarfile
 import tempfile
+import threading
 import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.insert(0, os.path.join(REPO, "tools", "colab"))
@@ -89,6 +92,38 @@ class Units(unittest.TestCase):
         back = dd.read_manifest(dd.write_manifest(m))
         self.assertEqual(back["a.tar"]["how"], "copied")
         self.assertEqual(back["a.tar"]["bytes"], "1")
+
+    def test_release_urls_and_merge_sums_first_release_wins(self):
+        self.assertEqual(dd.release_urls("https://example/dl/data-v1", "data-v3,data-v4,data-v3,data-v1"),
+                         [("data-v1", "https://example/dl/data-v1"), ("data-v3", "https://example/dl/data-v3"),
+                          ("data-v4", "https://example/dl/data-v4")])
+        self.assertEqual(dd.release_urls("https://example/dl/data-v1", ""),
+                         [("data-v1", "https://example/dl/data-v1")])
+        v1 = "aa  a.tar.part000\nbb  both.tar.part000\n"
+        v3 = "cc  both.tar.part000\ndd  both.tar.part001\nee  both.tar.links\nff  b.tar.part000\n11  b.tar.links\n"
+        text, sums, urls = dd.merge_sums([("u/data-v1", v1), ("u/data-v3", v3)])
+        self.assertEqual(dd.parse_sums(text), sums)
+        self.assertEqual(sums["both.tar"], [("both.tar.part000", "bb")])
+        self.assertNotIn("both.tar.links", sums)
+        self.assertEqual(sums["b.tar"], [("b.tar.part000", "ff")])
+        self.assertEqual(sums["b.tar.links"], [("b.tar.links", "11")])
+        self.assertEqual(urls, {"a.tar": "u/data-v1", "both.tar": "u/data-v1",
+                                "b.tar": "u/data-v3", "b.tar.links": "u/data-v3"})
+        # Packs layout primary release (LAYOUT) ignores extra releases.
+        _, packs_sums, _ = dd.merge_sums([("u/data-v2", "aa  LAYOUT\nbb  p0.tar.part000\n"), ("u/data-v3", v3)])
+        self.assertNotIn("b.tar", packs_sums)
+
+    def test_fetch_release_sums_and_multi_asset_sizes_skip_absent(self):
+        files = {"u/data-v1/SHA256SUMS": "aa  a.tar.part000\n", "u/data-v3/SHA256SUMS": "bb  b.tar.part000\n"}
+        _, sums, urls, present = dd.fetch_release_sums("u/data-v1", "data-v3,data-v99",
+                                                       lambda u, req: files.get(u))
+        self.assertEqual(present, ["data-v1", "data-v3"])
+        self.assertEqual(urls, {"a.tar": "u/data-v1", "b.tar": "u/data-v3"})
+        self.assertIn("b.tar", sums)
+        apis = {"api/data-v1": {"a.tar.part000": 10, "both.tar.part000": 11},
+                "api/data-v3": {"both.tar.part000": 99, "b.tar.part000": 20}}
+        sizes = dd.multi_asset_sizes("api/data-v1", "data-v3,data-v99", present, lambda a: apis[a])
+        self.assertEqual(sizes, {"a.tar.part000": 10, "both.tar.part000": 11, "b.tar.part000": 20})
 
 
 class Fetch(unittest.TestCase):
@@ -180,6 +215,130 @@ class Fetch(unittest.TestCase):
     def test_unknown_tar_fails(self):
         with open(os.path.join(self.tmp.name, "log"), "w") as log, self.assertRaises(RuntimeError):
             dd.fetch(["zz.tar"], self.dest, self.work, self.conf, "", lambda t: None, log)
+
+
+class SyncMultiRelease(unittest.TestCase):
+    def test_sync_fetches_v1_and_v3_with_first_release_wins_and_sha_check(self):
+        part = 2048
+        v1_tar = make_tar({"v1/f": b"v1" * 1500})
+        both_v1 = make_tar({"both/f": b"from-v1"})
+        both_v3 = make_tar({"both/f": b"from-v3" * 800})
+        v3_tar = make_tar({"v3/f": b"v3" * 1800})
+        v3_links = make_tar({"v3/lnk": b"lnk"})
+        v1_assets, v1_sums = {}, ""
+        for name, data in (("v1.tar", v1_tar), ("both.tar", both_v1)):
+            a, s = split(name, data, part)
+            v1_assets.update(a)
+            v1_sums += s
+        v3_assets, v3_sums = {}, ""
+        for name, data in (("both.tar", both_v3), ("v3.tar", v3_tar)):
+            a, s = split(name, data, part)
+            v3_assets.update(a)
+            v3_sums += s
+        v3_assets["v3.tar.links"] = v3_links
+        v3_sums += f"{hashlib.sha256(v3_links).hexdigest()}  v3.tar.links\n"
+        routes = {"/dl/data-v1/SHA256SUMS": v1_sums.encode(), "/dl/data-v3/SHA256SUMS": v3_sums.encode()}
+        for k, v in v1_assets.items():
+            routes[f"/dl/data-v1/{k}"] = v
+        for k, v in v3_assets.items():
+            routes[f"/dl/data-v3/{k}"] = v
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                host = f"http://127.0.0.1:{self.server.server_port}"
+                if self.path == "/api/data-v1":
+                    body = json.dumps({"assets_url": f"{host}/api/assets/data-v1"}).encode()
+                elif self.path == "/api/data-v3":
+                    body = json.dumps({"assets_url": f"{host}/api/assets/data-v3"}).encode()
+                elif self.path.startswith("/api/assets/data-v1"):
+                    body = json.dumps([{"name": k, "size": len(v)} for k, v in v1_assets.items()]).encode()
+                elif self.path.startswith("/api/assets/data-v3"):
+                    body = json.dumps([{"name": k, "size": len(v)} for k, v in v3_assets.items()]).encode()
+                elif self.path in routes:
+                    body = routes[self.path]
+                else:
+                    self.send_response(404)
+                    self.end_headers()
+                    return
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args):
+                pass
+
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        th = threading.Thread(target=srv.serve_forever, daemon=True)
+        th.start()
+        self.addCleanup(srv.shutdown)
+        self.addCleanup(srv.server_close)
+        base = f"http://127.0.0.1:{srv.server_port}"
+        fake_rclone = r"""#!/usr/bin/env python3
+import hashlib, json, os, shutil, sys
+args = sys.argv[1:]
+if args[:1] == ["--config"]:
+    args = args[2:]
+cmd = args[0]
+root = os.environ["FAKE_DRIVE"]
+def path_of(spec):
+    return os.path.join(root, spec.split(":cppwrf-data/", 1)[1])
+if cmd == "mkdir":
+    os.makedirs(root, exist_ok=True)
+elif cmd == "lsjson":
+    out = []
+    for n in sorted(os.listdir(root)):
+        p = os.path.join(root, n)
+        if os.path.isfile(p):
+            out.append({"Name": n, "Size": os.path.getsize(p),
+                        "Hashes": {"md5": hashlib.md5(open(p, "rb").read()).hexdigest()}})
+    print(json.dumps(out))
+elif cmd == "cat":
+    sys.stdout.buffer.write(open(path_of(args[1]), "rb").read())
+elif cmd == "rcat":
+    p = path_of(args[1])
+    with open(p, "wb") as f:
+        shutil.copyfileobj(sys.stdin.buffer, f)
+elif cmd == "md5sum":
+    p = path_of(args[1])
+    print(f"{hashlib.md5(open(p, 'rb').read()).hexdigest()}  {os.path.basename(p)}")
+elif cmd == "moveto":
+    os.replace(path_of(args[1]), path_of(args[2]))
+elif cmd == "deletefile":
+    p = path_of(args[1])
+    if os.path.exists(p):
+        os.remove(p)
+else:
+    sys.exit(7)
+"""
+        with tempfile.TemporaryDirectory(prefix="drive_sync_multi.") as d:
+            drive, bindir = os.path.join(d, "drive"), os.path.join(d, "bin")
+            os.makedirs(drive)
+            os.makedirs(bindir)
+            rc = os.path.join(bindir, "rclone")
+            with open(rc, "w") as f:
+                f.write(fake_rclone)
+            os.chmod(rc, 0o755)
+            env = dict(os.environ, PATH=bindir + os.pathsep + os.environ["PATH"], FAKE_DRIVE=drive)
+            r = subprocess.run([sys.executable, "-B", os.path.join(REPO, "tools", "colab", "drive_data.py"), "sync",
+                                "--url", f"{base}/dl/data-v1", "--api", f"{base}/api/data-v1",
+                                "--extra-tags", "data-v3,data-v99", "--par", "2", "--tries", "1"],
+                               capture_output=True, text=True, env=env)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertIn("RELEASE data-v99 absent", r.stdout)
+            for name, expect in (("v1.tar", v1_tar), ("both.tar", both_v1), ("v3.tar", v3_tar),
+                                 ("v3.tar.links", v3_links)):
+                with open(os.path.join(drive, name), "rb") as f:
+                    self.assertEqual(f.read(), expect, name)
+            with open(os.path.join(drive, dd.MANIFEST)) as f:
+                manifest = dd.read_manifest(f.read())
+            self.assertEqual(set(manifest), {"v1.tar", "both.tar", "v3.tar", "v3.tar.links"})
+            # Second check sees all 4 files ok (nothing to copy or verify).
+            r2 = subprocess.run([sys.executable, "-B", os.path.join(REPO, "tools", "colab", "drive_data.py"), "check",
+                                 "--url", f"{base}/dl/data-v1", "--api", f"{base}/api/data-v1",
+                                 "--extra-tags", "data-v3,data-v99"], capture_output=True, text=True, env=env)
+            self.assertEqual(r2.returncode, 0, r2.stdout + r2.stderr)
+            self.assertIn("4 files: ok 4, verify 0", r2.stdout)
 
 
 class ColabRun(unittest.TestCase):
