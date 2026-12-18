@@ -39,11 +39,21 @@ struct SwBatchOutput {
   rb* sfc = nullptr;
 };
 
+// The g-point / level stages' forms of a batch; -1 (each): the environment's (CPPWRF_SW_SFCDIR / CPPWRF_SW_REUSE,
+// CPPWRF_SW_GATHER, CPPWRF_SW_GPOINT_PAD) or the build's default. speed: kSwSfcDir | kSwReuse requested (still
+// through rrtmg_sw_speed_flags: none above 48 layers, no kSwReuse with aerosols or without CPPWRF_LOCAL_ROUNDING);
+// gather 0 / 1; pad_kb the g-point kernel's launch pad. Set by tests/unit/test_sw_batch_speed.cpp; the model uses the defaults.
+struct SwBatchForms {
+  int speed = -1, gather = -1, pad_kb = -1;
+};
+
 class RrtmgSwBatch {
  public:
   // ncol: the domain's columns (they set the chunk size, rrtmg_chunk_columns)
   // aer: the arrays of the aerosol optical properties (aer_opt = 1: SwBatchInput::ecaer; 2 / 3: aerp)
-  RrtmgSwBatch(const RrtmgSwTables& tables, int nlayers, int ncol, bool aer = false);
+  RrtmgSwBatch(const RrtmgSwTables& tables, int nlayers, int ncol, bool aer = false, SwBatchForms forms = {});
+  int flags() const { return flags_; }  // the optional forms taken (rrtmg_sw_speed_flags)
+  int chunk_columns() const { return chunk_; }
   ~RrtmgSwBatch();
   RrtmgSwBatch(const RrtmgSwBatch&) = delete;
   RrtmgSwBatch& operator=(const RrtmgSwBatch&) = delete;
@@ -52,6 +62,10 @@ class RrtmgSwBatch {
  private:
   RrtmgSwTables* d_tables_ = nullptr;  // shared device copies (rrtmg_shared_dev_copy)
   RrtmgLwConsts* d_consts_ = nullptr;
+  // the g-point / level stages' optional forms (rrtmg_sw_speed_flags; CPPWRF_SW_SFCDIR, CPPWRF_SW_REUSE)
+  int flags_ = 0;
+  bool gather_ = false;  // KSwGpointGather (CPPWRF_SW_GATHER)
+  int pad_kb_ = 0;       // the g-point kernel's launch pad (CPPWRF_SW_GPOINT_PAD)
   SwLayout lay_;
   int chunk_;
   std::unique_ptr<RrtmgScratch> work_;  // the shared work arrays

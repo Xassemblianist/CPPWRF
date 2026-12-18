@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <stdexcept>
+#include <type_traits>
 
 #include "core/backend.hpp"
 #include "phys/ra_rrtmg_common/parkind.hpp"
@@ -37,17 +38,21 @@ inline Range3D sw_range(int n, int nx) { return Range3D{0, 1, 0, nx, 0, n}; }
 template <class K> void sw_per_column(int n, const K& k) { parallel_for(sw_range(n, 1), k); }
 #endif
 
+// S: the layout's sfc (CPPWRF_SW_SFCDIR) at compile time, so that the default kernels (S false) compute the views'
+// offsets as before
+template <bool S = false>
 struct SwChunk {
   SwLayout lay;
   rb* d;
   int* ip;
   int n;
   int col0;
-  CPPWRF_FORCEINLINE SwViews views(int ci) const { return lay.views(d, ip, ci, n); }
+  CPPWRF_FORCEINLINE SwViews views(int ci) const { return lay.template views_t<S>(d, ip, ci, n); }
 };
 
+template <bool S = false>
 struct KSwPrep {
-  SwChunk ch;
+  SwChunk<S> ch;
   RrtmgSwCallConfig c;
   SwBatchInput in;
   const RrtmgSwTables* t;
@@ -77,8 +82,9 @@ struct KSwPrep {
 };
 
 // McICA per (column, subcolumn) from the generator checkpoints (mcica_par)
+template <bool S = false>
 struct KSwMcica {
-  SwChunk ch;
+  SwChunk<S> ch;
   RrtmgSwCallConfig c;
   McicaJumps jumps;
   CPPWRF_HD void operator()(int a, int b, int cc) const {
@@ -88,21 +94,24 @@ struct KSwMcica {
 
 // inatm_sw and setcoef_sw per (column, layer), taumol_sw's solar-source layers per column, taumol_sw per (column,
 // layer): the column prep's serial layer loops (KSwPrep was latency-bound) in parallel, the same operations per value
+template <bool S = false>
 struct KSwSetcoef {
-  SwChunk ch;
+  SwChunk<S> ch;
   const RrtmgSwTables* t;
   CPPWRF_HD void operator()(int a, int b, int cc) const { rrtmg_sw_setcoef_stage(SW_X(b, cc), ch.views(SW_CI(a, cc)), *t); }
 };
 
+template <bool S = false>
 struct KSwSolfr {
-  SwChunk ch;
+  SwChunk<S> ch;
   int nlayers;
   const RrtmgSwTables* t;
   CPPWRF_HD void operator()(int a, int, int cc) const { rrtmg_sw_solfr_stage(nlayers, ch.views(SW_CI(a, cc)), *t); }
 };
 
+template <bool S = false>
 struct KSwLayer {
-  SwChunk ch;
+  SwChunk<S> ch;
   int nlayers;
   const RrtmgSwTables* t;
   CPPWRF_HD void operator()(int a, int b, int cc) const {
@@ -110,13 +119,14 @@ struct KSwLayer {
   }
 };
 
-template <int ML>
+// F: the optional forms (kSwSfcDir, kSwReuse; rrtmg_sw_stages.hpp), 0 the default
+template <int ML, int F = 0>
 struct KSwGpoint {
-  SwChunk ch;
+  SwChunk<(F & kSwSfcDir) != 0> ch;
   RrtmgSwCallConfig c;
   const RrtmgSwTables* t;
   CPPWRF_HD void operator()(int a, int b, int cc) const {
-    rrtmg_sw_gpoint<ML>(c, SW_X(b, cc), ch.views(SW_CI(a, cc)), *t);
+    rrtmg_sw_gpoint<ML, F>(c, SW_X(b, cc), ch.views(SW_CI(a, cc)), *t);
   }
 };
 
@@ -134,24 +144,70 @@ constexpr int kSwGpointPadDefault = 0;
 
 // CPPWRF_SW_GATHER=1: the g-point kernel with layer-chunk gathers (rrtmg_sw_gpoint_gather; the same bits,
 // tests/unit/test_sw_gather.cpp), same launch
-template <int ML>
+template <int ML, int F = 0>
 struct KSwGpointGather {
-  SwChunk ch;
+  SwChunk<(F & kSwSfcDir) != 0> ch;
   RrtmgSwCallConfig c;
   const RrtmgSwTables* t;
   CPPWRF_HD void operator()(int a, int b, int cc) const {
-    rrtmg_sw_gpoint_gather<ML>(c, SW_X(b, cc), ch.views(SW_CI(a, cc)), *t);
+    rrtmg_sw_gpoint_gather<ML, F>(c, SW_X(b, cc), ch.views(SW_CI(a, cc)), *t);
   }
 };
 
+template <bool SFC = false>
 struct KSwLevel {
-  SwChunk ch;
+  SwChunk<SFC> ch;
   const RrtmgSwTables* t;
-  CPPWRF_HD void operator()(int a, int b, int cc) const { rrtmg_sw_level(SW_X(b, cc), ch.views(SW_CI(a, cc)), *t); }
+  CPPWRF_HD void operator()(int a, int b, int cc) const {
+    rrtmg_sw_level<SFC>(SW_X(b, cc), ch.views(SW_CI(a, cc)), *t);
+  }
 };
 
+// the optional forms' g-point kernels: the launch pad of 16 KB or none (other CPPWRF_SW_GPOINT_PAD values: none), so
+// that each form adds two kernels, not parallel_for_pad's five
+template <class K> void sw_launch_pad16(const Range3D& r, const K& k, int pad_kb) {
+#if defined(CPPWRF_USE_GPU) && !defined(CPPWRF_HIP_KSLOT)
+  if (pad_kb == 16) {
+    detail::parallel_for_pad_launch<K, 16>(r, k);
+    return;
+  }
+#endif
+  (void)pad_kb;
+  parallel_for(r, k);
+}
+
+// CPPWRF_SW_SFCDIR=1 / CPPWRF_SW_REUSE=1: the g-point and level stages' optional forms (rrtmg_sw_speed_flags: up to
+// 48 layers; kSwReuse without aerosols, in the builds with CPPWRF_LOCAL_ROUNDING); unset or 0: the default forms
+bool sw_env_on(const char* name) {
+  const char* e = std::getenv(name);
+  return e && e[0] == '1';
+}
+int sw_speed_flags_env(int nlayers, bool aer, int forced) {
+  static const bool sfc = sw_env_on("CPPWRF_SW_SFCDIR"), reuse = sw_env_on("CPPWRF_SW_REUSE");
+  if (forced >= 0) return rrtmg_sw_speed_flags((forced & kSwSfcDir) != 0, (forced & kSwReuse) != 0, aer, nlayers);
+  return rrtmg_sw_speed_flags(sfc, reuse, aer, nlayers);
+}
+// CPPWRF_SW_GPOINT_PAD: fewer resident blocks per SM (the threads' stack arrays nearer to fitting L2); unset: the
+// build's default (kSwGpointPadDefault), set (also to 0): that value
+int sw_pad_env() {
+  static const int pad_kb = [] {
+    const char* e = std::getenv("CPPWRF_SW_GPOINT_PAD");
+    return e && *e ? launch_pad_kb("CPPWRF_SW_GPOINT_PAD") : kSwGpointPadDefault;
+  }();
+  return pad_kb;
+}
+// CPPWRF_SW_GATHER=1: KSwGpointGather, =0: KSwGpoint; unset: the build's default (kSwGatherDefault)
+bool sw_gather_env() {
+  static const bool gather = [] {
+    const char* e = std::getenv("CPPWRF_SW_GATHER");
+    return e && *e ? e[0] == '1' : kSwGatherDefault;
+  }();
+  return gather;
+}
+
+template <bool S = false>
 struct KSwFinish {
-  SwChunk ch;
+  SwChunk<S> ch;
   RrtmgSwCallConfig c;
   SwBatchInput in;
   SwBatchOutput out;
@@ -176,8 +232,12 @@ struct KSwFinish {
 
 }  // namespace
 
-RrtmgSwBatch::RrtmgSwBatch(const RrtmgSwTables& tables, int nlayers, int ncol, bool aer)
-    : lay_(nlayers, aer), chunk_(rrtmg_chunk_columns(ncol, lay_.nd * sizeof(rb) + lay_.ni * sizeof(int))) {
+RrtmgSwBatch::RrtmgSwBatch(const RrtmgSwTables& tables, int nlayers, int ncol, bool aer, SwBatchForms forms)
+    : flags_(sw_speed_flags_env(nlayers, aer, forms.speed)),
+      gather_(forms.gather < 0 ? sw_gather_env() : forms.gather != 0),
+      pad_kb_(forms.pad_kb < 0 ? sw_pad_env() : forms.pad_kb),
+      lay_(nlayers, aer, (flags_ & kSwSfcDir) != 0),
+      chunk_(rrtmg_chunk_columns(ncol, lay_.nd * sizeof(rb) + lay_.ni * sizeof(int))) {
   if (nlayers > RRTMG_SW_COL_MAX) throw std::runtime_error("RRTMG SW: too many layers");
   d_tables_ = static_cast<RrtmgSwTables*>(rrtmg_shared_dev_copy(&tables, sizeof(RrtmgSwTables)));
   d_consts_ = static_cast<RrtmgLwConsts*>(rrtmg_shared_dev_copy(&rrtmg_lw_consts(), sizeof(RrtmgLwConsts)));
@@ -197,36 +257,62 @@ void RrtmgSwBatch::run(const RrtmgSwCallConfig& c, const SwBatchInput& in, const
   const int col_end = in.col_end < 0 ? in.ncol : in.col_end;
   McicaJumps jumps{};
   if (c.mcica_par) jumps = mcica_jumps(mcica_draws(c.icld, c.nlayers));
-  for (int col0 = in.col_begin; col0 < col_end; col0 += chunk_) {
-    const int n = CPPWRF_STD_MIN(chunk_, col_end - col0);
-    const SwChunk ch{lay_, d, ip, n, col0};
-    sw_per_column(n, KSwPrep{ch, c, in, d_tables_, d_consts_});
-    if (c.mcica_par) parallel_for(sw_range(n, 112), KSwMcica{ch, c, jumps});
-    parallel_for(sw_range(n, c.nlayers), KSwSetcoef{ch, d_tables_});
-    sw_per_column(n, KSwSolfr{ch, c.nlayers, d_tables_});
-    parallel_for(sw_range(n, c.nlayers), KSwLayer{ch, c.nlayers, d_tables_});
-    // CPPWRF_SW_GPOINT_PAD: fewer resident blocks per SM (the threads' stack arrays nearer to fitting L2); unset: the
-    // build's default (kSwGpointPadDefault), set (also to 0): that value
-    static const int pad_kb = [] {
-      const char* e = std::getenv("CPPWRF_SW_GPOINT_PAD");
-      return e && *e ? launch_pad_kb("CPPWRF_SW_GPOINT_PAD") : kSwGpointPadDefault;
-    }();
-    // CPPWRF_SW_GATHER=1: KSwGpointGather, =0: KSwGpoint; unset: the build's default (kSwGatherDefault)
-    static const bool gather = [] {
-      const char* e = std::getenv("CPPWRF_SW_GATHER");
-      return e && *e ? e[0] == '1' : kSwGatherDefault;
-    }();
-    if (gather) {
+  const int pad_kb = pad_kb_;
+  const bool gather = gather_;
+  // one chunk of columns; S: the layout's sfc (flags_ & kSwSfcDir)
+  auto run_chunk = [&](auto s_c, int n, int col0) {
+    constexpr bool S = decltype(s_c)::value;
+    const SwChunk<S> ch{lay_, d, ip, n, col0};
+    sw_per_column(n, KSwPrep<S>{ch, c, in, d_tables_, d_consts_});
+    if (c.mcica_par) parallel_for(sw_range(n, 112), KSwMcica<S>{ch, c, jumps});
+    parallel_for(sw_range(n, c.nlayers), KSwSetcoef<S>{ch, d_tables_});
+    sw_per_column(n, KSwSolfr<S>{ch, c.nlayers, d_tables_});
+    parallel_for(sw_range(n, c.nlayers), KSwLayer<S>{ch, c.nlayers, d_tables_});
+    // flags_ (CPPWRF_SW_SFCDIR / CPPWRF_SW_REUSE, only for nlayers <= 48): the optional forms, else the default ones
+    auto opt = [&](auto f) {
+      constexpr int FF = decltype(f)::value;
+      static_assert(kSwSpeedMaxLayers == 48, "the optional forms run the <48> stages");
+      if (gather)
+        sw_launch_pad16(sw_range(n, 112), KSwGpointGather<48, FF>{ch, c, d_tables_}, pad_kb);
+      else
+        sw_launch_pad16(sw_range(n, 112), KSwGpoint<48, FF>{ch, c, d_tables_}, pad_kb);
+    };
+    // kSwReuse only with CPPWRF_LOCAL_ROUNDING (rrtmg_sw_speed_flags): its kernels not built otherwise
+#if defined(CPPWRF_LOCAL_ROUNDING)
+    constexpr int RU = kSwReuse;
+#else
+    constexpr int RU = 0;
+#endif
+    if constexpr (S) {
+      if constexpr (RU != 0) {
+        if (flags_ & kSwReuse)
+          opt(std::integral_constant<int, kSwSfcDir | RU>{});
+        else
+          opt(std::integral_constant<int, kSwSfcDir>{});
+      } else {
+        opt(std::integral_constant<int, kSwSfcDir>{});
+      }
+    } else if (RU != 0 && flags_ == kSwReuse) {
+      opt(std::integral_constant<int, RU>{});
+    } else if (gather) {
       if (c.nlayers <= 48)
         parallel_for_pad(sw_range(n, 112), KSwGpointGather<48>{ch, c, d_tables_}, pad_kb);
       else
         parallel_for(sw_range(n, 112), KSwGpointGather<RRTMG_SW_COL_MAX>{ch, c, d_tables_});
-    } else if (c.nlayers <= 48)
+    } else if (c.nlayers <= 48) {
       parallel_for_pad(sw_range(n, 112), KSwGpoint<48>{ch, c, d_tables_}, pad_kb);
-    else
+    } else {
       parallel_for(sw_range(n, 112), KSwGpoint<RRTMG_SW_COL_MAX>{ch, c, d_tables_});
-    parallel_for(sw_range(n, c.nlayers + 1), KSwLevel{ch, d_tables_});
-    sw_per_column(n, KSwFinish{ch, c, in, out});
+    }
+    parallel_for(sw_range(n, c.nlayers + 1), KSwLevel<S>{ch, d_tables_});
+    sw_per_column(n, KSwFinish<S>{ch, c, in, out});
+  };
+  for (int col0 = in.col_begin; col0 < col_end; col0 += chunk_) {
+    const int n = CPPWRF_STD_MIN(chunk_, col_end - col0);
+    if (flags_ & kSwSfcDir)
+      run_chunk(std::true_type{}, n, col0);
+    else
+      run_chunk(std::false_type{}, n, col0);
   }
 }
 
