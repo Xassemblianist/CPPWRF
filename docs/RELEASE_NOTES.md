@@ -42,6 +42,9 @@ proof.
   errors (it starts 4 runs at once); run it with `TILE_STRESS_JOBS=2`.
 - Otherwise as in 1.8.3 (below).
 
+Cite this version with [DOI 10.5281/zenodo.25226350](https://doi.org/10.5281/zenodo.25226350), or all versions with the
+[concept DOI 10.5281/zenodo.24442751](https://doi.org/10.5281/zenodo.24442751).
+
 # CPPWRF 1.8.3 release notes
 
 CPPWRF 1.8.3 adds FP32 cases against WRF real\*4 that reach option values the earlier cases ran without reaching
