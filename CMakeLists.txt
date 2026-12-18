@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 cmake_minimum_required(VERSION 3.24)
-project(CPPWRF VERSION 1.8.4 LANGUAGES C CXX)  # C: FindHDF5 try_compiles a C source (CMake 3.25 on Debian 12 fails with CXX only)
+project(CPPWRF VERSION 1.8.5 LANGUAGES C CXX)  # C: FindHDF5 try_compiles a C source (CMake 3.25 on Debian 12 fails with CXX only)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -504,6 +504,12 @@ set_source_files_properties(${CMAKE_SOURCE_DIR}/tests/unit/test_device_ieee.cpp
                             PROPERTIES COMPILE_OPTIONS "$<$<COMPILE_LANGUAGE:CUDA>:--fmad=false>")
 # test_reftra_nan computes RRTMG SW's table indices on the device as the RRTMG batch files do (--fmad=false)
 set_source_files_properties(${CMAKE_SOURCE_DIR}/tests/unit/test_reftra_nan.cpp
+                            PROPERTIES COMPILE_OPTIONS "$<$<COMPILE_LANGUAGE:CUDA>:--fmad=false>")
+# test_sw_speed / test_sw_batch_speed instantiate RRTMG SW's g-point and level kernels in their own files and compare
+# the optional forms with the default byte for byte: compiled as rrtmg_sw_batch.cpp is in every CUDA build
+# (--fmad=false), the fast FP32 build included
+set_source_files_properties(${CMAKE_SOURCE_DIR}/tests/unit/test_sw_speed.cpp
+                            ${CMAKE_SOURCE_DIR}/tests/unit/test_sw_batch_speed.cpp
                             PROPERTIES COMPILE_OPTIONS "$<$<COMPILE_LANGUAGE:CUDA>:--fmad=false>")
 # test_libm_special also checks the C float functions an FP32 executable defines (src/core/glibc_mathf_host.cpp),
 # in every x86-64 build; exit 77 (skipped): a glibc other than 2.41, whose libm is not the reference

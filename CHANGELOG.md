@@ -5,13 +5,49 @@ a verified configuration, of a configuration key or of an output file is a new m
 restart files (`restart_<step>.nc`) are not a stable interface: they are bound to the commit that wrote them; a run
 resumes across versions from WRF's wrfrst files.
 
+## 1.8.5 (unreleased)
+
+Verification of the release candidate <!-- fact:candidate -->[CI PENDING]<!-- /fact --> (docs/RELEASE_NOTES.md, "1.8.5 verification"): the full CPU CI
+passed (GitLab pipeline <!-- fact:cpu_ci_pipeline -->[CI PENDING]<!-- /fact -->: <!-- fact:suite_checks -->[CI PENDING]<!-- /fact --> suite checks, <!-- fact:suite_wrf_checks -->[CI PENDING]<!-- /fact --> against WRF at tolerance 0 and <!-- fact:suite_self_checks -->[CI PENDING]<!-- /fact --> CPPWRF
+self-consistency checks, <!-- fact:files_checks -->[CI PENDING]<!-- /fact --> output-file and <!-- fact:idealfiles_checks -->[CI PENDING]<!-- /fact --> ideal-file checks, <!-- fact:diff_tests -->[CI PENDING]<!-- /fact --> differential tests, <!-- fact:ctest -->[CI PENDING]<!-- /fact --> ctest tests of the
+CPU FP64 / FP32 builds); CUDA FP32 identity: <!-- fact:gpu_id_checks -->[GPU PENDING]<!-- /fact --> checks at tolerance 0 on <!-- fact:gpu_id_host -->[GPU PENDING]<!-- /fact -->; CUDA FP64:
+<!-- fact:gpu_dp_checks -->[GPU PENDING]<!-- /fact --> legs on <!-- fact:gpu_dp_host -->[GPU PENDING]<!-- /fact -->, <!-- fact:gpu_dp_wrf_checks -->[GPU PENDING]<!-- /fact --> of them against WRF at tolerance 0.
+
+### Added
+- RRTMG shortwave's GPU batch has two optional forms, both off by default (the default kernels are unchanged):
+  `CPPWRF_SW_SFCDIR=1` keeps the direct-beam contributions at the surface only and forms the direct, UV and near-IR
+  sums there (smaller work arrays); `CPPWRF_SW_REUSE=1` (without aerosols; the CUDA FP64 and FP32 identity builds)
+  skips, in clear-sky layers within `reftra_sw`'s conditions, the delta scaling and the repeated direct-beam
+  exponential whose results are known. Both up to 48 layers (above, the default forms). The CPU builds have no such
+  forms. ctest test_sw_speed and test_sw_batch_speed compare every output of the forms with the default byte for
+  byte; tests/verify/cases/87_sw_speed.py runs 18 `cuda_dp` and 16 `cuda_sp_id` arms against WRF at tolerance 0.
+
+### Tests and tools
+- The verification harness: `suite.require_vars=VAR,...` fails a case whose compared streams lack a listed variable;
+  `suite.env_wrfrst` compares a switched run's wrfrst files with those of the same configuration run without its
+  `suite.env` switches (for references that carry wrfout only). The 87_sw_speed arms require WRF's ten
+  restart-only surface shortwave fields (`SWDDIR`, `SWDDIF`, `SWDDIRC`, `SWVISDIR`, `SWVISDIF`, `SWNIRDIR`,
+  `SWNIRDIF`, `SWDDNI`, `SWDDNIC`, `DIFFUSE_FRAC`).
+- ctest `tile_nest_stress` on a GPU build starts no more runs at once than fit in the free device memory (and the
+  host's, cgroup limits included) and fails when fewer than 2 fit, instead of running into out-of-memory errors (the
+  1.8.4 known issue); it fails on a binary whose `--version` it cannot read, on fewer than 2 runs, on a run killed by
+  a signal and on a run without its 2 x 2 tiles, and clears `CPPWRF_TILES`, `CPPWRF_TILE_DEVICES` and
+  `CPPWRF_TILE_CHECK` for its runs; mutation tests in `tests/verify/test_tile_nest_stress_mutations.py`.
+- The drop-in cases `run_p4`, `run_met_p4` and `run_met_su1` read the new data tar `v05_p4su1_steps_data.tar`
+  (release data-v3: the P4 and SU1 run directories only) instead of `v05_files_data.tar`, so a GPU runtime can run
+  all 10 drop-in `cuda_dp` legs that run RRTMG.
+- The Kaggle, Colab, AMD and benchmark tools find a data tar in the release data-v1, then in data-v3
+  (`DATA_TAG`, `DATA_EXTRA_TAGS`; the first release that lists a tar wins), each part and `.links` file checked
+  against its release's SHA256SUMS; ctest multi_release_fetch.
+- The Zenodo DOI of 1.8.4 (10.5281/zenodo.25226350) in README, CITATION.cff and the release notes.
+
 ## 1.8.4 (2026-12-15)
 
-Verification of the release candidate <!-- fact:candidate -->d1ec3dcc<!-- /fact --> (docs/RELEASE_NOTES.md, "1.8.4 verification"): the full CPU CI
-passed (GitLab pipeline <!-- fact:cpu_ci_pipeline -->3196437918<!-- /fact -->: <!-- fact:suite_checks -->1,164<!-- /fact --> suite checks, <!-- fact:suite_wrf_checks -->1,162<!-- /fact --> against WRF at tolerance 0 and <!-- fact:suite_self_checks -->2<!-- /fact --> CPPWRF
-self-consistency checks, <!-- fact:files_checks -->44<!-- /fact --> output-file and <!-- fact:idealfiles_checks -->14<!-- /fact --> ideal-file checks, <!-- fact:diff_tests -->58<!-- /fact --> differential tests, <!-- fact:ctest -->108 / 111<!-- /fact --> ctest tests of the
-CPU FP64 / FP32 builds); CUDA FP32 identity: <!-- fact:gpu_id_checks -->403/403<!-- /fact --> checks at tolerance 0 on <!-- fact:gpu_id_host -->a Colab L4 (NVIDIA L4, sm_89, nvcc 13.1.115)<!-- /fact -->; CUDA FP64:
-<!-- fact:gpu_dp_checks -->535/535<!-- /fact --> legs on <!-- fact:gpu_dp_host -->a Colab L4 (NVIDIA L4, sm_89, nvcc 13.1.115)<!-- /fact -->, <!-- fact:gpu_dp_wrf_checks -->534<!-- /fact --> of them against WRF at tolerance 0 and 1 restart self-consistency check (535 of
+Verification of the release candidate d1ec3dcc (docs/RELEASE_NOTES.md, "1.8.4 verification"): the full CPU CI
+passed (GitLab pipeline 3196437918: 1,164 suite checks, 1,162 against WRF at tolerance 0 and 2 CPPWRF
+self-consistency checks, 44 output-file and 14 ideal-file checks, 58 differential tests, 108 / 111 ctest tests of the
+CPU FP64 / FP32 builds); CUDA FP32 identity: 403/403 checks at tolerance 0 on a Colab L4 (NVIDIA L4, sm_89, nvcc 13.1.115); CUDA FP64:
+535/535 legs on a Colab L4 (NVIDIA L4, sm_89, nvcc 13.1.115), 534 of them against WRF at tolerance 0 and 1 restart self-consistency check (535 of
 the 545 `cuda_dp` legs that run RRTMG; the 10 drop-in RRTMG legs did not run for 1.8.4; the legs that run no RRTMG run
 no code 1.8.4 changes and rest on the earlier proofs). No sm_120 or A100 GPU ran in the 1.8.4 proof.
 

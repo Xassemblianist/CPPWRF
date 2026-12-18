@@ -1,3 +1,33 @@
+# CPPWRF 1.8.5 release notes
+
+CPPWRF 1.8.5 adds two optional forms of RRTMG shortwave's GPU batch (off by default; the default kernels and every
+default result unchanged), a GPU memory cap for the tile stress test, and a data tar that lets a GPU runtime run the
+drop-in RRTMG legs. Details: [CHANGELOG](../CHANGELOG.md#185-unreleased).
+
+## Added
+- RRTMG shortwave, GPU builds: `CPPWRF_SW_SFCDIR=1` (direct-beam contributions and the direct / UV / near-IR sums at
+  the surface only) and `CPPWRF_SW_REUSE=1` (no aerosols; CUDA FP64 and FP32 identity builds: known results skipped in
+  clear-sky layers), up to 48 layers, both off by default; suite arms against WRF at tolerance 0
+  (tests/verify/cases/87_sw_speed.py).
+
+## Tests and tools
+- `ctest tile_nest_stress` on GPU builds: runs at once capped by free device memory; fails when fewer than 2 fit.
+- The drop-in P4 / SU1 cases read `v05_p4su1_steps_data.tar` (data-v3).
+- The Kaggle, Colab, AMD and benchmark tools read data tars from data-v1, then data-v3.
+
+## 1.8.5 verification
+
+| Where | Result |
+|---|---|
+| CPU CI | The full CPU CI on GitLab of the release candidate <!-- fact:candidate -->[CI PENDING]<!-- /fact --> passed (pipeline <!-- fact:cpu_ci_pipeline -->[CI PENDING]<!-- /fact -->): <!-- fact:suite_checks -->[CI PENDING]<!-- /fact --> suite checks (<!-- fact:suite_wrf_checks -->[CI PENDING]<!-- /fact --> against WRF at tolerance 0, <!-- fact:suite_self_checks -->[CI PENDING]<!-- /fact --> CPPWRF self-consistency checks; CPU FP32: <!-- fact:fp32_cpu_cases -->[CI PENDING]<!-- /fact --> cases), <!-- fact:files_checks -->[CI PENDING]<!-- /fact --> output-file and <!-- fact:idealfiles_checks -->[CI PENDING]<!-- /fact --> ideal-file checks, <!-- fact:diff_tests -->[CI PENDING]<!-- /fact --> differential tests, <!-- fact:ctest -->[CI PENDING]<!-- /fact --> ctest tests of the CPU FP64 / FP32 builds. |
+| <!-- fact:gpu_id_host -->[GPU PENDING]<!-- /fact --> | CUDA FP32 identity: <!-- fact:gpu_id_checks -->[GPU PENDING]<!-- /fact --> `cuda_sp_id` checks at tolerance 0 against WRF real\*4. |
+| <!-- fact:gpu_dp_host -->[GPU PENDING]<!-- /fact --> | CUDA FP64: <!-- fact:gpu_dp_checks -->[GPU PENDING]<!-- /fact --> `cuda_dp` legs, <!-- fact:gpu_dp_wrf_checks -->[GPU PENDING]<!-- /fact --> against WRF real\*8 at tolerance 0. |
+
+## Known issues and limitations of 1.8.5
+- The fast CUDA FP32 build (`-DCPPWRF_CUDA_FP32_IDENTITY=OFF`) stays deprecated (since 1.8.0) and is scheduled for
+  removal in 1.9.0; it is not part of the GPU proof.
+- Otherwise as in 1.8.4 (below), without its `tile_nest_stress` out-of-memory issue.
+
 # CPPWRF 1.8.4 release notes
 
 CPPWRF 1.8.4 draws the RRTMG McICA subcolumns from exact generator states, in parallel in the GPU batches (the same draws), computes
@@ -19,9 +49,9 @@ Details: [CHANGELOG](../CHANGELOG.md#184-2026-12-15).
 
 | Where | Result |
 |---|---|
-| CPU CI | The full CPU CI on GitLab of the release candidate <!-- fact:candidate -->d1ec3dcc<!-- /fact --> passed ([pipeline <!-- fact:cpu_ci_pipeline -->3196437918<!-- /fact -->](https://gitlab.com/cppwrf/cppwrf/-/pipelines/3196437918)): <!-- fact:suite_checks -->1,164<!-- /fact --> suite checks (<!-- fact:suite_wrf_checks -->1,162<!-- /fact --> against WRF at tolerance 0, <!-- fact:suite_self_checks -->2<!-- /fact --> CPPWRF self-consistency checks; CPU FP32: <!-- fact:fp32_cpu_cases -->384<!-- /fact --> cases), <!-- fact:files_checks -->44<!-- /fact --> output-file and <!-- fact:idealfiles_checks -->14<!-- /fact --> ideal-file checks, <!-- fact:diff_tests -->58<!-- /fact --> differential tests, <!-- fact:ctest -->108 / 111<!-- /fact --> ctest tests of the CPU FP64 / FP32 builds. |
-| <!-- fact:gpu_id_host -->a Colab L4 (NVIDIA L4, sm_89, nvcc 13.1.115)<!-- /fact --> at `d1ec3dcc` | CUDA FP32 identity: <!-- fact:gpu_id_checks -->403/403<!-- /fact --> `cuda_sp_id` checks at tolerance 0 against WRF real\*4, the whole identity suite; the 21 unit test runs passed (among them `test_reftra_nan`, `test_taumol_solfr` and `test_mcica_checkpoint`); ctest of the CUDA FP32 identity build: 111 tests, none failed, 4 skipped (`test_libm_special` on the runtime's glibc 2.39, `restart_alarm`, `restart_guard` and `test_wrf_readers` without their input data); the model binary has 945 floating-point min/max instructions, none with a zero operand. |
-| <!-- fact:gpu_dp_host -->a Colab L4 (NVIDIA L4, sm_89, nvcc 13.1.115)<!-- /fact --> at `d1ec3dcc` | CUDA FP64: <!-- fact:gpu_dp_checks -->535/535<!-- /fact --> `cuda_dp` legs, 535 of the 545 that run RRTMG longwave or shortwave (`cldovrlp` 0 to 5, day and night starts; not the 10 drop-in RRTMG legs, below), passed: <!-- fact:gpu_dp_wrf_checks -->534<!-- /fact --> against WRF real\*8 at tolerance 0 and 1 restart self-consistency check (`real_p4_r8_fp64_cuda_rst_t2x2`: CPPWRF's restart files identical, no WRF comparison); 20 of the 21 unit test runs passed and `test_mcica_checkpoint` was skipped (in the FP64 build its `cldovrlp = 4` alpha-lane check needs glibc 2.41's libmvec, the runtime has 2.39; it passed in the CUDA FP32 identity build); ctest of the CUDA FP64 build: 109 tests, 103 passed, 5 skipped (the 4 above and `test_mcica_checkpoint`), and `tile_nest_stress` failed when its 4 simultaneous FP64 runs did not fit in the L4's 22.5 GiB of device memory (7 of 32 runs stopped at an allocation; none failed otherwise); rerun on the same GPU with 2 runs at a time, it passed (32/32 runs ended cleanly); the model binary has 844 floating-point min/max instructions, none with a zero operand. |
+| CPU CI | The full CPU CI on GitLab of the release candidate d1ec3dcc passed ([pipeline 3196437918](https://gitlab.com/cppwrf/cppwrf/-/pipelines/3196437918)): 1,164 suite checks (1,162 against WRF at tolerance 0, 2 CPPWRF self-consistency checks; CPU FP32: 384 cases), 44 output-file and 14 ideal-file checks, 58 differential tests, 108 / 111 ctest tests of the CPU FP64 / FP32 builds. |
+| a Colab L4 (NVIDIA L4, sm_89, nvcc 13.1.115) at `d1ec3dcc` | CUDA FP32 identity: 403/403 `cuda_sp_id` checks at tolerance 0 against WRF real\*4, the whole identity suite; the 21 unit test runs passed (among them `test_reftra_nan`, `test_taumol_solfr` and `test_mcica_checkpoint`); ctest of the CUDA FP32 identity build: 111 tests, none failed, 4 skipped (`test_libm_special` on the runtime's glibc 2.39, `restart_alarm`, `restart_guard` and `test_wrf_readers` without their input data); the model binary has 945 floating-point min/max instructions, none with a zero operand. |
+| a Colab L4 (NVIDIA L4, sm_89, nvcc 13.1.115) at `d1ec3dcc` | CUDA FP64: 535/535 `cuda_dp` legs, 535 of the 545 that run RRTMG longwave or shortwave (`cldovrlp` 0 to 5, day and night starts; not the 10 drop-in RRTMG legs, below), passed: 534 against WRF real\*8 at tolerance 0 and 1 restart self-consistency check (`real_p4_r8_fp64_cuda_rst_t2x2`: CPPWRF's restart files identical, no WRF comparison); 20 of the 21 unit test runs passed and `test_mcica_checkpoint` was skipped (in the FP64 build its `cldovrlp = 4` alpha-lane check needs glibc 2.41's libmvec, the runtime has 2.39; it passed in the CUDA FP32 identity build); ctest of the CUDA FP64 build: 109 tests, 103 passed, 5 skipped (the 4 above and `test_mcica_checkpoint`), and `tile_nest_stress` failed when its 4 simultaneous FP64 runs did not fit in the L4's 22.5 GiB of device memory (7 of 32 runs stopped at an allocation; none failed otherwise); rerun on the same GPU with 2 runs at a time, it passed (32/32 runs ended cleanly); the model binary has 844 floating-point min/max instructions, none with a zero operand. |
 
 Of the other 192 `cuda_dp` legs, 10 are drop-in legs that run RRTMG (`dropin_rsa_rsm`, `dropin_rsa_rsm0`, `dropin_au1dt`, `dropin_au1rs1`, `dropin_au1rs2`, `dropin_au1fd2`, `dropin_au2n3t`, `run_p4`, `run_met_p4`, `run_met_su1`, each `*_r8_fp64_cuda`); they
 were not run for 1.8.4 and wait for the next GPU proof. The remaining 182 run no RRTMG (Dudhia / RRTM or no
