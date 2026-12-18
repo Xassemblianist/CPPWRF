@@ -116,7 +116,10 @@ key=$( (echo "$STAGE" | tr ',' '\n' | sort -u; echo "files:$FILES$NOREFS$WT";
          git -C "$REPO" rev-parse HEAD; sha256sum "$REPO/tools/colab/stage_data.py") | tr '\n' ',' | sha256sum | cut -c1-16)
 DATA=$SCRATCH/colab/cache/data_$key.tar
 # GPU runs only: CPPWRF computes the Thompson tables on the VM instead of uploading WRF's 370 MB (--wrf-tables: WRF's)
-DATA_URL=https://github.com/Xassemblianist/cppwrf-data/releases/download/data-v1
+DATA_REPO=${DATA_REPO:-Xassemblianist/cppwrf-data}
+DATA_TAG=${DATA_TAG:-data-v1}
+DATA_EXTRA_TAGS=${DATA_EXTRA_TAGS-data-v3}
+DATA_URL=${DATA_URL:-${DATA_URL_BASE:-https://github.com/$DATA_REPO/releases/download}/$DATA_TAG}
 if [ -n "$RELDATA" ]; then
   RELTARS=$(cd "$REPO" && python3 tests/verify/wrf_suite.py --data-for "$STAGE")
   if [ "$DSRC" = drive ] && ! rclone listremotes 2>/dev/null | grep -x "cppwrf-drive:" > /dev/null; then
@@ -211,7 +214,7 @@ fenv=("${ENVS[@]}" --env CPPWRF_JOB_ROOT="$RR"); [ -z "$FILES" ] || fenv+=(--env
 [ -z "$NCU" ] || fenv+=(--env CPPWRF_JOB_NCU="$NCU")
 [ -z "$BASE" ] || fenv+=(--env CPPWRF_JOB_BASE=1)
 [ -z "$DEVMIB" ] || fenv+=(--env CPPWRF_JOB_DEVICE_MIB="$DEVMIB")
-[ -z "$RELDATA" ] || fenv+=(--env CPPWRF_JOB_DATA_TARS="$RELTARS" --env CPPWRF_JOB_DATA_URL="$DATA_URL" --env CPPWRF_JOB_DATA_SOURCE="$DSRC")
+[ -z "$RELDATA" ] || fenv+=(--env CPPWRF_JOB_DATA_TARS="$RELTARS" --env CPPWRF_JOB_DATA_URL="$DATA_URL" --env CPPWRF_JOB_DATA_EXTRA_TAGS="$DATA_EXTRA_TAGS" --env CPPWRF_JOB_DATA_SOURCE="$DSRC")
 timeout 300 $COLAB_API exec -s "$S" --timeout 120 --env CPPWRF_JOB_CASES="$CASES" --env CPPWRF_JOB_BENCH="$BENCH" "${fenv[@]}" <<'EOF'
 import os, subprocess
 env = dict(os.environ)

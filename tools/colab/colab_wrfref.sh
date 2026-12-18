@@ -15,8 +15,8 @@
 # (tools/colab/wrfref_body.sh); --real: cppwrf_real of the commit against the real.exe outputs (wrfinput, wrfbdy,
 # wrflowinp, wrffdda) of these references (run.real=..., tests/init_real/run_real_test.sh). --data: the tars with the
 # base runs and WRF executables (default matrix_data.tar; from Google Drive (rclone remote cppwrf-drive, folder
-# cppwrf-data), else the bucket when CPPWRF_GCP_BUCKET is set, else the public GitHub release cppwrf-data data-v1,
-# tools/colab/remote_chroot_job.sh). No bucket is needed: without CPPWRF_GCP_BUCKET no token is made or sent. The
+# cppwrf-data), else the bucket when CPPWRF_GCP_BUCKET is set, else the public GitHub releases cppwrf-data (data-v1,
+# then DATA_EXTRA_TAGS default data-v3; first release listing a tar wins), tools/colab/remote_chroot_job.sh). No bucket is needed: without CPPWRF_GCP_BUCKET no token is made or sent. The
 # references are downloaded and unpacked into --runs (default $CPPWRF_WRF_RUNS; an existing run_NAME stops the
 # script), the links to the runtime's inputs pointing to the files of
 # DIR/BASE_RUN and wrf.exe to $WRF_R8 / $WRF_R8D8 (default ~/wrf_real/WRF-4.8.0-r8[d8]/main/wrf.exe). --check-only:
@@ -80,15 +80,42 @@ if [ $DRY = 1 ]; then
   done < <(grep -v '^\s*#' "$REFS" | grep -v '^\s*$')
   echo "[colab_wrfref] $nr WRF runs (run_* and steps/ in parallel on the runtime's CPUs, rst_* and rsm_* one by one)"
   echo "[colab_wrfref] job: wrfref_body.sh /opt/job '$FILES' '$CASES' '$STAGE' $FETCH '$REALC'"
-  SUMS=$(timeout 60 curl -sSfL https://github.com/Xassemblianist/cppwrf-data/releases/download/data-v1/SHA256SUMS 2> /dev/null || true)
+  DATA_REPO=${DATA_REPO:-Xassemblianist/cppwrf-data}
+  DATA_TAG=${DATA_TAG:-data-v1}
+  DATA_EXTRA_TAGS=${DATA_EXTRA_TAGS-data-v3}
+  DATA_URL_BASE=${DATA_URL_BASE:-https://github.com/$DATA_REPO/releases/download}
+  SUMS_DIR=$(mktemp -d)
+  seen=" $DATA_TAG "
+  tags=("$DATA_TAG")
+  for x in ${DATA_EXTRA_TAGS//,/ }; do
+    [ -n "$x" ] || continue
+    case $seen in *" $x "*) continue ;; esac
+    seen="$seen$x "
+    tags+=("$x")
+  done
+  for i in "${!tags[@]}"; do
+    tag=${tags[$i]}
+    if timeout 60 curl -sSfL "$DATA_URL_BASE/$tag/SHA256SUMS" -o "$SUMS_DIR/$tag" 2> /dev/null; then
+      if [ "$i" = 0 ] && grep -qE '  LAYOUT$' "$SUMS_DIR/$tag"; then break; fi
+    else
+      rm -f "$SUMS_DIR/$tag"
+    fi
+  done
   for t in ${DATA//,/ }; do
     w=
     timeout 120 rclone lsf "cppwrf-drive:cppwrf-data/$t" 2> /dev/null | grep -qx "$t" && w="Drive"
-    awk -v t="$t" '$2 == t || index($2, t ".part") == 1 { f = 1; exit } END { exit !f }' <<< "$SUMS" && w="${w:+$w and }the GitHub release"
+    for tag in "${tags[@]}"; do
+      [ -s "$SUMS_DIR/$tag" ] || continue
+      if awk -v t="$t" 'NF == 2 { a = $2; sub(/^\*/, "", a); if (a == t || (index(a, t ".part") == 1 && substr(a, length(t) + 6) ~ /^[0-9a-zA-Z]+$/)) { f = 1; exit } } END { exit !f }' "$SUMS_DIR/$tag"; then
+        w="${w:+$w and }the GitHub release ($tag)"
+        break
+      fi
+    done
     [ -n "$BK" ] && timeout 120 gcloud storage ls "gs://$BK/$t" > /dev/null 2>&1 && w="${w:+$w and }the bucket"
     echo "[colab_wrfref] $t: ${w:-NOT FOUND (Drive, GitHub${BK:+, bucket})}"
     [ -n "$w" ] || bad=1
   done
+  rm -rf "$SUMS_DIR"
   [ -z "$STAGE" ] || echo "[colab_wrfref] stage: cppwrf-drive:cppwrf-data/${STAGE%%:*} ($(tr ',' '\n' <<< "${STAGE#*:}" | grep -c .) cases)"
   exit $bad
 fi

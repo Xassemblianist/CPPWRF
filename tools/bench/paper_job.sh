@@ -2,8 +2,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # The Colab side of tools/bench/colab_paper.sh (root, under nohup): the Debian 13 chroot, the data, the GPU side and
 # the chroot job of the paper benchmark (tools/bench/PROTOCOL.md). No cloud bucket: the data tars stream from the
-# Drive remote cppwrf-drive (folder cppwrf-data) into tar x, a tar not on Drive comes from the public GitHub release
-# Xassemblianist/cppwrf-data data-v1 (whole file or 512 MiB parts, each checked against the release's SHA256SUMS).
+# Drive remote cppwrf-drive (folder cppwrf-data) into tar x, a tar not on Drive comes from the public GitHub releases
+# Xassemblianist/cppwrf-data (DATA_TAG default data-v1, then DATA_EXTRA_TAGS default data-v3; first release listing a
+# tar wins; whole file or 512 MiB parts and .links, each checked against its SHA256SUMS).
 #
 #   paper_job.sh SET CASES STAMP DATA [PAPER_RUN_OPTION ...]
 #
@@ -19,7 +20,12 @@
 case "${1:-}" in full|gpu) ;; *) sed -n '3,18p' "$0"; exit 2 ;; esac
 SET=$1 CASES=$2 STAMP=$3 DATA=$4; shift 4
 I=/content/in C=/content/paper_job R=/content/deb13
-J=$R/opt/job GH=https://github.com/Xassemblianist/cppwrf-data/releases/download/data-v1
+J=$R/opt/job
+DATA_REPO=${DATA_REPO:-Xassemblianist/cppwrf-data}
+DATA_TAG=${DATA_TAG:-data-v1}
+DATA_EXTRA_TAGS=${DATA_EXTRA_TAGS-data-v3}
+DATA_URL_BASE=${DATA_URL_BASE:-https://github.com/$DATA_REPO/releases/download}
+GH=$DATA_URL_BASE/$DATA_TAG
 rm -rf $C; mkdir -p $C/parts
 exec > $C/job.log 2>&1
 RC="--config $I/rclone.conf"
@@ -85,28 +91,69 @@ drive_tar() {  # TAR: rclone cat | tar x, three tries
   done
   return 1
 }
-gh_tar() {  # TAR: whole file or its release parts (SHA256SUMS) downloaded one by one, checked, streamed into tar x
-  local t=$1 te pat
-  te=$(printf '%s\n' "$t" | sed 's/\./\\./g')
-  [ -s $C/SHA256SUMS ] || curl -sSfL --retry 5 -o $C/SHA256SUMS "$GH/SHA256SUMS" || return 1
-  if grep -qE "  ${te}$" $C/SHA256SUMS; then
-    pat="  ${te}$"
-  elif grep -qE "  ${te}\.part[0-9a-zA-Z]+$" $C/SHA256SUMS; then
-    pat="  ${te}\.part[0-9a-zA-Z]+$"
-  else
-    return 1
+gh_load_sums() {  # merged SHA256SUMS + ASSETS (asset base-url) across DATA_TAG then DATA_EXTRA_TAGS (first release wins)
+  [ -s "$C/SHA256SUMS" ] && [ -s "$C/ASSETS" ] && return 0
+  local x xu seen=" $DATA_TAG "
+  rm -f "$C/SHA256SUMS" "$C/ASSETS"
+  curl -sSfL --retry 5 -o "$C/SHA256SUMS.raw" "$GH/SHA256SUMS" || { rm -f "$C/SHA256SUMS.raw"; return 1; }
+  awk 'NF == 2 { a = $2; sub(/^\*/, "", a); print tolower($1) "  " a }' "$C/SHA256SUMS.raw" > "$C/SHA256SUMS"
+  awk -v u="$GH" '{ print $2, u }' "$C/SHA256SUMS" > "$C/ASSETS"
+  rm -f "$C/SHA256SUMS.raw"
+  if ! grep -qE '  LAYOUT$' "$C/SHA256SUMS" && [ -n "$DATA_EXTRA_TAGS" ]; then
+    for x in ${DATA_EXTRA_TAGS//,/ }; do
+      [ -n "$x" ] || continue
+      case $seen in *" $x "*) continue ;; esac
+      seen="$seen$x "
+      xu=$DATA_URL_BASE/$x
+      if curl -sSfL --retry 3 --connect-timeout 30 -o "$C/SHA256SUMS.$x" "$xu/SHA256SUMS" 2> /dev/null; then
+        awk 'NR == FNR { f = $1; sub(/\.part[0-9a-zA-Z]+$/, "", f); have[f] = 1; next }
+             NF == 2 { a = $2; sub(/^\*/, "", a); f = a; sub(/\.part[0-9a-zA-Z]+$/, "", f);
+                       base = f; sub(/\.links$/, "", base);
+                       if (!(f in have) && !(f ~ /\.links$/ && (base in have))) print tolower($1) "  " a }' \
+          "$C/ASSETS" "$C/SHA256SUMS.$x" > "$C/SHA256SUMS.$x.new"
+        awk -v u="$xu" '{ print $2, u }' "$C/SHA256SUMS.$x.new" >> "$C/ASSETS"
+        cat "$C/SHA256SUMS.$x.new" >> "$C/SHA256SUMS"
+        echo "RELEASE $x $(wc -l < "$C/SHA256SUMS.$x.new") assets" >> "$C/data.txt"
+        rm -f "$C/SHA256SUMS.$x" "$C/SHA256SUMS.$x.new"
+      else
+        echo "RELEASE $x absent" >> "$C/data.txt"
+        rm -f "$C/SHA256SUMS.$x"
+      fi
+    done
   fi
+}
+gh_parts() {  # SHA256SUMS lines for TAR (or TAR.links): whole file if listed, else .part* pieces in order
+  awk -v t="$1" '
+    $2 == t { w = $0; next }
+    index($2, t ".part") == 1 && substr($2, length(t) + 6) ~ /^[0-9a-zA-Z]+$/ { p = p $0 "\n" }
+    END { if (w) print w; else printf "%s", p }
+  ' "$C/SHA256SUMS" 2> /dev/null | LC_ALL=C sort -k2,2
+}
+gh_url() {  # release base URL of asset $1
+  local u
+  u=$(awk -v n="$1" '$1 == n { print $2; exit }' "$C/ASSETS" 2> /dev/null)
+  echo "${u:-$GH}"
+}
+gh_tar() {  # TAR: whole file or its release parts (SHA256SUMS) downloaded one by one, checked, streamed into tar x
+  local t=$1 sleep_s=${GH_RETRY_SLEEP:-20} rc
+  gh_load_sums || return 1
+  gh_parts "$t" > "$C/parts/$t.lst"
+  [ -s "$C/parts/$t.lst" ] || { rm -f "$C/parts/$t.lst"; return 1; }
   ( set -o pipefail
-    grep -E "$pat" $C/SHA256SUMS | while read -r sum p; do
+    while read -r sum p; do
+      base=$(gh_url "$p")
       ok=0
       for i in 1 2 3 4 5; do
-        curl -sSfL --retry 5 -o "$C/parts/$p" "$GH/$p" 2>> "$C/fetch_$t.log" &&
+        curl -sSfL --retry 5 -o "$C/parts/$p" "$base/$p" 2>> "$C/fetch_$t.log" &&
           [ "$(sha256sum "$C/parts/$p" | cut -c1-64)" = "$sum" ] && { ok=1; break; }
-        echo "retry $p $i" >> "$C/fetch_$t.log"; sleep 20
+        echo "retry $p $i" >> "$C/fetch_$t.log"; rm -f "$C/parts/$p"; [ "$i" -lt 5 ] && sleep "$sleep_s"
       done
       [ $ok = 1 ] || { echo "PART_FAILED $p" >> "$C/fetch_$t.log"; rm -f "$C/parts/$p"; exit 1; }
       cat "$C/parts/$p"; rm -f "$C/parts/$p"
-    done | tee >(sha256sum | cut -c1-64 > "$C/sha_$t") | tar xf - -C $J/data ) 2>> "$C/fetch_$t.log"
+    done < "$C/parts/$t.lst" | tee >(sha256sum | cut -c1-64 > "$C/sha_$t") | tar xf - -C "$J/data" ) 2>> "$C/fetch_$t.log"
+  rc=$?
+  rm -f "$C/parts/$t.lst"
+  return $rc
 }
 for t in ${DATA//,/ }; do
   t0=$SECONDS
@@ -116,6 +163,13 @@ for t in ${DATA//,/ }; do
   sleep 2  # the digest's process substitution ends after tar
   echo "TAR $t $src $((SECONDS - t0)) s sha256 $(cat $C/sha_$t 2> /dev/null)" >> $C/data.txt
 done
+if [ -s "$C/SHA256SUMS" ]; then
+  for t in ${DATA//,/ }; do
+    [ -n "$(gh_parts "$t.links")" ] || continue
+    if gh_tar "$t.links"; then echo "LINKS $t.links" >> "$C/data.txt"
+    else echo "DATA_FAILED $t.links" >> "$C/setup.txt"; fi
+  done
+fi
 E=; [ -e $I/save_lday ] && E=PAPER_SAVE_LDAY=1
 chroot $R env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin HOME=/root $E \
   bash /opt/job/src/tools/bench/paper_body.sh /opt/job "$SET" "$CASES" "$STAMP" "$@" > $C/body.log 2>&1

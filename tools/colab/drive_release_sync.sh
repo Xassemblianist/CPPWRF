@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Bring the Drive mirror of the cppwrf-data release (cppwrf-drive:cppwrf-data, see tools/colab/drive_data.py) up to
-# date: run `drive_data.py sync` on a cloud machine, so the data go GitHub -> machine -> Drive and never through the
-# workstation's disk or home link (GCP: ingress free, egress to Google Drive free).
+# Bring the Drive mirror of the cppwrf-data releases (data-v1, then --extra-tags default data-v3; cppwrf-drive:cppwrf-data,
+# see tools/colab/drive_data.py) up to date: run `drive_data.py sync` on a cloud machine, so the data go
+# GitHub -> machine -> Drive and never through the workstation's disk or home link (GCP: ingress free, egress to Google
+# Drive free).
 #
-#   tools/colab/drive_release_sync.sh [--check] [--par N] [--only TAR,...] [--box CMD] [--scp CMD] [--out DIR]
+#   tools/colab/drive_release_sync.sh [--check] [--par N] [--only TAR,...] [--extra-tags TAGS] [--box CMD] [--scp CMD] [--out DIR]
 #
 #   --check  only list what a sync would verify or copy (runs here: Drive metadata and the release's lists only)
 #   --par    files at a time (default 3: rclone's shared client ID hits Drive's per-minute quota at 5)
@@ -19,16 +20,16 @@
 # on Drive and in MANIFEST.tsv are skipped. Exit 0 when every release file is on Drive, checked against SHA256SUMS.
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-BOX=$HOME/bin/cppbox SCP=$HOME/bin/cppbox-scp HOST=cppbox PAR=3 ONLY= OUT= CHECK=
+BOX=$HOME/bin/cppbox SCP=$HOME/bin/cppbox-scp HOST=cppbox PAR=3 ONLY= OUT= CHECK= EXTRA_TAGS=${DATA_EXTRA_TAGS-data-v3}
 while [ $# -gt 0 ]; do
   case $1 in
-    --check) CHECK=1; shift ;; --par) PAR=$2; shift 2 ;; --only) ONLY=$2; shift 2 ;;
+    --check) CHECK=1; shift ;; --par) PAR=$2; shift 2 ;; --only) ONLY=$2; shift 2 ;; --extra-tags) EXTRA_TAGS=$2; shift 2 ;;
     --box) BOX=$2; shift 2 ;; --scp) SCP=$2; shift 2 ;; --host) HOST=$2; shift 2 ;; --out) OUT=$2; shift 2 ;;
     *) sed -n '3,20p' "$0"; exit 2 ;;
   esac
 done
 rclone listremotes | grep -x "cppwrf-drive:" > /dev/null || { echo "no rclone remote cppwrf-drive (tools/colab/drive_sync.sh)"; exit 1; }
-if [ -n "$CHECK" ]; then exec python3 "$REPO/tools/colab/drive_data.py" check ${ONLY:+--only "$ONLY"}; fi
+if [ -n "$CHECK" ]; then exec python3 "$REPO/tools/colab/drive_data.py" check --extra-tags "$EXTRA_TAGS" ${ONLY:+--only "$ONLY"}; fi
 OUT=${OUT:-${CPPWRF_SCRATCH:-$HOME/cppwrf_scratch}/colab/drive_release_sync_$(date +%Y%m%d_%H%M%S)}
 mkdir -p "$OUT"
 D=cppwrf_drive_sync
@@ -42,7 +43,7 @@ timeout 600 $BOX "command -v rclone > /dev/null || { sudo apt-get -qq update && 
 (umask 077; rclone config show cppwrf-drive > "$OUT/rclone.conf")
 timeout 300 $SCP "$OUT/rclone.conf" "$REPO/tools/colab/drive_data.py" "$HOST:$D/" > /dev/null
 rm -f "$OUT/rclone.conf"
-timeout 120 $BOX "chmod 600 ~/$D/rclone.conf; cd ~/$D || exit 1; nohup python3 -u drive_data.py sync --conf ~/$D/rclone.conf --par $PAR ${ONLY:+--only $ONLY} < /dev/null > sync.log 2>&1 & echo \$! > sync.pid; echo started"
+timeout 120 $BOX "chmod 600 ~/$D/rclone.conf; cd ~/$D || exit 1; nohup python3 -u drive_data.py sync --conf ~/$D/rclone.conf --par $PAR --extra-tags '${EXTRA_TAGS//\'/}' ${ONLY:+--only $ONLY} < /dev/null > sync.log 2>&1 & echo \$! > sync.pid; echo started"
 seen=0
 while :; do
   sleep "${CPPWRF_SYNC_POLL_S:-120}"

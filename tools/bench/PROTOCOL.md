@@ -305,8 +305,8 @@ fastest layout).
 
 ## Data and code availability
 
-During the work the inputs are on Drive (cppwrf-drive:cppwrf-data) and in the public GitHub release
-Xassemblianist/cppwrf-data data-v1, the results on Drive (cppwrf-g4results/paper_<date>/). For the paper, the tagged
+During the work the inputs are on Drive (cppwrf-drive:cppwrf-data) and in the public GitHub releases
+Xassemblianist/cppwrf-data (`data-v1`, then `data-v3`), the results on Drive (cppwrf-g4results/paper_<date>/). For the paper, the tagged
 CPPWRF release, the three input tars (fp2_data.tar, n3_data.tar, paper_lday_data.tar), every session's paper.tar.gz
 and results.tar.gz (raw runs, logs, manifests, accuracy statistics, the kept outputs of the comparisons as far as
 the archive's size limit allows) and this protocol are to be deposited on Zenodo with DOIs, and the launcher and
@@ -317,7 +317,7 @@ release are working copies, not the archive.
 
 No cloud bucket and no gcloud. The workstation needs the Colab CLI and the rclone remote cppwrf-drive; the runtime
 gets only that remote's section (deleted at the end). `tools/bench/paper_job.sh` on the runtime streams each data
-tar from Drive (`rclone cat | tar x`), else from the GitHub release data-v1 (whole file or 512 MiB parts checked against its
+tar from Drive (`rclone cat | tar x`), else from the GitHub releases `data-v1` / `data-v3` (whole file or 512 MiB parts checked against their
 SHA256SUMS), recording each tar's SHA-256. The results come back with `tools/colab/colab_api.py download` and are also copied to
 `cppwrf-drive:cppwrf-g4results/paper_<date>/` (paper.tar.gz, results.tar.gz), from where the launcher takes them if
 the download fails. A failed phase (prepare, screen, timed, proof, verify, report), translation, build or download,

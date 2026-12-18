@@ -4,7 +4,7 @@
 # runtime, WRF's process layouts screened, the models timed in interleaved blocks after a warm-up, the GPU's power
 # sampled, the bit identity and FP32 accuracy checked on the timed runs' outputs, the report and figures made.
 # No cloud bucket and no gcloud: the data come from Drive (rclone remote cppwrf-drive, folder cppwrf-data), else from
-# the public GitHub release cppwrf-data data-v1; the results come back with `tools/colab/colab_api.py download` and are also on Drive
+# the public GitHub releases cppwrf-data (data-v1, then DATA_EXTRA_TAGS default data-v3); the results come back with `tools/colab/colab_api.py download` and are also on Drive
 # (cppwrf-drive:cppwrf-g4results/paper_<date>/).
 #
 #   tools/bench/colab_paper.sh [--gpu G4|L4|A100] [--set full|gpu] [--cases C1,C2,C3,C4] [--wps DIR] [--out DIR]
@@ -58,14 +58,40 @@ if [ $DRY = 1 ]; then
   echo "[colab_paper] job: paper_job.sh $SET $CASES $STAMP $DATA ${PR[*]:-}"
   T=$(mktemp -d "${CPPWRF_SCRATCH:-$HOME/cppwrf_scratch}/paper_plan.XXXX")
   python3 "$REPO/tools/bench/paper_run.py" plan --root "$T" --cases "$CASES" "${EST[@]}" "${PR[@]}"; rm -rf "$T"
-  SUMS=$(timeout 60 curl -sSfL https://github.com/Xassemblianist/cppwrf-data/releases/download/data-v1/SHA256SUMS 2> /dev/null)
+  DATA_REPO=${DATA_REPO:-Xassemblianist/cppwrf-data}
+  DATA_TAG=${DATA_TAG:-data-v1}
+  DATA_EXTRA_TAGS=${DATA_EXTRA_TAGS-data-v3}
+  DATA_URL_BASE=${DATA_URL_BASE:-https://github.com/$DATA_REPO/releases/download}
+  SUMS_DIR=$(mktemp -d)
+  seen=" $DATA_TAG "
+  tags=("$DATA_TAG")
+  for x in ${DATA_EXTRA_TAGS//,/ }; do
+    [ -n "$x" ] || continue
+    case $seen in *" $x "*) continue ;; esac
+    seen="$seen$x "
+    tags+=("$x")
+  done
+  for i in "${!tags[@]}"; do
+    tag=${tags[$i]}
+    if timeout 60 curl -sSfL "$DATA_URL_BASE/$tag/SHA256SUMS" -o "$SUMS_DIR/$tag" 2> /dev/null; then
+      if [ "$i" = 0 ] && grep -qE '  LAYOUT$' "$SUMS_DIR/$tag"; then break; fi
+    else
+      rm -f "$SUMS_DIR/$tag"
+    fi
+  done
   for t in ${DATA//,/ }; do
     w=
-    te=$(printf '%s\n' "$t" | sed 's/\./\\./g')
     timeout 120 rclone lsf "cppwrf-drive:cppwrf-data/$t" 2> /dev/null | grep -qx "$t" && w="Drive"
-    grep -qE "  ${te}(\.part[0-9a-zA-Z]+)?$" <<< "$SUMS" && w="${w:+$w and }the GitHub release"
+    for tag in "${tags[@]}"; do
+      [ -s "$SUMS_DIR/$tag" ] || continue
+      if awk -v t="$t" 'NF == 2 { a = $2; sub(/^\*/, "", a); if (a == t || (index(a, t ".part") == 1 && substr(a, length(t) + 6) ~ /^[0-9a-zA-Z]+$/)) { f = 1; exit } } END { exit !f }' "$SUMS_DIR/$tag"; then
+        w="${w:+$w and }the GitHub release ($tag)"
+        break
+      fi
+    done
     echo "[colab_paper] $t: ${w:-NOT FOUND (Drive or GitHub)}"
   done
+  rm -rf "$SUMS_DIR"
   if [ $NEED_WPS = 1 ]; then
     [ -x "$WPS/geogrid.exe" ] && echo "[colab_paper] WPS: $WPS" || echo "[colab_paper] WPS: $WPS has no geogrid.exe"
   else
@@ -120,7 +146,12 @@ for f in "${UPLOADS[@]}"; do
 done
 rm -f "$OUT/in/rclone.conf"
 ARGS=$(printf "'%s' " "$SET" "$CASES" "$STAMP" "$DATA" "${PR[@]//\'/}")
-echo "import subprocess; subprocess.Popen(\"chmod 600 /content/in/rclone.conf; mkdir -p /content/paper_src && tar xzf /content/in/src.tar.gz -C /content/paper_src tools/bench/paper_job.sh && nohup bash /content/paper_src/tools/bench/paper_job.sh $ARGS > /dev/null 2>&1 &\", shell=True); print('started')" |
+DENV=
+[ -z "${DATA_REPO:-}" ] || DENV="${DENV}DATA_REPO='${DATA_REPO//\'/}' "
+[ -z "${DATA_TAG:-}" ] || DENV="${DENV}DATA_TAG='${DATA_TAG//\'/}' "
+[ -z "${DATA_EXTRA_TAGS+x}" ] || DENV="${DENV}DATA_EXTRA_TAGS='${DATA_EXTRA_TAGS//\'/}' "
+[ -z "${DATA_URL_BASE:-}" ] || DENV="${DENV}DATA_URL_BASE='${DATA_URL_BASE//\'/}' "
+echo "import subprocess; subprocess.Popen(\"chmod 600 /content/in/rclone.conf; mkdir -p /content/paper_src && tar xzf /content/in/src.tar.gz -C /content/paper_src tools/bench/paper_job.sh && ${DENV}nohup bash /content/paper_src/tools/bench/paper_job.sh $ARGS > /dev/null 2>&1 &\", shell=True); print('started')" |
   rx 120 | grep -q started || { echo "[$TAG] the job did not start"; exit 1; }
 echo "[$TAG] $(date +%H:%M) job started (stamp $STAMP)"
 bad=0 miss=0 end=$((SECONDS + HOURS * 3600))

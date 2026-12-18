@@ -44,6 +44,9 @@ REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 WORK=$HOME/cppwrf_amd ARCH= GPUS= FLAV=dp,id,sp CASES= SLOW=1 CPU=1 PROOFS=1 CTEST=1 DATA=1 COMPILE_ONLY=0
 ROCM=${ROCM_PATH:-/opt/rocm} INSTALL_ROCM= REDO= CUDA_HASHES= CROSS=1 RUN_HOURS=3
 DATA_REPO=${DATA_REPO:-Xassemblianist/cppwrf-data}
+DATA_TAG=${DATA_TAG:-data-v1}
+DATA_EXTRA_TAGS=${DATA_EXTRA_TAGS-data-v3}
+DATA_URL_BASE=${DATA_URL_BASE:-https://github.com/$DATA_REPO/releases/download}
 usage() { sed -n '3,41p' "$0"; exit 2; }
 need() { [ $# -ge 2 ] && [ -n "$2" ] || { echo "amd_run.sh: $1 needs a value" >&2; usage; }; }
 while [ $# -gt 0 ]; do
@@ -214,7 +217,7 @@ select_cases() {
 }
 # the ctest data of the CUDA proofs (tests that read WRF runs outside the suite's cases)
 CTEST_TARS=port_gem10_data.tar,port_gem13_data.tar,port_v111_data.tar,real_exe_data.tar
-data_list() {  # NAMES (the checks), TARS (the data-v1 tars, in order), V05 (v05_files_data.tar's files needed)
+data_list() {  # NAMES (the checks), TARS (the release tars, data-v1 / data-v3, in order), V05 (v05_files_data.tar's files needed)
   local tars f
   NAMES=$(for f in ${FLAV//,/ }; do checks_of "$f"; done | sort -u)
   [ -n "$NAMES" ] || { log "no checks selected"; return 1; }
@@ -224,8 +227,42 @@ data_list() {  # NAMES (the checks), TARS (the data-v1 tars, in order), V05 (v05
   grep -qw v05_files_data.tar <<< "${tars//,/ }" && V05=1
   TARS=$(tr , '\n' <<< "$tars" | grep . | grep -vx v05_files_data.tar | awk '!s[$0]++' | paste -sd,)
 }
+load_release_sums() {  # merged SHA256SUMS + ASSETS across DATA_TAG then DATA_EXTRA_TAGS (first release wins)
+  local url=$DATA_URL_BASE primary=$DATA_URL_BASE/$DATA_TAG x xu seen=" $DATA_TAG "
+  [ -s "$WORK/parts/SHA256SUMS" ] && return 0
+  rm -f "$WORK/parts/SHA256SUMS" "$WORK/parts/ASSETS"
+  curl -fsSL --retry 5 -o "$WORK/parts/SHA256SUMS.raw" "$primary/SHA256SUMS" || { rm -f "$WORK/parts/SHA256SUMS.raw"; return 1; }
+  awk 'NF == 2 { a = $2; sub(/^\*/, "", a); print tolower($1) "  " a }' "$WORK/parts/SHA256SUMS.raw" > "$WORK/parts/SHA256SUMS"
+  awk -v u="$primary" '{ print $2, u }' "$WORK/parts/SHA256SUMS" > "$WORK/parts/ASSETS"
+  rm -f "$WORK/parts/SHA256SUMS.raw"
+  if ! grep -qE '  LAYOUT$' "$WORK/parts/SHA256SUMS" && [ -n "$DATA_EXTRA_TAGS" ]; then
+    for x in ${DATA_EXTRA_TAGS//,/ }; do
+      [ -n "$x" ] || continue
+      case $seen in *" $x "*) continue ;; esac
+      seen="$seen$x "
+      xu=$url/$x
+      if curl -fsSL --retry 3 --connect-timeout 30 -o "$WORK/parts/SHA256SUMS.$x" "$xu/SHA256SUMS" 2> /dev/null; then
+        awk 'NR == FNR { f = $1; sub(/\.part[0-9a-zA-Z]+$/, "", f); have[f] = 1; next }
+             NF == 2 { a = $2; sub(/^\*/, "", a); f = a; sub(/\.part[0-9a-zA-Z]+$/, "", f);
+                       base = f; sub(/\.links$/, "", base);
+                       if (!(f in have) && !(f ~ /\.links$/ && (base in have))) print tolower($1) "  " a }' \
+          "$WORK/parts/ASSETS" "$WORK/parts/SHA256SUMS.$x" > "$WORK/parts/SHA256SUMS.$x.new"
+        awk -v u="$xu" '{ print $2, u }' "$WORK/parts/SHA256SUMS.$x.new" >> "$WORK/parts/ASSETS"
+        cat "$WORK/parts/SHA256SUMS.$x.new" >> "$WORK/parts/SHA256SUMS"
+        rm -f "$WORK/parts/SHA256SUMS.$x" "$WORK/parts/SHA256SUMS.$x.new"
+      else
+        rm -f "$WORK/parts/SHA256SUMS.$x"
+      fi
+    done
+  fi
+}
+asset_url() {  # release base URL of asset $1 from $WORK/parts/ASSETS (default DATA_TAG)
+  local u
+  u=$(awk -v n="$1" '$1 == n { print $2; exit }' "$WORK/parts/ASSETS" 2> /dev/null)
+  echo "${u:-$DATA_URL_BASE/$DATA_TAG}"
+}
 data() {
-  local url=https://github.com/$DATA_REPO/releases/download rc=0 t todo
+  local url=$DATA_URL_BASE rc=0 t todo base
   rm -rf "$WORK/cppwrf-data"
   git clone -q --depth 1 "https://github.com/$DATA_REPO" "$WORK/cppwrf-data" || { log "git clone $DATA_REPO failed"; return 1; }
   data_list || return 1
@@ -234,14 +271,16 @@ data() {
   # each attempt with fresh transfer state (a stale TAR.ok of an earlier attempt must not pass a failed checksum);
   # the tars unpacked in order are kept (state/data_tars): an attempt starts after the longest finished prefix
   # (fetch_data.sh unpacks in the list's order, a later tar replacing an earlier one's files)
-  rm -f "$WORK/parts"/*.ok "$WORK/parts"/*.failed "$WORK/parts"/*.sums "$WORK/parts"/*.tmp "$WORK/parts"/*.stat
+  rm -f "$WORK/parts"/*.ok "$WORK/parts"/*.failed "$WORK/parts"/*.sums "$WORK/parts"/*.tmp "$WORK/parts"/*.stat \
+    "$WORK/parts/SHA256SUMS" "$WORK/parts/ASSETS"
   touch "$WORK/state/data_tars"
   todo=$(tr , '\n' <<< "$TARS" | awk -v f="$WORK/state/data_tars" 'BEGIN {while ((getline l < f) > 0) d[l] = 1}
          !p && d[$0] {next} {p = 1; print}' | paste -sd,)
   : > "$R/setup.out"
   : > "$R/data_attempt.txt"
   if [ -n "$todo" ]; then
-    DATA_REPO=$DATA_REPO DATA_TAG=data-v1 PARTS=$WORK/parts LOG=$R/data_attempt.txt SETUP=$R/setup.out \
+    DATA_REPO=$DATA_REPO DATA_TAG=$DATA_TAG DATA_EXTRA_TAGS=$DATA_EXTRA_TAGS DATA_URL_BASE=$DATA_URL_BASE \
+      PARTS=$WORK/parts LOG=$R/data_attempt.txt SETUP=$R/setup.out \
       bash "$WORK/cppwrf-data/ci/fetch_data.sh" "$D" "$todo" || rc=1
     cat "$R/data_attempt.txt" >> "$R/data.txt"
     # the finished prefix of this attempt
@@ -249,9 +288,13 @@ data() {
       >> "$WORK/state/data_tars"
   fi
   # every tar's links again after the tars (the links had the last word on the reference machines)
+  if [ -n "$TARS" ]; then
+    load_release_sums || { echo "DATA_FAILED SHA256SUMS" >> "$R/setup.out"; rc=1; }
+  fi
   for t in ${TARS//,/ }; do
     grep -qE "  ${t//./\\.}\.links$" "$WORK/parts/SHA256SUMS" 2> /dev/null || continue
-    if curl -fsSL --retry 5 -o "$WORK/parts/$t.links" "$url/data-v1/$t.links" &&
+    base=$(asset_url "$t.links")
+    if curl -fsSL --retry 5 -o "$WORK/parts/$t.links" "$base/$t.links" &&
        (cd "$WORK/parts" && grep -E "  ${t//./\\.}\.links$" SHA256SUMS | sha256sum -c --quiet -) &&
        tar xf "$WORK/parts/$t.links" -C "$D"; then rm -f "$WORK/parts/$t.links"
     else echo "DATA_FAILED $t.links" >> "$R/setup.out"; rc=1; fi
@@ -281,10 +324,13 @@ data() {
     done
     # the links the re-pack left out (as fetch_data.sh does for the tars of its list), checked
     if [ $rc = 0 ]; then
-      if curl -fsSL --retry 5 -o "$WORK/parts/SHA256SUMS.v1" "$url/data-v1/SHA256SUMS" &&
-         curl -fsSL --retry 5 -o "$WORK/parts/v05_files_data.tar.links" "$url/data-v1/v05_files_data.tar.links" &&
-         (cd "$WORK/parts" && grep -E '  v05_files_data\.tar\.links$' SHA256SUMS.v1 | sha256sum -c --quiet -) &&
+      if load_release_sums &&
+         grep -qE '  v05_files_data\.tar\.links$' "$WORK/parts/SHA256SUMS" &&
+         base=$(asset_url "v05_files_data.tar.links") &&
+         curl -fsSL --retry 5 -o "$WORK/parts/v05_files_data.tar.links" "$base/v05_files_data.tar.links" &&
+         (cd "$WORK/parts" && grep -E '  v05_files_data\.tar\.links$' SHA256SUMS | sha256sum -c --quiet -) &&
          tar xf "$WORK/parts/v05_files_data.tar.links" -C "$D"; then
+        rm -f "$WORK/parts/v05_files_data.tar.links"
         echo "LINKS v05_files_data.tar.links" >> "$R/data.txt"
       else echo "DATA_FAILED v05_files_data.tar.links" >> "$R/setup.out"; rc=1; fi
     fi
@@ -520,7 +566,7 @@ DPID= dkey=
 if [ "$COMPILE_ONLY" = 0 ] && [ "$DATA" = 1 ]; then
   STEPS="$STEPS data"
   data_list || { summary 1; exit 1; }
-  dkey=$(echo "$DATA_REPO $TARS $V05 $NAMES" | sha256sum | cut -c1-16)
+  dkey=$(echo "$DATA_REPO $DATA_TAG $DATA_EXTRA_TAGS $TARS $V05 $NAMES" | sha256sum | cut -c1-16)
   if ! [ -e "$WORK/state/data" ] || [ "$(cat "$WORK/state/data")" != "$dkey" ]; then
     (step data "$dkey" data) &  # the data download runs while the programs build
     DPID=$!

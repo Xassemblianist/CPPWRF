@@ -12,7 +12,8 @@
 # for the results, or "-"; read and deleted at the start). Per session (cached for the next run of a --keep session):
 # the chroot /content/deb13 and the data tars in /content/tars. A tar comes from Drive (cppwrf-drive:cppwrf-data), else
 # from the bucket (and is then put on Drive for the next runs), else from the public GitHub release
-# Xassemblianist/cppwrf-data data-v1 (512 MiB parts, each checked against the release's SHA256SUMS). The tars are unpacked into /opt/job/data in DATA's order
+# Xassemblianist/cppwrf-data (DATA_TAG default data-v1, then DATA_EXTRA_TAGS default data-v3; first release listing a
+# tar wins; 512 MiB parts and .links, each checked against its SHA256SUMS). The tars are unpacked into /opt/job/data in DATA's order
 # (a later one replaces an earlier one's files), in/ is copied to /opt/job, and `bash /opt/job/body.sh /opt/job ARG...`
 # runs in the chroot, as the GCP VMs' jobs in /opt/job. Logs: /content/cpu/job.log, versions.txt (packages, CPU,
 # RAM, disk), mem.log (used RAM and the largest processes every minute), data.txt ("TAR name bytes seconds source",
@@ -27,10 +28,14 @@ B=$1 DATA=$2; shift 2
 CR=$(cd "$(dirname "$0")/.." && pwd)  # /content, or /content/cppwrf_<session> on an attached runtime
 C=$CR/cpu R=$CR/deb13 T=$CR/tars
 J=$R/opt/job
-GH=https://github.com/Xassemblianist/cppwrf-data/releases/download/data-v1
+DATA_REPO=${DATA_REPO:-Xassemblianist/cppwrf-data}
+DATA_TAG=${DATA_TAG:-data-v1}
+DATA_EXTRA_TAGS=${DATA_EXTRA_TAGS-data-v3}
+DATA_URL_BASE=${DATA_URL_BASE:-https://github.com/$DATA_REPO/releases/download}
+GH=$DATA_URL_BASE/$DATA_TAG
 cd $C || exit 1
 exec > $C/job.log 2>&1
-rm -rf $C/done $C/data_done $C/results.tar.gz $C/fetch $C/res $C/SHA256SUMS
+rm -rf $C/done $C/data_done $C/results.tar.gz $C/fetch $C/res $C/SHA256SUMS $C/ASSETS
 DRES=$(cat $C/drive_results 2> /dev/null); rm -f $C/drive_results
 [ "$DRES" = - ] && DRES=
 : > $C/setup.out; : > $C/data.txt
@@ -101,23 +106,63 @@ gcs() {  # an expired token (it lives as long as the workstation's gcloud token,
   done
   return 1
 }
-gh_parts() {  # SHA256SUMS lines for TAR: the whole file if listed, else its .part* pieces
-  awk -v t="$1" '$2 == t { w = $0 } index($2, t ".part") == 1 { p = p $0 "\n" } END { if (w) print w; else printf "%s", p }' $C/SHA256SUMS 2> /dev/null
+gh_load_sums() {  # merged SHA256SUMS + ASSETS (asset base-url) across DATA_TAG then DATA_EXTRA_TAGS (first release wins)
+  [ -s "$C/SHA256SUMS" ] && [ -s "$C/ASSETS" ] && return 0
+  local s=$C/SHA256SUMS.$BASHPID a=$C/ASSETS.$BASHPID x xu seen=" $DATA_TAG "
+  curl -sSfL --retry 5 -o "$s.raw" "$GH/SHA256SUMS" 2>> "$C/gh.log" || { rm -f "$s.raw"; return 1; }
+  awk 'NF == 2 { f = $2; sub(/^\*/, "", f); print tolower($1) "  " f }' "$s.raw" > "$s"
+  awk -v u="$GH" '{ print $2, u }' "$s" > "$a"
+  rm -f "$s.raw"
+  if ! grep -qE '  LAYOUT$' "$s" && [ -n "$DATA_EXTRA_TAGS" ]; then
+    for x in ${DATA_EXTRA_TAGS//,/ }; do
+      [ -n "$x" ] || continue
+      case $seen in *" $x "*) continue ;; esac
+      seen="$seen$x "
+      xu=$DATA_URL_BASE/$x
+      if curl -sSfL --retry 3 --connect-timeout 30 -o "$s.$x" "$xu/SHA256SUMS" 2>> "$C/gh.log"; then
+        awk 'NR == FNR { f = $1; sub(/\.part[0-9a-zA-Z]+$/, "", f); have[f] = 1; next }
+             NF == 2 { n = $2; sub(/^\*/, "", n); f = n; sub(/\.part[0-9a-zA-Z]+$/, "", f);
+                       base = f; sub(/\.links$/, "", base);
+                       if (!(f in have) && !(f ~ /\.links$/ && (base in have))) print tolower($1) "  " n }' \
+          "$a" "$s.$x" > "$s.$x.new"
+        awk -v u="$xu" '{ print $2, u }' "$s.$x.new" >> "$a"
+        cat "$s.$x.new" >> "$s"
+        echo "RELEASE $x $(wc -l < "$s.$x.new") assets" >> "$C/gh.log"
+        rm -f "$s.$x" "$s.$x.new"
+      else
+        echo "RELEASE $x absent" >> "$C/gh.log"
+        rm -f "$s.$x"
+      fi
+    done
+  fi
+  mv -f "$a" "$C/ASSETS" && mv -f "$s" "$C/SHA256SUMS"
 }
-gh_has() {  # TAR is in the GitHub release (its SHA256SUMS lists TAR whole or its .part* pieces)
-  [ -s $C/SHA256SUMS ] ||
-    { curl -sSfL --retry 5 -o $C/SHA256SUMS.$BASHPID "$GH/SHA256SUMS" 2>> $C/gh.log && mv -f $C/SHA256SUMS.$BASHPID $C/SHA256SUMS; }
+gh_parts() {  # SHA256SUMS lines for TAR (or TAR.links): the whole file if listed, else its .part* pieces in order
+  awk -v t="$1" '
+    $2 == t { w = $0; next }
+    index($2, t ".part") == 1 && substr($2, length(t) + 6) ~ /^[0-9a-zA-Z]+$/ { p = p $0 "\n" }
+    END { if (w) print w; else printf "%s", p }
+  ' "$C/SHA256SUMS" 2> /dev/null | LC_ALL=C sort -k2,2
+}
+gh_url() {  # release base URL of asset $1
+  local u
+  u=$(awk -v n="$1" '$1 == n { print $2; exit }' "$C/ASSETS" 2> /dev/null)
+  echo "${u:-$GH}"
+}
+gh_has() {  # TAR is in the GitHub releases (their merged SHA256SUMS lists TAR whole or its .part* pieces)
+  gh_load_sums || return 1
   [ -n "$(gh_parts "$1")" ]
 }
-gh_cat() {  # TAR from the GitHub release to stdout: whole or .part* pieces downloaded one by one into $T/parts, checked, concatenated
-  local t=$1 sum p i ok
-  mkdir -p $T/parts
+gh_cat() {  # TAR from its GitHub release to stdout: whole or .part* pieces downloaded one by one into $T/parts, checked, concatenated
+  local t=$1 sum p i ok base sleep_s=${GH_RETRY_SLEEP:-20}
+  mkdir -p "$T/parts"
   gh_parts "$t" | while read -r sum p; do
+    base=$(gh_url "$p")
     ok=0
     for i in 1 2 3 4 5; do
-      curl -sSfL --retry 5 -o "$T/parts/$p" "$GH/$p" 2>> "$C/fetch_$t.log" &&
+      curl -sSfL --retry 5 -o "$T/parts/$p" "$base/$p" 2>> "$C/fetch_$t.log" &&
         [ "$(sha256sum "$T/parts/$p" | cut -c1-64)" = "$sum" ] && { ok=1; break; }
-      echo "retry $p $i" >> "$C/fetch_$t.log"; sleep 20
+      echo "retry $p $i" >> "$C/fetch_$t.log"; rm -f "$T/parts/$p"; [ "$i" -lt 5 ] && sleep "$sleep_s"
     done
     [ $ok = 1 ] || { echo "PART_FAILED $p" >> "$C/fetch_$t.log"; rm -f "$T/parts/$p"; exit 1; }
     cat "$T/parts/$p"; rm -f "$T/parts/$p"
@@ -183,6 +228,13 @@ for t in ${DATA//,/ }; do
 done
 fi
 wait
+if [ -s "$C/SHA256SUMS" ]; then
+  for t in ${DATA//,/ }; do
+    [ -n "$(gh_parts "$t.links")" ] || continue
+    if ( set -o pipefail; gh_cat "$t.links" | tar xf - -C "$J/data" ); then echo "LINKS $t.links" >> "$C/data.txt"
+    else echo "DATA_FAILED $t.links" >> "$C/setup.out"; fi
+  done
+fi
 echo "DATA_TOTAL $((SECONDS - DT0)) s for $(echo ${DATA//,/ } | wc -w) tars (fetched and unpacked)" >> $C/data.txt
 rm -f $C/gcs.tok
 # the tars that did not arrive, for the job (tools/colab/wrfref_body.sh then runs nothing on partial data)

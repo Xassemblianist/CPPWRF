@@ -1,19 +1,20 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The Drive mirror of the cppwrf-data release (data-v1): Google Drive folder cppwrf-data of the rclone remote
+"""The Drive mirror of the cppwrf-data releases (DATA_TAG default data-v1, then DATA_EXTRA_TAGS default data-v3; first
+release listing a file wins): Google Drive folder cppwrf-data of the rclone remote
 cppwrf-drive holds each release tar whole (its 512 MiB .partNNN assets joined, the name tools/colab/colab_suite.sh's
-chroot job reads), the release's whole assets as they are (NAME.links, ...), RELEASE_SHA256SUMS (the release's
+chroot job reads), the release's whole assets as they are (NAME.links, ...), RELEASE_SHA256SUMS (the merged
 SHA256SUMS of the last sync) and MANIFEST.tsv: per file the bytes, the part size, the digest of its SHA256SUMS lines
 (which release version of the tar the copy is), Drive's MD5, the whole file's SHA256, when and how it was checked.
 
-  drive_data.py sync [--par N] [--only TAR,...] [--remote R] [--conf FILE] [--url URL]
+  drive_data.py sync [--par N] [--only TAR,...] [--remote R] [--conf FILE] [--url URL] [--api API] [--extra-tags TAGS]
       on a machine with fast links to GitHub and Google (tools/colab/drive_release_sync.sh runs it on the cloud
       box): every release file whose Drive copy is missing, stale or unchecked. A Drive copy with the release's size
-      is read back and checked part by part against SHA256SUMS ("verified"); any other is streamed from the release
+      is read back and checked part by part against SHA256SUMS ("verified"); any other is streamed from its release
       (each part's SHA256 checked on the way, nothing on disk) to NAME.partial, renamed to NAME when every part
       matched and Drive's MD5 equals the streamed bytes' MD5 ("copied"). MANIFEST.tsv is rewritten after each file.
       Exit 0 when every file is on Drive and checked.
-  drive_data.py check [--only TAR,...]   what sync would do (no transfer)
+  drive_data.py check [--only TAR,...] [--extra-tags TAGS]   what sync would do (no transfer)
 
 The GPU side (tools/colab/remote_job.py, colab_run.sh --release-data with --data-source drive, the default) uses
 fetch(): the tars a case set needs from Drive, PAR downloads ahead of the unpacking, each checked part by part
@@ -32,12 +33,33 @@ import sys
 import threading
 import time
 
-URL = "https://github.com/Xassemblianist/cppwrf-data/releases/download/data-v1"
-API = "https://api.github.com/repos/Xassemblianist/cppwrf-data/releases/tags/data-v1"
+DATA_REPO = "Xassemblianist/cppwrf-data"
+DATA_TAG = "data-v1"
+DATA_EXTRA_TAGS = "data-v3"
+URL = f"https://github.com/{DATA_REPO}/releases/download/{DATA_TAG}"
+API = f"https://api.github.com/repos/{DATA_REPO}/releases/tags/{DATA_TAG}"
 REMOTE = "cppwrf-drive:cppwrf-data"
 MANIFEST = "MANIFEST.tsv"
 COLS = ("name", "bytes", "part_bytes", "parts_digest", "drive_md5", "sha256", "checked_utc", "how")
 CHUNK = 1 << 24
+
+
+def release_urls(primary, extra_tags=DATA_EXTRA_TAGS):
+    """[(tag, url)] in lookup order: primary first, then each extra tag (sibling release of primary)."""
+    primary = primary.rstrip("/")
+    if "{tag}" in primary:
+        tag0 = DATA_TAG
+        make = lambda t: primary.replace("{tag}", t)  # noqa: E731
+    else:
+        base, tag0 = primary.rsplit("/", 1)
+        make = lambda t: f"{base}/{t}"  # noqa: E731
+    out = [(tag0, make(tag0))]
+    seen = {tag0}
+    for raw in (extra_tags or "").replace(" ", "").split(","):
+        if raw and raw not in seen:
+            seen.add(raw)
+            out.append((raw, make(raw)))
+    return out
 
 
 def parse_sums(text):
@@ -51,6 +73,55 @@ def parse_sums(text):
         m = re.fullmatch(r"(.+)\.part(\d+)", a)
         files.setdefault(m.group(1) if m else a, []).append((int(m.group(2)) if m else -1, a, d.lower()))
     return {f: [(a, d) for _, a, d in sorted(v)] for f, v in files.items()}
+
+
+def merge_sums(releases):
+    """[(url, sums_text)] in lookup order -> (merged_text, {file: [(asset, sha256)]}, {file: url}).
+    Each logical file (whole asset or tar's .partNNN group) comes from the first release that lists it; a packs-layout
+    primary release (LAYOUT in its SHA256SUMS) takes no extra releases."""
+    merged_sums, file_urls, claimed, lines = {}, {}, set(), []
+    for i, (rel_url, text) in enumerate(releases):
+        parsed = parse_sums(text)
+        has_layout = i == 0 and "LAYOUT" in parsed
+        for f, parts in parsed.items():
+            base = f[:-6] if f.endswith(".links") else f
+            if f in claimed or (f.endswith(".links") and base in claimed):
+                continue
+            merged_sums[f] = parts
+            file_urls[f] = rel_url
+            for asset, sha in parts:
+                lines.append(f"{sha}  {asset}\n")
+        claimed |= set(parsed)
+        if has_layout:
+            break
+    return "".join(lines), merged_sums, file_urls
+
+
+def fetch_release_sums(url=URL, extra_tags=DATA_EXTRA_TAGS, fetch_text=None):
+    """Fetch and merge SHA256SUMS across primary URL then extra_tags (absent extra releases are skipped).
+    Returns (merged_text, {file: [(asset, sha256)]}, {file: url}, present_tags)."""
+    def default_fetch(target, required):
+        r = subprocess.run(["curl", "-fsSL", "--retry", "3", "--connect-timeout", "30", target],
+                           capture_output=True, text=True)
+        if r.returncode != 0:
+            if required:
+                raise subprocess.CalledProcessError(r.returncode, r.args, r.stdout, r.stderr)
+            return None
+        return r.stdout
+
+    get = fetch_text or default_fetch
+    rels, present = [], []
+    for i, (tag, rel_url) in enumerate(release_urls(url, extra_tags)):
+        text = get(f"{rel_url}/SHA256SUMS", i == 0)
+        if text is None:
+            log(f"RELEASE {tag} absent")
+            continue
+        rels.append((rel_url, text))
+        present.append(tag)
+        if i == 0 and "LAYOUT" in parse_sums(text):
+            break
+    merged_text, merged_sums, file_urls = merge_sums(rels)
+    return merged_text, merged_sums, file_urls, present
 
 
 def digest(parts):
@@ -137,6 +208,25 @@ def asset_sizes(api):
         page += 1
 
 
+def multi_asset_sizes(api, extra_tags=DATA_EXTRA_TAGS, present_tags=None, fetch_sizes=None):
+    """{asset: bytes} across primary API and extra releases (first release listing an asset wins)."""
+    get = fetch_sizes or asset_sizes
+    sizes = {}
+    want = set(present_tags) if present_tags is not None else None
+    for i, (tag, rel_api) in enumerate(release_urls(api, extra_tags)):
+        if i > 0 and want is not None and tag not in want:
+            continue
+        try:
+            rel_sizes = get(rel_api)
+        except Exception:  # noqa: BLE001 - an extra release absent from the API is left out
+            if i == 0:
+                raise
+            continue
+        for asset, sz in rel_sizes.items():
+            sizes.setdefault(asset, sz)
+    return sizes
+
+
 def drive_listing(remote, conf):
     import json
     r = rclone(["lsjson", "--hash", "--files-only", remote], conf, capture_output=True, text=True, timeout=900, check=True)
@@ -198,20 +288,21 @@ def verify_once(f, parts, total, pb, a):
     return s, s.n == total and s.matches(parts)
 
 
-def copy_once(f, parts, total, pb, a):
+def copy_once(f, parts, total, pb, a, url=None):
     """The release's parts streamed to NAME.partial on Drive and renamed to NAME; the Segments or raises."""
+    part_url = url or a.url
     s = Segments(pb)
     tmp = f"{a.remote}/{f}.partial"
     up = subprocess.Popen(rc_args(a) + ["rcat", tmp, *RC], stdin=subprocess.PIPE)
     try:
         # the parts are fetched (and checked) up to AHEAD at a time while the earlier ones go to Drive
         with cf.ThreadPoolExecutor(AHEAD) as dl:
-            pend = [dl.submit(get_part, a.url, asset, want) for asset, want in parts[:AHEAD]]
+            pend = [dl.submit(get_part, part_url, asset, want) for asset, want in parts[:AHEAD]]
             for k in range(len(parts)):
                 data = pend[k].result()
                 pend[k] = None
                 if k + AHEAD < len(parts):
-                    pend.append(dl.submit(get_part, a.url, *parts[k + AHEAD]))
+                    pend.append(dl.submit(get_part, part_url, *parts[k + AHEAD]))
                 s.update(data)
                 up.stdin.write(data)
                 del data
@@ -234,7 +325,7 @@ def copy_once(f, parts, total, pb, a):
     return s
 
 
-def sync_one(f, parts, total, pb, act, a):
+def sync_one(f, parts, total, pb, act, a, url=None):
     """verify or copy one file (each up to TRIES times, a minute apart); the manifest row or raises."""
     t0, how, s, tries = time.time(), None, None, a.tries
     if act == "verify":
@@ -252,7 +343,7 @@ def sync_one(f, parts, total, pb, act, a):
     if how is None:
         for k in range(tries):
             try:
-                s = copy_once(f, parts, total, pb, a)
+                s = copy_once(f, parts, total, pb, a, url=url)
                 how = "copied"
                 break
             except Exception as e:  # noqa: BLE001 - rate limits: the whole file again
@@ -276,9 +367,9 @@ def log(s):
 
 
 def cmd_sync(a):
-    sums_text = subprocess.run(["curl", "-fsSL", "--retry", "3", f"{a.url}/SHA256SUMS"], capture_output=True,
-                               text=True, check=True).stdout
-    sums = parse_sums(sums_text)
+    extra_tags = getattr(a, "extra_tags", DATA_EXTRA_TAGS)
+    sums_text, all_sums, file_urls, present = fetch_release_sums(a.url, extra_tags)
+    sums = dict(all_sums)
     if a.only:
         want = set(a.only.split(","))
         want |= {w + ".links" for w in want if w + ".links" in sums}
@@ -286,7 +377,7 @@ def cmd_sync(a):
         if missing:
             sys.exit(f"not in the release: {', '.join(sorted(missing))}")
         sums = {f: p for f, p in sums.items() if f in want}
-    sizes = asset_sizes(a.api)
+    sizes = multi_asset_sizes(a.api, extra_tags, present)
     rclone(["mkdir", a.remote], a.conf, check=True, timeout=120)
     listing = drive_listing(a.remote, a.conf)
     mt = rclone(["cat", f"{a.remote}/{MANIFEST}"], a.conf, capture_output=True, text=True) if MANIFEST in listing else None
@@ -311,7 +402,7 @@ def cmd_sync(a):
 
     def run(t):
         try:
-            row = sync_one(*t, a)
+            row = sync_one(*t, a, url=file_urls[t[0]])
         except Exception as e:  # noqa: BLE001 - one file's failure must not stop the others
             log(f"FAILED {t[0]}: {e}")
             with lock:
@@ -327,7 +418,7 @@ def cmd_sync(a):
     with cf.ThreadPoolExecutor(a.par) as ex:
         list(ex.map(run, sorted((t for t in todo if t[4] != "ok"), key=lambda t: -t[2])))
     with lock:
-        for f in [f for f in manifest if f not in parse_sums(sums_text) and not a.only]:
+        for f in [f for f in manifest if f not in all_sums and not a.only]:
             manifest.pop(f)  # no longer in the release
         save()
     rclone(["rcat", f"{a.remote}/RELEASE_SHA256SUMS"], a.conf, input=sums_text.encode())
@@ -411,6 +502,8 @@ def main():
     ap.add_argument("--conf", default="", help="rclone config file (default: rclone's own)")
     ap.add_argument("--url", default=URL)
     ap.add_argument("--api", default=API)
+    ap.add_argument("--extra-tags", default=os.environ.get("DATA_EXTRA_TAGS", DATA_EXTRA_TAGS),
+                    help="comma list of the tar releases after the primary one (default %(default)s; '' for primary only)")
     a = ap.parse_args()
     return cmd_sync(a)
 
