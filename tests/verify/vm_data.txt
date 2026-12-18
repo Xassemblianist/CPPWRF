@@ -359,3 +359,6 @@ fp32par4_data.tar
 # ADTK (64_adaptive_nests.py: N3 adaptive with Tiedtke on d01, none on d02, cudt 5; wrfrst every 5 min): run_ADTK_r8,
 # wrfref tag fable3fix-adtk2-20261211T033445Z, tests/verify/refs/adtk_refs.txt; on data-v3
 adtk_data.tar
+# Drop-in P4 / SU1 steps directories (run_P4_r8/steps and run_SU1_r8/steps: all 76 regular files from
+# v05_files_data.tar + v05_files_links.tar, incl. full wrfout refs, zero symlinks; 90_dropin.py); on data-v3
+v05_p4su1_steps_data.tar
