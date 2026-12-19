@@ -158,7 +158,10 @@ static int noah_land(real sneqv, real snowh, int cats = 1, int nroot = 1, const 
 // GENPARM.TBL, SOILPARM.TBL and VEGPARM.TBL with one slope, one soil and two land-use categories (dataset SYNTH2)
 static bool synthetic_tables(const std::filesystem::path& dir, phys::noah::NoahTables& tb) {
   std::filesystem::create_directories(dir);
-  std::ofstream(dir / "GENPARM.TBL") << "General Parameters\nSLOPE_DATA\n1\n0.1\nZBOT_DATA\n-8.0\n";
+  std::ofstream(dir / "GENPARM.TBL") << "General Parameters\nSLOPE_DATA\n1\n0.1\nSBETA_DATA\n-2.0\nFXEXP_DATA\n2.0\n"
+                                         "CSOIL_DATA\n2.00E+6\nSALP_DATA\n2.6\nREFDK_DATA\n2.0E-6\nREFKDT_DATA\n3.0\n"
+                                         "FRZK_DATA\n0.15\nZBOT_DATA\n-8.0\nCZIL_DATA\n0.1\nSMLOW_DATA\n0.5\n"
+                                         "SMHIGH_DATA\n6.0\nLVCOEF_DATA\n0.5\n";
   std::ofstream(dir / "SOILPARM.TBL") << "Soil Parameters\nSTAS\n1,1 'BB DRYSMC'\n"
                                          "1, 2.79, 0.010, -0.472, 0.339, 0.236, 0.069, 1.07E-6, 0.608E-6, 0.010, "
                                          "0.92, 'SAND'\n";
@@ -167,7 +170,7 @@ static bool synthetic_tables(const std::filesystem::path& dir, phys::noah::NoahT
   for (int lc = 1; lc <= 2; ++lc)
     v << lc << ", .10, 1, 300., 100., 42.00, 0.04, 70., 0.50, 3.29, .920, .920, 0.15, 0.15, .03, .05, 0.0, 0.0, "
              "'CAT'\n";
-  v << "TOPT_DATA\n298.0\nCMCMAX_DATA\n0.5E-3\nCFACTR_DATA\n0.5\nRSMAX_DATA\n5000.0\nBARE\n2\nNATURAL\n1\n";
+  v << "TOPT_DATA\n298.0\nCMCMAX_DATA\n0.5E-3\nCFACTR_DATA\n0.5\nRSMAX_DATA\n5000.0\nBARE\n2\nNATURAL\n1\nCROP\n1\n";
   for (int n = 1; n <= 11; ++n) v << "LCZ_" << n << "\n1\n";
   v.close();
   return phys::noah::read_noah_tables(dir.string(), "SYNTH2", "STAS", tb);
