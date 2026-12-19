@@ -153,3 +153,19 @@ cppwrf-verify-obs gpu/wrfout_d01_* --compare cpu/wrfout_d01_*
 Downloads (and caches) the METARs (IEM) or ISD reports of the stations in the domain, or reads a CSV file; writes
 bias, MAE, RMSE, correlation, wind and precipitation scores per lead time and station, plots and a summary.
 [VERIFY_OBS.md](VERIFY_OBS.md).
+
+## Reference factory for suite maintainers
+
+From a CPPWRF source checkout, preview an option change with Python 3.11+.
+
+```bash
+python3 -m tools.reffactory --base P4 --set physics.bl_pbl_physics=2 \
+  --set physics.sf_sfclay_physics=2 --builds cpu_dp,cpu_sp
+python3 -m tools.reffactory --yaml tools/reffactory/examples.yaml --preview test_out/reffactory
+```
+
+The default prints the proposed suite files, the WRF 4.8.0 workflow command, the staging plan and the
+targeted CPU CI command. Only an explicit `--preview` writes dry-run files. YAML batches need PyYAML.
+After reviewing the plan, `--go` dispatches the reference job. Once it succeeds, repeat the spec with
+`--finish TAG --go` to publish data and install cases. CI and GPU verification remain separate.
+See [tools/reffactory](../tools/reffactory/README.md) for supported bases, release safeguards and proof requirements.
