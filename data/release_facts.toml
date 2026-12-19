@@ -11,8 +11,8 @@ version = "1.8.5"
 release_date = "2026-12-19"
 
 # the full CPU CI of the release candidate (tools/ci/gitlab_submit.sh <sha> --full)
-candidate = "83491c91"             # commit, 8 hex digits
-cpu_ci_pipeline = "3216381184"       # GitLab pipeline id
+candidate = "cc5a6682"             # commit, 8 hex digits (a documentation-only update to 83491c91, the commit of the GPU proof)
+cpu_ci_pipeline = "3222184327"       # GitLab pipeline id
 suite_checks = "1,164"               # suite checks in all (all passed)
 suite_wrf_checks = "1,162"           # of them against WRF at tolerance 0
 suite_self_checks = "2"              # of them CPPWRF self-consistency checks (no WRF comparison)
@@ -25,6 +25,6 @@ fp32_cpu_cases = "384"               # cpu_sp cases among the suite checks
 # the GPU proof
 gpu_id_checks = "419/419"            # "PASSED/TOTAL" cuda_sp_id checks at tolerance 0
 gpu_id_host = "a Colab L4 (NVIDIA L4, sm_89, nvcc 13.1.115)"
-gpu_dp_checks = "557/557"              # "PASSED/TOTAL" cuda_dp legs run for this release (the docs state which legs that reach changed code were not run)
+gpu_dp_checks = "557/558"              # "PASSED/ATTEMPTED" cuda_dp legs of this release (the docs state the failed leg and the legs that reach changed code but were not run)
 gpu_dp_wrf_checks = "556"             # of them against WRF real*8 at tolerance 0 (the rest: restart self-consistency)
 gpu_dp_host = "a Colab L4 (NVIDIA L4, sm_89, nvcc 13.1.115)"

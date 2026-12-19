@@ -7,15 +7,15 @@ resumes across versions from WRF's wrfrst files.
 
 ## 1.8.5 (2026-12-19)
 
-Verification of the release candidate <!-- fact:candidate -->83491c91<!-- /fact --> (docs/RELEASE_NOTES.md, "1.8.5 verification"): the full CPU CI
-passed (GitLab pipeline <!-- fact:cpu_ci_pipeline -->3216381184<!-- /fact -->: <!-- fact:suite_checks -->1,164<!-- /fact --> suite checks, <!-- fact:suite_wrf_checks -->1,162<!-- /fact --> against WRF at tolerance 0 and <!-- fact:suite_self_checks -->2<!-- /fact --> CPPWRF
+Verification of <!-- fact:candidate -->cc5a6682<!-- /fact -->, a documentation-only update to `83491c91` (the commit of the GPU runs; docs/RELEASE_NOTES.md, "1.8.5 verification"): the full CPU CI
+passed (GitLab pipeline <!-- fact:cpu_ci_pipeline -->3222184327<!-- /fact -->: <!-- fact:suite_checks -->1,164<!-- /fact --> suite checks, <!-- fact:suite_wrf_checks -->1,162<!-- /fact --> against WRF at tolerance 0 and <!-- fact:suite_self_checks -->2<!-- /fact --> CPPWRF
 self-consistency checks, <!-- fact:files_checks -->44<!-- /fact --> output-file and <!-- fact:idealfiles_checks -->14<!-- /fact --> ideal-file checks, <!-- fact:diff_tests -->58<!-- /fact --> differential tests, <!-- fact:ctest -->111 / 114<!-- /fact --> ctest tests of the
 CPU FP64 / FP32 builds); CUDA FP32 identity: <!-- fact:gpu_id_checks -->419/419<!-- /fact --> checks at tolerance 0 on <!-- fact:gpu_id_host -->a Colab L4 (NVIDIA L4, sm_89, nvcc 13.1.115)<!-- /fact -->; CUDA FP64:
-<!-- fact:gpu_dp_checks -->557/557<!-- /fact --> legs on <!-- fact:gpu_dp_host -->a Colab L4 (NVIDIA L4, sm_89, nvcc 13.1.115)<!-- /fact -->, <!-- fact:gpu_dp_wrf_checks -->556<!-- /fact --> of them against WRF at tolerance 0 and 1 restart self-consistency check (557 of
-the 563 `cuda_dp` legs that run RRTMG, the 10 drop-in RRTMG legs and the 18 new shortwave arms among them; the other 6
-need WRF references from `v05_files_data.tar`, which the GPU runtime did not load, and rest on the 1.8.4 proof; the
-legs that run no RRTMG run no code 1.8.5 changes and rest on the earlier proofs). No sm_120 or A100 GPU ran in the
-1.8.5 proof.
+557 of 558 attempted legs passed (<!-- fact:gpu_dp_checks -->557/558<!-- /fact -->) on <!-- fact:gpu_dp_host -->a Colab L4 (NVIDIA L4, sm_89, nvcc 13.1.115)<!-- /fact -->, <!-- fact:gpu_dp_wrf_checks -->556<!-- /fact --> of them against WRF at tolerance 0 and 1 restart
+self-consistency check (the 10 drop-in RRTMG legs and the 18 new shortwave arms among them). Of the 563 `cuda_dp` legs
+that run RRTMG, five were omitted and `real_d0_r8_fp64_cuda_chain` failed because matching WRF reference frames were
+unavailable; all six passed in 1.8.4. The legs that run no RRTMG run no code 1.8.5 changes and rest on the earlier
+proofs. No sm_120 or A100 GPU ran in the 1.8.5 proof.
 
 ### Added
 - RRTMG shortwave's GPU batch has two optional forms, both off by default (the default kernels are unchanged):
@@ -32,10 +32,11 @@ legs that run no RRTMG run no code 1.8.5 changes and rest on the earlier proofs)
   `suite.env` switches (for references that carry wrfout only). The 87_sw_speed arms require WRF's ten
   restart-only surface shortwave fields (`SWDDIR`, `SWDDIF`, `SWDDIRC`, `SWVISDIR`, `SWVISDIF`, `SWNIRDIR`,
   `SWNIRDIF`, `SWDDNI`, `SWDDNIC`, `DIFFUSE_FRAC`).
-- ctest `tile_nest_stress` on a GPU build starts no more runs at once than fit in the free device memory (and the
-  host's, cgroup limits included) and fails when fewer than 2 fit, instead of running into out-of-memory errors (the
-  1.8.4 known issue); it fails on a binary whose `--version` it cannot read, on fewer than 2 runs, on a run killed by
-  a signal and on a run without its 2 x 2 tiles, and clears `CPPWRF_TILES`, `CPPWRF_TILE_DEVICES` and
+- `ctest -R '^tile_nest_stress$'` limits GPU concurrency using estimated memory requirements (and the host's memory,
+  cgroup limits included) and fails if fewer than two runs fit in device memory, instead of running into
+  out-of-memory errors (the 1.8.4 known issue). It passed on the L4 with the default cap. It also fails on a binary
+  whose `--version` it cannot read, on fewer than 2 runs, on a run killed by a signal and on a run without its 2 x 2
+  tiles, and clears `CPPWRF_TILES`, `CPPWRF_TILE_DEVICES` and
   `CPPWRF_TILE_CHECK` for its runs; mutation tests in `tests/verify/test_tile_nest_stress_mutations.py`.
 - The drop-in cases `run_p4`, `run_met_p4` and `run_met_su1` read the new data tar `v05_p4su1_steps_data.tar`
   (release data-v3: the P4 and SU1 run directories only) instead of `v05_files_data.tar`, so a GPU runtime can run
