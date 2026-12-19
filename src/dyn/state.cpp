@@ -31,6 +31,21 @@ int State::add_scalar(const Grid& g, const std::string& name, bool moist) {
   for (auto& n : q_names)
     if (n == name) throw std::runtime_error("duplicate scalar '" + name + "'");
   if (moist && n_moist != n_scalars()) throw std::runtime_error("moist species must precede passive tracers");
+  // WRF's moist array has the Registry's order (Registry.EM_COMMON: qv, qc, qr, qi, qi2, qi3, qs, qg, qh), in which its
+  // sums over the species run (moisture loading, qtot); another order adds the same species in another order
+  if (moist) {
+    static const char* const kOrder[] = {"qv", "qc", "qr", "qi", "qi2", "qi3", "qs", "qg", "qh"};
+    auto rank = [](const std::string& n) {
+      for (int r = 0; r < int(sizeof(kOrder) / sizeof(kOrder[0])); ++r)
+        if (n == kOrder[r]) return r;
+      return -1;
+    };
+    const int r = rank(name);
+    for (int i = 0; i < n_moist && r >= 0; ++i)
+      if (rank(q_names[std::size_t(i)]) > r)
+        throw std::runtime_error("moist species '" + name + "' after '" + q_names[std::size_t(i)] +
+                                 "': list them in WRF's order (qv, qc, qr, qi, qs, qg, qh)");
+  }
   q_names.push_back(name);
   q_1.emplace_back(g, S::M, name + "_1");
   q_2.emplace_back(g, S::M, name);

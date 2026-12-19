@@ -26,6 +26,14 @@ namespace cppwrf::cases {
 // (CPPWRF's own restart file has no Times), -1 not readable (absent, not NetCDF, or a build without NetCDF)
 int restart_file_kind(const std::string& path);
 
+// The WRF restart files (wrfrst) a run cannot resume from as wrf.exe does; the reason, empty when there is none:
+// a file of time step 0 (ITIMESTEP = 0: the schemes' cold start at the resumed itimestep 1, e.g. MYNN's initflag),
+// BEP / BEP+BEM (sf_urban_physics 2, 3) with isfflx = 0 (WRF's SF_BEP / VL_BEP are 0 then: 0/0 in the PBL scheme),
+// and RE_CLOUD / RE_ICE / RE_SNOW not 0 that the run does not carry (carried: the WRF names it reads from the file;
+// WRF keeps the file's radii with use_mp_re = 0). A build without NetCDF: empty.
+std::string wrfrst_resume_refusal(const std::string& path, int sf_urban_physics, int isfflx,
+                                  const std::vector<std::string>& carried);
+
 class DomainRunner {
  public:
   DomainRunner(const io::Config& cfg, cases::Model& m, const std::string& out_dir,

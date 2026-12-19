@@ -23,7 +23,8 @@ from input stream 2 (d02.fine_input_stream = 2) with the adaptive time step, the
 mixed layer, a one-way nest, a third domain, MYJ / QNSE surface layers, an LSM other than Noah, cumulus other than
 Kain-Fritsch, km_opt 2 / 3 or number-concentration scalars (WDM6) is refused, as is the Ferrier-Aligo microphysics with
 the ocean mixed layer on nests. A domain's own feedback, smooth_option, spec_bdy_width or blend_width differing from
-[domains] (domain 1's too) is refused, as are Noah-MP on a nest in a decomposed run and the lake model on nests with
+[domains] (domain 1's too) is refused, as is a nest's own value of a physics option WRF has once for the run
+(ysu_topdown_pblmix, kfeta_trigger, morr_rimed_ice) or of phys.table_dir, and [moist] species out of WRF's order, as are Noah-MP on a nest in a decomposed run and the lake model on nests with
 lake ice at a lake point whose LU_INDEX is not ISWATER (the nest's input edited). A nest of a nest whose time step rounds differently from WRF real*4's
 (d01 dt 20 s, ratios 3, 3) passes the nest specification's time step checks in both builds (the FP32 build runs it with
 WRF's grid%dt, time.dt_wrf; suite case N3T20 proves the run), also with d02's dt given as 6.666666667: the run goes on
@@ -173,7 +174,20 @@ def main():
     expect("runwide_d01_spec_bdy", ["d01.spec_bdy_width=6"],
            "d01: spec_bdy_width = 6 differs from [domains] spec_bdy_width = 5")
     expect("runwide_d01_blend", ["d01.blend_width=3"], "d01: blend_width = 3 differs from [domains] blend_width = 5")
-    expect("runwide_d01_same", ["d01.feedback=1", "d01.smooth_option=2"], None)
+    # AUD185: the physics options WRF has once for the run (one Registry entry) and the table directory: a nest's own
+    # value differing from d01's is refused (ysu_topdown_pblmix, kfeta_trigger, morr_rimed_ice, P3's tables); the same
+    # value (the directory also with a trailing slash) runs (runwide_d01_same)
+    expect("runwide_phys_ysu_topdown", ["d02.phys_ysu_topdown_pblmix=0"],
+           "d02: phys.ysu_topdown_pblmix = 0 differs from d01's (unset): WRF has one ysu_topdown_pblmix")
+    expect("runwide_phys_kfeta", ["phys.kfeta_trigger=1", "d02.phys_kfeta_trigger=3"],
+           "d02: phys.kfeta_trigger = 3 differs from d01's 1")
+    expect("runwide_phys_morr", ["domains.d02_phys_morr_rimed_ice=0", "phys.morr_rimed_ice=1"],
+           "d02: phys.morr_rimed_ice = 0 differs from d01's 1")
+    expect("runwide_phys_table_dir", [f"d02.phys_table_dir={work}"], "d02: phys.table_dir = ")
+    # [moist] species out of WRF's order (its moisture sums add them in that order)
+    expect("moist_order", ["moist.species=qv,qc,qr,qs,qi,qg"], "moist species 'qi' after 'qs'")
+    expect("runwide_d01_same", ["d01.feedback=1", "d01.smooth_option=2", "phys.ysu_topdown_pblmix=1",
+                                "d02.phys_ysu_topdown_pblmix=1", f"d02.phys_table_dir={data}/"], None)
     # Noah-MP on a nest in a decomposed run (the nest's ZSNSO slots above its snow are set from the whole parent)
     expect("noahmp_nest_tiles", ["phys.sf_surface_physics=4", "run.tiles=2x1"],
            "d02: Noah-MP on a nest is not supported in a decomposed run")
@@ -247,17 +261,28 @@ def main():
         print("FAIL plev_d02_interval: no python netCDF4 to count the frames (a skipped check is not a pass)")
         fails += 1
 
-    # zero length: initialised, no time stepping, exit 0 (as WRF's integrate with the stop time at the start)
+    # zero length: initialised, no time stepping, exit 0 (as WRF's integrate with the stop time at the start); with
+    # physics only with cppwrf.allow_unverified (AUD185: its t = 0 frame lacks phy_init's state), marked
     for name, sets in (("zero_length", []), ("zero_length_tiles", ["run.tiles=2x1"])):
         rc, out = run(name, ["run.run_time=0"] + sets)
-        ok = rc == 0 and "no time stepping (run.run_time = 0)" in out
+        ok = rc == 0 and "no time stepping (run.run_time = 0)" in out and "a run of zero time steps with physics" in out
         print(f"{'ok  ' if ok else 'FAIL'} {name}: exit {rc} {out.strip().splitlines()[-1:] if out.strip() else []}")
         fails += not ok
+    rc, out = run("zero_length_refused", ["run.run_time=0"], allow=False)
+    ok = rc != 0 and "a run of zero time steps with physics (its t = 0 frame lacks phy_init's state) is unverified" in out
+    print(f"{'ok  ' if ok else 'FAIL'} zero_length_refused: exit {rc} {out.strip().splitlines()[-1:]}")
+    fails += not ok
 
     # the adaptive time step on nests (use_adaptive_time_step, adaptation_domain 1): proven on two domains with
     # two-way feedback in one patch; the parent's step from the nest's (adaptation_domain > 1), a one-way nest, other
     # use_adaptive_time_step values per domain and a decomposed run are refused; the plain two-way nest runs
     ad = ["time.adaptive=true", "time.history_interval_s=60"]
+    # AUD185: nwp_diagnostics with the adaptive time step (the maxima reset by time with the resolved max_time_step):
+    # no reference, so only with cppwrf.allow_unverified
+    rc, out = run("adapt_nwp_refused", ad + ["phys.nwp_diagnostics=1", "phys.nwp_history_interval=1"], allow=False)
+    ok = rc != 0 and "phys.nwp_diagnostics = 1 with the adaptive time step is unverified" in out
+    print(f"{'ok  ' if ok else 'FAIL'} adapt_nwp_refused: exit {rc} {out.strip().splitlines()[-1:]}")
+    fails += not ok
     expect("adapt_domain2", ad + ["time.adaptation_domain=2"], "adaptation_domain = 1 only")
     expect("adapt_oneway", ad + ["domains.feedback=0"], "with a one-way nest (feedback = 0) is not supported")
     expect("adapt_mixed", ad + ["d02.time_adaptive=false"], "time.adaptive differs from domain 1's")

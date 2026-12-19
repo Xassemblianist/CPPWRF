@@ -2298,6 +2298,14 @@ class WrfTranslator:
         radt = self.get_opt("physics", "radt", 0)
         bldt = self.get_opt("physics", "bldt", 0)
         cudt = self.get_opt("physics", "cudt", 0)
+        # a negative cudt: wrf.exe runs the scheme every step (STEPCU = MAX(NINT(CUDT*60/DT), 1)) but keeps the
+        # negative value where it reads cudt itself (Kain-Fritsch's NCA = CUDT*60 for shallow points,
+        # module_cu_kfeta.F); CPPWRF's cudt is 0 or positive
+        for d in range(max(1, self._max_dom)):
+            cudt_d = self.get_dom_opt("physics", "cudt", d, 0)
+            if isinstance(cudt_d, (int, float)) and cudt_d < 0 and self.get_dom_opt("physics", "cu_physics", d, 0):
+                self.error(f"WRF cudt = {cudt_d} (negative) on domain {d + 1} is not supported by CPPWRF.")
+                break
         # wif_input_opt (registry.new3d_wif): 1 allocates input-only (i1) climatology fields; 2 (package
         # use_wif_input_bc) adds the scalar QNBCA and QNBCA2D (history, restart, nest, boundary) for any mp_physics
         wif = self.get_opt("domains", "wif_input_opt", 0)
@@ -2354,6 +2362,20 @@ class WrfTranslator:
                 self.error(f"WRF tiling with {ntx} tiles in x on domain {d + 1} (numtiles / numtiles_x / tile_sz_x / "
                            "tile_strategy) is not supported: WRF's results depend on the tiles' i ranges, CPPWRF "
                            "matches WRF with one tile in x.")
+                break
+            # tiles in y with the Grell schemes (cu_physics 3, 5): Grell-Freitas-Li clears its in-cloud condensate
+            # from k = jts (module_cu_gfl_wrf.F:206, 215) and convtrans_prep's averaging counter counts tile calls
+            # (module_convtrans_prep.F): WRF's results depend on the tiles' j ranges there
+            if tile_sz_x >= 1 and tile_sz_y >= 1:
+                nty_eff = -(-e_sn // tile_sz_y) if e_sn > 0 else 2
+            elif ntx >= 1 or nty >= 1:
+                nty_eff = nty if nty >= 1 else nt // max(ntx, 1)
+            else:
+                nty_eff = nt // max(ntx, 1)
+            if nty_eff > 1 and self.get_dom_opt("physics", "cu_physics", d, 0) in (3, 5):
+                self.error(f"WRF tiling with {nty_eff} tiles in y on domain {d + 1} with cu_physics = "
+                           f"{self.get_dom_opt('physics', 'cu_physics', d, 0)} is not supported: the Grell schemes' "
+                           "results in WRF depend on the tiles' j ranges, CPPWRF matches WRF with one tile.")
                 break
 
         # 5. Real Data Section [real]
@@ -3337,7 +3359,7 @@ class WrfTranslator:
                 for si_key, si_def in (("seaice_albedo_default", 0.65), ("seaice_thickness_default", 3.0),
                                        ("seaice_snowdepth_max", 1.e10), ("seaice_snowdepth_min", 0.001)):
                     si_val = self.get_opt("physics", si_key, si_def)
-                    if abs(float(si_val) - si_def) > 1e-12 * si_def:
+                    if float(si_val) != si_def:  # exactly: WRF reads the given value (no tolerance)
                         self.error(f"WRF {si_key} = {si_val} is not supported; CPPWRF uses WRF's default {si_def}.")
                 fsi = self.get_opt("physics", "fractional_seaice", 0)
                 if fsi not in (0, 1):

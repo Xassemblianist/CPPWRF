@@ -701,7 +701,9 @@ void init_real_physics(const io::Config& cfg, Model& m) {
   o.nwp_history_interval = int(cfg.get_int("phys.nwp_history_interval", 0));
   o.nwp_mp_physics = int(cfg.get_int("phys.mp_physics", 0));
   o.nwp_hail_opt = int(cfg.get_int("phys.hail_opt", 0));
-  o.nwp_max_time_step = double(cfg.get_int("time.max_time_step", -1));
+  // grid%max_time_step after start_em (start_em.F:962-964: -1 becomes NINT(8 * MIN(dx, dy) / 1000), AdaptTimeStep's
+  // start_em); without the adaptive time step the reset counts steps and does not read it
+  o.nwp_max_time_step = m.adapt ? double(m.adapt->max_time_step()) : double(cfg.get_int("time.max_time_step", -1));
   // lightning_option (module_lightning_driver.F; model.cpp checks the combinations)
   o.lightning_option = int(cfg.get_int("phys.lightning_option", 0));
   o.lightning_dt = cfg.get_wrf_real("phys.lightning_dt", 0.0);

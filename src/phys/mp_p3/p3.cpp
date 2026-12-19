@@ -9,6 +9,7 @@
 #include <type_traits>
 
 #include "core/limits.hpp"
+#include "core/fortran_list.hpp"
 #include "core/parse_real.hpp"
 
 namespace cppwrf::phys::mp_p3 {
@@ -98,15 +99,30 @@ P3Host<Real> p3_init(const std::string& dir) {
   h.itabcoll.assign(kItabColl, Real(0));
   // itab: READ into REAL (one rounding to Real); itabcoll: READ into double precision dp_dum1 / dp_dum2, then
   // assigned to REAL
+  // READ (10,*): the line's blank- or comma-separated values as Fortran list-directed numbers (-1.25D+01 is -12.5,
+  // core/fortran_list.hpp; strtod stopped at the D of the last value and took -1.25); another count of values on the
+  // line, or a token that is no such number, stops the run
+  std::vector<std::string> tok;
   auto values = [&](int nskip, int nval, Real* out[], bool via_double) {
     if (!std::getline(f, line)) throw std::runtime_error("P3: " + path + " ends early");
-    const char* p = line.c_str();
-    char* e = nullptr;
-    for (int n = 0; n < nskip + nval; ++n) {
-      const Real v = via_double ? Real(std::strtod(p, &e)) : strto_kind<Real>(p, &e);
-      if (e == p) throw std::runtime_error("P3: unreadable line in " + path + ": " + line);
-      if (n >= nskip) *out[n - nskip] = v;
-      p = e;
+    tok.clear();
+    std::string cur;
+    for (char c : line) {
+      if (c == ',' || std::isspace(static_cast<unsigned char>(c))) {
+        if (!cur.empty()) tok.push_back(cur), cur.clear();
+      } else {
+        cur += c;
+      }
+    }
+    if (!cur.empty()) tok.push_back(cur);
+    if (int(tok.size()) != nskip + nval)
+      throw std::runtime_error("P3: a line of " + path + " has " + std::to_string(tok.size()) + " values, " +
+                               std::to_string(nskip + nval) + " expected: " + line);
+    for (int n = nskip; n < nskip + nval; ++n) {
+      const std::string where = "P3: " + path;
+      const Real v = via_double ? Real(fortran_list::real_value<double>(tok[std::size_t(n)], where))
+                                : fortran_list::real_value<Real>(tok[std::size_t(n)], where);
+      *out[n - nskip] = v;
     }
   };
   auto ix = [](int jj, int ii, int i, int idx) {

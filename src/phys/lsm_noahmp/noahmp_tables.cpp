@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later AND LicenseRef-UCAR-NoahMP
 #include "phys/lsm_noahmp/noahmp_tables.hpp"
 #include "core/strings.hpp"
+#include "core/fortran_list.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -72,17 +73,11 @@ std::string strip_quotes(const std::string& s) {
   return t;
 }
 
-real parse_real(const std::string& s) {
-  if constexpr (sizeof(real) == 8) {
-    return static_cast<real>(std::strtod(s.c_str(), nullptr));
-  } else {
-    return static_cast<real>(std::strtof(s.c_str(), nullptr));
-  }
-}
+// NoahmpReadTableMod.F90 reads the table with NAMELIST input: Fortran's numbers (2.00D+6 is 2000000, core/fortran_list.hpp),
+// rounded once to REAL; a token that is no such number stops the run (strtod read 2.00D+6 as 2)
+real parse_real(const std::string& s) { return fortran_list::real_value<real>(s, "Noah-MP table"); }
 
-int parse_int(const std::string& s) {
-  return static_cast<int>(std::strtol(s.c_str(), nullptr, 10));
-}
+int parse_int(const std::string& s) { return fortran_list::int_value(s, "Noah-MP table"); }
 
 using SectionMap = std::map<std::string, std::vector<std::string>>;
 using TableData = std::map<std::string, SectionMap>;
@@ -134,6 +129,14 @@ bool parse_table_file(const std::string& path, TableData& out) {
     if (eq != std::string::npos) {
       cur_key = to_upper(trim(line.substr(0, eq)));
       rhs = line.substr(eq + 1);
+      // NAMELIST input that this reader would take differently from gfortran: an element or section assignment
+      // (KEY(3) = ...) and a key given twice in one group (the second overwrites from the first element)
+      if (cur_key.find('(') != std::string::npos)
+        throw std::runtime_error(path + ": '" + cur_key + " =' in &" + cur_sec +
+                                 ": array element assignments are not supported in the Noah-MP table");
+      if (out[cur_sec].count(cur_key))
+        throw std::runtime_error(path + ": " + cur_key + " is given twice in &" + cur_sec +
+                                 " (not supported in the Noah-MP table)");
     } else {
       rhs = line;
     }
@@ -156,7 +159,8 @@ bool parse_table_file(const std::string& path, TableData& out) {
           tok.push_back(c);
         } else if (c == ',' || std::isspace(static_cast<unsigned char>(c))) {
           std::string t = trim(tok);
-          if (!t.empty()) vec.push_back(t);
+          // r*c: c repeated r times (19*0.45 is nineteen values), as NAMELIST input reads it
+          if (!t.empty()) fortran_list::expand_repeat(t, vec, path + ": " + cur_key);
           tok.clear();
         } else {
           tok.push_back(c);
@@ -164,7 +168,7 @@ bool parse_table_file(const std::string& path, TableData& out) {
       }
     }
     std::string t = trim(tok);
-    if (!t.empty()) vec.push_back(t);
+    if (!t.empty()) fortran_list::expand_repeat(t, vec, path + ": " + cur_key);
   }
   return true;
 }

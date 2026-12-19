@@ -440,6 +440,7 @@ Model Model::build(const io::Config& cfg) {
   // a fixed time step (IEV, IEVK): the rest is refused (advect_s_implicit runs for every scalar family in WRF); another
   // km_opt than 2 / 3 / 4 runs only with cppwrf.allow_unverified, its files marked (after the gate below)
   std::string ieva_unverified;
+  std::string nwp_adapt_unverified;  // nwp_diagnostics with the adaptive time step (below)
   if (lp.zadvect_implicit > 0) {
     const std::string ie = "dyn.zadvect_implicit = 1 (IEVA) with ";
     if (cfg.get_bool("time.adaptive", false))
@@ -485,6 +486,18 @@ Model Model::build(const io::Config& cfg) {
   };
   // (a run without the column physics stops below: sst_update needs it)
   if (m.nsteps == 0 || wants_column_physics(cfg)) check_aux4();
+  // a run of zero steps writes its t = 0 frame without the physics' initialisation (no physics is built for it),
+  // wrf.exe writes it after start_domain's phy_init (Thompson's aerosol profiles, the LSMs' initial state, ...): no
+  // WRF reference, so it runs only with cppwrf.allow_unverified, its files marked
+  std::string zero_steps_unverified;
+  if (m.nsteps == 0 && (cfg.get_int("phys.mp_physics", 0) != 0 || wants_column_physics(cfg))) {
+    const std::string what = "a run of zero time steps with physics (its t = 0 frame lacks phy_init's state)";
+    if (!cfg.get_bool("cppwrf.allow_unverified", false))
+      throw std::runtime_error(what + " is unverified; set cppwrf.allow_unverified = true to run it");
+    std::fprintf(stderr, "cppwrf: warning: %s is unverified, run because cppwrf.allow_unverified is set\n",
+                 what.c_str());
+    zero_steps_unverified = "zero_steps_physics:unverified";
+  }
   if (m.nsteps > 0) {
     m.rk = std::make_unique<dyn::RK3>(g, lp, m.ap, tss, sp);
     m.n_sound = m.rk->n_sound();
@@ -722,6 +735,17 @@ Model Model::build(const io::Config& cfg) {
       if (g.bc_x != BC::Specified || g.bc_y != BC::Specified)
         throw std::runtime_error("phys.nwp_diagnostics = 1 is ported for specified (real-data) boundaries only "
                                  "(cal_helicity's other boundary branches)");
+      // with the adaptive time step the maxima reset by time (module_diag_nwp.F:236-243, the resolved
+      // max_time_step): no suite case runs it, so it runs only with cppwrf.allow_unverified, its files marked
+      if (m.adapt) {
+        const std::string what = "phys.nwp_diagnostics = 1 with the adaptive time step";
+        if (!cfg.get_bool("cppwrf.allow_unverified", false))
+          throw std::runtime_error(what + " is unverified (no WRF reference); set cppwrf.allow_unverified = true to "
+                                   "run it");
+        std::fprintf(stderr, "cppwrf: warning: %s is unverified (no WRF reference), run because "
+                     "cppwrf.allow_unverified is set\n", what.c_str());
+        nwp_adapt_unverified = "nwp_diagnostics=1:adaptive:unverified";
+      }
     }
     // grid_sfdda = 1 (sfddagd): its weights and PBL heights are exchanged between patches (fdda_driver.cpp), a path no
     // decomposed run has checked against WRF (suite cases SF1 ... SFN run one patch)
@@ -784,6 +808,8 @@ Model Model::build(const io::Config& cfg) {
   // IEVA with an unproven km_opt (above): the run's CPPWRF_UNVERIFIED_OPTIONS entry carries it (once per run)
   // (an ensemble member's thread entry when one is set: the member's files read that one)
   if (!ieva_unverified.empty()) io::append_combination_attribute(ieva_unverified);
+  if (!nwp_adapt_unverified.empty()) io::append_combination_attribute(nwp_adapt_unverified);
+  if (!zero_steps_unverified.empty()) io::append_combination_attribute(zero_steps_unverified);
   // the option values of the input files (note_input_option above), as if the configuration set them
   if (const std::string a = enforce_input_options(cfg); !a.empty()) io::append_combination_attribute(a);
   // the RUC LSM: WRF's SFCTMP reads its uninitialised local ILNB for snow thinner than SNTH (TSNAV, then the next step's

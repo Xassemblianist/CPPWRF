@@ -17,6 +17,7 @@
 #include "core/backend.hpp"
 #include "core/constants.hpp"
 #include "core/halo.hpp"
+#include "core/strings.hpp"
 #include "io/option_tiers.hpp"
 #include "io/verified_combos.hpp"
 #include "core/tiles.hpp"
@@ -1641,6 +1642,60 @@ int run_nested(const io::Config& root_cfg, const std::string& out_dir) {
       if (any && !same)
         throw std::runtime_error(sp.tag + ": phys.topo_wind / slope_rad / topo_shading / shadlen with nests are "
                                  "supported the same on every domain only");
+    }
+  }
+  // physics options WRF has once for the run (one Registry entry: model_config_rec%x(1) on every domain) and the
+  // directory WRF reads its tables from once (the run directory: phys.table_dir, phys.rrtmg_tables): a domain's own
+  // value ([d0N] phys_<key>, which tools/wrf2cppwrf.py never writes for them) that differs from domain 1's is no WRF
+  // run. The configurations' entries (not marked read: a key no scheme of the domain reads stays an unread key)
+  {
+    static const char* const kRunWidePhys[] = {
+        "aer_angexp_opt", "aer_aod550_opt", "aer_asy_opt", "aer_ssa_opt", "aer_type", "bl_mynn_cloudmix",
+        "bl_mynn_edmf", "bl_mynn_edmf_mom", "bl_mynn_ess", "bl_mynn_mixlength", "cugd_avedx", "ghg_input", "icloud",
+        "icloud_bl", "ifsnow", "isfflx", "kfeta_trigger", "mfshconv", "morr_rimed_ice", "omdt", "opt_btr", "opt_crs",
+        "opt_frz", "opt_gla", "opt_inf", "opt_pedo", "opt_rsf", "opt_scf", "opt_sfc", "opt_snf", "opt_soil", "opt_stc",
+        "opt_thcnd", "opt_tksno", "pxlsm_smois_init", "sf_mynn_sfcflux_water", "swrad_scat", "use_lakedepth",
+        "use_mp_re", "ysu_topdown_pblmix", "table_dir", "rrtmg_tables"};
+    // one spelling of a value: numbers by value (1, 1.0, 1d0), logicals by value (true, .true., T), words in lower case
+    auto norm = [](std::string v) {
+      v = trim(v);
+      if (v.size() >= 2 && (v.front() == '\'' || v.front() == '"') && v.back() == v.front()) v = trim(v.substr(1, v.size() - 2));
+      std::string l = to_lower(v);
+      if (l == "true" || l == ".true." || l == "t" || l == ".t." || l == "yes") return std::string("logical:t");
+      if (l == "false" || l == ".false." || l == "f" || l == ".f." || l == "no") return std::string("logical:f");
+      std::string e = l;
+      for (char& c : e)
+        if (c == 'd') c = 'e';
+      char* end = nullptr;
+      const double d = std::strtod(e.c_str(), &end);
+      if (!e.empty() && end == e.c_str() + e.size()) {
+        std::ostringstream o;
+        o.precision(17);
+        o << d;
+        return "number:" + o.str();
+      }
+      return "word:" + l;
+    };
+    const auto& e1 = specs[0].cfg.entries();
+    for (const NestDomainSpec& sp : specs) {
+      if (sp.dom_id == 1) continue;
+      const auto& ed = sp.cfg.entries();
+      for (const char* k : kRunWidePhys) {
+        const std::string key = std::string("phys.") + k;
+        const auto i1 = e1.find(key), id = ed.find(key);
+        const bool h1 = i1 != e1.end(), hd = id != ed.end();
+        if (!h1 && !hd) continue;
+        if (h1 && hd && norm(i1->second) == norm(id->second)) continue;
+        if (h1 && hd && (std::string(k) == "table_dir" || std::string(k) == "rrtmg_tables")) {  // the same directory
+          std::error_code ec1, ec2;
+          const auto c1 = std::filesystem::weakly_canonical(trim(i1->second), ec1);
+          const auto cd = std::filesystem::weakly_canonical(trim(id->second), ec2);
+          if (!ec1 && !ec2 && c1 == cd) continue;
+        }
+        throw std::runtime_error(sp.tag + ": " + key + " = " + (hd ? id->second : std::string("(unset)")) +
+                                 " differs from d01's " + (h1 ? i1->second : std::string("(unset)")) + ": WRF has one " +
+                                 k + " for the whole run; set it in [phys]");
+      }
     }
   }
   // module_configure.F / module_check_a_mundo.F: every domain runs one mp_physics (WRF takes the innermost

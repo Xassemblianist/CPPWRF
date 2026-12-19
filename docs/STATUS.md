@@ -961,6 +961,40 @@ Restart and input limits that remain (each refused with an error):
   the run's wrfrst files;
 - two-way nest feedback with Noah and the NLCD40 land use (phy_init after the feedback);
 - the debug dump `CPPWRF_VM_DUMP` with `run.tiles` or MPI ranks.
+- a WRF restart file of time step 0 (`ITIMESTEP` = 0, written with `write_restart_at_0h`): the resumed run's first
+  step would take the schemes' cold start (MYNN re-initialises QKE; WRF keeps it with `restart`);
+- a wrfrst resume with BEP or BEP+BEM (`sf_urban_physics` 2, 3) and `isfflx` = 0: WRF's `SF_BEP` / `VL_BEP` are 0 then
+  (not in the restart stream, set only by the skipped urban scheme) and its PBL scheme divides 0 by 0;
+- a wrfrst file whose `RE_CLOUD` / `RE_ICE` / `RE_SNOW` are not 0 resumed by a run that does not carry them
+  (`use_mp_re` = 0, or a microphysics without them): WRF keeps the file's values, CPPWRF would write 0;
+- a domain's own value (`[d0N] phys_<key>`) of a physics option WRF has once for the run (one Registry entry, e.g.
+  `ysu_topdown_pblmix`, `kfeta_trigger`, `morr_rimed_ice`, the Noah-MP `opt_*` switches) or of `phys.table_dir` /
+  `phys.rrtmg_tables` that differs from domain 1's; `[moist] species` with the moist species out of WRF's order (qv,
+  qc, qr, qi, qs, qg, qh);
+- in `tools/wrf2cppwrf.py`: WRF tiles in y (`numtiles` > 1, `tile_sz_y`) with the Grell schemes (`cu_physics` 3, 5:
+  Grell-Freitas-Li clears its in-cloud condensate from k = jts, `module_cu_gfl_wrf.F`, and convtrans_prep counts
+  tile calls, so WRF's results depend on the tiles there), a negative `cudt`, and sea-ice parameters that differ from
+  WRF's defaults by any amount.
+
+Runs only with `cppwrf.allow_unverified` (no WRF reference; their files carry the mark): `nwp_diagnostics` = 1 with the
+adaptive time step, and a run of zero time steps with physics (its t = 0 frame is written without phy_init's state,
+WRF's after it).
+
+Where WRF 4.8.0 itself reads outside its arrays or uses an undefined value, CPPWRF cannot give WRF's result and uses
+a defined one; these cases are rare and depend on the data (no suite case reaches them):
+- MYNN-EDMF: `k50` of DMP_mf when the lowest half layer is above 50 m (`module_bl_mynnedmf.F` leaves it undefined;
+  CPPWRF 0), and the mixing-length integrals when the PBL top plus entrainment reaches the model top (WRF reads past
+  `kte`; CPPWRF stops at `kte`);
+- YSU: the cloud-top entrainment at KPBL = KTE (k+2 above the lid), the PBL-height interpolation that reads `za(i,0)`,
+  and the hybrid PBL height with the undefined top-level TKE on very short columns;
+- Grell-Freitas-Li: `cupclwm` with `imid` = 0 (multiplied by a zero `frhm` in WRF, left out in CPPWRF); WRF's own
+  result there also depends on its y decomposition (the k = jts clearing above): CPPWRF gives WRF's one-patch result;
+- Kain-Fritsch: an LCL at level 0 (WRF reads below its arrays; CPPWRF uses the lowest two levels) and the
+  thermodynamic lookup indices beyond the tables (clamped);
+- Thompson: the rain-graupel collection table read past its size-1 density dimension at the largest rain indices
+  (clamped at the end of the table);
+- RUC: soil category 14 (water) on a land point that is not ice (WRF's soil parameters stay undefined; CPPWRF 0), an
+  input real.exe does not produce; and the thin-snow `ILNB` already marked `ruc_thin_snow_ilnb:wrf_undefined`.
 
 `CPPWRF_KTIME=1` with `run.tiles` on one GPU synchronises the whole device around each launch: a tile's kernel times
 include the other tiles' kernels running at the same time (use it without tiles for kernel timings).

@@ -64,6 +64,31 @@ double wrf_scalar(const std::string& path, const char* name) {
   return v;
 }
 
+// whether variable `name` of a NetCDF file has a value other than 0 (false when the file has no such variable)
+bool wrf_var_nonzero(const std::string& path, const char* name) {
+  int id, vid;
+  if (nc_open(path.c_str(), NC_NOWRITE, &id) != NC_NOERR) throw std::runtime_error("cannot open " + path);
+  bool nz = false;
+  if (nc_inq_varid(id, name, &vid) == NC_NOERR) {
+    int nd = 0;
+    nc_inq_varndims(id, vid, &nd);
+    std::vector<int> dims(static_cast<std::size_t>(nd));
+    nc_inq_vardimid(id, vid, dims.data());
+    std::size_t n = 1;
+    for (int d : dims) {
+      std::size_t l = 0;
+      nc_inq_dimlen(id, d, &l);
+      n *= l;
+    }
+    std::vector<double> v(n);
+    if (n > 0 && nc_get_var_double(id, vid, v.data()) == NC_NOERR)
+      for (double x : v)
+        if (x != 0.0) { nz = true; break; }
+  }
+  nc_close(id);
+  return nz;
+}
+
 std::pair<int, long> wrf_alarm(const std::string& path, int a) {
   std::pair<int, long> r{0, -1};
   int id, v;
@@ -368,6 +393,41 @@ std::string writing(const std::string& path, const std::string& tag) {
 }
 
 }  // namespace
+
+std::string wrfrst_resume_refusal(const std::string& path, int sf_urban_physics, int isfflx,
+                                  const std::vector<std::string>& carried) {
+#ifdef CPPWRF_HAVE_NETCDF
+  // a file of time step 0 (write_restart_at_0h): the resumed run's first step is itimestep 1, where CPPWRF's
+  // schemes take their cold start (MYNN's initflag 1 re-initialises QKE, the variances and the mixing length; WRF
+  // keeps them with restart = .true.: module_bl_mynnedmf.F:456, module_bl_mynnedmf_driver.F:425)
+  bool step0 = false;
+  {
+    int id, vid, it = -1;
+    if (nc_open(path.c_str(), NC_NOWRITE, &id) != NC_NOERR) return "cannot open the file";
+    if (nc_inq_varid(id, "ITIMESTEP", &vid) == NC_NOERR && nc_get_var_int(id, vid, &it) == NC_NOERR) step0 = it == 0;
+    nc_close(id);
+  }
+  if (step0)
+    return "a WRF restart file of time step 0 (ITIMESTEP = 0, write_restart_at_0h) is not supported; resume from a "
+           "later restart time";
+  // BEP / BEP+BEM with isfflx = 0: SF_BEP and VL_BEP are not in the restart stream and urban_var_init sets them only
+  // when not restarting (module_sf_urban.F:3966-3984), isfflx = 0 skips the urban scheme that would set them
+  // (module_surface_driver.F:2622), so WRF's PBL scheme then divides by their 0 (bl_ysu.F90:1069-1070: 0/0)
+  if ((sf_urban_physics == 2 || sf_urban_physics == 3) && isfflx == 0)
+    return "resuming a wrfrst file with sf_urban_physics = " + std::to_string(sf_urban_physics) +
+           " and isfflx = 0 is not supported (WRF's SF_BEP / VL_BEP are 0 then: the PBL scheme divides 0 by 0)";
+  // RE_CLOUD, RE_ICE, RE_SNOW are always in WRF's restart stream (Registry r, no package) and WRF keeps the file's
+  // values when its scheme does not write them (use_mp_re = 0); a run that does not carry them writes 0 there
+  for (const char* re : {"RE_CLOUD", "RE_ICE", "RE_SNOW"})
+    if (std::find(carried.begin(), carried.end(), re) == carried.end() && wrf_var_nonzero(path, re))
+      return std::string(re) + " is not 0, but this run does not carry it (use_mp_re = 0 or a microphysics without "
+             "it): resuming a file written with other effective-radius options is not supported";
+  return "";
+#else
+  (void)path; (void)sf_urban_physics; (void)isfflx; (void)carried;
+  return "";
+#endif
+}
 
 int restart_file_kind(const std::string& path) {
 #ifdef CPPWRF_HAVE_NETCDF
@@ -776,6 +836,16 @@ void DomainRunner::load_restart_file(const std::string& path) {
   long native_run_start = 0;  // CPPWRF's own file: the step the run that wrote it started at
   if (wrf_file) {
     if (m_.suite) check_no_frame(path);
+    // the wrfrst files a resumed run cannot continue as wrf.exe does (wrfrst_resume_refusal)
+    {
+      std::vector<std::string> carried;
+      for (const io_netcdf::VarView& v : vars)
+        for (const std::string& wn : wrf_names(v.name)) carried.push_back(wn);
+      const int urb = m_.suite ? m_.suite->options().sf_urban_physics : 0;
+      const int isf = m_.suite ? m_.suite->options().isfflx : 1;
+      if (const std::string why = wrfrst_resume_refusal(path, urb, isf, carried); !why.empty())
+        throw std::runtime_error(path + ": " + why);
+    }
     read_wrfrst(path, meta, vars);
     meta.dx = g.dx; meta.dy = g.dy;
     // phy_init on a restart too (module_physics_init.F:1411-1419): U10E = U10, V10E = V10 for MYJSFC and QNSESFC;
@@ -1051,6 +1121,11 @@ void DomainRunner::load_restart_file(const std::string& path) {
   run_start_step_ = wrf_file ? start_step : native_run_start;
   if (m_.suite) m_.suite->restarted(start_step, wrf_file, native_run_start);
   if (rk && rk->physics()) rk->physics()->itimestep = start_step;
+  // phy_init's thompson_init on a restart too (module_physics_init.F:4723: start_of_simulation .or. restart), on the
+  // file's state (Model::build ran it on wrfinput's): it changes QNWFA / QNIFA and QNWFA2D only where the file's are
+  // all below eps (a file without aerosols); CPPWRF's own file continues the run that wrote it
+  if (wrf_file && rk && rk->physics() && rk->physics()->params().mp_physics == 28)
+    rk->physics()->init_aerosols(st, *m_.base);
 }
 #endif
 

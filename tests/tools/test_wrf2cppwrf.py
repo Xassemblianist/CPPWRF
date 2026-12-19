@@ -1425,6 +1425,26 @@ class TestValidationAndWarnings(unittest.TestCase):
         t = WrfTranslator(parse_namelist(real_case(text.format(0.8))))
         t.translate()
         self.assertTrue(any("seaice_albedo_default = 0.8" in e for e in t.errors))
+        # AUD185: any other value, however close (WRF reads it as given: the translator dropped 0.6500000000001)
+        t = WrfTranslator(parse_namelist(real_case(text.format("0.6500000000001"))))
+        t.translate()
+        self.assertTrue(any("seaice_albedo_default = 0.6500000000001" in e for e in t.errors), t.errors)
+
+    def test_negative_cudt_and_grell_y_tiles(self):
+        """AUD185: a negative cudt (WRF keeps it where Kain-Fritsch reads cudt) and WRF tiles in y with the Grell
+        schemes (Grell-Freitas-Li's k = jts clearing, convtrans_prep's counter per tile) are refused."""
+        def tr(phys, dom=""):
+            t = WrfTranslator(parse_namelist(real_case(
+                f"&time_control /\n&domains time_step = 60 {dom} /\n&physics sf_sfclay_physics = 1, "
+                f"sf_surface_physics = 2, num_soil_layers = 4, bl_pbl_physics = 1, {phys} /\n&dynamics /\n")))
+            t.translate()
+            return t.errors
+        self.assertEqual(tr("cu_physics = 1, cudt = 5"), [])
+        self.assertTrue(any("cudt = -1" in e for e in tr("cu_physics = 1, cudt = -1")))
+        self.assertEqual(tr("cu_physics = 1", ", numtiles = 2"), [])
+        self.assertTrue(any("tiles in y" in e and "cu_physics = 3" in e for e in tr("cu_physics = 3", ", numtiles = 2")))
+        self.assertTrue(any("tiles in y" in e for e in tr("cu_physics = 5", ", numtiles_y = 2, numtiles_x = 1")))
+        self.assertEqual(tr("cu_physics = 3"), [])
 
     def test_ieva_zadvect_implicit(self):
         """zadvect_implicit (IEVA, module_ieva_em.F): any value > 0 is IEVA on the last RK stage (dyn.zadvect_implicit
@@ -2343,13 +2363,18 @@ class TestWrfNamelistSemantics(unittest.TestCase):
         # (other values rejected), the ensemble sizes fixed; ishallow and clos_choice as with Grell-Freitas;
         # cu_physics = 93 (Grell-Devenyi) is not ported
         t, sec = self.translate(self.NEST + "&physics sf_sfclay_physics = 2*1, sf_surface_physics = 2*2, cu_physics = 5, 5, ishallow = 1, cugd_avedx = 3, "
-                                "clos_choice = 3 /\n")
+                                "clos_choice = 4 /\n")
         self.assertEqual(t.errors, [])
         self.assertEqual(sec["phys"]["cu_physics"], 5)
         self.assertEqual(sec["phys"]["ishallow"], 1)
         self.assertEqual(sec["phys"]["cugd_avedx"], 3)
-        self.assertEqual(sec["phys"]["clos_choice"], 3)
+        self.assertEqual(sec["phys"]["clos_choice"], 4)
         self.assertFalse(any("verification tier" in w for w in t.warnings), t.warnings)
+        # clos_choice values no case runs (data/option_tiers.txt: 2, 3, 5, 6, 8, 9, 11-16, negative): a tier warning
+        t, sec = self.translate(self.NEST + "&physics sf_sfclay_physics = 2*1, sf_surface_physics = 2*2, cu_physics = 5, 5, ishallow = 1, cugd_avedx = 3, "
+                                "clos_choice = 3 /\n")
+        self.assertEqual(sec["phys"]["clos_choice"], 3)
+        self.assertTrue(any("clos_choice = 3: verification tier unverified" in w for w in t.warnings), t.warnings)
         t, sec = self.translate(self.NEST + "&physics sf_sfclay_physics = 2*1, sf_surface_physics = 2*2, cu_physics = 5, 5 /\n")
         self.assertEqual(t.errors, [])
         self.assertNotIn("cugd_avedx", sec["phys"])
