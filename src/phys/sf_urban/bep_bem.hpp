@@ -10,7 +10,7 @@
 // routines in module_sf_bep_bem.F) with BEM's entries of the URBPARM table (bem_classes, bep.cpp). Without NUDAPT
 // morphology (HI_URB2D = 0) the building types of a point are the urban levels with ss > 0 (nbui of them, floors
 // nlev = the level index), the same at every point of a class. Green roofs (GR_FLAG = 1), roof photovoltaic panels
-// (PV_FRAC_ROOF > 0) and irrigation (only used by the green roofs) are not ported (refused by bem_classes); their
+// (PV_FRAC_ROOF not 0) and irrigation (only used by the green roofs) are not ported (refused by bem_classes); their
 // state stays as urban_var_init sets it and their terms enter as WRF computes them with those values.
 //
 // Statement order, parenthesisation and constants as WRF's. The REAL ** REAL exponents are pow, INTEGER ones products

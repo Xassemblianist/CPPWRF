@@ -1546,10 +1546,21 @@ Options options(const std::string& run_tiles) {
   std::string t = run_tiles;
   if (const char* e = std::getenv("CPPWRF_TILES"); e && *e) t = e;
   int px = 1, py = 1;
-  char c = 0;
-  if (t.empty() || std::sscanf(t.c_str(), "%d%c%d", &px, &c, &py) < 1) px = 1;
-  if (c == 0) py = 1;
-  else if (c != 'x' && c != 'X') throw std::runtime_error("run.tiles: P or PxQ (tiles along x and y), not '" + t + "'");
+  // P or PxQ exactly (P, Q >= 1); anything else (a word, "2x", "2x2junk") is an error, not a guess
+  if (!t.empty()) {
+    std::size_t at = 0;
+    auto number = [&](int& v) {
+      const std::size_t from = at;
+      long n = 0;
+      while (at < t.size() && t[at] >= '0' && t[at] <= '9' && at - from < 6) n = 10 * n + (t[at++] - '0');
+      if (at == from || (at < t.size() && t[at] >= '0' && t[at] <= '9')) return false;
+      v = int(n);
+      return true;
+    };
+    bool ok = number(px);
+    if (ok && at < t.size()) ok = (t[at] == 'x' || t[at] == 'X') && (++at, number(py)) && at == t.size();
+    if (!ok) throw std::runtime_error("run.tiles: P or PxQ (tiles along x and y), not '" + t + "'");
+  }
   if (px < 1 || py < 1) throw std::runtime_error("run.tiles: P or PxQ with P, Q >= 1, not '" + t + "'");
   o.px = px;
   o.py = py;

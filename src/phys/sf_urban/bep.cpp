@@ -270,8 +270,8 @@ std::vector<BemClass> bem_classes(const urban::UrbanTables& t, const bep::BepTab
   if (bt.gr_flag == 1)
     throw std::runtime_error("BEP+BEM: green roofs (GR_FLAG = 1 in URBPARM.TBL) are not supported");
   for (int iu = 0; iu < nurbm; ++iu)
-    if (bt.pv_frac_roof[iu] > real(0.))
-      throw std::runtime_error("BEP+BEM: roof photovoltaic panels (PV_FRAC_ROOF > 0 in URBPARM.TBL) are not supported");
+    if (bt.pv_frac_roof[iu] != real(0.))  // WRF's BEM takes the panel radiation for every nonzero fraction
+      throw std::runtime_error("BEP+BEM: roof photovoltaic panels (PV_FRAC_ROOF not 0 in URBPARM.TBL) are not supported");
   const std::vector<bep::BepClass> base = bep::bep_classes(t, bt, nurbm);
   const real albwin = albwindow();  // init_para: albwin_u(iu) for every class
   // param's layer sizes (dzgb, dzr, dzw, dzf)

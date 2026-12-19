@@ -146,6 +146,39 @@ int main() {
     check(has(a3, "QVAPOR") && has(a3, "QCLOUD"), "+:h:3:qvapor: QVAPOR in auxhist3");
     check(!has(a3, "QRAIN"), "auxhist3: QRAIN not added");
   }
+  // AUD2: apply_iofields_option refuses adding a field the model does not compute (not_computed) to an output stream
+  {
+    const std::string f1 = iofields_file("aud2_iof_physc.txt", "+:h:0:PHYSC\n");
+    const std::string f2 = iofields_file("aud2_iof_qv.txt", "+:h:3:qvapor\n");
+    const std::vector<std::string> nc{"PHYSC", "dif_analysis"};
+    bool threw = false;
+    try {
+      Run r("&time_control\n iofields_filename = '" + f1 + "',\n/\n&physics\n mp_physics = 7,\n/\n", 1);
+      WrfSchema s = schema();
+      apply_iofields_option(s, r.c, "", {25}, nc);
+    } catch (const std::exception& e) {
+      threw = std::string(e.what()).find("PHYSC") != std::string::npos;
+    }
+    check(threw, "+:h:0:PHYSC with Goddard (not computed): refused");
+    threw = false;
+    try {
+      Run r("&time_control\n iofields_filename = '" + f1 + "',\n/\n&physics\n mp_physics = 7,\n/\n", 1);
+      WrfSchema s = schema();
+      apply_iofields_option(s, r.c, "", {25});
+    } catch (const std::exception&) {
+      threw = true;
+    }
+    check(!threw, "+:h:0:PHYSC without a not-computed list: accepted");
+    threw = false;
+    try {
+      Run r("&time_control\n iofields_filename = '" + f2 + "',\n/\n&physics\n mp_physics = 7,\n/\n", 1);
+      WrfSchema s = schema();
+      apply_iofields_option(s, r.c, "", {25}, nc);
+    } catch (const std::exception&) {
+      threw = true;
+    }
+    check(!threw, "+:h:3:qvapor: accepted");
+  }
   // io_netcdf GetDim (wrf_io.F90:434-446): memory orders 'cz', 'ccz' are not written, 'c' and 'cc' are
   {
     Run r("&physics\n mp_physics = 1,\n/\n", 1);

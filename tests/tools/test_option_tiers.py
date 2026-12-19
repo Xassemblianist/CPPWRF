@@ -121,6 +121,13 @@ class Table(unittest.TestCase):
             self.assertTrue(hit("phys.mp_tend_lim", v), v)
         for v in (10, 10.0, "10.", "1.0e1"):
             self.assertFalse(hit("phys.mp_tend_lim", v), v)
+        # AUD2: the second wave's values without a case
+        for key, bad, ok in (("dyn.gwd_if_nonhyd", False, True), ("dyn.gwd_dx_factor", 1.5, 2.0),
+                             ("dyn.c_s", 0.18, 0.25), ("dyn.c_k", 0.12, 0.15), ("dyn.tke_upper_bound", 2.0, 1000.0),
+                             ("phys.rdmaxalb", False, True), ("phys.tice2tsk_if2cold", True, False),
+                             ("fdda.obs_nudgezrampmin", 100.0, 50.0)):
+            self.assertTrue(hit(key, bad), (key, bad))
+            self.assertFalse(hit(key, ok), (key, ok))
 
     def test_parse_and_match(self):
         rows = w2c.parse_option_tiers("phys.mp_physics physics.mp_physics 4,20:23 column_verified WSM5 (x)\n"

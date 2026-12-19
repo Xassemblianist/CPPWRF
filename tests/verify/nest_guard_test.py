@@ -29,7 +29,8 @@ lake ice at a lake point whose LU_INDEX is not ISWATER (the nest's input edited)
 (d01 dt 20 s, ratios 3, 3) passes the nest specification's time step checks in both builds (the FP32 build runs it with
 WRF's grid%dt, time.dt_wrf; suite case N3T20 proves the run), also with d02's dt given as 6.666666667: the run goes on
 to domain 3's input, here a file name no data holds, and stops there. A nest without PBL (bl_pbl_physics = 0) under
-MYJSFC or QNSESFC (sf_sfclay_physics = 2 / 4, which read TKE_PBL) is refused.
+MYJSFC or QNSESFC (sf_sfclay_physics = 2 / 4, which read TKE_PBL) is refused. A nest's own time_dt_wrf / time_dt_den
+(the derived step overridden) is refused.
 A nest's own auxhist23 interval ([d02] auxhist23_interval, as tools/wrf2cppwrf.py writes for WRF's
 namelist.input.diags) reaches the nest: d02 writes the pressure-level frames every minute, d01 every 3 minutes.
 Spectral nudging (fdda.grid_fdda = 2, on every domain or on d02 only) with nests is refused, as is a resume from
@@ -184,6 +185,9 @@ def main():
     expect("runwide_phys_morr", ["domains.d02_phys_morr_rimed_ice=0", "phys.morr_rimed_ice=1"],
            "d02: phys.morr_rimed_ice = 0 differs from d01's 1")
     expect("runwide_phys_table_dir", [f"d02.phys_table_dir={work}"], "d02: phys.table_dir = ")
+    # AUD2: a nest's time step is its parent's / parent_time_step_ratio: an override of WRF's step or the clock's is refused
+    expect("nest_time_dt_wrf", ["d02.time_dt_wrf=15"], "d02.time_dt_wrf = 15: a nest's time step is its parent's")
+    expect("nest_time_dt_den", ["d02.time_dt_den=7"], "d02.time_dt_den = 7: a nest's time step is its parent's")
     # [moist] species out of WRF's order (its moisture sums add them in that order)
     expect("moist_order", ["moist.species=qv,qc,qr,qs,qi,qg"], "moist species 'qi' after 'qs'")
     expect("runwide_d01_same", ["d01.feedback=1", "d01.smooth_option=2", "phys.ysu_topdown_pblmix=1",

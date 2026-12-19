@@ -64,12 +64,13 @@ double wrf_scalar(const std::string& path, const char* name) {
   return v;
 }
 
-// whether variable `name` of a NetCDF file has a value other than 0 (false when the file has no such variable)
-bool wrf_var_nonzero(const std::string& path, const char* name) {
+// every value of variable `name` of a NetCDF file (all records), present = false and {} without such a variable
+std::vector<double> wrf_var_values(const std::string& path, const char* name, bool& present) {
   int id, vid;
   if (nc_open(path.c_str(), NC_NOWRITE, &id) != NC_NOERR) throw std::runtime_error("cannot open " + path);
-  bool nz = false;
-  if (nc_inq_varid(id, name, &vid) == NC_NOERR) {
+  std::vector<double> v;
+  present = nc_inq_varid(id, name, &vid) == NC_NOERR;
+  if (present) {
     int nd = 0;
     nc_inq_varndims(id, vid, &nd);
     std::vector<int> dims(static_cast<std::size_t>(nd));
@@ -80,13 +81,22 @@ bool wrf_var_nonzero(const std::string& path, const char* name) {
       nc_inq_dimlen(id, d, &l);
       n *= l;
     }
-    std::vector<double> v(n);
-    if (n > 0 && nc_get_var_double(id, vid, v.data()) == NC_NOERR)
-      for (double x : v)
-        if (x != 0.0) { nz = true; break; }
+    v.assign(n, 0.0);
+    if (n > 0 && nc_get_var_double(id, vid, v.data()) != NC_NOERR) {
+      nc_close(id);
+      throw std::runtime_error(path + ": cannot read " + name);
+    }
   }
   nc_close(id);
-  return nz;
+  return v;
+}
+
+// whether variable `name` of a NetCDF file has a value other than 0 (false when the file has no such variable)
+bool wrf_var_nonzero(const std::string& path, const char* name) {
+  bool present = false;
+  for (double x : wrf_var_values(path, name, present))
+    if (x != 0.0) return true;
+  return false;
 }
 
 std::pair<int, long> wrf_alarm(const std::string& path, int a) {
@@ -395,7 +405,7 @@ std::string writing(const std::string& path, const std::string& tag) {
 }  // namespace
 
 std::string wrfrst_resume_refusal(const std::string& path, int sf_urban_physics, int isfflx,
-                                  const std::vector<std::string>& carried) {
+                                  const std::vector<std::string>& carried, double qnn_fill) {
 #ifdef CPPWRF_HAVE_NETCDF
   // a file of time step 0 (write_restart_at_0h): the resumed run's first step is itimestep 1, where CPPWRF's
   // schemes take their cold start (MYNN's initflag 1 re-initialises QKE, the variances and the mixing length; WRF
@@ -422,9 +432,47 @@ std::string wrfrst_resume_refusal(const std::string& path, int sf_urban_physics,
     if (std::find(carried.begin(), carried.end(), re) == carried.end() && wrf_var_nonzero(path, re))
       return std::string(re) + " is not 0, but this run does not carry it (use_mp_re = 0 or a microphysics without "
              "it): resuming a file written with other effective-radius options is not supported";
+  // the grid-scale snow and graupel accumulations are in WRF's restart stream whatever the microphysics (Registry
+  // SNOWNC, GRAUPELNC r, no package) and zeroed only at the simulation start (module_physics_init.F:4662-4669): a run
+  // whose microphysics has no ice (Kessler) would drop the file's values
+  for (const char* acc : {"SNOWNC", "GRAUPELNC"})
+    if (std::find(carried.begin(), carried.end(), acc) == carried.end() && wrf_var_nonzero(path, acc))
+      return std::string(acc) + " is not 0, but this run's microphysics does not carry it: resuming a file written "
+             "with an ice microphysics is not supported";
+  // start_domain (start_em.F:1802-1813, a restart too): with QNN, NN = ccn_conc everywhere when its maximum is below 1
+  // (NSSL: 0); qnn_fill < 0: the run has no QNN
+  if (qnn_fill >= 0.0) {
+    bool present = false;
+    const std::vector<double> nn = wrf_var_values(path, "QNCCN", present);
+    if (present && !nn.empty()) {
+      const double mx = *std::max_element(nn.begin(), nn.end());
+      if (mx < 1.0 && std::any_of(nn.begin(), nn.end(), [&](double x) { return x != qnn_fill; }))
+        return "QNCCN has its maximum below 1 (wrf.exe's start_domain then sets it to ccn_conc everywhere): resuming "
+               "such a file is not supported";
+    }
+  }
   return "";
 #else
-  (void)path; (void)sf_urban_physics; (void)isfflx; (void)carried;
+  (void)path; (void)sf_urban_physics; (void)isfflx; (void)carried; (void)qnn_fill;
+  return "";
+#endif
+}
+
+std::string wrfrst_static_refusal(const std::string& rst_path, const std::string& input_path,
+                                  const std::vector<std::string>& names) {
+#ifdef CPPWRF_HAVE_NETCDF
+  for (const std::string& n : names) {
+    bool in_rst = false, in_input = false;
+    const std::vector<double> r = wrf_var_values(rst_path, n.c_str(), in_rst);
+    if (!in_rst) continue;
+    const std::vector<double> w = wrf_var_values(input_path, n.c_str(), in_input);
+    if (in_input && r != w)
+      return n + " differs from that of " + input_path + " (wrf.exe takes the restart file's; CPPWRF keeps the "
+             "input's): resuming with another input file is not supported";
+  }
+  return "";
+#else
+  (void)rst_path; (void)input_path; (void)names;
   return "";
 #endif
 }
@@ -843,8 +891,22 @@ void DomainRunner::load_restart_file(const std::string& path) {
         for (const std::string& wn : wrf_names(v.name)) carried.push_back(wn);
       const int urb = m_.suite ? m_.suite->options().sf_urban_physics : 0;
       const int isf = m_.suite ? m_.suite->options().isfflx : 1;
-      if (const std::string why = wrfrst_resume_refusal(path, urb, isf, carried); !why.empty())
+      const int mp = rk && rk->physics() ? rk->physics()->params().mp_physics : 0;
+      const double qnn_fill = st.P_QNN < 0 ? -1.0 : mp == 18 ? 0.0 : cfg_.get_wrf_real("phys.ccn_conc", 1.0e8);
+      if (const std::string why = wrfrst_resume_refusal(path, urb, isf, carried, qnn_fill); !why.empty())
         throw std::runtime_error(path + ": " + why);
+      // the input fields the run keeps from wrfinput where wrf.exe reads the restart file's (Registry ...r): GWDO's
+      // statistics (gwd_opt = 1; VAR is a restart field here) and the Pleim-Xiu inputs
+      std::vector<std::string> statics;
+      if (m_.suite && m_.suite->options().gwd_opt == 1)
+        statics = {"CON", "OA1", "OA2", "OA3", "OA4", "OL1", "OL2", "OL3", "OL4", "ELVMAX"};
+      if (m_.suite && m_.suite->options().sf_surface_physics == 7)
+        for (const char* n : {"LANDUSEF", "SOILCBOT", "IMPERV", "CANFRA"}) statics.emplace_back(n);
+      if (!statics.empty()) {
+        const std::string wi = cfg_.get_string("real.dir", ".") + "/" + cfg_.get_string("real.wrfinput", "wrfinput_d01");
+        if (const std::string why = wrfrst_static_refusal(path, wi, statics); !why.empty())
+          throw std::runtime_error(path + ": " + why);
+      }
     }
     read_wrfrst(path, meta, vars);
     meta.dx = g.dx; meta.dy = g.dy;
@@ -1034,7 +1096,22 @@ void DomainRunner::load_restart_file(const std::string& path) {
         if (wrfout_) wrfout_->add_unverified(entry);
       }
     }
+    // an input alarm whose next ring in the file lies further ahead than the run's interval: the interval was
+    // shortened since the file was written, where wrf.exe's alarm (the file's ring time with the new interval,
+    // input_wrf.F:255-271) is not reproduced here
+    auto check_aux_iv = [&](long secs, double iv_s, const char* what) {
+      if (secs >= 0 && secs < 1700000000 && iv_s > 0 && double(secs) > iv_s + 1e-6)
+        throw std::runtime_error(path + ": the next " + what + " input in the file is " + std::to_string(secs) +
+                                 " s ahead, more than the run's interval (" + std::to_string(std::lround(iv_s)) +
+                                 " s): resuming with a shorter input interval is not supported");
+    };
     const auto [aring, asecs] = wrf_alarm(path, 30);
+    if (m_.suite && m_.suite->options().sst_update == 1)
+      check_aux_iv(asecs, cfg_.get_double("phys.auxinput4_interval", 0.0) * 60.0, "AUXINPUT4 (wrflowinp)");
+    if (aux10_on()) check_aux_iv(wrf_alarm(path, 36).second, double(m_.suite->options().fdda.interval_m) * 60.0,
+                                 "AUXINPUT10 (wrffdda)");
+    if (aux9_on()) check_aux_iv(wrf_alarm(path, 35).second, double(m_.suite->options().fdda.sinterval_m) * 60.0,
+                                "AUXINPUT9 (wrfsfdda)");
     if (asecs >= 0 && asecs < 1700000000) aux4_first_s_ = double(start_step) * g.clock_dt() + double(asecs);
     aux4_ring_at_start_ = aring == 1 ? 1 : 0;
     const auto [ring10, secs10] = wrf_alarm(path, 36);  // AUXINPUT10_ALARM (grid_fdda)

@@ -679,7 +679,8 @@ IofieldsResult WrfSchema::apply_iofields(const std::string& path, const WrfConfi
   return r;
 }
 
-void apply_iofields_option(WrfSchema& s, const WrfConfig& c, const std::string& dir, const std::vector<int>& input_bits) {
+void apply_iofields_option(WrfSchema& s, const WrfConfig& c, const std::string& dir, const std::vector<int>& input_bits,
+                           const std::vector<std::string>& not_computed) {
   std::string io = c.get("iofields_filename");
   if (io.size() >= 2 && (io.front() == '"' || io.front() == '\'') && io.back() == io.front())
     io = io.substr(1, io.size() - 2);
@@ -695,6 +696,21 @@ void apply_iofields_option(WrfSchema& s, const WrfConfig& c, const std::string& 
                                (bit >= 25 ? " on input stream i:" + std::to_string(bit - 25)
                                           : " on history stream h:" + std::to_string(bit)) +
                                " is not supported (CPPWRF reads and writes these files whole)");
+  // a variable the file adds to an output stream that the model does not compute (its record would hold zeros)
+  auto lower = [](std::string x) {
+    std::transform(x.begin(), x.end(), x.begin(), [](unsigned char ch) { return char(std::tolower(ch)); });
+    return x;
+  };
+  for (const auto& [bit, name] : r.changed) {
+    if (bit >= 25) continue;
+    const std::string ln = lower(name);
+    if (std::none_of(not_computed.begin(), not_computed.end(), [&](const std::string& n) { return lower(n) == ln; }))
+      continue;
+    for (const SchemaVar& v : s.vars())
+      if (!v.array4d && lower(v.dataname) == ln && ((v.s1 >> bit) & 1u))
+        throw std::runtime_error("iofields_filename " + io + ": " + name + " on output stream h:" + std::to_string(bit) +
+                                 " is not supported (CPPWRF does not compute it for this configuration)");
+  }
 }
 
 const SchemaVar* WrfSchema::find(const std::string& varname) const {

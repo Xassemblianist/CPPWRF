@@ -28,3 +28,12 @@ dfi.nfilter       dfi_control.dfi_nfilter   0:6   column_verified   the sinc-win
 phys.bl_mynn_edmf_mom   physics.bl_mynn_edmf_mom   0   unverified   MYNN-EDMF without the plumes' momentum transport (no MYNN case runs it; MYNN, MYNNX1, MYNNX2 run 1)
 phys.clos_choice   physics.clos_choice   -1000000:-1,2:3,5:6,8:9,11:16   unverified   Grell-Freitas-Li / Grell-3D closures other than the full ensemble (0) and the single closures 1, 4, 7, 10 of GFC* / G3C* (tests/verify/cases/75_coverage5.py); no effect with another cu_physics
 phys.mp_tend_lim   physics.mp_tend_lim   -1e30:9.9999999999,10.0000000001:1e30   unverified   the microphysics heating limiter at another value than WRF's default 10 (no case sets it)
+# the second physics audit wave (2026-12-19): values no suite case compares with WRF in any build
+dyn.gwd_if_nonhyd   dynamics.gwd_if_nonhyd   false   unverified   KIM GWDO without its nonhydrostatic correction of the base stress (no gwd_opt = 1 case sets it; tests/verify/cases/75_coverage5.py)
+dyn.gwd_dx_factor   dynamics.gwd_dx_factor   -1e30:1.9999999999,2.0000000001:1e30   unverified   KIM GWDO's effective grid length at another factor than WRF's default 2 (no case sets it)
+dyn.c_s   dynamics.c_s   -1e30:0.2499999999,0.2500000001:1e30   unverified   the Smagorinsky constant at another value than WRF's default 0.25 (no case sets it)
+dyn.c_k   dynamics.c_k   -1e30:0.1499999999,0.1500000001:1e30   unverified   the TKE diffusion constant at another value than WRF's default 0.15 (no case sets it)
+dyn.tke_upper_bound   dynamics.tke_upper_bound   -1e30:999.9999999,1000.0000001:1e30   unverified   the TKE bound at another value than WRF's default 1000 (no case sets it)
+phys.rdmaxalb   physics.rdmaxalb   false   unverified   Noah's snow albedo from the table's MAXALB instead of the input's SNOALB (no case runs rdmaxalb = .false.)
+phys.tice2tsk_if2cold   physics.tice2tsk_if2cold   true   unverified   the sea-ice skin temperature limited to the ice temperature (no case runs tice2tsk_if2cold = .true.)
+fdda.obs_nudgezrampmin   fdda.obs_nudgezrampmin   -1e30:49.9999999,50.0000001:1e30   unverified   observation nudging's minimum ramp depth at another value than WRF's default 50 m (no case sets it)

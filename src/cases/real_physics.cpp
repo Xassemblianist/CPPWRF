@@ -26,6 +26,7 @@
 #include <string>
 #include <utility>
 #include <type_traits>
+#include <tuple>
 #include <vector>
 
 #include "cases/model.hpp"
@@ -97,7 +98,7 @@ LanduseInit landuse_init(const std::string& table_dir, const std::string& mminlu
     albbck[p] = usemonalb ? albbck_in[p] : double(c.albd / real(100.));  // ALBD(IS,ISN)/100. in REAL
     albedo[p] = albbck[p];
     // SCFX(IS) comes from lu_state: the last season read (see above), not season ISN
-    if (snowc[p] > 0.5)
+    if (double(real(snowc[p])) > 0.5)  // SNOWC as the build's REAL (an NC_DOUBLE input in an FP32 run)
       albedo[p] = usemonalb ? snoalb_in[p]
                   : std::is_same_v<real, float>  // WRF real*4: ALBBCK*(1.+SCFX(IS)) in REAL
                       ? double(real(albbck[p]) * (real(1.) + lt.categories[std::max(0, lt.n_seasons - 1)][is].scfx))
@@ -590,6 +591,15 @@ void init_real_physics(const io::Config& cfg, Model& m) {
   o.fdda.dk_zfac_ph = int(cfg.get_int("fdda.dk_zfac_ph", 1));
   o.fdda.dk_zfac_q = int(cfg.get_int("fdda.dk_zfac_q", 1));
   o.fdda.ktrop = int(cfg.get_int("fdda.ktrop", 0));
+  // a negative k_zfac_*: WRF's nudging still ramps the weights from that level (module_fdda_spnudging.F:370-376,
+  // 408-413, module_fdda_psufddagd.F), CPPWRF's drivers take a negative level as no ramp
+  for (const auto& [on, k, name] : {std::tuple{o.fdda.if_zfac_uv, o.fdda.k_zfac_uv, "uv"},
+                                    std::tuple{o.fdda.if_zfac_t, o.fdda.k_zfac_t, "t"},
+                                    std::tuple{o.fdda.if_zfac_q, o.fdda.k_zfac_q, "q"},
+                                    std::tuple{o.fdda.if_zfac_ph, o.fdda.k_zfac_ph, "ph"}})
+    if (o.fdda.grid_fdda != 0 && on == 1 && k < 0)
+      throw std::runtime_error(std::string("fdda.k_zfac_") + name + " = " + std::to_string(k) + " (negative) with if_zfac_" +
+                               name + " = 1 is not supported");
   o.fdda.spn_q_unfiltered = cfg.get_bool("fdda.spnudging_serial_q", false);
   // surface analysis nudging (grid_sfdda = 1; sgfdda_interval_m / sgfdda_end_h are WRF's auxinput9_interval_m /
   // auxinput9_end_h): the analyses come from wrfsfdda_d0N (OBSGRID's surface analyses, auxinput9)

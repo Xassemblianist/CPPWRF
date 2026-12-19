@@ -43,6 +43,11 @@ void check_grid_size(const Grid& g) {
   if ((g.bc_x == BC::Specified && g.nx < 9) || (g.bc_y == BC::Specified && g.ny < 9))
     throw std::runtime_error("domain: specified boundaries need at least 9 x 9 points (e_we, e_sn >= 10); this one has " +
                              std::to_string(g.nx) + " x " + std::to_string(g.ny));
+#if defined(CPPWRF_USE_GPU)
+  // the column launches put the rows (ny + 1 with the V stagger) in the grid's y dimension: at most 65535 blocks
+  if (g.ny + 1 > 65535)
+    throw std::runtime_error("domain: " + std::to_string(g.ny) + " rows (e_sn - 1) exceed the CUDA builds' 65534");
+#endif
 }
 
 bool decomposed_run(const io::Config& cfg) {
@@ -414,6 +419,19 @@ Model Model::build(const io::Config& cfg) {
   dc.pbl = cfg.get_int("phys.bl_pbl_physics", 0) != 0;
   dc.isfflx = int(cfg.get_int("phys.isfflx", 1));
   if (dc.isfflx != 0 && dc.isfflx != 1) throw std::runtime_error("phys.isfflx must be 0 or 1");
+  // the prognostic TKE without diffusion: wrf.exe still bounds it every RK stage (solve_em.F bound_tke, 0 <= tke <=
+  // tke_upper_bound), CPPWRF bounds it in the diffusion driver only
+  if (dc.diff_opt == 0 && (dc.km_opt == 2 || dc.km_opt == 5))
+    throw std::runtime_error("dyn.km_opt = " + std::to_string(dc.km_opt) + " with diff_opt = 0 (a prognostic TKE "
+                             "without diffusion) is not supported");
+  // check_a_mundo's stops that do not depend on the column physics: icloud = 3 needs a microphysics with QICE
+  // (module_check_a_mundo.F:1907-1919), tmn_update = 1 needs lagday = 150 (2325-2330)
+  if (cfg.get_int("phys.icloud", 1) == 3 &&
+      (cfg.get_int("phys.mp_physics", 0) == 1 || cfg.get_int("phys.mp_physics", 0) == 3))
+    throw std::runtime_error("--- ERROR: Need microphysics schemes with QICE array for icloud = 3 (phys.mp_physics = " +
+                             std::to_string(cfg.get_int("phys.mp_physics", 0)) + ")");
+  if (cfg.get_int("phys.tmn_update", 0) == 1 && cfg.get_int("phys.lagday", 150) == 1)
+    throw std::runtime_error("--- ERROR: Using tmn_update=1 requires lagday=150 ");
   // sfclayrev's shallow-water roughness (WRF &physics shalwater_z0, with shalwater_init's WATER_DEPTH) and the
   // single-column model's prescribed surface fluxes (WRF &scm scm_force_flux, with the SCM forcing) are not wired:
   // a nonzero value is refused whichever schemes the run has, not ignored
