@@ -1446,6 +1446,54 @@ class TestValidationAndWarnings(unittest.TestCase):
         self.assertTrue(any("tiles in y" in e for e in tr("cu_physics = 5", ", numtiles_y = 2, numtiles_x = 1")))
         self.assertEqual(tr("cu_physics = 3"), [])
 
+    def test_aud2_translator_checks(self):
+        """AUD2: WRF tilings as set_tiles2 makes them (tile_strategy 4 = XY, part-domain tilings, y tiles of QNSE-EDMF,
+        3-D PWP, WDM5 / WDM6), negative time_step_sound and adaptive negative bldt, damp_opt 3 with zdamp 0, isfflx
+        with diff_opt 1, a nest's nwp history_interval without its own entry, real literals that the shortest double
+        text would round to another float."""
+        def tr(phys="", dom="", dyn="", tc=""):
+            t = WrfTranslator(parse_namelist(real_case(
+                f"&time_control {tc} /\n&domains time_step = 60 {dom} /\n&physics sf_sfclay_physics = 1, "
+                f"sf_surface_physics = 2, num_soil_layers = 4, bl_pbl_physics = 1, {phys} /\n&dynamics {dyn} /\n")))
+            sec = t.translate()
+            return t.errors, sec
+        self.assertEqual(tr(dom=", numtiles = 4, tile_strategy = 2")[0], [])
+        self.assertTrue(any("tiles in x" in e for e in tr(dom=", numtiles = 4, tile_strategy = 4")[0]))
+        self.assertTrue(any("tiles in x" in e for e in tr(dom=", numtiles = 4, tile_strategy = 3")[0]))
+        self.assertTrue(any("covers only part" in e for e in tr(dom=", numtiles = 2, numtiles_y = 4")[0]))
+        self.assertEqual(tr(dom=", numtiles = 4, numtiles_y = 4")[0], [])
+        self.assertTrue(any("tiles in y" in e and "mp_physics = 16" in e
+                            for e in tr("mp_physics = 16", ", numtiles = 2")[0]))
+        self.assertEqual(tr("mp_physics = 16")[0], [])
+        self.assertTrue(any("tiles in y" in e and "mp_physics = 14" in e
+                            for e in tr("mp_physics = 14", ", numtiles = 2")[0]))
+        self.assertTrue(any("tiles in y" in e and "sf_ocean_physics = 2" in e
+                            for e in tr("sf_ocean_physics = 2", ", numtiles = 2")[0]))
+        q = "bl_pbl_physics = 4, sf_sfclay_physics = 4, mfshconv = 1"
+        self.assertTrue(any("tiles in y" in e and "mfshconv = 1" in e for e in tr(q, ", numtiles = 2")[0]))
+        self.assertFalse(any("tiles in y" in e for e in tr(q)[0]))
+        self.assertTrue(any("time_step_sound = -2" in e for e in tr(dyn="time_step_sound = -2")[0]))
+        self.assertFalse(any("time_step_sound" in e for e in tr(dyn="time_step_sound = 4")[0]))
+        self.assertTrue(any("bldt = -1" in e for e in tr("bldt = -1", ", use_adaptive_time_step = .true.")[0]))
+        self.assertFalse(any("bldt" in e for e in tr("bldt = -1")[0]))
+        self.assertTrue(any("zdamp = 0" in e for e in tr(dyn="damp_opt = 3, zdamp = 0.")[0]))
+        self.assertFalse(any("zdamp" in e for e in tr(dyn="damp_opt = 3, zdamp = 5000.")[0]))
+        # isfflx = 0 with diff_opt 1 (km_opt 2: calculate_km_kh's TKE seed) in an ideal case without column physics
+        t = WrfTranslator(parse_namelist(complete("&time_control /\n&domains time_step = 6, dx = 2000, dy = 2000 /\n"
+                                                  "&physics isfflx = 0 /\n&dynamics diff_opt = 1, km_opt = 2 /\n"
+                                                  "&ideal ideal_case = 2 /\n")))
+        sec = t.translate()
+        self.assertEqual(sec.get("phys", {}).get("isfflx"), 0, t.errors)
+        # FP32 literals: 2.4999998807907105 is below a float midpoint, its shortest double text (…104) is not
+        errs, sec = tr("sf_ocean_physics = 2, omdt = 2.4999998807907105")
+        self.assertEqual(sec["phys"].get("omdt"), 2.4999998807907105)
+        import wrf2cppwrf as w2c
+        self.assertEqual(w2c._format_num(w2c._parse_scalar_value("2.4999998807907105")), "2.4999998807907105")
+        self.assertEqual(w2c._format_num(w2c._parse_scalar_value("1.5d-3")), "0.0015")
+        self.assertEqual(w2c._format_num(w2c._parse_scalar_value("15.0000004768371583")), "15.0000004768371583")
+        self.assertNotEqual(w2c._f32_nearest(w2c.Fraction("15.0000004768371583")),
+                            w2c._f32_nearest(w2c.Fraction(repr(15.0000004768371583))))
+
     def test_ieva_zadvect_implicit(self):
         """zadvect_implicit (IEVA, module_ieva_em.F): any value > 0 is IEVA on the last RK stage (dyn.zadvect_implicit
         = 1); real-data single domains only; WRF's time-step check (start_em.F) still applies: the WRF example
@@ -3120,6 +3168,12 @@ class TestWrfNamelistSemantics(unittest.TestCase):
         t = WrfTranslator(parse_namelist(complete(text)), output_format="wrfout")
         t.translate()
         self.assertTrue(any("nwp_diagnostics = 1 with history_interval = 0" in e for e in t.errors), t.errors)
+        # AUD2: one history_interval entry (d02's keeps the Registry default 0; history_interval_m gives its history)
+        text = self.NEST.replace("&time_control ", "&time_control history_interval = 10, history_interval_m = 10, 20, "
+                                 "nwp_diagnostics = 1, ") + phys
+        t = WrfTranslator(parse_namelist(complete(text)), output_format="wrfout")
+        t.translate()
+        self.assertTrue(any("d02" in e and "history_interval = 0" in e for e in t.errors), t.errors)
         t, _ = run("nwp_diagnostics = 1", physics="&physics mp_physics = 2*6 /\n")
         self.assertTrue(any("nwp_diagnostics = 1 needs the column physics" in e for e in t.errors), t.errors)
 
