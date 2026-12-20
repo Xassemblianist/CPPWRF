@@ -1,0 +1,2 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+CS20_r8 wrf_runs/run_P4_r8 r8 dynamics.c_s=0.2 time_control.run_seconds=3600 time_control.history_interval_s=600 run.steps=0
