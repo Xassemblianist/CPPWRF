@@ -164,8 +164,13 @@ python3 -m tools.reffactory --base P4 --set physics.bl_pbl_physics=2 \
 python3 -m tools.reffactory --yaml tools/reffactory/examples.yaml --preview test_out/reffactory
 ```
 
-The default prints the proposed suite files, the WRF 4.8.0 workflow command, the staging plan and the
+The default prints the proposed suite files, the WRF 4.8.0 workflow command, the guarded finish command and the
 targeted CPU CI command. Only an explicit `--preview` writes dry-run files. YAML batches need PyYAML.
+P8 accepts `time_control.run_seconds: 600` for ten-minute straight runs. Explicit `compare` fields
+require straight single-domain comparisons. Finish checks manifest coverage, NetCDF timestamps
+and packed output digests before registration.
 After reviewing the plan, `--go` dispatches the reference job. Once it succeeds, repeat the spec with
-`--finish TAG --go` to publish data and install cases. CI and GPU verification remain separate.
+`--finish TAG --go` to publish data and install cases. Pending recovery blocks publication.
+After reviewing the saved originals, use `python3 -m tools.reffactory.recover BACKUP_KEY --go`
+to restore metadata. CI and GPU verification remain separate.
 See [tools/reffactory](../tools/reffactory/README.md) for supported bases, release safeguards and proof requirements.
