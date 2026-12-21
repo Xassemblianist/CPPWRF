@@ -25,9 +25,10 @@ resumes across versions from WRF's wrfrst files.
   fields and is read only with the dimension names, order and lengths it was written with (format version 8).
 - `P_LEV_MISSING` of the auxhist23 files follows `diags.p_lev_missing`; an ensemble refuses members whose auxhist22 /
   auxhist23 names lead to one file.
+- Thompson (FP64): the sign of a rain-graupel or rain-snow collection rate of -0 is kept, as WRF's `SIGN` does.
 
 ### Tests and tools
-- ctest output_state (N3s's inputs), test_io_timestr; restart_alarm, restart_guard and ensemble
+- ctest output_state (N3s's inputs), test_io_timestr and test_thompson_sign; restart_alarm, restart_guard and ensemble
   extended. WRF reference runs prepared: tests/verify/refs/realbit186_refs.txt.
 
 ## 1.8.5 (2026-12-19)
