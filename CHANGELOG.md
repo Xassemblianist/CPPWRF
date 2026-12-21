@@ -5,6 +5,31 @@ a verified configuration, of a configuration key or of an output file is a new m
 restart files (`restart_<step>.nc`) are not a stable interface: they are bound to the commit that wrote them; a run
 resumes across versions from WRF's wrfrst files.
 
+## Unreleased
+
+### Added
+- `adjust_output_times` (`[output] adjust_output_times`): the `Times` of the wrfout frames and the names of the wrfout /
+  auxhist files at the last whole output interval since the run's (or the resumed run's) start, as WRF's
+  `adjust_io_timestr`; the translator refused the option before.
+- `Z`, `Z_AT_W` and `LOWLYR` in a history stream (iofields_filename) hold what WRF's do: the heights of the step's
+  updated geopotential inside the specified zone (they were the step's start), `LOWLYR` 1 with Ferrier-Aligo, MYJ, QNSE
+  and Betts-Miller-Janjic (it was 0).
+
+### Fixed
+- A nest whose wrfinput lacks a hydrometeor or number concentration starts from the parent's interpolated field, as
+  WRF's `med_interp_domain` leaves it (it was 0).
+- `HT_COARSE` of a restart file written after the first step of a run with a nest of a nest: the terrain before that
+  step's feedback.
+- Restart: `SST` of a resumed Pleim-Xiu run's files is the restart file's; the alarms of a wrfrst file whose
+  `MAX_WRF_ALARMS` is not 55 are disregarded, as in WRF; CPPWRF's own restart file keeps the digital filter's `DFI_Q*`
+  fields and is read only with the dimension names, order and lengths it was written with (format version 8).
+- `P_LEV_MISSING` of the auxhist23 files follows `diags.p_lev_missing`; an ensemble refuses members whose auxhist22 /
+  auxhist23 names lead to one file.
+
+### Tests and tools
+- ctest output_state (N3s's inputs), test_io_timestr; restart_alarm, restart_guard and ensemble
+  extended. WRF reference runs prepared: tests/verify/refs/realbit186_refs.txt.
+
 ## 1.8.5 (2026-12-19)
 
 Verification of <!-- fact:candidate -->cc5a6682<!-- /fact -->, a documentation-only update to `83491c91` (the commit of the GPU runs; docs/RELEASE_NOTES.md, "1.8.5 verification"): the full CPU CI
