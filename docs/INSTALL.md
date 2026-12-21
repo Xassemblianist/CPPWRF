@@ -14,7 +14,7 @@ can be installed side by side, and `cppwrf-wrf --mode` (or `cppwrf-run --mode`) 
 | `cpu-fp64` | `-DCPPWRF_ENABLE_CUDA=OFF -DCPPWRF_DOUBLE=ON` | FP64 on the CPU with OpenMP. Bit-identical to WRF v4.8.0 real*8 in the verified configurations of [STATUS.md](STATUS.md). |
 | `gpu-fp64` | `-DCPPWRF_ENABLE_CUDA=ON -DCPPWRF_DOUBLE=ON` | FP64 on one NVIDIA GPU. Bit-identical to WRF real*8 and to `cpu-fp64` in the verified configurations. |
 | `gpu-fp32` | `-DCPPWRF_ENABLE_CUDA=ON -DCPPWRF_DOUBLE=OFF` | FP32 identity mode (the default) on one NVIDIA GPU. Bit-identical to `cpu-fp32`, and to WRF v4.8.0 real*4 in the verified cases of [FP32_IDENTITY.md](FP32_IDENTITY.md). |
-| `gpu-fp32` (fast) | `-DCPPWRF_ENABLE_CUDA=ON -DCPPWRF_DOUBLE=OFF -DCPPWRF_CUDA_FP32_IDENTITY=OFF` | Opt-in fast FP32: FMA contraction and CUDA's math library. Deprecated in 1.8.0, to be removed in 1.9.0; not part of the 1.8.0, 1.8.1 or 1.8.2 GPU proofs. Compared with WRF by error norms, not bits ([FP32_ACCURACY.md](FP32_ACCURACY.md)). Installs as `gpu-fp32`. |
+| `gpu-fp32` (fast) | `-DCPPWRF_ENABLE_CUDA=ON -DCPPWRF_DOUBLE=OFF -DCPPWRF_CUDA_FP32_IDENTITY=OFF` | Opt-in fast FP32: FMA contraction and CUDA's math library. Deprecated in 1.8.0, to be removed in 1.9.0; excluded from release GPU proofs since 1.8.0 (see [STATUS.md](STATUS.md)). Compared with WRF by error norms, not bits ([FP32_ACCURACY.md](FP32_ACCURACY.md)). Installs as `gpu-fp32`. |
 | `cpu-fp32` | `-DCPPWRF_ENABLE_CUDA=OFF -DCPPWRF_DOUBLE=OFF` | FP32 on the CPU with OpenMP. Bit-identical to WRF v4.8.0 real*4 in the verified cases of [FP32_IDENTITY.md](FP32_IDENTITY.md). |
 
 See [STATUS.md](STATUS.md) and [FP32_IDENTITY.md](FP32_IDENTITY.md) for verified configurations and pinned WRF
@@ -93,7 +93,7 @@ GB per job on the large physics sources.
 | `CPPWRF_PORTABLE_LIBMVEC` | `ON` | See "The glibc-math options" below. |
 | `CPPWRF_LIBMVEC_VENDOR` | `intel` | `intel` or `amd`: see "The glibc-math options" below. |
 | `CPPWRF_CUDA_GLIBC_MATH` | `ON` | See "The glibc-math options" below. |
-| `CPPWRF_CUDA_FP32_IDENTITY` | `ON` | CUDA FP32 only. `ON` (default): the CPU FP32 build's results on the GPU, bit for bit (WRF real*4's on the cases of [FP32_IDENTITY.md](FP32_IDENTITY.md)). `OFF`: the opt-in fast FP32 build (FMA contraction, CUDA's math; [FP32_ACCURACY.md](FP32_ACCURACY.md)); deprecated in 1.8.0, to be removed in 1.9.0; not part of the 1.8.0, 1.8.1 or 1.8.2 GPU proofs. Both install as `gpu-fp32`. |
+| `CPPWRF_CUDA_FP32_IDENTITY` | `ON` | CUDA FP32 only. `ON` (default): the CPU FP32 build's results on the GPU, bit for bit (WRF real*4's on the cases of [FP32_IDENTITY.md](FP32_IDENTITY.md)). `OFF`: the opt-in fast FP32 build (FMA contraction, CUDA's math; [FP32_ACCURACY.md](FP32_ACCURACY.md)); deprecated in 1.8.0, to be removed in 1.9.0; excluded from release GPU proofs since 1.8.0 (see [STATUS.md](STATUS.md)). Both install as `gpu-fp32`. |
 | `CMAKE_INSTALL_PREFIX` | `/usr/local` | Where `cmake --install` puts the files. |
 
 ### The glibc-math options and why they exist
@@ -225,7 +225,9 @@ Unpack one anywhere and use its `bin/`; it has the layout of section 4, and the 
     toolkit);
   - a GPU among the architectures in the file name.
 
-`tools/release/make_release.sh VERSION` builds every flavour portably from the release tag, with checksums.
+`tools/release/make_release.sh VERSION` builds portable binaries from the release tag and writes checksums.
+It builds `cpu-fp64` by default and adds `gpu-fp64` and `gpu-fp32` when `nvcc` is on `PATH`.
+Use `--flavours cpu-fp64,cpu-fp32` for both CPU builds.
 
 ## 7. Containers
 
@@ -255,12 +257,13 @@ cd case && apptainer run --nv ../cppwrf-cuda.sif --mode gpu-fp64
   image labels.
 
 A Spack recipe is in `packaging/spack` (written for Spack 1.2). Install `gfortran` beside the C and C++ compilers
-first: some dependencies (Open MPI for HDF5) build Fortran parts. From the source tree:
+first because some dependencies (Open MPI for HDF5) build Fortran parts. The recipe lists releases through
+1.8.2. The examples pin that version. To build the checked-out release, use the CMake instructions above.
 
 ```bash
 spack repo add packaging/spack
-spack install cppwrf precision=double                       # CPU FP64; precision=single for CPU FP32
-spack install cppwrf +cuda cuda_arch=89 precision=single    # CUDA FP32 identity for sm_89
+spack install cppwrf@1.8.2 precision=double                       # CPU FP64; precision=single for CPU FP32
+spack install cppwrf@1.8.2 +cuda cuda_arch=89 precision=single    # CUDA FP32 identity for sm_89
 ```
 
 Spack builds the dependencies (NetCDF-C, HDF5, Python, NumPy, netCDF4) from source the first time, which takes an
