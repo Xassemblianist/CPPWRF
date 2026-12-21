@@ -374,3 +374,7 @@ g2nh0_data.tar
 
 # wrfref rf-ae3a119255e1b19a on data-v3
 g2dx1_data.tar
+
+# Full CONUS histories and MYNN restart inputs (data-v3), after the trimmed references.
+v05_conus6_data.tar
+v05_mynn6_data.tar

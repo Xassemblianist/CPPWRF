@@ -31,6 +31,38 @@ REPO = wrf_suite.REPO
 OUTPUT = re.compile(r"(wrfout|wrfrst|auxhist\d+)_d\d\d_.*|rsl\..*|.*\.log")
 
 
+# These GPU cases use self-contained regular files. Directory enumeration would also
+# pick up unrelated streams and absolute links from the legacy v05 archives.
+V05_CASES = {
+    "real_su2_r8_fp64_cuda": "SU2",
+    "real_d0v_r8_fp64_cuda_t3x2": "D0V",
+    "real_d0_r8_fp64_cuda_chain": "D0",
+    "restart_mynn_fp64_cuda": "MYNN",
+    "restart_mynnsf1_fp64_cuda": "MYNNSF1",
+    "restart_mynnsf2_fp64_cuda": "MYNNSF2",
+}
+
+
+def v05_members(tag):
+    """Exact input, history and restart files used by one GPU leg."""
+    base = "P6" if tag.startswith("MYNNSF") else tag
+    run = f"wrf_runs/run_{base}_r8/steps/"
+    inputs = ("namelist.input", "wrfinput_d01", "wrfbdy_d01", "LANDUSE.TBL", "GENPARM.TBL",
+              "SOILPARM.TBL", "VEGPARM.TBL", "CAMtr_volume_mixing_ratio", "ozone.formatted",
+              "ozone_lat.formatted", "ozone_plev.formatted", "freezeH2O.dat", "qr_acr_qg_V4.dat",
+              "qr_acr_qsV2.dat")
+    paths = {run + f for f in inputs}
+    if tag == "SU2":
+        paths.add(run + "wrflowinp_d01")
+    ref = "wrf_runs/rst_MYNN_r8/" if tag == "MYNN" else f"wrf_runs/run_{tag}_r8/steps/"
+    paths.update(ref + f for f in ("namelist.input", "myoutfields.txt", "wrfout_d01_2026-10-12_00:00:00"))
+    if tag == "MYNN":
+        paths.add(ref + "wrfrst_d01_2026-10-12_00:01:00")
+        paths.update("wrf_runs/rsm_MYNN_r8/" + f for f in
+                     ("namelist.input", "wrfout_d01_2026-10-12_00:02:00", "wrfrst_d01_2026-10-12_00:02:00"))
+    return paths
+
+
 def order():
     """vm_data.txt's tars in its order."""
     return [x.strip() for x in open(os.path.join(HERE, "vm_data.txt")) if x.strip() and not x.startswith("#")]
@@ -67,6 +99,8 @@ def config_paths(cfg, sets):
 
 def needs(name):
     """(files the check needs: {path: required}, data paths that may be directories) of a case or special check."""
+    if name in V05_CASES:
+        return dict.fromkeys(v05_members(V05_CASES[name]), True), []
     files, dirs = {}, []
     case = next((c for c in wrf_suite.CASES if c[0] == name), None)
     if case:
@@ -140,6 +174,10 @@ def needs(name):
 def derive(name, lists, tars):
     """The tars `name` needs, in vm_data.txt's order, and the problems (a required file in no tar)."""
     files, dirs = needs(name)
+    if name in V05_CASES:
+        archive = "v05_mynn6_data.tar" if V05_CASES[name].startswith("MYNN") else "v05_conus6_data.tar"
+        # A matching small table in a legacy tar must never win the size heuristic.
+        tars = [t for t in tars if t == archive]
     want, problems = {}, []  # path -> required
     for p, req in files.items():
         if "*" in p:

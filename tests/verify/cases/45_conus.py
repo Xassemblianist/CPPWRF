@@ -148,7 +148,7 @@ DATA = {
     'real_d0v_r8_fp64_cuda_1h': 'suite_data.tar,v05_suite_refs.tar',
     'real_su1_r8_fp64_cpu': 'v05_files_data.tar,v05_files_links.tar',
     'real_su2_r8_fp64_cpu': 'suite_data.tar,v05_files_data.tar,v05_files_links.tar',
-    'real_su2_r8_fp64_cuda': 'suite_data.tar,v05_files_data.tar,v05_files_links.tar',
+    'real_su2_r8_fp64_cuda': 'v05_conus6_data.tar',
     'real_su1_r8_fp64_cpu_7h': 'suite_data.tar,v05_suite_refs.tar',
     'real_su1_r8_fp64_cuda_1h': 'suite_data.tar,v05_suite_refs.tar',
 }

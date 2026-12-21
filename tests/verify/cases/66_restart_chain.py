@@ -103,7 +103,7 @@ DATA = {
     'real_sr1_r8_fp64_cpu_chain': 'suite_data.tar,port_a0204_data.tar',
     'real_slab1_r8_fp64_cpu_chain': 'chain_wrf_data.tar',
     'real_p4_r8_fp64_cuda_chain': 'chain_wrf_data.tar',
-    'real_d0_r8_fp64_cuda_chain': 'suite_data.tar',
+    'real_d0_r8_fp64_cuda_chain': 'v05_conus6_data.tar',
     'real_n3_r8_fp64_cuda_chain': 'chain_wrf_data.tar',
     'real_p8_r8_fp64_cuda_chain': 'chain_wrf_data.tar',
 }
