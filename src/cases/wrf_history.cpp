@@ -405,7 +405,7 @@ WrfHistory::WrfHistory(const io::Config& cfg, const Model& m, std::string out_di
           phy_init_[k] = v;
       const std::size_t n3 = std::size_t(g.nx) * g.ny * g.nz;
       for (const char* q : {"QVAPOR", "QCLOUD", "QRAIN", "QICE", "QSNOW", "QGRAUP"})
-        phy_init_.try_emplace(std::string("DFI_") + q, n3, 0.0);  // a restart: wrfrst's (phy_init_from_restart)
+        phy_init_.try_emplace(std::string("DFI_") + q, n3, 0.0);  // a restart: the file's (take_dfi_moist)
     }
   }
   if (wrfinput_id_ >= 0) {  // MAPFAC_M/U/V are the x components of the projection (the model keeps those)
@@ -1505,6 +1505,11 @@ void WrfHistory::phy_init_from_restart(const std::string& wrfrst_path) {
   nc_close(id);
 }
 
+void WrfHistory::take_dfi_moist() {
+  for (const auto& [k, v] : m_.init_out)
+    if (k.rfind("DFI_Q", 0) == 0) phy_init_[k] = v;
+}
+
 void WrfHistory::restart_slopes() {
   // a decomposed run: the writer's code; the other workers answer its requests for the fields (tile::Service)
   const tile::Service svc;
@@ -1691,11 +1696,6 @@ std::string WrfHistory::date_of(double time_sec) const {
   return has_exact_ ? wrf_io::add_seconds(start_date_, long(exact_.S)) : wrf_io::add_seconds(start_date_, std::lround(time_sec));
 }
 
-void WrfHistory::write_restart(long step, double time_sec, double history_interval_s, double history_ref_s,
-                               double restart_secs_to_ring, double auxinput4_ref_s) {
-  // a decomposed run: the writer's code; the other workers answer its requests for the fields (tile::Service)
-  const tile::Service svc;
-  if (svc.served()) return;
 std::string WrfHistory::stream_date(int stream, double time_sec) const {
   if (!adjust_output_times_) return date_of(time_sec);
   // ST = the clock's start (this run's), CT = now
@@ -1706,6 +1706,11 @@ std::string WrfHistory::stream_date(int stream, double time_sec) const {
                                                                                it == io_interval_.end() ? 0 : it->second)));
 }
 
+void WrfHistory::write_restart(long step, double time_sec, double history_interval_s, double history_ref_s,
+                               double restart_secs_to_ring, double auxinput4_ref_s) {
+  // a decomposed run: the writer's code; the other workers answer its requests for the fields (tile::Service)
+  const tile::Service svc;
+  if (svc.served()) return;
   run_queued_feedback();
   step_ = step;
   time_sec_ = time_sec;
@@ -1833,13 +1838,13 @@ void WrfHistory::write(long step, double time_sec) {
     return out_value(v, out);
   });
   t_snap_.erase(t_snap_.begin(), t_snap_.lower_bound(step));
+  z_snap_.erase(z_snap_.begin(), z_snap_.lower_bound(step));
+  zw_snap_.erase(zw_snap_.begin(), zw_snap_.lower_bound(step));
   p_hyd_snap_.erase(p_hyd_snap_.begin(), p_hyd_snap_.lower_bound(step));
 }
 
 void WrfHistory::set_auxhist_alarm(int stream, double interval_s, double ref_s) {
   aux_[stream].iv_s = interval_s;
-  z_snap_.erase(z_snap_.begin(), z_snap_.lower_bound(step));
-  zw_snap_.erase(zw_snap_.begin(), zw_snap_.lower_bound(step));
   aux_[stream].ref_s = ref_s;
 }
 

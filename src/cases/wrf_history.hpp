@@ -115,6 +115,8 @@ class WrfHistory {
   // in the IF(.not.restart) part, module_physics_init.F:1247-1439), so the history's phy_init values are the file's
   // (a parent's fed-back THC, LU_STATE, ... of the run that wrote it) where the file has them
   void phy_init_from_restart(const std::string& wrfrst_path);
+  // a run resumed from a restart file: the digital filter's DFI_Q* it read (Model::init_out)
+  void take_dfi_moist();
   // a run resumed from a restart file at time_sec: START_DATE is the restart time
   void set_restart_time(double time_sec) { restart_sec_ = time_sec; }
   // the clock's exact time since the simulation start of the next write (Times = its whole seconds, XTIME =
@@ -126,13 +128,13 @@ class WrfHistory {
     has_exact_ = true;
     exact_adaptive_ = adaptive;
   }
+  // grid%io_intervals of a history stream (0: history, N: auxhistN) in seconds: the namelist's interval, which a WRF
+  // restart file's alarms do not change (adjust_output_times)
+  void set_io_interval(int stream, std::int64_t seconds) { io_interval_[stream] = seconds; }
   void set_history_alarm(int ring, long secs) { hist_alarm_ring_ = ring; hist_alarm_secs_ = secs; }
   // WRF_ALARM_ISRINGING_51 of the next write_restart: the domain's own restart alarm rang at that step (a nest's files
   // are written when domain 1's alarm rings, its own may not)
   void set_restart_ringing(int ring) { rst_ringing_ = ring; }
-  // grid%io_intervals of a history stream (0: history, N: auxhistN) in seconds: the namelist's interval, which a WRF
-  // restart file's alarms do not change (adjust_output_times)
-  void set_io_interval(int stream, std::int64_t seconds) { io_interval_[stream] = seconds; }
   // the file of the last write (write, write_auxhist3, write_restart), for the log
   const std::string& last_path() const { return last_path_; }
 
@@ -208,9 +210,9 @@ class WrfHistory {
   struct QueuedFeedback {
     WrfHistory* child;
     int ipos, jpos, ratio;
+    bool coarse_kept;
   };
   std::vector<QueuedFeedback> queued_fb_;  // queue_feedback_from's calls not run yet, in order
-    bool coarse_kept;
   void run_queued_feedback();  // runs them (before any read or change of fed_ / phy_init_)
 
   const Model& m_;
@@ -249,15 +251,15 @@ class WrfHistory {
   std::unique_ptr<phys::driver::PhyPrepFields> prep_;  // runs without column physics
   std::map<long, std::vector<double>> p_hyd_snap_;  // P_HYD of phy_prep at the start of the step
   std::map<long, std::vector<double>> t_snap_;  // T at the end of the solve, by step
+  std::map<long, std::vector<double>> z_snap_, zw_snap_;  // Z, Z_AT_W of the solve's moist_physics_prep_em, by step
+  int heights_out_ = -1;  // whether an output stream has Z or Z_AT_W (iofields_filename); -1: not asked yet
+  bool heights_out();
+  bool solve_heights(std::vector<double>& z, std::vector<double>& zw);
   bool same_m_ = false, same_u_ = false, same_v_ = false;
   bool model_only_ = false;
   std::map<std::string, std::vector<double>> fed_;  // nest-feedback values of such fields
   bool move_build_ = false;
   int i_parent_start_ = 0, j_parent_start_ = 0;  // set_parent_start (0: the namelist's)
-  std::map<long, std::vector<double>> z_snap_, zw_snap_;  // Z, Z_AT_W of the solve's moist_physics_prep_em, by step
-  int heights_out_ = -1;  // whether an output stream has Z or Z_AT_W (iofields_filename); -1: not asked yet
-  bool heights_out();
-  bool solve_heights(std::vector<double>& z, std::vector<double>& zw);
   std::vector<double> t_last_;  // th_phy_m_t0 of the last solve (a moving run), (k, j, i)
   long t_last_step_ = -1;
   std::map<std::string, MoveArray> moved_;            // moving nests: by Registry varname
@@ -282,13 +284,13 @@ class WrfHistory {
   int hist_alarm_ring_ = -1;
   long hist_alarm_secs_ = 0;
   std::string date_of(double time_sec) const;  // Times of a write
-
-};
-
-}  // namespace cppwrf::cases
-#endif
   // adjust_output_times: the date of the last whole interval of a history stream (0: history, N: auxhistN) since the
   // start of this run (a resumed run's restart time); without the option date_of
   std::string stream_date(int stream, double time_sec) const;
   bool adjust_output_times_ = false;
   std::map<int, std::int64_t> io_interval_;
+
+};
+
+}  // namespace cppwrf::cases
+#endif

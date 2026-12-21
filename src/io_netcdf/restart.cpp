@@ -4,38 +4,25 @@
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
-#include <map>
 #include <stdexcept>
+#include <string>
+#include <utility>
 #include <vector>
 
 namespace cppwrf::io_netcdf {
 
 namespace {
 
-void get_var_dims(int nx, int ny, int nz, const RestartMeta& meta,
-                  int dim_time, int dim_bt, int dim_bt_stag,
-                  int dim_sn, int dim_sn_stag, int dim_we, int dim_we_stag,
-                  std::map<int, int>& other_levels, int ncid, std::vector<int>& dimids) {
-  dimids.clear();
-  dimids.push_back(dim_time);
-  if (nz > 1) {
-    if (nz == meta.nz) dimids.push_back(dim_bt);
-    else if (nz == meta.nz + 1) dimids.push_back(dim_bt_stag);
-    else {  // e.g. soil layers: one dimension per level count
-      auto it = other_levels.find(nz);
-      if (it == other_levels.end()) {
-        int d = -1;
-        NC_CHECK(nc_def_dim(ncid, ("levels_" + std::to_string(nz)).c_str(), nz, &d));
-        it = other_levels.emplace(nz, d).first;
-      }
-      dimids.push_back(it->second);
-    }
-  }
-  if (ny > meta.ny) dimids.push_back(dim_sn_stag);
-  else dimids.push_back(dim_sn);
-
-  if (nx > meta.nx) dimids.push_back(dim_we_stag);
-  else dimids.push_back(dim_we);
+// the dimensions of a variable of the file (slowest first) and their lengths: one time, the level dimension of a 3-D
+// field (another level count, e.g. soil layers: levels_<count>), the staggered or the plain horizontal ones
+std::vector<std::pair<std::string, std::size_t>> var_layout(int nx, int ny, int nz, const RestartMeta& meta) {
+  std::vector<std::pair<std::string, std::size_t>> d{{"Time", 1}};
+  if (nz > 1)
+    d.emplace_back(nz == meta.nz ? "bottom_top" : nz == meta.nz + 1 ? "bottom_top_stag" : "levels_" + std::to_string(nz),
+                   std::size_t(nz));
+  d.emplace_back(ny > meta.ny ? "south_north_stag" : "south_north", std::size_t(ny > meta.ny ? meta.ny + 1 : meta.ny));
+  d.emplace_back(nx > meta.nx ? "west_east_stag" : "west_east", std::size_t(nx > meta.nx ? meta.nx + 1 : meta.nx));
+  return d;
 }
 
 }  // namespace
@@ -90,25 +77,26 @@ void write_restart(const std::string& path, const RestartMeta& meta,
   }
 
   // Dimensions
-  int dim_time = -1, dim_bt = -1, dim_bt_stag = -1;
-  int dim_sn = -1, dim_sn_stag = -1, dim_we = -1, dim_we_stag = -1;
+  int dim = -1;
 
-  NC_CHECK(nc_def_dim(ncid, "Time", 1, &dim_time));
-  NC_CHECK(nc_def_dim(ncid, "bottom_top", meta.nz, &dim_bt));
-  NC_CHECK(nc_def_dim(ncid, "bottom_top_stag", meta.nz + 1, &dim_bt_stag));
-  NC_CHECK(nc_def_dim(ncid, "south_north", meta.ny, &dim_sn));
-  NC_CHECK(nc_def_dim(ncid, "south_north_stag", meta.ny + 1, &dim_sn_stag));
-  NC_CHECK(nc_def_dim(ncid, "west_east", meta.nx, &dim_we));
-  NC_CHECK(nc_def_dim(ncid, "west_east_stag", meta.nx + 1, &dim_we_stag));
+  NC_CHECK(nc_def_dim(ncid, "Time", 1, &dim));
+  NC_CHECK(nc_def_dim(ncid, "bottom_top", meta.nz, &dim));
+  NC_CHECK(nc_def_dim(ncid, "bottom_top_stag", meta.nz + 1, &dim));
+  NC_CHECK(nc_def_dim(ncid, "south_north", meta.ny, &dim));
+  NC_CHECK(nc_def_dim(ncid, "south_north_stag", meta.ny + 1, &dim));
+  NC_CHECK(nc_def_dim(ncid, "west_east", meta.nx, &dim));
+  NC_CHECK(nc_def_dim(ncid, "west_east_stag", meta.nx + 1, &dim));
 
   // Variable definitions
   std::vector<int> varids(vars.size(), -1);
-  std::map<int, int> other_levels;
   for (size_t i = 0; i < vars.size(); ++i) {
     const auto& v = vars[i];
     std::vector<int> dimids;
-    get_var_dims(v.nx, v.ny, v.nz, meta, dim_time, dim_bt, dim_bt_stag,
-                 dim_sn, dim_sn_stag, dim_we, dim_we_stag, other_levels, ncid, dimids);
+    for (const auto& [dname, len] : var_layout(v.nx, v.ny, v.nz, meta)) {
+      int id = -1;
+      if (nc_inq_dimid(ncid, dname.c_str(), &id) != NC_NOERR) NC_CHECK(nc_def_dim(ncid, dname.c_str(), len, &id));
+      dimids.push_back(id);
+    }
     nc_type xtype = (v.dtype == DType::F64) ? NC_DOUBLE : NC_FLOAT;
     NC_CHECK(nc_def_var(ncid, v.name.c_str(), xtype, int(dimids.size()), dimids.data(), &varids[i]));
     char stag_str[2] = {v.stagger ? v.stagger : '\0', '\0'};
@@ -252,20 +240,31 @@ void read_restart(const std::string& path, RestartMeta& meta,
     const int nz = v.nz > 0 ? v.nz : 1;
     size_t count = size_t(nx) * ny * nz;
 
-    // Check variable dimension in file (R1 heap overflow prevention)
+    // the variable's rank, dimension names, their order and lengths are the writer's (var_layout) and hold the
+    // buffer's points: a file with, say, u_2's horizontal dimensions exchanged has the same number of values
     int ndims = 0;
     NC_CHECK(nc_inq_varndims(ncid, varid, &ndims));
-    std::vector<int> dimids(ndims);
+    std::vector<int> dimids(static_cast<std::size_t>(ndims));
     NC_CHECK(nc_inq_vardimid(ncid, varid, dimids.data()));
-    size_t file_count = 1;
-    for (int d = 0; d < ndims; ++d) {
-      size_t dlen = 0;
-      NC_CHECK(nc_inq_dimlen(ncid, dimids[d], &dlen));
-      file_count *= dlen;
+    std::vector<std::pair<std::string, std::size_t>> have;
+    for (int d : dimids) {
+      char name[NC_MAX_NAME + 1] = {};
+      std::size_t len = 0;
+      NC_CHECK(nc_inq_dim(ncid, d, name, &len));
+      have.emplace_back(name, len);
     }
-    if (file_count != count) {
-      throw std::runtime_error("read_restart: variable '" + v.name + "' dimension mismatch: file has " +
-                               std::to_string(file_count) + " elements, buffer expects " + std::to_string(count));
+    const auto want = var_layout(nx, ny, nz, meta);
+    std::size_t want_count = 1;
+    for (const auto& w : want) want_count *= w.second;
+    if (have != want || want_count != count) {
+      auto text = [](const std::vector<std::pair<std::string, std::size_t>>& l) {
+        std::string t;
+        for (const auto& [n, len] : l) t += (t.empty() ? "" : ", ") + n + " = " + std::to_string(len);
+        return "(" + t + ")";
+      };
+      throw std::runtime_error("read_restart: variable '" + v.name + "' dimension mismatch in " + path + ": the file has " +
+                               text(have) + ", expected " + text(want) + " (" + std::to_string(count) +
+                               " values of the run's field)");
     }
 
     const std::ptrdiff_t sj = (v.sj != 0 || v.sk != 0) ? v.sj : nx;

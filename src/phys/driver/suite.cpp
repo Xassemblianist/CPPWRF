@@ -2602,9 +2602,9 @@ std::vector<const Field2*> PhysicsSuite::fields2() const {
   v.insert(v.end(), nwp_.begin(), nwp_.end());
   v.insert(v.end(), ltng_.begin(), ltng_.end());
   if (o_.sf_surface_physics == 1) v.push_back(&capg);  // THC: phy_init's landuse_init value (WrfHistory)
-  if (o_.sf_surface_physics == 7)  // CAPG, package pxlsmscheme (IMPERV / CANFRA: the input's)
+  if (o_.sf_surface_physics == 7)  // CAPG, package pxlsmscheme (IMPERV / CANFRA: the input's), SST (a wrfrst file's)
     v.insert(v.end(), {&capg, &vegf_px, &lai_px, &wwlt_px, &wfc_px, &wsat_px, &clay_px, &csand_px, &fmsand_px,
-                       &t2obs, &q2obs});
+                       &t2obs, &q2obs, &sst});
   if (o_.sf_surface_physics == 3) {
     v.insert(v.end(), {&soilt1, &tsnav, &qvg, &qsg, &qcg, &dew, &rhosnf, &snowfallac, &precipfr, &acrunoff});
     if (o_.sf_sfclay_physics != 5) v.push_back(&cqs);

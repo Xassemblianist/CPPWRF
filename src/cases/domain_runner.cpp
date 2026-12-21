@@ -112,6 +112,25 @@ std::pair<int, long> wrf_alarm(const std::string& path, int a) {
   return r;
 }
 
+// input_wrf (share/input_wrf.F:238-242, 291-295): the alarms of a WRF restart file are taken only when its
+// MAX_WRF_ALARMS is the code's (frame/module_streams.F: 55); else every alarm stays as set_timekeeping created it
+// (a file without the attribute, which neither WRF nor CPPWRF writes: no match either)
+bool wrf_alarms_match(const std::string& path) {
+  int id, v = 0;
+  if (nc_open(path.c_str(), NC_NOWRITE, &id) != NC_NOERR) return false;
+  const bool ok = nc_get_att_int(id, NC_GLOBAL, "MAX_WRF_ALARMS", &v) == NC_NOERR && v == 55;
+  nc_close(id);
+  return ok;
+}
+
+// alarm a of a WRF restart file as input_wrf leaves it, {ringing, seconds to the next ring}: the file's, or, with
+// another alarm inventory, set_timekeeping's of an input or auxiliary history stream with an interval of iv_s seconds
+// (0: none) and no begin time: ringing at the run's start (WRFU_AlarmRingerOn), then every interval from there
+std::pair<int, long> resumed_alarm(const std::string& path, int a, double iv_s) {
+  if (wrf_alarms_match(path)) return wrf_alarm(path, a);
+  return iv_s > 0 ? std::pair<int, long>{1, std::lround(iv_s)} : std::pair<int, long>{0, -1};
+}
+
 // Times(0) of a WRF file ("" without one)
 std::string wrf_times(const std::string& path) {
   int id, vid;
@@ -665,6 +684,17 @@ void DomainRunner::save_restart_file(const std::string& path, long step, double 
     }
   }
 
+  // WRF's dfi_moist (Registry DFI_QVAPOR ... DFI_QGRAUP, r, of mp_physics_dfi): in every restart file of a configuration
+  // with a digital filter, also of a resumed run, whose own dfi_opt is 0 (check_a_mundo)
+  for (const std::string& name : dfi_moist_names()) {
+    const auto it = m_.init_out.find(name);
+    const std::size_t n = std::size_t(g.nx) * g.ny * g.nz;
+    if (it == m_.init_out.end() || it->second.size() != n)
+      throw std::logic_error("restart file: no " + name + " of the digital filter");
+    bufs.emplace_back(it->second.begin(), it->second.end());
+    vars.emplace_back(name, 'M', g.nx, g.ny, g.nz, bufs.back().data(), dt);
+  }
+
   // the whole file (fields, then their halo points) under a temporary name, renamed to path once complete: a run
   // stopped while writing leaves no restart_<step>.nc without its halos
   const std::string part = path + ".partial";
@@ -701,6 +731,15 @@ void DomainRunner::save_restart_file(const std::string& path, long step, double 
     std::filesystem::remove(part, ec);
     throw;
   }
+}
+
+std::vector<std::string> DomainRunner::dfi_moist_names() const {
+  std::vector<std::string> r;
+  if (cfg_.get_int("dfi.opt", 0) == 0) return r;
+  for (const std::string& q : m_.st->q_names)
+    for (const char* n : {"qv", "qc", "qr", "qi", "qs", "qg"})
+      if (q == n) r.push_back("DFI_" + wrf_names("q2_" + q)[0]);
+  return r;
 }
 
 void DomainRunner::load_restart_file(const std::string& path) {
@@ -875,6 +914,14 @@ void DomainRunner::load_restart_file(const std::string& path) {
     }
   }
 
+  // the digital filter's DFI_Q* of either file (save_restart_file), written again by this run's restart files
+  std::vector<std::pair<std::string, std::size_t>> targets_dfi;
+  for (const std::string& name : dfi_moist_names()) {
+    targets_dfi.emplace_back(name, bufs.size());
+    bufs.emplace_back(std::size_t(g.nx) * g.ny * g.nz, real(0));
+    vars.emplace_back(name, 'M', g.nx, g.ny, g.nz, bufs.back().data(), dt, g.nx, std::ptrdiff_t(g.nx) * g.ny);
+  }
+
   if (m_.suite && m_.suite->options().tmn_update == 1 && !wrf_file)  // NYEAR / NDAY: WRF's restart stream only
     throw std::runtime_error("tmn_update: resume from the wrfrst file of the run, not " + path);
   if (m_.suite && m_.suite->obs_ && !wrf_file)  // WRF reads the observations again from the restart time
@@ -999,7 +1046,8 @@ void DomainRunner::load_restart_file(const std::string& path) {
   // RingTime + dt and sets PrevRingTime to that step's time, so an interval that is not a multiple of dt goes on from
   // there, not from the multiples of the interval. CPPWRF's own restart file carries the same attribute.
   {
-    const long rsecs = wrf_alarm(path, 51).second;
+    // (another alarm inventory: no RingTime, the namelist's interval from the restart time)
+    const long rsecs = wrf_file && !wrf_alarms_match(path) ? -1 : wrf_alarm(path, 51).second;
     if (rsecs >= 0 && rsecs < 1700000000) {
       if (m_.adapt) {
         rst_ring_set_ = true;
@@ -1021,7 +1069,13 @@ void DomainRunner::load_restart_file(const std::string& path) {
     // rings next after WRF_ALARM_SECS_TIL_NEXT_RING seconds (share/input_wrf.F:243-279); an output alarm (history)
     // takes those seconds as its interval as well (RingInterval=interval, share/input_wrf.F:301-325); negative
     // values are skipped
-    const long hsecs = wrf_alarm(path, 1).second;
+    // Without them (another alarm inventory, a negative value) set_timekeeping's: the namelist's interval from the
+    // resumed run's start (its ringer is on at the start: med_before_solve_io turns it off there without a frame)
+    const long hsecs = wrf_alarms_match(path) ? wrf_alarm(path, 1).second : -1;
+    if (!wrf_alarms_match(path) && tile::writer())
+      std::fprintf(stderr, "cppwrf: %s: MAX_WRF_ALARMS differs from WRF 4.8.0's 55: the restart file's alarms are "
+                   "disregarded, as in WRF\n", path.c_str());
+    if (!m_.adapt) hist_ref_ = start_step;
     if (m_.adapt && hsecs >= 0) {  // the alarms by time from the restart time (adapt_before_step)
       hist_alarm_t_ = hsecs < 1700000000;
       if (hist_alarm_t_) hist_iv_t_ = wrf_time::make(hsecs);
@@ -1105,25 +1159,27 @@ void DomainRunner::load_restart_file(const std::string& path) {
                                  " s ahead, more than the run's interval (" + std::to_string(std::lround(iv_s)) +
                                  " s): resuming with a shorter input interval is not supported");
     };
-    const auto [aring, asecs] = wrf_alarm(path, 30);
+    const bool alarms = wrf_alarms_match(path);
+    const double iv4 = m_.suite && m_.suite->options().sst_update == 1 ? cfg_.get_double("phys.auxinput4_interval", 0.0) * 60.0 : 0.0;
+    const double iv10 = aux10_on() ? double(m_.suite->options().fdda.interval_m) * 60.0 : 0.0;
+    const double iv9 = aux9_on() ? double(m_.suite->options().fdda.sinterval_m) * 60.0 : 0.0;
+    const auto [aring, asecs] = resumed_alarm(path, 30, iv4);
     if (m_.suite && m_.suite->options().sst_update == 1)
-      check_aux_iv(asecs, cfg_.get_double("phys.auxinput4_interval", 0.0) * 60.0, "AUXINPUT4 (wrflowinp)");
-    if (aux10_on()) check_aux_iv(wrf_alarm(path, 36).second, double(m_.suite->options().fdda.interval_m) * 60.0,
-                                 "AUXINPUT10 (wrffdda)");
-    if (aux9_on()) check_aux_iv(wrf_alarm(path, 35).second, double(m_.suite->options().fdda.sinterval_m) * 60.0,
-                                "AUXINPUT9 (wrfsfdda)");
+      check_aux_iv(asecs, iv4, "AUXINPUT4 (wrflowinp)");
+    const auto [ring10, secs10] = resumed_alarm(path, 36, iv10);  // AUXINPUT10_ALARM (grid_fdda)
+    const auto [ring9, secs9] = resumed_alarm(path, 35, iv9);     // AUXINPUT9_ALARM (grid_sfdda)
+    if (aux10_on()) check_aux_iv(secs10, iv10, "AUXINPUT10 (wrffdda)");
+    if (aux9_on()) check_aux_iv(secs9, iv9, "AUXINPUT9 (wrfsfdda)");
     if (asecs >= 0 && asecs < 1700000000) aux4_first_s_ = double(start_step) * g.clock_dt() + double(asecs);
     aux4_ring_at_start_ = aring == 1 ? 1 : 0;
-    const auto [ring10, secs10] = wrf_alarm(path, 36);  // AUXINPUT10_ALARM (grid_fdda)
     if (secs10 >= 0 && secs10 < 1700000000) aux10_first_s_ = double(start_step) * g.clock_dt() + double(secs10);
     aux10_ring_at_start_ = ring10 == 1 ? 1 : 0;
-    if (secs10 >= 0) aux10_no_stop_ = true;  // input_wrf's WRFU_AlarmSet without StopTime
-    const auto [ring9, secs9] = wrf_alarm(path, 35);  // AUXINPUT9_ALARM (grid_sfdda)
+    if (alarms && secs10 >= 0) aux10_no_stop_ = true;  // input_wrf's WRFU_AlarmSet without StopTime
     if (secs9 >= 0 && secs9 < 1700000000) aux9_first_s_ = double(start_step) * g.clock_dt() + double(secs9);
     aux9_ring_at_start_ = ring9 == 1 ? 1 : 0;
-    if (secs9 >= 0) aux9_no_stop_ = true;
+    if (alarms && secs9 >= 0) aux9_no_stop_ = true;
     if (aux3_iv_ > 0) {  // AUXHIST3_ALARM: an output alarm as the history one (share/input_wrf.F:290-325)
-      const auto [ring3, secs3] = wrf_alarm(path, 4);
+      const auto [ring3, secs3] = resumed_alarm(path, 4, double(aux3_cfg_iv_) * g.clock_dt());
       if (secs3 >= 1700000000) {
         aux3_iv_ = 0;
       } else if (secs3 >= 0) {
@@ -1181,6 +1237,9 @@ void DomainRunner::load_restart_file(const std::string& path) {
     halo_of(*t.f, t.name);
   }
   hid.close();
+  for (const auto& [name, idx] : targets_dfi)
+    m_.init_out[name] = std::vector<double>(bufs[idx].begin(), bufs[idx].end());
+  if (wrfout_ && !targets_dfi.empty()) wrfout_->take_dfi_moist();
   std::vector<HaloField> base_halos;
   for (const auto& t : targets_b) {
     if (t.f3) put(*t.f3, bufs[t.buf_idx]);
@@ -1502,6 +1561,14 @@ bool DomainRunner::start() {
       check_iv(double(m_.suite->options().fdda.sinterval_m) * 60.0, "fdda.sgfdda_interval_m", "wrfsfdda");
   }
   prepare_output();  // reads the output.* keys
+#ifdef CPPWRF_HAVE_NETCDF
+  if (wrfout_) {  // grid%io_intervals (domain_alarm_create): the configuration's intervals, before a restart file's
+    wrfout_->set_io_interval(0, m_.adapt ? std::int64_t(cfg_.get_int("time.history_interval_s", 0))
+                                         : std::llround(double(out_iv_) * g.clock_dt()));
+    wrfout_->set_io_interval(3, std::llround(double(aux3_cfg_iv_) * g.clock_dt()));
+    for (const AuxHist& a : auxh_) wrfout_->set_io_interval(a.stream, std::llround(double(a.iv) * g.clock_dt()));
+  }
+#endif
   check_config_keys(cfg_);  // a key no code reads (misspelled, wrong section, not ported) is an error
 
   start_step = 0;
@@ -1523,7 +1590,7 @@ bool DomainRunner::start() {
                                  "step " + std::to_string(start_step) + ", not a multiple of its interval (" +
                                  std::to_string(a.iv) + " steps), is not supported");
       if (is_wrfrst(restart_file)) {
-        const auto [ring, secs] = wrf_alarm(restart_file, a.stream + 1);
+        const auto [ring, secs] = resumed_alarm(restart_file, a.stream + 1, double(a.iv) * g.clock_dt());
         if (secs >= 0 && std::abs(double(secs) - double(a.iv) * g.dt) > 1e-6)
           throw std::runtime_error(restart_file + ": WRF_ALARM_SECS_TIL_NEXT_RING_" + std::to_string(a.stream + 1) +
                                    " = " + std::to_string(secs) + " s differs from output.auxhist" +
@@ -1531,6 +1598,10 @@ bool DomainRunner::start() {
         a.ring_at_start = ring == 1 ? 1 : 0;
       }
     }
+    if (wrfout_)
+      // the start of this run (a wrfrst resume), or of the run that wrote CPPWRF's own file (START_DATE, alarm 55,
+      // adjust_output_times): before the frames written at the restart time
+      wrfout_->set_restart_time(m_.adapt ? wrf_time::real_time<double>(m_.sim_offset) : double(run_start_step_) * g.clock_dt());
     if (wrfout_ && !auxh_.empty()) wrfout_->plz_start(true);  // start_em's pld / zld of the restart's fields
     if (wrfout_)
       for (const AuxHist& a : auxh_)  // med_before_solve_io: the stream whose alarm the restart file left ringing
@@ -1558,14 +1629,6 @@ bool DomainRunner::start() {
     const int end_h = m_.suite->options().fdda.end_h;
     // the run's start: this one's, or (resumed from CPPWRF's own file) that of the run that wrote the file
     aux10_stop_s_ = end_h > 0 && !aux10_no_stop_ ? double(m_.suite->run_start_step) * g.clock_dt() + double(end_h) * 3600.0
-#ifdef CPPWRF_HAVE_NETCDF
-  if (wrfout_) {  // grid%io_intervals (domain_alarm_create): the configuration's intervals, before a restart file's
-    wrfout_->set_io_interval(0, m_.adapt ? std::int64_t(cfg_.get_int("time.history_interval_s", 0))
-                                         : std::llround(double(out_iv_) * g.clock_dt()));
-    wrfout_->set_io_interval(3, std::llround(double(aux3_cfg_iv_) * g.clock_dt()));
-    for (const AuxHist& a : auxh_) wrfout_->set_io_interval(a.stream, std::llround(double(a.iv) * g.clock_dt()));
-  }
-#endif
                                                   : -1.0;
     if (wrfout_)
       wrfout_->set_auxinput10_alarm(double(m_.suite->options().fdda.interval_m) * 60.0, aux10_first_s_, aux10_stop_s_);
@@ -1595,10 +1658,6 @@ bool DomainRunner::start() {
     j.end_object();
     j.key_value("case", std::string_view(cname_));
     j.key("case_params"); j.start_object();
-    if (wrfout_)
-      // the start of this run (a wrfrst resume), or of the run that wrote CPPWRF's own file (START_DATE, alarm 55,
-      // adjust_output_times): before the frames written at the restart time
-      wrfout_->set_restart_time(m_.adapt ? wrf_time::real_time<double>(m_.sim_offset) : double(run_start_step_) * g.clock_dt());
     for (auto& [k, v] : cd.params) j.key_value(k, v);
     j.end_object();
     j.key("params"); j.start_object();

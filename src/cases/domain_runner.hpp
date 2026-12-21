@@ -125,6 +125,7 @@ class DomainRunner {
   void do_restart(long n, bool ring, bool wrfrst);
   void save_restart_file(const std::string& path, long step, double time_sec, bool ring);
   void load_restart_file(const std::string& path);
+  std::vector<std::string> dfi_moist_names() const;  // DFI_Q* of the run's species with dfi.opt (else none)
 #endif
 
   const io::Config& cfg_;
