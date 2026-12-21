@@ -739,7 +739,8 @@ def wrfrst_case(refs, out, cfg, sets, *, compared_vars=None):
                 if match[1] == "d01" and not errors:
                     begin = seconds_between(origin, match[2])
                     with _NC, netCDF4.Dataset(f) as ds:
-                        left = int(ds.getncattr(RESTART_ALARM))
+                        # (input_wrf disregards the alarms of a file with another MAX_WRF_ALARMS than the code's 55)
+                        left = int(ds.getncattr(RESTART_ALARM)) if getattr(ds, "MAX_WRF_ALARMS", 55) == 55 else -1
                     if 0 <= left < 1700000000:
                         pending = begin + left
         conf["run"]["run_time"] += begin

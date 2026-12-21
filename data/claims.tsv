@@ -297,3 +297,5 @@ pending	real_ck10_r8_fp64_cuda_1h	rf-ae3a119255e1b19a awaiting GPU proof
 pending	real_g2nh0_r8_fp64_cuda_1h	rf-ae3a119255e1b19a awaiting GPU proof
 
 pending	real_g2dx1_r8_fp64_cuda_1h	rf-ae3a119255e1b19a awaiting GPU proof
+
+pending	dropin_adjo_r8_fp64_cuda,dropin_hgtp_r8_fp64_cuda,dropin_hgtf_r8_fp64_cuda,dropin_noqc_r8_fp64_cuda,dropin_htc3_r8_fp64_cuda,dropin_pxss_r8_fp64_cuda,dropin_almx_r8_fp64_cuda	awaiting GPU proof

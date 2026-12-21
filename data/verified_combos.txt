@@ -367,7 +367,7 @@ cuda_dp     restart                      6.1.1.1.2.4.4.3.0.0                    
 cuda_dp     restart                      6.1.1.1.4.4.4.0.0.0                                         real_x4wet1_r8_fp64_cuda_6h_rst
 cuda_dp     restart                      6.1.4.4.2.4.4.0.0.0                                         real_q4_r8_fp64_cuda_1h_rst
 cuda_dp     restart                      6.1.7.7.2.4.4.0.0.0                                         restart_acm7_fp64_cuda
-cuda_dp     restart                      6.1.7.7.7.4.4.0.0.0                                         real_px1m_r8_fp64_cuda_1h_rst
+cuda_dp     restart                      6.1.7.7.7.4.4.0.0.0                                         dropin_pxss_r8_fp64_cuda
 cuda_dp     restart                      6.1.11.1.2.4.4.0.0.0                                        real_shr_r8_fp64_cuda_1h_rst
 cuda_dp     restart                      6.3.1.1.2.4.4.0.0.0                                         restart_a05g_fp64_cuda
 cuda_dp     restart                      6.11.1.1.2.4.4.0.0.0                                        real_m4_r8_fp64_cuda_1h_rst

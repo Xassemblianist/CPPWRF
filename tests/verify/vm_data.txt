@@ -378,3 +378,6 @@ g2dx1_data.tar
 # Full CONUS histories and MYNN restart inputs (data-v3), after the trimmed references.
 v05_conus6_data.tar
 v05_mynn6_data.tar
+
+# WRF runs of the output, nest and restart rules (tests/verify/cases/93_realbit186.py; data-v3)
+realbit186_data.tar

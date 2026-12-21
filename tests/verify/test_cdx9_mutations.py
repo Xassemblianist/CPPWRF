@@ -138,7 +138,7 @@ class RestartEvidenceMutations(ScratchMutationCase):
                     reason = "00:15:00" if mutation == "missing-restarts" else "missing restart seed"
                     self.assertIn(reason, "\n".join(bad))
 
-    def rsa(self, mutation, *, resumed=False, zero=False):
+    def rsa(self, mutation, *, resumed=False, zero=False, alarms=55):
         cfg = "configs/real_rsa_r8.ini"
         sets = ["suite.wrfrst"]
         target = "rsa"
@@ -148,6 +148,10 @@ class RestartEvidenceMutations(ScratchMutationCase):
             cfg = f"dropin:{seed.parent}"
             sets.extend([f"suite.dropin_link={seed}", f"suite.dropin_namelist={self.root / 'ref'}"])
             values = (250,) if zero else (250, 400, 500, 650)
+            with Dataset(seed, "a") as ds:
+                ds.MAX_WRF_ALARMS = np.int32(alarms)
+            if alarms != 55:  # input_wrf disregards the file's alarms: every 120 s from the restart time
+                values = (300, 400, 550, 650)
         history = (300, 450, 600) if resumed else (0, 150, 300, 450, 600)
         ref = fixture(self.root / "ref", history)
         if resumed:
@@ -202,6 +206,11 @@ class RestartEvidenceMutations(ScratchMutationCase):
         rc, output = self.rsa("truncate", resumed=True)
         self.assertEqual(rc, 1, output)
         self.assertIn("00:10:50", output)
+
+    def test_rsa_resume_disregards_the_alarms_of_a_seed_with_another_alarm_inventory(self):
+        rc, output = self.rsa(None, resumed=True, alarms=54)
+        self.assertEqual(rc, 0, output)
+        self.assertIn("4 wrfrst", output)
 
     def test_seeded_restart_clock_must_match_file_name_and_have_exactly_one_record(self):
         for mutation in ("mislabel", "multiple", "xtime", None):
