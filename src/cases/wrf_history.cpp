@@ -967,22 +967,27 @@ bool WrfHistory::value(const std::string& name, const std::string& varname, cons
           if (j == 0 || j + 1 == nj || (px && (i == 0 || i + 1 == ni)))
             out[(k * nj + j) * ni + i] = r[(k * nj + j) * ni + i];
   };
-  // the last solve's (a nested run: kept by after_solve, before the nests' feedback), the ring phy_prep's of the
-  // step's start; before the run's first step phy_prep's below (WRF's initial 0)
+  // the last solve's (a nested run: kept by after_solve, before the nests' feedback); on the ring, and everywhere
+  // without microphysics, the values of the step's start: phy_prep's, and for grid%z with diff_opt 1 or 2 those of
+  // compute_diff_metrics after it (module_first_rk_step_part2.F:434), 0.5 * (ph + phb + ph + phb) / g, another
+  // rounding than phy_prep's; before the run's first step phy_prep's below (WRF's initial 0)
   if ((vn == "z" || vn == "z_at_w") && dims.size() == 3 && time_sec_ > restart_sec_) {
     const bool mid = vn == "z";
     const auto it = (mid ? z_snap_ : zw_snap_).find(step_);
+    const Field3* metrics = mid && m_.diff && m_.diff->has_metrics() ? &m_.diff->z() : nullptr;
     std::vector<double> z, zw;
     if (it != (mid ? z_snap_ : zw_snap_).end()) (mid ? z : zw) = it->second;
     else (void)solve_heights(z, zw);
     if ((mid ? z : zw).size() == n) {
       out = std::move(mid ? z : zw);
-      const Field3* ring = m_.suite ? (mid ? &m_.suite->prep.z : &m_.suite->prep.z_at_w)
-                           : prep_  ? (mid ? &prep_->z : &prep_->z_at_w) : nullptr;
+      const Field3* ring = metrics    ? metrics
+                           : m_.suite ? (mid ? &m_.suite->prep.z : &m_.suite->prep.z_at_w)
+                           : prep_    ? (mid ? &prep_->z : &prep_->z_at_w) : nullptr;
       std::vector<double> r;
       if ((m_.g.bc_x == BC::Specified || m_.g.bc_y == BC::Specified) && ring && copy_field(*ring, dims, r)) spec_ring(r);
       return true;
     }
+    if (metrics && copy_field(*metrics, dims, out)) return true;
   }
   if (vn == "rho" && dims.size() == 3) {
     // grid%rho: moist_physics_prep_em sets it on the tile without the spec zone; the spec-zone ring keeps

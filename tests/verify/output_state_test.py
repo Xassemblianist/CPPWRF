@@ -3,8 +3,9 @@
 """State that WRF writes or starts from by a rule of its source, on N3s's inputs (a few steps; no WRF output read).
 
 - Z and Z_AT_W added to the history (iofields_filename): moist_physics_prep_em's (module_big_step_utilities_em.F:
-  5469-5544), (PH + PHB) / g of the end of the step and the mean of two of its levels, except on the spec zone's ring,
-  which keeps phy_prep's of the step's start (solve_em.F:3783-3800).
+  5469-5544), (PH + PHB) / g of the end of the step and the mean of two of its levels, except on the spec zone's ring
+  (solve_em.F:3783-3800), which keeps the step's start: Z_AT_W phy_prep's, Z compute_diff_metrics' (diff_opt 1, 2;
+  module_diffusion_em.F:7124: 0.5 * (ph + phb + ph + phb) / g).
 - LOWLYR added to the history: 1 with Ferrier-Aligo (fer_hires_init) and with MYJ (myjsfcinit), 0 with neither.
 - diags.p_lev_missing: one value for the below-ground points of the pressure-level fields and for the auxhist23
   files' global attribute P_LEV_MISSING (config_flags%p_lev_missing), whatever the namelist file says.
@@ -130,8 +131,14 @@ def history_fields(t):
     t.note(np.array_equal(zw[:, ring], start[:, ring]), "Z_AT_W on the spec zone: the step's start",
            np.abs(zw - start)[:, ring].max())
     t.note(not np.array_equal(end[:, ring], start[:, ring]), "(PH changed on the spec zone)")
-    want = np.where(ring, real(0.5) * (start[1:] + start[:-1]), real(0.5) * (end[1:] + end[:-1]))
-    t.note(np.array_equal(z, want), "Z: the mean of the two levels of Z_AT_W", np.abs(z - want).max())
+    mean = real(0.5) * (zw[1:] + zw[:-1])
+    t.note(np.array_equal(z[inner], mean[inner]), "Z inside the spec zone: the mean of the two levels of Z_AT_W",
+           np.abs(z - mean)[inner].max())
+    ph0 = read(f, "PH", rec=1)
+    metrics = real(0.5) * (ph0[:-1] + phb[:-1] + ph0[1:] + phb[1:]) / g
+    t.note(np.array_equal(z[:, ring], metrics[:, ring]), "Z on the spec zone: compute_diff_metrics' of the step's start",
+           np.abs(z - metrics)[:, ring].max())
+    t.note(not np.array_equal(mean[:, ring], metrics[:, ring]), "(which rounds otherwise than the mean of Z_AT_W)")
     t.note(not read(f, "LOWLYR", rec=2).any(), "LOWLYR = 0 without Ferrier-Aligo, MYJ, QNSE, BMJ")
     with netCDF4.Dataset(os.path.join(out, "auxhist23_d01_" + DATE % 0)) as nc:
         nc.set_auto_mask(False)
@@ -142,6 +149,14 @@ def history_fields(t):
     plain = nl + ".plain"
     edit_namelist(os.path.join(t.data, "namelist.input"), plain, "time_control",
                   [f"iofields_filename = '{d}/fields.txt', '{d}/fields.txt'"])
+    # without microphysics no moist_physics_prep_em: compute_diff_metrics' Z of the step's start everywhere
+    out = t.run("nomp", P4, d, [f"output.wrf_namelist={plain}", "run.run_time=60", "phys.mp_physics=0",
+                                "moist.species=qv"])
+    f = os.path.join(out, "wrfout_d01_" + DATE % 0)
+    ph0, z = read(f, "PH"), read(f, "Z", rec=1)
+    metrics = real(0.5) * (ph0[:-1] + phb[:-1] + ph0[1:] + phb[1:]) / g
+    t.note(np.array_equal(z, metrics), "Z without microphysics: compute_diff_metrics' of the step's start",
+           np.abs(z - metrics).max())
     # (a stand-in for WRF's table with its records: LOWLYR does not depend on it)
     with open(os.path.join(d, "ETAMPNEW_DATA.expanded_rain"), "wb") as f:
         for size in [951] * 11 + [8 * 41]:
