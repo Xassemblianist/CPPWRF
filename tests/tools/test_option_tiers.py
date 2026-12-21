@@ -106,6 +106,29 @@ class Table(unittest.TestCase):
                 self.assertTrue((row["wrf_key"] or row["config_key"]) and row["note"], row)
                 self.assertIn(row["tier"], w2c.TIERS)
 
+    def test_audit_rows(self):
+        # AUD185: the values no suite case compares with WRF in any build are rows of the shipped table
+        with open(os.path.join(REPO, "data", "option_tiers.txt")) as f:
+            rows = {r["config_key"]: r for r in w2c.parse_option_tiers(f.read(), "data/option_tiers.txt")}
+        hit = lambda key, v: key in rows and w2c.tier_value_matches(rows[key]["values"], v)
+        for v in (2, 3, 5, 6, 8, 9, 11, 16, -1, -3):
+            self.assertTrue(hit("phys.clos_choice", v), v)
+        for v in (0, 1, 4, 7, 10):  # the full ensemble and the closures of GFC* / G3C*
+            self.assertFalse(hit("phys.clos_choice", v), v)
+        self.assertTrue(hit("phys.bl_mynn_edmf_mom", 0))
+        self.assertFalse(hit("phys.bl_mynn_edmf_mom", 1))
+        for v in (5.0, 0.001, 10.5, 9.99):
+            self.assertTrue(hit("phys.mp_tend_lim", v), v)
+        for v in (10, 10.0, "10.", "1.0e1"):
+            self.assertFalse(hit("phys.mp_tend_lim", v), v)
+        # AUD2: the second wave's values without a case
+        for key, bad, ok in (("dyn.gwd_if_nonhyd", False, True), ("dyn.gwd_dx_factor", 1.5, 2.0),
+                             ("dyn.c_s", 0.18, 0.25), ("dyn.c_k", 0.12, 0.15), ("dyn.tke_upper_bound", 2.0, 1000.0),
+                             ("phys.rdmaxalb", False, True), ("phys.tice2tsk_if2cold", True, False),
+                             ("fdda.obs_nudgezrampmin", 100.0, 50.0)):
+            self.assertTrue(hit(key, bad), (key, bad))
+            self.assertFalse(hit(key, ok), (key, ok))
+
     def test_parse_and_match(self):
         rows = w2c.parse_option_tiers("phys.mp_physics physics.mp_physics 4,20:23 column_verified WSM5 (x)\n"
                                       "- physics.sst_skin true unverified\n", "t")

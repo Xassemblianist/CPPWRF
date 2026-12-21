@@ -347,7 +347,9 @@ void init_real_case(const io::Config& cfg, Model& m) {
   b.alb.fill_host_halo(m3(alb, nz));
   b.t_init.fill_host_halo(m3(t_init, nz));
   b.phb.fill_host_halo(m3(phb, nz + 1));
-  b.qv_base.fill_host_halo([](int, int, int) { return 0.0; });
+  // vertical_diffusion_mp (module_em.F:1395-1402, diff_opt 1 without a PBL scheme) diffuses qv - qv_base with the
+  // 1-D QV_BASE of the input (0 in every real.exe file: module_initialize_real does not set it)
+  b.qv_base.fill_host_halo([&](int, int, int k) { return k >= 0 && k < nz ? double(b.qv_base_1d[k]) : 0.0; });
 
   // ---- state
   m.st = std::make_unique<dyn::State>(g);
@@ -404,7 +406,7 @@ void init_real_case(const io::Config& cfg, Model& m) {
     else if (nm == "qnwfa") extra_q = io_netcdf::read_window_var(wi_path, "QNWFA", win);
     else if (nm == "qnifa") extra_q = io_netcdf::read_window_var(wi_path, "QNIFA", win);
     else if (nm == "qnbca") extra_q = io_netcdf::read_window_var(wi_path, "QNBCA", win);
-    else if (nm == "tke") extra_q = io_netcdf::read_window_var(wi_path, "TKE", win);
+    // tke: not read (Registry tke has the restart stream only, Registry.EM_COMMON:313: wrf.exe starts it at 0)
     else if (nm == "qke_adv") extra_q = io_netcdf::read_window_var(wi_path, "qke_adv", win);
     const WArray* src = nm == "qc" ? &d.qcloud : nm == "qr" ? &d.qrain : nm == "qi" ? &d.qice
                                      : nm == "qs" ? &d.qsnow : nm == "qg" ? &d.qgraup

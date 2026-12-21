@@ -4,7 +4,7 @@
 // building type of a BEP+BEM point (sf_urban_physics = 3) with the routines it calls (int_rsrad / algebra_short,
 // int_rlrad / algebra_long, gaussjbem, radfluxs, hsinsflux, wall / wall_coeff / tridia, fluxeqocc, fluxvent,
 // fluxcond, fluxroo, regtemp, reghum, air_cond). Green roofs (GR_FLAG = 1: wall_gr) and roof photovoltaic panels
-// (PV_FRAC_ROOF > 0: hsfluxpv, radfluxspv) are not ported (refused when the table sets them).
+// (PV_FRAC_ROOF not 0: hsfluxpv, radfluxspv) are not ported (refused when the table sets them).
 //
 // Statement order, parenthesisation and constants as WRF's; an INTEGER exponent is a product (powi), a REAL one pow.
 // consump_total's building totals are never used by WRF and are not computed.

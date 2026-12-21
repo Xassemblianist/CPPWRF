@@ -14,7 +14,9 @@ import datetime
 import math
 import os
 import re
+import struct
 import sys
+from fractions import Fraction
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -307,7 +309,7 @@ def _parse_scalar_value(s: str) -> Any:
     f_str = re.sub(r'[dD]', 'e', low)
     if re.fullmatch(r'[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?', f_str):
         try:
-            return float(f_str)
+            return _Real(f_str)
         except ValueError:
             pass
             
@@ -856,6 +858,32 @@ def _same_value(v: Any, default: Any) -> bool:
     return str(v).strip() == str(default).strip()
 
 
+class _Real(float):
+    """A namelist real that keeps its decimal text (Fortran D exponent as e): an FP32 build's WRF rounds that text once
+    to REAL*4, which the shortest text of the nearest double does not always give (_format_num)."""
+
+    def __new__(cls, text: str):
+        obj = super().__new__(cls, text)
+        obj.text = text
+        return obj
+
+
+def _f32_nearest(q: Fraction) -> Optional[float]:
+    """The binary32 value nearest to the rational q (ties to even), None when out of range."""
+    if q == 0:
+        return 0.0
+    try:
+        c = struct.unpack("<f", struct.pack("<f", float(q)))[0]
+    except (OverflowError, struct.error):
+        return None
+    bits = struct.unpack("<I", struct.pack("<f", abs(c)))[0]
+    cands = [abs(c)] + [struct.unpack("<f", struct.pack("<I", b))[0] for b in (bits - 1, bits + 1)
+                        if 0 <= b < 0x7f800000]
+    aq = abs(q)
+    best = min(cands, key=lambda x: (abs(Fraction(x) - aq), struct.unpack("<I", struct.pack("<f", x))[0] & 1))
+    return best if q > 0 else -best
+
+
 def _format_num(val: Any) -> str:
     """Format integer or float cleanly for INI."""
     if isinstance(val, bool):
@@ -865,7 +893,13 @@ def _format_num(val: Any) -> str:
     if isinstance(val, float):
         if val.is_integer():
             return str(int(val))
-        return repr(val)  # shortest text of the same double: WRF reads the namelist real in full
+        short = repr(float(val))  # shortest text of the same double: WRF reads the namelist real in full
+        # the FP32 builds read the INI text once to float (as WRF's real*4 namelist read reads the literal): keep the
+        # literal where the shortest double text would round to another float (double rounding of a long literal)
+        text = getattr(val, "text", None)
+        if text is not None and _f32_nearest(Fraction(text)) != _f32_nearest(Fraction(short)):
+            return text
+        return short
     return str(val)
 
 
@@ -1885,7 +1919,7 @@ class WrfTranslator:
             self.get_opt_list("time_control", f"frames_per_auxhist{stream}")  # read by the model from the namelist
             d = sections.setdefault("diags", {})
             d[opt] = 1
-            d[levels] = ",".join(_format_num(float(x)) for x in lv[:n])
+            d[levels] = ",".join(_format_num(x if isinstance(x, float) else float(x)) for x in lv[:n])
             m = self.get_opt("diags", missing, -999.)
             if m != -999.:
                 d[missing] = m
@@ -2298,8 +2332,26 @@ class WrfTranslator:
         radt = self.get_opt("physics", "radt", 0)
         bldt = self.get_opt("physics", "bldt", 0)
         cudt = self.get_opt("physics", "cudt", 0)
+        # a negative cudt: wrf.exe runs the scheme every step (STEPCU = MAX(NINT(CUDT*60/DT), 1)) but keeps the
+        # negative value where it reads cudt itself (Kain-Fritsch's NCA = CUDT*60 for shallow points,
+        # module_cu_kfeta.F); CPPWRF's cudt is 0 or positive
+        for d in range(max(1, self._max_dom)):
+            cudt_d = self.get_dom_opt("physics", "cudt", d, 0)
+            if isinstance(cudt_d, (int, float)) and cudt_d < 0 and self.get_dom_opt("physics", "cu_physics", d, 0):
+                self.error(f"WRF cudt = {cudt_d} (negative) on domain {d + 1} is not supported by CPPWRF.")
+                break
         # wif_input_opt (registry.new3d_wif): 1 allocates input-only (i1) climatology fields; 2 (package
         # use_wif_input_bc) adds the scalar QNBCA and QNBCA2D (history, restart, nest, boundary) for any mp_physics
+        # a negative bldt with the adaptive time step: the PBL and surface drivers integrate over DTBL = bldt*60
+        # (module_pbl_driver.F, module_surface_driver.F: negative); at a fixed time step STEPBL = MAX(NINT(..), 1) = 1
+        # and DTBL = DT, as bldt = 0 (the translator's value)
+        if self.get_opt("domains", "use_adaptive_time_step", False):
+            for d in range(max(1, self._max_dom)):
+                bldt_d = self.get_dom_opt("physics", "bldt", d, 0)
+                if isinstance(bldt_d, (int, float)) and bldt_d < 0 and self.get_dom_opt("physics", "bl_pbl_physics", d, 0):
+                    self.error(f"WRF bldt = {bldt_d} (negative) on domain {d + 1} with use_adaptive_time_step is not "
+                               "supported by CPPWRF (wrf.exe's PBL and surface drivers then use DTBL = bldt*60 < 0).")
+                    break
         wif = self.get_opt("domains", "wif_input_opt", 0)
         if wif == 2:
             self.error("WRF wif_input_opt = 2 (black-carbon aerosols QNBCA, QNBCA2D with frc_urb2d) is not "
@@ -2338,23 +2390,61 @@ class WrfTranslator:
                     ntx, strategy = ntx * numtiles_inc, 3
             if tile_sz_x >= 1 and tile_sz_y >= 1:
                 ntx = -(-e_we // tile_sz_x) if e_we > 0 else 2
+                nty = -(-e_sn // tile_sz_y) if e_sn > 0 else 2
+                nt = ntx * nty
             elif ntx >= 1 or nty >= 1:
-                if ntx < 1:
+                if ntx >= 1 and nty >= 1:
+                    nt = ntx * nty
+                elif ntx >= 1:
+                    nty = nt // ntx
+                else:
                     ntx = nt // nty
             elif strategy == 1:  # TILE_X
-                ntx = nt
-            elif strategy == 3:  # TILE_XY: least_aspect
+                ntx, nty = nt, 1
+            elif strategy == 2:  # TILE_Y
+                ntx, nty = 1, nt
+            else:  # TILE_XY and any other tile_strategy value (set_tiles2's ELSE): least_aspect
                 ntx, mini = nt, 2 * nt
                 for y in range(1, nt + 1):
                     if nt % y == 0 and abs(y - nt // y) < mini:
                         mini, ntx = abs(y - nt // y), nt // y
-            else:
-                ntx = 1
+                nty = nt // max(ntx, 1)
+            nt, ntx, nty = max(nt, 1), max(ntx, 1), max(nty, 1)
+            # set_tiles2 makes num_tiles tiles, tile t in row t / num_tiles_x of num_tiles_y: with fewer tiles than
+            # num_tiles_x * num_tiles_y (numtiles_x or numtiles_y given without the other) WRF leaves rows unprocessed
+            if nt < ntx * nty:
+                self.error(f"WRF tiling on domain {d + 1}: numtiles = {nt} with {ntx} x {nty} tiles covers only part of "
+                           "the domain in wrf.exe (frame/module_tiles.F set_tiles2); not supported by CPPWRF.")
+                break
             if ntx > 1:
                 self.error(f"WRF tiling with {ntx} tiles in x on domain {d + 1} (numtiles / numtiles_x / tile_sz_x / "
                            "tile_strategy) is not supported: WRF's results depend on the tiles' i ranges, CPPWRF "
                            "matches WRF with one tile in x.")
                 break
+            # tiles in y where WRF's result depends on the tiles' j ranges: the Grell schemes (cu_physics 3, 5:
+            # Grell-Freitas-Li clears its in-cloud condensate from k = jts, module_cu_gfl_wrf.F:206, 215, and
+            # convtrans_prep's averaging counter counts tile calls, module_convtrans_prep.F), the QNSE-EDMF shallow
+            # convection (mfshconv = 1: its vectorised Exner runs over the tile's i x j points flattened,
+            # module_bl_mfshconvpbl.F RESHAPE), the 3-D PWP ocean (sf_ocean_physics = 2: ocean_driver per tile reads
+            # the neighbouring rows other tiles have updated, module_sf_3dpwp.F) and WDM5 / WDM6 (at itimestep 1 each
+            # tile call sets nn = ccn0 on the whole memory range, overwriting the tiles before it, module_mp_wdm5.F,
+            # module_mp_wdm6.F)
+            if nty > 1:
+                cu_d = self.get_dom_opt("physics", "cu_physics", d, 0)
+                why = None
+                if cu_d in (3, 5):
+                    why = f"cu_physics = {cu_d}"
+                elif self.get_dom_opt("physics", "bl_pbl_physics", d, 0) == 4 and self.get_opt("physics", "mfshconv", 0) == 1:
+                    why = "bl_pbl_physics = 4 with mfshconv = 1"
+                elif self.get_opt("physics", "sf_ocean_physics", 0) == 2:
+                    why = "sf_ocean_physics = 2"
+                elif self.get_dom_opt("physics", "mp_physics", d, 0) in (14, 16):
+                    why = f"mp_physics = {self.get_dom_opt('physics', 'mp_physics', d, 0)}"
+                if why:
+                    self.error(f"WRF tiling with {nty} tiles in y on domain {d + 1} with {why} is not supported: "
+                               "the scheme's results in WRF depend on the tiles' j ranges, CPPWRF matches WRF with one "
+                               "tile.")
+                    break
 
         # 5. Real Data Section [real]
         if case_name == "real":
@@ -2553,6 +2643,14 @@ class WrfTranslator:
                            f"reasonable_time_step_ratio = {ratio:g}.")
 
         tss =self.get_opt("dynamics", "time_step_sound", 0)
+        # solve_em.F:451-470: only 0 selects the automatic count; a negative count is kept (no acoustic step in RK
+        # stages 2 and 3, a negative dts)
+        for d in range(max(1, self._max_dom)):
+            tss_d = self.get_dom_opt("dynamics", "time_step_sound", d, 0)
+            if isinstance(tss_d, (int, float)) and tss_d < 0:
+                self.error(f"WRF time_step_sound = {tss_d} (negative) on domain {d + 1} is not supported by CPPWRF "
+                           "(wrf.exe keeps the negative count: no acoustic steps in RK stages 2 and 3).")
+                break
         if tss and tss > 0 and not adaptive:  # start_em sets time_step_sound = 0 with the adaptive time step
             sections["time"]["time_step_sound"] = tss
 
@@ -2664,6 +2762,9 @@ class WrfTranslator:
                 # unguarded DO WHILE( z >= (ztop-zdamp) ) loops that read out of bounds; damp_opt = 1 and 3 are bounded
                 self.error(f"WRF damp_opt = 2 with zdamp = {zdamp} >= ztop = {ztop_nl} is not supported "
                            "(WRF rk_rayleigh_damp reads out of bounds and crashes).")
+            if damp_opt == 3 and float(zdamp) <= 0.0:
+                # w damping (module_small_step_em.F:1445-1455): SIN(0.5*piconst*(1.-(ztop-z)/zdamp)) divides by zdamp
+                self.error(f"WRF damp_opt = 3 with zdamp = {zdamp} is not supported (wrf.exe divides by zdamp: NaN).")
             sections["dyn"]["dampcoef"] = dampcoef
         elif case_name in ("hill2d",):
             sections["dyn"]["damp_opt"] = 0
@@ -3337,7 +3438,7 @@ class WrfTranslator:
                 for si_key, si_def in (("seaice_albedo_default", 0.65), ("seaice_thickness_default", 3.0),
                                        ("seaice_snowdepth_max", 1.e10), ("seaice_snowdepth_min", 0.001)):
                     si_val = self.get_opt("physics", si_key, si_def)
-                    if abs(float(si_val) - si_def) > 1e-12 * si_def:
+                    if float(si_val) != si_def:  # exactly: WRF reads the given value (no tolerance)
                         self.error(f"WRF {si_key} = {si_val} is not supported; CPPWRF uses WRF's default {si_def}.")
                 fsi = self.get_opt("physics", "fractional_seaice", 0)
                 if fsi not in (0, 1):
@@ -3857,7 +3958,8 @@ class WrfTranslator:
         isfflx = self.get_opt("physics", "isfflx", 1)
         if isfflx not in (0, 1):
             self.error(f"WRF isfflx = {isfflx} is not supported; CPPWRF supports 0 and 1.")
-        elif isfflx != 1 and (has_physics_suite or diff_opt == 2):  # used by these only
+        elif isfflx != 1 and (has_physics_suite or diff_opt in (1, 2)):  # used by these only (diff_opt 1: the TKE
+            # seed of calculate_km_kh, module_diffusion_em.F:2163-2173)
             sections.setdefault("phys", {})["isfflx"] = isfflx
         # isfflx 0 skips the LSMs (module_surface_driver.F:2622), the only writers of CHKLOWQ, an uninitialised
         # i1 array of solve_em that MYJPBL reads for the surface moisture flux (module_bl_myjpbl.F:548, 576)
@@ -4844,7 +4946,7 @@ class WrfTranslator:
                             # has no dot (src/io/config.cpp)
                             sections[tag][f"auxhist{stream}_interval"] = ivd
                 if sections.get("phys", {}).get("nwp_diagnostics") == 1:
-                    hi = self.get_dom_opt("time_control", "history_interval", d, 0) or 0
+                    hi = self.get_dom_opt("time_control", "history_interval", d, 0, fallback_d0=False) or 0
                     if hi <= 0:
                         self.error(f"Domain {tag}: WRF nwp_diagnostics = 1 with history_interval = 0: "
                                    "diagnostic_output_nwp divides by history_interval*60/dt, wrf.exe stops.")

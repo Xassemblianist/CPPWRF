@@ -344,8 +344,14 @@ WrfHistory::WrfHistory(const io::Config& cfg, const Model& m, std::string out_di
   // iofields_filename (input_wrf / output_wrf: modify_io_masks) for the variables in use in this run; the model
   // reads wrfinput (i:0), wrflowinp (i:4), wrfsfdda (i:9, auxinput9: bit 34) and wrffdda (i:10, auxinput10: bit 35)
   // whole
+  // the Registry fields of the run's schemes the model does not compute (Goddard 4-ice's instantaneous heating rates
+  // and sedimentation profiles, FogDES's deposition, the stochastic FFT arrays, spectral nudging's filtered
+  // differences): adding one to a history stream is refused instead of writing zeros
   wrf_io::apply_iofields_option(*schema_, *wc_, std::filesystem::path(nl_path).parent_path().string(),
-                                {25, 29, 34, 35});
+                                {25, 29, 34, 35},
+                                {"PHYSC", "PHYSE", "PHYSD", "PHYSS", "PHYSM", "PHYSF", "PRECR3D", "PRECI3D", "PRECS3D",
+                                 "PRECG3D", "PRECH3D", "fgdp", "dfgdp", "vdfg", "RAND_REAL", "RAND_IMAG",
+                                 "dif_analysis"});
   frames_per_outfile_ = std::max(1, wc_->integer("frames_per_outfile"));
   if (cfg.get_int("phys.sst_update", 0) == 1)
     auxinput4_interval_s_ = cfg.get_double("phys.auxinput4_interval", 0.0) * 60.0;

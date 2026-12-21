@@ -2,6 +2,7 @@
 // PhysicsSuite::cumulus_driver, convtrans_prep and advance_ppt (WRF phys/module_cumulus_driver.F,
 // dyn_em/module_convtrans_prep.F, phys/module_physics_addtendc.F)
 #include "phys/driver/suite.hpp"
+#include "phys/driver/cu_schedule.hpp"
 #include "core/column_work.hpp"
 #include "core/tiles.hpp"
 #include "phys/cu_mskf/mskf.hpp"
@@ -574,16 +575,11 @@ void PhysicsSuite::cumulus_driver(const dyn::State& s, const dyn::BaseState& b) 
     return;
   }
 #endif
-  // module_cumulus_driver.F:803-860: with the adaptive time step the first call sets cudtacttime, and the scheme
-  // runs when curr_secs reaches it (then cudt minutes later) instead of every stepcu steps
-  const real curr_secs = wrf_time::real_time<real>(elapsed);
-  if (adapt_step_flag && cudtacttime == real(0.)) cudtacttime = curr_secs + real(o_.cudt) * real(60.);
-  bool run_param = itimestep == 1 || o_.cudt == 0 || stepcu == 1;
-  if (!run_param && !adapt_step_flag) run_param = itimestep % stepcu == 0;
-  if (!run_param && adapt_step_flag && curr_secs >= cudtacttime) {
-    run_param = true;
-    cudtacttime = curr_secs + real(o_.cudt) * real(60);
-  }
+  // module_cumulus_driver.F:803-863: with the adaptive time step the first call sets cudtacttime, and the scheme
+  // runs when curr_secs reaches it (then cudt minutes later) instead of every stepcu steps; a skipped call keeps
+  // grid%cudtacttime (phys/driver/cu_schedule.hpp)
+  const bool run_param = cu_run_param(adapt_step_flag, long(itimestep), o_.cudt, stepcu,
+                                      wrf_time::real_time<real>(elapsed), cudtacttime);
   if (!run_param) return;
 #if defined(CPPWRF_USE_CUDA) && defined(CPPWRF_SPLIT_PATHS)
   // part1's side stream (cu_side_ok: KF): the scheme's launches below; KAkpbl after the PBL scheme (above)

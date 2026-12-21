@@ -143,6 +143,8 @@ class WrfSchema {
 // directory). Errors: a warning without ignore_iofields_warning (WRF stops), and a change of the masks of
 // the streams `input_bits` (25 + n for auxinput n, n for history stream n; CPPWRF reads or writes those files
 // whole).
-void apply_iofields_option(WrfSchema& s, const WrfConfig& c, const std::string& dir, const std::vector<int>& input_bits);
+// not_computed: DataNames the model does not compute (an output stream the file adds one to is an error).
+void apply_iofields_option(WrfSchema& s, const WrfConfig& c, const std::string& dir, const std::vector<int>& input_bits,
+                           const std::vector<std::string>& not_computed = {});
 
 }  // namespace cppwrf::wrf_io

@@ -5,6 +5,7 @@
 // roughness and displacement, sky view factor). Throws with WRF's message where WRF stops, and for the table
 // options whose branches of SUBROUTINE urban are not ported (urban.hpp).
 #include <string>
+#include <vector>
 
 #include "phys/sf_urban/urban.hpp"
 
@@ -26,6 +27,9 @@ struct UrbanTableOptions {  // the scalar switches of the table (module variable
 // bep (sf_urban_physics 2 / 3): the street directions / widths and the building height bins of every category
 void read_urban_table(const std::string& path, int num_soil_layers, int sf_urban_physics, UrbanTables& t,
                       UrbanTableOptions& opt, bep::BepTable* bep = nullptr);
+// The first n values of an URBPARM record after its colon as module_sf_urban.F's list-directed READ gives them (E / D
+// / Q exponents, r*c repeats); a null value or fewer values is an error naming `what`
+std::vector<double> urbparm_values(const std::string& rec, std::size_t n, const std::string& what);
 // The table options the port supports (urban.hpp); throws naming the entry otherwise
 void check_urban_table_options(const UrbanTableOptions& opt, const std::string& path);
 

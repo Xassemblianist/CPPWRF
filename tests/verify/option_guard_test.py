@@ -17,6 +17,8 @@ P4 (configs/real_p4_r8.ini, ${CPPWRF_WRF_RUNS}/run_P4_r8/steps, one minute, wrfo
    files carry the mark;
  - $CPPWRF_VERIFIED_OPTIONS_FILE (a test hook that replaces the table): a warning naming it, every file marked
    verified_options_file; a mutant table without P4's phys.radt row refuses P4.
+AUD2 rows: km_opt 2 with diff_opt 0, icloud 3 with Kessler, tmn_update 1 with lagday 1 in the ideal quarter-SS
+(no column physics) and a negative k_zfac_t with grid nudging stop at start-up.
 An FP32 build applies the rule of its own build. An FP64 build has no such rule: P4 with dyn.smdiv = 0.2 runs
 there without a mark; the test then repeats the rows above with CPPWRF_OPTION_RULE_AS=cpu_sp (a test hook: the FP64
 build applies cpu_sp's rule), so that the CPU FP64 ctest job covers the gate's whole path.
@@ -212,6 +214,15 @@ def main():
         f.writelines(mutant)
     run("table_mutant_refused", [], [refusal, "phys.radt = "], env=dict(hook, CPPWRF_VERIFIED_OPTIONS_FILE=table))
 
+    # AUD2: model refusals of configurations wrf.exe stops on or CPPWRF cannot run as WRF does (any build; the
+    # combination gate only warns with allow_unverified): km_opt 2 without diffusion, icloud 3 with Kessler,
+    # tmn_update 1 with lagday 1 (also without column physics: the ideal quarter-SS), a negative k_zfac_t
+    run("aud2_km2_nodiff", ["dyn.km_opt=2", "dyn.diff_opt=0"], "dyn.km_opt = 2 with diff_opt = 0", allow=True)
+    run("aud2_icloud3_kessler", ["phys.mp_physics=1", "phys.icloud=3"], "QICE array for icloud = 3", allow=True)
+    run("aud2_tmn_lagday_ideal", ["phys.tmn_update=1", "phys.lagday=1"], "requires lagday=150",
+        ini="configs/wrf_quarter_ss.ini", allow=True)
+    run("aud2_kzfac_negative", ["fdda.grid_fdda=1", "fdda.if_zfac_t=1", "fdda.k_zfac_t=-1"],
+        "fdda.k_zfac_t = -1 (negative) with if_zfac_t = 1", allow=True)
     print("option_guard:", "FAIL" if fails else "PASS")
     return 1 if fails else 0
 

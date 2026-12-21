@@ -21,6 +21,8 @@ struct Buffer {
   void grow(std::size_t b) {
     if (b <= bytes) return;
     dev_free(p);
+    p = nullptr;  // a throwing dev_alloc leaves no freed pointer behind (release / a later grow)
+    bytes = 0;
     p = dev_alloc(b);
     bytes = b;
   }

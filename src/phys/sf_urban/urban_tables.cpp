@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "phys/sf_urban/urban_tables.hpp"
+#include "core/fortran_list.hpp"
 #include "core/parse_real.hpp"
 
 #include <cmath>
@@ -23,33 +24,36 @@ std::string trim(const std::string& s) {
   return s.substr(a, b - a + 1);
 }
 
-// Fortran list-directed read of n values from one record (separators: blanks and commas; r*c repeats);
-// fewer values than n: WRF's internal read hits the end of the record and stops. The values are WRF's REALs, each
-// rounded once to real (core/parse_real.hpp) and held as a double
+// Fortran list-directed read of n values from one record (separators: blanks and commas; r*c repeats; E / D / Q
+// exponents: core/fortran_list.hpp); fewer values than n: WRF's internal read hits the end of the record and stops.
+// A null value (",," or a leading comma, or r*: Fortran keeps the item's previous value) is an error. The values are
+// WRF's REALs, each rounded once to real (core/parse_real.hpp) and held as a double
 std::vector<double> list_read(const std::string& rec, std::size_t n, const std::string& what) {
   std::vector<double> v;
   std::string tok;
+  bool value_since_comma = false;
+  const std::string where = "URBPARM " + what;
   auto flush = [&]() {
     if (tok.empty()) return;
-    const auto star = tok.find('*');
-    if (star != std::string::npos) {
-      const long r = std::strtol(tok.substr(0, star).c_str(), nullptr, 10);
-      const double c = strto_kind<real>(tok.substr(star + 1).c_str(), nullptr);
-      for (long k = 0; k < r; ++k) v.push_back(c);
-    } else {
-      char* end = nullptr;
-      const double c = strto_kind<real>(tok.c_str(), &end);
-      if (end == tok.c_str() || *end != '\0')
-        throw std::runtime_error("URBPARM: cannot read '" + tok + "' of " + what);
-      v.push_back(c);
-    }
+    std::vector<std::string> items;
+    fortran_list::expand_repeat(tok, items, where);
+    for (const std::string& it : items) v.push_back(double(fortran_list::real_value<real>(it, where)));
     tok.clear();
+    value_since_comma = true;
   };
   for (char ch : rec) {
     if (v.size() >= n) break;
     if (ch == '/') { flush(); break; }  // list-directed read: a slash ends the record
-    if (ch == ',' || ch == ' ' || ch == '\t' || ch == '\r') flush();
-    else tok += ch;
+    if (ch == ',') {
+      flush();
+      if (!value_since_comma)
+        throw std::runtime_error(where + ": a null value (no value before a comma) is not supported");
+      value_since_comma = false;
+    } else if (ch == ' ' || ch == '\t' || ch == '\r') {
+      flush();
+    } else {
+      tok += ch;
+    }
   }
   flush();
   if (v.size() < n) throw std::runtime_error("URBPARM: " + what + " has fewer than " + std::to_string(n) + " values");
@@ -58,6 +62,10 @@ std::vector<double> list_read(const std::string& rec, std::size_t n, const std::
 }
 
 }  // namespace
+
+std::vector<double> urbparm_values(const std::string& rec, std::size_t n, const std::string& what) {
+  return list_read(rec, n, what);
+}
 
 void read_urban_table(const std::string& path, int nl, int sf_urban_physics, UrbanTables& t, UrbanTableOptions& opt,
                       bep::BepTable* bep_out) {

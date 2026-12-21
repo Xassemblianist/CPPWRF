@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "phys/lsm_ruc/ruc_tables.hpp"
+#include "core/fortran_list.hpp"
 #include "core/parse_real.hpp"
 
 #include <cctype>
@@ -47,7 +48,10 @@ std::string read_ruc_tables(const std::string& table_dir, const std::string& mmi
   else if (mminlu == "MODIS" || mminlu == "MODIFIED_IGBP_MODIS_NOAH") want = "MODI-RUC";
   else return "RUC LSM: MMINLU '" + mminlu + "' has no RUC table (WRF: USGS, MODIS or MODIFIED_IGBP_MODIS_NOAH)";
   const std::string dir = table_dir.empty() ? std::string(".") : table_dir;
-  auto num = [](const std::string& s) { return sto_kind(s); };  // READ into REAL: one rounding
+  // READ (19,*) into REAL / INTEGER: Fortran list-directed numbers (1.76D-4 is 1.76e-4, core/fortran_list.hpp), one
+  // rounding; a token that is none stops the run (std::stod read the prefix 1.76)
+  auto num = [](const std::string& s) { return fortran_list::real_value<real>(s, "RUC LSM tables"); };
+  auto inum = [](const std::string& s) { return fortran_list::int_value(s, "RUC LSM tables"); };
   try {
     std::ifstream f(dir + "/VEGPARM.TBL");
     if (!f) return "module_sf_ruclsm.F: soil_veg_gen_parm: failure opening VEGPARM.TBL";
@@ -59,7 +63,7 @@ std::string read_ruc_tables(const std::string& table_dir, const std::string& mmi
       if (!std::getline(f, line)) break;
       auto tk = tokens(line);
       if (tk.empty()) break;
-      const int lucats = std::stoi(tk[0]);
+      const int lucats = inum(tk[0]);
       if (lutype != want) {
         for (int lc = 0; lc < lucats; ++lc) std::getline(f, line);
         bool next = false;
@@ -76,7 +80,7 @@ std::string read_ruc_tables(const std::string& table_dir, const std::string& mmi
         auto v = tokens(line);
         if (v.size() < 13) return "RUC LSM: short line in the " + want + " table of VEGPARM.TBL";
         t.albtbl[lc] = num(v[1]); t.z0tbl[lc] = num(v[2]); t.lemitbl[lc] = num(v[3]); t.pctbl[lc] = num(v[4]);
-        t.shdtbl[lc] = num(v[5]); t.ifortbl[lc] = std::stoi(v[6]); t.rstbl[lc] = num(v[7]); t.rgltbl[lc] = num(v[8]);
+        t.shdtbl[lc] = num(v[5]); t.ifortbl[lc] = inum(v[6]); t.rstbl[lc] = num(v[7]); t.rgltbl[lc] = num(v[8]);
         t.hstbl[lc] = num(v[9]); t.snuptbl[lc] = num(v[10]); t.laitbl[lc] = num(v[11]); t.maxalb[lc] = num(v[12]);
       }
       auto value = [&](std::string& out) {  // READ (19,*) then READ (19,*) X
@@ -97,13 +101,13 @@ std::string read_ruc_tables(const std::string& table_dir, const std::string& mmi
       if (!value(s)) return "RUC LSM: VEGPARM.TBL lacks RSMAX_DATA";
       t.rsmax_data = num(s);
       if (!value(s)) return "RUC LSM: VEGPARM.TBL lacks BARE";
-      t.bare = std::stoi(s);
+      t.bare = inum(s);
       if (!value(s)) return "RUC LSM: VEGPARM.TBL lacks NATURAL";
-      t.natural = std::stoi(s);
+      t.natural = inum(s);
       if (!value(s)) return "RUC LSM: VEGPARM.TBL lacks CROP";
-      t.crop = std::stoi(s);
+      t.crop = inum(s);
       if (!value(s)) return "Problem read URBAN from VEGPARM.TBL";
-      t.urban = std::stoi(s);
+      t.urban = inum(s);
       break;
     }
     if (!found) return "Land Use Dataset '" + want + "' not found in VEGPARM.TBL.";
@@ -118,7 +122,7 @@ std::string read_ruc_tables(const std::string& table_dir, const std::string& mmi
       if (!std::getline(fs, line)) break;
       auto tk = tokens(line);
       if (tk.empty()) break;
-      const int slcats = std::stoi(tk[0]);
+      const int slcats = inum(tk[0]);
       if (slcats > kNsltype) return "RUC LSM: too many soil categories in SOILPARM.TBL";
       const bool match = sltype == "STAS-RUC";
       for (int lc = 0; lc < slcats; ++lc) {

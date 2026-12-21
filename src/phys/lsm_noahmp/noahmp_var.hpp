@@ -43,9 +43,10 @@ inline constexpr real ConstDensityHail         = real(917.0);      // bulk densi
 inline constexpr int  undefined_int            = -9999;
 inline constexpr real undefined_real           = real(-9999.0);
 
-// Fortran NINT(x)
+// Fortran NINT(x): gfortran's lround / lroundf, half away from zero, exact (x + 0.5 rounds first: 8388609.f + 0.5f
+// is 8388610.f, 0.49999997f + 0.5f is 1.f)
 CPPWRF_HD inline int nint_f(real x) {
-  return static_cast<int>(x + (x >= real(0.0) ? real(0.5) : real(-0.5)));
+  return static_cast<int>(std::round(x));
 }
 
 // Fortran SIGN(a, b)
