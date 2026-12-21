@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <map>
 #include <memory>
 #include <stdexcept>
 #include <type_traits>
@@ -30,6 +31,18 @@
 namespace cppwrf::cases {
 
 #ifdef CPPWRF_HAVE_NETCDF
+std::string wrfinput_scalar_name(const std::string& q) {
+  static const std::map<std::string, const char*> names = {
+      {"qv", "QVAPOR"}, {"qc", "QCLOUD"}, {"qr", "QRAIN"}, {"qi", "QICE"}, {"qs", "QSNOW"}, {"qg", "QGRAUP"},
+      {"qh", "QHAIL"}, {"qni", "QNICE"}, {"qnr", "QNRAIN"}, {"qns", "QNSNOW"}, {"qng", "QNGRAUPEL"}, {"qir", "QIR"},
+      {"qib", "QIB"}, {"qndrop", "QNDROP"}, {"qnh", "QNHAIL"}, {"qvolg", "QVGRAUPEL"}, {"qvolh", "QVHAIL"},
+      {"qt", "CWM"}, {"qnc", "QNCLOUD"}, {"qnn", "QNCCN"}, {"qnwfa", "QNWFA"}, {"qnifa", "QNIFA"}, {"qnbca", "QNBCA"},
+      {"qke_adv", "qke_adv"}};
+  // tke: not read (Registry tke has the restart stream only, Registry.EM_COMMON:313: wrf.exe starts it at 0)
+  auto it = names.find(q);
+  return it == names.end() ? "" : it->second;
+}
+
 namespace {
 // Base-state parameters (scalar variables T00, P00, TLP, TISO, TLP_STRAT, P_STRAT of wrfinput)
 struct BaseParams { double t00, p00, a, tiso, a_strat, p_strat; };
@@ -388,26 +401,10 @@ void init_real_case(const io::Config& cfg, Model& m) {
   for (int q = 0; q < s.n_scalars(); ++q) {  // other moist/scalar species from wrfinput if present, else 0
     if (q == s.P_QV) continue;
     const std::string& nm = s.q_names[q];
-    WArray extra_q;
-    if (nm == "qni") extra_q = io_netcdf::read_window_var(wi_path, "QNICE", win);
-    else if (nm == "qnr") extra_q = io_netcdf::read_window_var(wi_path, "QNRAIN", win);
-    else if (nm == "qns") extra_q = io_netcdf::read_window_var(wi_path, "QNSNOW", win);
-    else if (nm == "qng") extra_q = io_netcdf::read_window_var(wi_path, "QNGRAUPEL", win);
-    else if (nm == "qir") extra_q = io_netcdf::read_window_var(wi_path, "QIR", win);
-    else if (nm == "qib") extra_q = io_netcdf::read_window_var(wi_path, "QIB", win);
-    else if (nm == "qh") extra_q = io_netcdf::read_window_var(wi_path, "QHAIL", win);
-    else if (nm == "qndrop") extra_q = io_netcdf::read_window_var(wi_path, "QNDROP", win);
-    else if (nm == "qnh") extra_q = io_netcdf::read_window_var(wi_path, "QNHAIL", win);
-    else if (nm == "qvolg") extra_q = io_netcdf::read_window_var(wi_path, "QVGRAUPEL", win);
-    else if (nm == "qvolh") extra_q = io_netcdf::read_window_var(wi_path, "QVHAIL", win);
-    else if (nm == "qt") extra_q = io_netcdf::read_window_var(wi_path, "CWM", win);
-    else if (nm == "qnc") extra_q = io_netcdf::read_window_var(wi_path, "QNCLOUD", win);
-    else if (nm == "qnn") extra_q = io_netcdf::read_window_var(wi_path, "QNCCN", win);
-    else if (nm == "qnwfa") extra_q = io_netcdf::read_window_var(wi_path, "QNWFA", win);
-    else if (nm == "qnifa") extra_q = io_netcdf::read_window_var(wi_path, "QNIFA", win);
-    else if (nm == "qnbca") extra_q = io_netcdf::read_window_var(wi_path, "QNBCA", win);
-    // tke: not read (Registry tke has the restart stream only, Registry.EM_COMMON:313: wrf.exe starts it at 0)
-    else if (nm == "qke_adv") extra_q = io_netcdf::read_window_var(wi_path, "qke_adv", win);
+    WArray extra_q;  // (qc ... qg: WrfInputData's)
+    const std::string wrf_name = wrfinput_scalar_name(nm);
+    if (!wrf_name.empty() && nm != "qc" && nm != "qr" && nm != "qi" && nm != "qs" && nm != "qg")
+      extra_q = io_netcdf::read_window_var(wi_path, wrf_name.c_str(), win);
     const WArray* src = nm == "qc" ? &d.qcloud : nm == "qr" ? &d.qrain : nm == "qi" ? &d.qice
                                      : nm == "qs" ? &d.qsnow : nm == "qg" ? &d.qgraup
                                      : (!extra_q.empty() ? &extra_q : nullptr);

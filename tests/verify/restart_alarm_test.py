@@ -36,6 +36,8 @@ import subprocess
 import sys
 from fractions import Fraction
 
+import numpy as np
+
 
 def wrf_rings(dt, iv, t_end, t0=0, secs_to_ring=None):
     """(time, seconds to the next ring written at that time) of WRF's restart alarm from t0 to t_end; secs_to_ring:
@@ -261,6 +263,46 @@ def main():
             hist.append(int(nc.getncattr("WRF_ALARM_SECS_TIL_NEXT_RING_01")))
     check("time step 60 / 11 s, history every 60 s: WRF_ALARM_SECS_TIL_NEXT_RING_01", hist,
           [60 - (math.floor(t - 60 * math.floor(t / 60)) if t % 60 else 0) for t, _ in wrf_rings(fdt, 55, 120)])
+
+    # adjust_output_times (adjust_io_timestr, share/module_io_domain.F:446): the wrfout name and Times are the resumed
+    # run's start + the whole history intervals (the namelist's 60 s, which input_wrf does not change) since then; the
+    # alarm itself takes the file's 36 s to the next ring as its interval (24 s: frames at 60, 96, 132 s). XTIME stays
+    # the clock's. A frame with the date of the record before it replaces that record (GetTimeIndex): 132 s after 96 s.
+    def frames(d):
+        """[(seconds of the file name, [(Times, XTIME) in s of its records])] of the wrfout files"""
+        sec = lambda x: int(x[-5:-3]) * 60 + int(x[-2:])
+        out = []
+        for f in sorted(glob.glob(os.path.join(d, "wrfout_d01_*"))):
+            with netCDF4.Dataset(f) as nc:
+                out.append((sec(f), [(sec(b"".join(t.tolist()).decode()), round(float(x) * 60))
+                                     for t, x in zip(nc["Times"][:], nc["XTIME"][:])]))
+        return out
+
+    adjust = ["--set", "output.adjust_output_times=true"]
+    d, _ = run("adjust_seed", ["--set", "output.out_interval=5"] + adjust)
+    check("adjust_output_times, uninterrupted: wrfout name, (Times, XTIME) in s", frames(d),
+          [(0, [(0, 0), (60, 60), (120, 120)])])
+    f24 = ["--set", "run.restart_file=" + glob.glob(os.path.join(d, "wrfrst_d01_*_00:00:24"))[0],
+           "--set", "output.out_interval=5"]
+    d, _ = run("adjust_on", f24 + adjust)
+    check("resumed from 24 s, adjust_output_times = true", frames(d), [(24, [(24, 60), (84, 132)])])
+    d, _ = run("adjust_off", f24)
+    check("resumed from 24 s, adjust_output_times = false", frames(d), [(60, [(60, 60), (96, 96), (132, 132)])])
+
+    # input_wrf takes the alarms of a restart file with the code's MAX_WRF_ALARMS (55) only: with 54 the resumed run
+    # keeps set_timekeeping's, the namelist's intervals from the restart time (history 60 s: 84, 144 s, not the file's
+    # 36 s; restart interval 50 s: 84, 132 s; 0: none, where the file's RingTime rings once)
+    f54 = os.path.join(work, os.path.basename(f24[1].split("=")[1]))
+    shutil.copy(f24[1].split("=")[1], f54)
+    with netCDF4.Dataset(f54, "a") as nc:
+        check("MAX_WRF_ALARMS of the wrfrst file", int(nc.getncattr("MAX_WRF_ALARMS")), 55)
+        nc.setncattr("MAX_WRF_ALARMS", np.int32(54))
+    r54 = ["--set", f"run.restart_file={f54}", "--set", "output.out_interval=5"]
+    d, got = run("alarms54", r54 + ["--set", "restart.interval=50"])
+    check("resumed from 24 s, MAX_WRF_ALARMS 54: restart files", got, wrf_rings(dt, 50, t_end, 24))
+    check("resumed from 24 s, MAX_WRF_ALARMS 54: frames", frames(d), [(84, [(84, 84), (144, 144)])])
+    _, got = run("alarms54_iv0", r54 + ["--set", "restart.interval=0"])
+    check("resumed from 24 s, MAX_WRF_ALARMS 54, restart.interval = 0", got, [])
 
     # a run resumed from a wrfrst file of a time that is not a whole minute: input_wrf's RingTime counts from the
     # restart time (the resumed clock's start), not from XTIME (minutes, REAL: 516 s = 8.6 min, 8.6000004 in real*4,

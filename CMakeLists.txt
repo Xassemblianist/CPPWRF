@@ -589,6 +589,13 @@ if(TARGET cppwrf)
            $<TARGET_FILE:cppwrf> ${CMAKE_BINARY_DIR}/nest_guard WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
   set_tests_properties(nest_guard PROPERTIES LABELS unit SKIP_RETURN_CODE 77
                        ENVIRONMENT "OMP_NUM_THREADS=2;OMP_WAIT_POLICY=passive")
+  # Z, Z_AT_W, LOWLYR and P_LEV_MISSING in the files, SST of a resumed Pleim-Xiu run, DFI_Q* in CPPWRF's own restart
+  # file, a species missing from a nest's input, HT_COARSE of three domains (tests/verify/output_state_test.py; N3s,
+  # skipped without ${CPPWRF_WRF_RUNS}/run_N3s_r8)
+  add_test(NAME output_state COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/verify/output_state_test.py
+           $<TARGET_FILE:cppwrf> ${CMAKE_BINARY_DIR}/output_state WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+  set_tests_properties(output_state PROPERTIES LABELS unit SKIP_RETURN_CODE 77
+                       ENVIRONMENT "OMP_NUM_THREADS=2;OMP_WAIT_POLICY=passive")
   # UTYPE_URB fed back by a two-way nest, also in a run resumed with feedback 0 -> 1 (tests/verify/nest_urban_feedback_test.py;
   # N3s with the UCM, skipped without ${CPPWRF_WRF_RUNS}/run_N3s_r8)
   add_test(NAME nest_urban_feedback COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/verify/nest_urban_feedback_test.py

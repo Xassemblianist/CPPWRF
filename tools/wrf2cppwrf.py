@@ -4535,6 +4535,11 @@ class WrfTranslator:
 
         if self.output_format and (self.output_format != "native" or case_name in ("hill2d", "quarter_ss")):
             sections["output"]["format"] = self.output_format
+        # adjust_output_times (adjust_io_timestr): the history's Times and the history streams' file names at the last
+        # whole interval since the run's start; no field changes
+        if self.get_opt("time_control", "adjust_output_times", False) is True and \
+                self.output_format in ("wrfout", "both"):
+            sections["output"]["adjust_output_times"] = True
 
         # 13. Restart Section [restart]
         restart_on = self.get_opt("time_control", "restart", False)

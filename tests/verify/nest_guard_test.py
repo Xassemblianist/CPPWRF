@@ -131,7 +131,7 @@ def main():
         os.makedirs(fake, exist_ok=True)
         for dom in ("d01", "d02"):
             with netCDF4.Dataset(os.path.join(fake, f"wrfrst_{dom}_2026-10-12_00:01:00"), "w") as nc:
-                nc.CPPWRF_RESTART_VERSION = 7
+                nc.CPPWRF_RESTART_VERSION = 8
         expect("resume_not_wrfrst", [f"run.restart_file={fake}/wrfrst_d01_2026-10-12_00:01:00"],
                "nested runs resume from WRF restart files: ")
     except ImportError:

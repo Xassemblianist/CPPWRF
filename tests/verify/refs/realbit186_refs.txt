@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# WRF v4.8.0 real*8 reference runs of output and restart rules read from WRF's source and not yet compared with a WRF
+# run (tests/verify/refs/realbit186_cases.py; until then tests/verify/output_state_test.py and restart_alarm_test.py
+# check the rules), for the cppwrf-data wrfref workflow (lines NAME BASE_RUN FLAVOR section.key=value ...;
+# tools/gcp/wrf_ref_run.py), prep script tests/verify/refs/realbit186_prep.sh. Data: suite_data.tar, n3_data.tar,
+# nest3_data.tar, v17px_data.tar.
+# ADJO: P4 with the adaptive time step past the output times and adjust_output_times (Times and names of the last whole
+# 5 min; XTIME the clock's), 30 min
+ADJO_r8 wrf_runs/run_P4_r8 r8 domains.use_adaptive_time_step=.true. domains.step_to_output_time=.false. domains.max_time_step=85 time_control.adjust_output_times=.true. time_control.run_seconds=1800 time_control.history_interval_s=300 run.steps=0
+# HGTP, HGTF: Z, Z_AT_W, LOWLYR added to the history of P4 and of P4 with Ferrier-Aligo, 5 min, every step
+HGTP_r8 /w/wrf_runs/base_HGTP r8 time_control.iofields_filename='heights.txt' time_control.run_seconds=300 time_control.history_interval_s=60 run.steps=0
+HGTF_r8 /w/wrf_runs/base_HGTF r8 physics.mp_physics=5 time_control.iofields_filename='heights.txt' time_control.run_seconds=300 time_control.history_interval_s=60 run.steps=0
+# NOQC: N3 with cloud water in wrfinput_d01 and no QCLOUD in wrfinput_d02, 10 min
+NOQC_r8 /w/wrf_runs/base_NOQC r8 time_control.run_seconds=600 time_control.history_interval_s=60,60 run.steps=0
+# HTC3: N3T (three domains) with wrfrst files after each of d01's first three steps (HT_COARSE)
+HTC3_r8 wrf_runs/run_N3T_r8 r8 time_control.run_seconds=180 time_control.history_interval_s=60,60,60 time_control.restart_interval_s=60 time_control.restart_interval=0 run.steps=0
+# PXSS: PX1 resumed at 30 min from its wrfrst file with SST 1 K warmer, wrfrst every 10 min
+PXSS_r8 /w/wrf_runs/base_PXSS r8 time_control.restart=.true. time_control.start_minute=30 time_control.rst_inname='../s/wrfrst_d<domain>_<date>' time_control.run_seconds=1800 time_control.history_interval_s=600 time_control.restart_interval=10 run.steps=0
+# ALMX: PX1 resumed at 30 min from its wrfrst file with MAX_WRF_ALARMS 54, history every 7 min, wrfrst every 11 min
+ALMX_r8 /w/wrf_runs/base_ALMX r8 time_control.restart=.true. time_control.start_minute=30 time_control.rst_inname='../a/wrfrst_d<domain>_<date>' time_control.run_seconds=1800 time_control.history_interval_s=420 time_control.restart_interval=11 run.steps=0

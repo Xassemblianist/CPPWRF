@@ -106,7 +106,7 @@ std::string resolved(const std::string& p) {
 // output.format (run.json, diag.csv, native snapshots and restart_*.nc: DomainRunner writes them whatever the
 // format), and with output.format = wrfout / both the directory of its WRF files (output.wrf_dir, default
 // output.dir) and the directories that the namelist's stream names (history_outname, rst_outname,
-// auxhist3_outname) put below it. Two members never share one of these directories (also across kinds: one
+// auxhist3 / 22 / 23_outname) put below it. Two members never share one of these directories (also across kinds: one
 // member's output.dir is not another's WRF directory), so no file of one member has the path of another's.
 struct Dest {
   std::string dir;   // resolved
@@ -128,7 +128,7 @@ std::vector<Dest> member_dests(const io::Config& m, int i) {
   if (nl.empty() || !std::filesystem::exists(nl)) return d;
   const wrf_io::Namelist n = wrf_io::Namelist::read(nl);
   const std::string who = "ensemble member " + std::to_string(i) + ": " + nl + ": ";
-  for (const char* key : {"history_outname", "rst_outname", "auxhist3_outname"})
+  for (const char* key : {"history_outname", "rst_outname", "auxhist3_outname", "auxhist22_outname", "auxhist23_outname"})
     for (std::string v : n.values("time_control", key)) {
       if (v.size() >= 2 && (v.front() == '\'' || v.front() == '"') && v.back() == v.front()) v = v.substr(1, v.size() - 2);
       const std::filesystem::path p(v);

@@ -153,6 +153,13 @@ R real_time(const Interval& t) {
   return R(t.S) + R(t.Sn) / R(t.Sd);
 }
 
+// adjust_io_timestr (share/module_io_domain.F:446): the whole intervals of iv_s seconds in the time t since the start
+// (TI * WRFU_TimeIntervalDIVQuot(CT - ST, TI)), in seconds; no interval (iv_s <= 0, WRF's forever interval): 0
+inline std::int64_t whole_intervals(const Interval& t, std::int64_t iv_s) {
+  if (iv_s <= 0 || t.S < 0) return 0;
+  return t.S / iv_s * iv_s;  // t is normalised with a non-negative fraction: t >= n iv_s exactly when t.S >= n iv_s
+}
+
 // a fixed time step of dt seconds as an interval S + Sn/Sd (ESMF_TimeIntervalSet(S=time_step, Sn=time_step_fract_num,
 // Sd=time_step_fract_den); a nest's: its parent's / parent_time_step_ratio, set_timekeeping.F:359-367): den is the
 // step's denominator (1: whole seconds; a nest: the product of the parent_time_step_ratios above it); a dt that is not

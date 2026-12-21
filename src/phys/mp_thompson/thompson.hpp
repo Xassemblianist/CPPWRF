@@ -177,11 +177,11 @@ CPPWRF_HD inline Real theta_e(Real pres_Pa, Real temp_K, Real w_non, Real tlcl_K
     return xx * libm::exp(p1 * p2);
 }
 
-// SIGN(1.0, SNGL(rate)): the real*4 build tests the float sign bit (negative zero gives -1); FP64 keeps rate >= 0
+// SIGN(1.0, SNGL(rate)): the sign bit, so a rate of -0 gives -1 (gfortran copies the sign bit in every build); SNGL's
+// default REAL is real*8 in WRF's -r8 builds, real*4 in the real*4 build (a tiny negative rate underflows to -0 there)
 template <typename T>
 CPPWRF_HD inline T thompson_sign1(T rate) {
-    if constexpr (std::is_same_v<real, float>) return std::signbit(static_cast<float>(rate)) ? T(-1.0) : T(1.0);
-    else return (rate >= T(0.0)) ? T(1.0) : T(-1.0);
+    return std::signbit(static_cast<real>(rate)) ? T(-1.0) : T(1.0);
 }
 
 template <typename Real>

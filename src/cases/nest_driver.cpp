@@ -1101,6 +1101,48 @@ void med_nest_initial(const io::Config& parent_cfg, Model& parent,
                                child_spec.blend_width);
   }
 
+  // 3a. the moist / scalar species the nest's input does not hold: med_interp_domain gave the nest the parent's
+  // (inc/nest_interpdown_interp.inc: moist and scalar, interp_fcn, before the input is read; mediation_integrate.F:685),
+  // and reading a variable the file lacks leaves the array as it is (ext_ncd_read_field returns before it touches the
+  // field). The child's own start took 0 for them (real_case.cpp), which is the value without a parent. Stream 2 reads
+  // none of them (2b); mp_physics 28's aerosols: 3b
+  if (child_spec.fine_input_stream != 2) {
+    const tile::Use use(cg);
+    int nc = -1;
+    if (nc_open(wi.c_str(), NC_NOWRITE, &nc) != NC_NOERR)
+      throw std::runtime_error(child_spec.tag + ": cannot open " + wi);
+    dyn::State &ps = *parent.st, &cs = *child.st;
+    for (const auto& [pq, cq] : nest_scalar_pairs(ps, cs)) {
+      const std::string name = wrfinput_scalar_name(cs.q_names[std::size_t(cq)]);
+      int v = 0;
+      if (name.empty() || cq == cs.P_QV || cq == cs.P_QNWFA || cq == cs.P_QNIFA || cq == cs.P_QNBCA ||
+          nc_inq_varid(nc, name.c_str(), &v) == NC_NOERR)
+        continue;
+      const nest::WholeField<3> P(ps.q_2[std::size_t(pq)]);
+      auto& nq = cs.q_2[std::size_t(cq)];
+      std::vector<real> own;
+      if (cq == cs.P_QNN) nq.download(own);
+      auto c = nest::const_view3(P);
+      auto n = nest::mut_view3(nq);
+      parallel_for(Range3D{0, nx, 0, ny, 0, nz},
+                   nest::KSintView3D<decltype(c), decltype(n)>{c, n, ipos, jpos, nri, nrj, false, false});
+      if (cq == cs.P_QNN) {
+        // start_em (start_em.F:1802-1810): a QNCCN whose MAXVAL over the domain is below 1 becomes ccn_conc, which the
+        // child's own start set
+        std::vector<real> h;
+        nq.download(h);
+        const Layout& L = nq.layout();
+        double mx = -1.0;
+        for (int k = 0; k < nz; ++k)
+          for (int j = L.j0(); j < L.j1(); ++j)
+            for (int i = L.i0(); i < L.i1(); ++i) mx = std::max(mx, double(h[L.index(i, j, k)]));
+        if (tile::max(mx) < 1.0) copy_to_dev(nq.data() - L.offset, own.data(), nq.bytes());
+      }
+      nest::exchange_field(nq);
+    }
+    nc_close(nc);
+  }
+
   // 3b. aerosol-aware Thompson (mp_physics 28): med_interp_domain gives the nest the parent's QNWFA, QNIFA, QNBCA
   // (scalars, Registry i0rhusdf: interp_fcn) and QNWFA2D / QNIFA2D (i01rhdu: interp_fcn); the nest's input then
   // replaces the variables wrfinput_d0N holds, and the nest's thompson_init (start_domain) keeps nonzero aerosols
@@ -2128,10 +2170,13 @@ int run_nested(const io::Config& root_cfg, const std::string& out_dir) {
   auto feedback = [&](DomInstance& d, DomInstance& c) {
     if (c.spec.feedback == 0) return;
 #ifdef CPPWRF_HAVE_NETCDF
-    // med_feedback_domain: parent%ht_coarse = parent%ht before the feedback overwrites ht. A stationary nest feeds
-    // back the same terrain at every step, so HT_COARSE after the feedback (WrfHistory::feedback_from) is that value;
-    // after a move the newly covered points still hold the parent's own terrain here
-    if (d.runner->history() && d.runner->history()->move_build()) d.runner->history()->keep_ht_coarse();
+    // med_feedback_domain: parent%ht_coarse = parent%ht before the feedback overwrites ht. A stationary nest's terrain
+    // changes until the end of its parent's first step (a nest of the nest opens in the nest's first step and feeds
+    // its terrain back into it), so the feedbacks of that step keep the terrain before them. Later ones feed back the
+    // same terrain, so HT_COARSE after the feedback (WrfHistory::feedback_from) is that value; after a move the newly
+    // covered points still hold the parent's own terrain here
+    const bool keep_coarse = d.step - d.runner->start_step <= 1;
+    if (d.runner->history() && (keep_coarse || d.runner->history()->move_build())) d.runner->history()->keep_ht_coarse();
 #endif
     {
       StepScope graph(&c.feedback_graph);  // CUDA: as graphs, like a time step's launches
@@ -2151,7 +2196,7 @@ int run_nested(const io::Config& root_cfg, const std::string& out_dir) {
       }
       // run when the parent next reads them (an output)
       d.runner->history()->queue_feedback_from(*c.runner->history(), c.spec.i_parent_start, c.spec.j_parent_start,
-                                               c.spec.parent_grid_ratio);
+                                               c.spec.parent_grid_ratio, keep_coarse);
     }
 #endif
   };

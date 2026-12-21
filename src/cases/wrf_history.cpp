@@ -355,6 +355,7 @@ WrfHistory::WrfHistory(const io::Config& cfg, const Model& m, std::string out_di
   frames_per_outfile_ = std::max(1, wc_->integer("frames_per_outfile"));
   if (cfg.get_int("phys.sst_update", 0) == 1)
     auxinput4_interval_s_ = cfg.get_double("phys.auxinput4_interval", 0.0) * 60.0;
+  adjust_output_times_ = cfg.get_bool("output.adjust_output_times", wc_->logical("adjust_output_times"));
   hist_outname_ = wc_->get("history_outname");  // the file names of open_hist_w / med_restart_out
   rst_outname_ = wc_->get("rst_outname");
   plz_.p_lev_diags = int(cfg.get_int("diags.p_lev_diags", 0));
@@ -364,6 +365,10 @@ WrfHistory::WrfHistory(const io::Config& cfg, const Model& m, std::string out_di
     plz_.use_tot_or_hyd_p = int(cfg.get_int("diags.use_tot_or_hyd_p", 2));
     plz_.extrap_below_grnd = int(cfg.get_int("diags.extrap_below_grnd", 1));
     plz_.p_lev_missing = cfg.get_wrf_real("diags.p_lev_missing", -999.);
+    // config_flags%p_lev_missing is one value: pld's, and output_wrf's global attribute P_LEV_MISSING
+    char missing[40];
+    std::snprintf(missing, sizeof missing, "%.17g", plz_.p_lev_missing);
+    wc_->set("p_lev_missing", missing);
   }
   if (plz_.z_lev_diags == 1) {
     plz_.z_levels = cfg.get_wrf_real_list("diags.z_levels");
@@ -400,7 +405,7 @@ WrfHistory::WrfHistory(const io::Config& cfg, const Model& m, std::string out_di
           phy_init_[k] = v;
       const std::size_t n3 = std::size_t(g.nx) * g.ny * g.nz;
       for (const char* q : {"QVAPOR", "QCLOUD", "QRAIN", "QICE", "QSNOW", "QGRAUP"})
-        phy_init_.try_emplace(std::string("DFI_") + q, n3, 0.0);  // a restart: wrfrst's (phy_init_from_restart)
+        phy_init_.try_emplace(std::string("DFI_") + q, n3, 0.0);  // a restart: the file's (take_dfi_moist)
     }
   }
   if (wrfinput_id_ >= 0) {  // MAPFAC_M/U/V are the x components of the projection (the model keeps those)
@@ -535,6 +540,41 @@ void WrfHistory::after_solve(long n) {
     t_last_step_ = n;
   }
   if (ok) t_snap_[n] = std::move(t);
+  if (heights_out()) {
+    std::vector<double> z, zw;
+    if (solve_heights(z, zw)) {
+      z_snap_[n] = std::move(z);
+      zw_snap_[n] = std::move(zw);
+    }
+  }
+}
+
+// grid%z, grid%z_at_w (no Registry stream: iofields_filename) as the last step's moist_physics_prep_em left them
+// (module_big_step_utilities_em.F:5469-5544): from the updated ph_2, which the microphysics and the rest of the solve
+// leave alone inside the spec zone (value() takes the ring from phy_prep). False without microphysics: phy_prep's
+bool WrfHistory::solve_heights(std::vector<double>& z, std::vector<double>& zw) {
+  if (!m_.rk || !m_.rk->physics() || m_.rk->physics()->params().mp_physics == 0) return false;
+  const std::size_t nz = std::size_t(m_.g.nz), nj = std::size_t(m_.g.ny), ni = std::size_t(m_.g.nx);
+  std::vector<double> phb;
+  if (!copy_field(m_.st->ph_2, {nz + 1, nj, ni}, zw) ||
+      !copy_base(m_.base->phb, {nz + 1, nj, ni}, m_.g.nx, m_.g.ny, m_.g.nz + 1, phb))
+    return false;
+  for (std::size_t m = 0; m < zw.size(); ++m) zw[m] = double((real(zw[m]) + real(phb[m])) / real(cst::g));
+  z.resize(nz * nj * ni);
+  for (std::size_t m = 0; m < z.size(); ++m) z[m] = double(real(0.5) * (real(zw[m]) + real(zw[m + nj * ni])));
+  return true;
+}
+
+bool WrfHistory::heights_out() {
+  if (heights_out_ < 0) {
+    const Grid& g = m_.g;
+    heights_out_ = 0;
+    for (const auto& [word, bit] : {std::pair{0, 0}, {0, 3}, {0, 22}, {0, 23}, {1, 21}})  // h:0, h:3, h:22, h:23, r
+      for (const wrf_io::OutVar& v : schema_->stream_vars(*wc_, g.nx + 1, g.ny + 1, g.nz + 1, int(sizeof(real)), word, bit,
+                                                          word == 1))
+        if (v.name == "Z" || v.name == "Z_AT_W") heights_out_ = 1;
+  }
+  return heights_out_ == 1;
 }
 
 void WrfHistory::move_track(long n) {
@@ -749,9 +789,17 @@ bool WrfHistory::value(const std::string& name, const std::string& varname, cons
     out.assign(1, name == "NYEAR" ? double(m_.suite->nyear) : double(m_.suite->nday));
     return true;
   }
+  // LOWLYR (no Registry stream: iofields_filename): fer_hires_init's 1 (module_mp_fer_hires.F:2906-2910, on a restart
+  // too); the column physics' field with MYJSFC, QNSESFC and BMJ (their init's 1), 0 with none of them
+  if (name == "LOWLYR" && dims.size() == 2 &&
+      (m_.rk && m_.rk->physics() ? m_.rk->physics()->params().mp_physics : wc_->integer("mp_physics")) == 5) {
+    out.assign(dims[0] * dims[1], 1.0);
+    return true;
+  }
   if (m_.suite && dims.size() == 2) {
     const phys::driver::IntField2* fi = nullptr;
     if (name == "KPBL") fi = &m_.suite->kpbl;
+    else if (name == "LOWLYR") fi = &m_.suite->lowlyr;
     else if (name == "IVGTYP") fi = &m_.suite->ivgtyp;
     else if (name == "ISLTYP") fi = &m_.suite->isltyp;
     else if (m_.suite->options().sf_surface_physics == 4) {
@@ -909,6 +957,33 @@ bool WrfHistory::value(const std::string& name, const std::string& varname, cons
     if (it != wn.end() && it->second == name) return copy_field(s.q_2[std::size_t(q)], dims, out);
   }
   const std::string vn = to_lower(varname);
+  // the points whose value moist_physics_prep_em does not set (the spec zone's ring): r's
+  auto spec_ring = [&](const std::vector<double>& r) {
+    const std::size_t nk = dims[0], nj = dims[1], ni = dims[2];
+    const bool px = m_.g.bc_x != BC::Periodic;
+    for (std::size_t k = 0; k < nk; ++k)
+      for (std::size_t j = 0; j < nj; ++j)
+        for (std::size_t i = 0; i < ni; ++i)
+          if (j == 0 || j + 1 == nj || (px && (i == 0 || i + 1 == ni)))
+            out[(k * nj + j) * ni + i] = r[(k * nj + j) * ni + i];
+  };
+  // the last solve's (a nested run: kept by after_solve, before the nests' feedback), the ring phy_prep's of the
+  // step's start; before the run's first step phy_prep's below (WRF's initial 0)
+  if ((vn == "z" || vn == "z_at_w") && dims.size() == 3 && time_sec_ > restart_sec_) {
+    const bool mid = vn == "z";
+    const auto it = (mid ? z_snap_ : zw_snap_).find(step_);
+    std::vector<double> z, zw;
+    if (it != (mid ? z_snap_ : zw_snap_).end()) (mid ? z : zw) = it->second;
+    else (void)solve_heights(z, zw);
+    if ((mid ? z : zw).size() == n) {
+      out = std::move(mid ? z : zw);
+      const Field3* ring = m_.suite ? (mid ? &m_.suite->prep.z : &m_.suite->prep.z_at_w)
+                           : prep_  ? (mid ? &prep_->z : &prep_->z_at_w) : nullptr;
+      std::vector<double> r;
+      if ((m_.g.bc_x == BC::Specified || m_.g.bc_y == BC::Specified) && ring && copy_field(*ring, dims, r)) spec_ring(r);
+      return true;
+    }
+  }
   if (vn == "rho" && dims.size() == 3) {
     // grid%rho: moist_physics_prep_em sets it on the tile without the spec zone; the spec-zone ring keeps
     // phy_prep's value of the step start
@@ -919,13 +994,7 @@ bool WrfHistory::value(const std::string& name, const std::string& varname, cons
       if (f->name() == vn) { inner = f; break; }
     std::vector<double> r;
     if (inner && ring && spec && copy_field(*inner, dims, out) && copy_field(*ring, dims, r)) {
-      const std::size_t nk = dims[0], nj = dims[1], ni = dims[2];
-      const bool px = m_.g.bc_x != BC::Periodic;
-      for (std::size_t k = 0; k < nk; ++k)
-        for (std::size_t j = 0; j < nj; ++j)
-          for (std::size_t i = 0; i < ni; ++i)
-            if (j == 0 || j + 1 == nj || (px && (i == 0 || i + 1 == ni)))
-              out[(k * nj + j) * ni + i] = r[(k * nj + j) * ni + i];
+      spec_ring(r);
       return true;
     }
   }
@@ -1436,6 +1505,11 @@ void WrfHistory::phy_init_from_restart(const std::string& wrfrst_path) {
   nc_close(id);
 }
 
+void WrfHistory::take_dfi_moist() {
+  for (const auto& [k, v] : m_.init_out)
+    if (k.rfind("DFI_Q", 0) == 0) phy_init_[k] = v;
+}
+
 void WrfHistory::restart_slopes() {
   // a decomposed run: the writer's code; the other workers answer its requests for the fields (tile::Service)
   const tile::Service svc;
@@ -1466,10 +1540,10 @@ void WrfHistory::keep_ht_coarse() {
     }
 }
 
-void WrfHistory::queue_feedback_from(WrfHistory& child, int ipos, int jpos, int ratio) {
+void WrfHistory::queue_feedback_from(WrfHistory& child, int ipos, int jpos, int ratio, bool coarse_kept) {
   // a -DMOVE_NESTS build rewrites NEST_POS from the terrain of this feedback; a moving nest's fields change
   if (tile::tiled() || move_build_) {
-    feedback_from(child, ipos, jpos, ratio);
+    feedback_from(child, ipos, jpos, ratio, coarse_kept);
     return;
   }
   for (auto it = queued_fb_.begin(); it != queued_fb_.end(); ++it)
@@ -1477,17 +1551,17 @@ void WrfHistory::queue_feedback_from(WrfHistory& child, int ipos, int jpos, int 
       queued_fb_.erase(it);
       break;
     }
-  queued_fb_.push_back({&child, ipos, jpos, ratio});
+  queued_fb_.push_back({&child, ipos, jpos, ratio, coarse_kept});
 }
 
 void WrfHistory::run_queued_feedback() {
   if (queued_fb_.empty()) return;
   std::vector<QueuedFeedback> q;
   q.swap(queued_fb_);  // feedback_from's own reads find the queue empty
-  for (const QueuedFeedback& e : q) feedback_from(*e.child, e.ipos, e.jpos, e.ratio);
+  for (const QueuedFeedback& e : q) feedback_from(*e.child, e.ipos, e.jpos, e.ratio, e.coarse_kept);
 }
 
-void WrfHistory::feedback_from(WrfHistory& child, int ipos, int jpos, int ratio) {
+void WrfHistory::feedback_from(WrfHistory& child, int ipos, int jpos, int ratio, bool coarse_kept) {
   // a decomposed run: the writer's code; the other workers answer its requests for the fields (tile::Service)
   const tile::Service svc;
   if (svc.served()) return;
@@ -1502,10 +1576,10 @@ void WrfHistory::feedback_from(WrfHistory& child, int ipos, int jpos, int ratio)
   for (std::size_t iv = 0; iv < fc.vars.size(); ++iv) {
     const wrf_io::OutVar& v = fc.vars[iv];
     if (v.name == "HT_COARSE") {  // med_feedback_domain: parent%ht_coarse = parent%ht (before the feedback)
-      // the terrain after it: the same as before for a stationary nest; a -DMOVE_NESTS build keeps it before the
-      // feedback (the nest driver's keep_ht_coarse)
+      // the terrain after it: the same as before for a stationary nest after the parent's first step; a -DMOVE_NESTS
+      // build and the first step (coarse_kept) keep it before the feedback (the nest driver's keep_ht_coarse)
       std::vector<double> h;
-      if (!move_build_ && value("HGT", "ht", v.dimlens, h)) fed_[v.name] = std::move(h);
+      if (!move_build_ && !coarse_kept && value("HGT", "ht", v.dimlens, h)) fed_[v.name] = std::move(h);
       continue;
     }
     if (!v.var || v.var->nest_up.empty() || v.dimlens.size() < 2) continue;
@@ -1622,6 +1696,16 @@ std::string WrfHistory::date_of(double time_sec) const {
   return has_exact_ ? wrf_io::add_seconds(start_date_, long(exact_.S)) : wrf_io::add_seconds(start_date_, std::lround(time_sec));
 }
 
+std::string WrfHistory::stream_date(int stream, double time_sec) const {
+  if (!adjust_output_times_) return date_of(time_sec);
+  // ST = the clock's start (this run's), CT = now
+  const std::int64_t start = std::llround(restart_sec_);
+  const wrf_time::Interval now = has_exact_ ? exact_ : wrf_time::make(std::lround(time_sec));
+  const auto it = io_interval_.find(stream);
+  return wrf_io::add_seconds(start_date_, long(start + wrf_time::whole_intervals(now - wrf_time::make(start),
+                                                                               it == io_interval_.end() ? 0 : it->second)));
+}
+
 void WrfHistory::write_restart(long step, double time_sec, double history_interval_s, double history_ref_s,
                                double restart_secs_to_ring, double auxinput4_ref_s) {
   // a decomposed run: the writer's code; the other workers answer its requests for the fields (tile::Service)
@@ -1730,7 +1814,7 @@ void WrfHistory::write(long step, double time_sec) {
   run_queued_feedback();
   step_ = step;
   time_sec_ = time_sec;
-  const std::string date = date_of(time_sec);
+  const std::string date = stream_date(0, time_sec);  // output_wrf: Times, open_hist_w: the name
   // DT: grid%dt when the file is opened (the netCDF I/O keeps the attributes of a file's first frame)
   if (!file_ || file_->writes() >= std::size_t(frames_per_outfile_)) {
     file_.reset();
@@ -1754,6 +1838,8 @@ void WrfHistory::write(long step, double time_sec) {
     return out_value(v, out);
   });
   t_snap_.erase(t_snap_.begin(), t_snap_.lower_bound(step));
+  z_snap_.erase(z_snap_.begin(), z_snap_.lower_bound(step));
+  zw_snap_.erase(zw_snap_.begin(), zw_snap_.lower_bound(step));
   p_hyd_snap_.erase(p_hyd_snap_.begin(), p_hyd_snap_.lower_bound(step));
 }
 
@@ -1871,7 +1957,7 @@ void WrfHistory::plz_compute(bool start, bool resumed, bool do_p, bool do_z) {
 }
 
 // output_wrf treats the auxiliary history streams as the history (global attributes of history_only) except
-// adjust_output_times; the variables are those of stream h:N (Registry hN, iofields_filename)
+// adjust_output_times, which adjusts their file names (open_hist_w) and not Times; the variables are those of stream h:N (Registry hN, iofields_filename)
 void WrfHistory::write_auxhist(int stream, long step, double time_sec) {
   // a decomposed run: the writer's code; the other workers answer its requests for the fields (tile::Service)
   const tile::Service svc;
@@ -1887,7 +1973,8 @@ void WrfHistory::write_auxhist(int stream, long step, double time_sec) {
     ax.file.reset();
     std::filesystem::create_directories(out_dir_);
     const std::string path = out_dir_ + "/" + wrf_io::stream_filename(wc_->get("auxhist" + sn + "_outname"),
-                                                                      std::stoi(domain_tag_.substr(1)), date);
+                                                                      std::stoi(domain_tag_.substr(1)),
+                                                                      stream_date(stream, time_sec));
     ax.path = path;
     const Grid& g = m_.g;
     std::vector<wrf_io::OutVar> vars = schema_->stream_vars(*wc_, g.nx + 1, g.ny * jrep_ + 1, g.nz + 1, int(sizeof(real)),

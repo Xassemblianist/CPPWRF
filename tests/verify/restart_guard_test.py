@@ -7,7 +7,9 @@ A tiny em_quarter_ss (11 x 11 cells, dt 12 s) writes restart_000002.nc and is re
  - the intact file resumes (and no restart_<step>.nc.partial of the writer stays behind);
  - a HALO_<name> variable repacked to rank 2 (Time, halo_<n>), with the same number of values, is refused before
    anything is read (the reader checks rank, dimension name and length; no buffer overrun);
- - a file without one of its HALO_<name> variables is refused (format version 7 has them for every field);
+ - a file without one of its HALO_<name> variables is refused (the format version has them for every field);
+ - a file whose u_2 has its horizontal dimensions exchanged (values transposed: the same count), or a dimension of
+   another name of the right length, is refused (rank, names, order and lengths are the writer's);
  - a file of format version 6 is refused with a pointer to the run's wrfrst file.
 
   restart_guard_test.py CPPWRF_BINARY WORK_DIR   (from the repository root; exit 77 without
@@ -89,7 +91,7 @@ def main():
     check("the writer's restart_000002.nc exists", os.path.isfile(rst), sorted(os.listdir(d)))
     check("no .partial file stays behind", not glob.glob(os.path.join(d, "*.partial")), glob.glob(os.path.join(d, "*")))
     with netCDF4.Dataset(rst) as nc:
-        check("CPPWRF_RESTART_VERSION 7", int(nc.getncattr("CPPWRF_RESTART_VERSION")) == 7)
+        check("CPPWRF_RESTART_VERSION 8", int(nc.getncattr("CPPWRF_RESTART_VERSION")) == 8)
         halo = nc["HALO_mu_2"]
         check("HALO_mu_2 is of rank 1", len(halo.dimensions) == 1, halo.dimensions)
         hdim = halo.dimensions[0]
@@ -99,6 +101,12 @@ def main():
             if n == "HALO_mu_2" else None)
     nohalo = os.path.join(work, "nohalo.nc")
     copy_nc(rst, nohalo, drop=("HALO_t_2",))
+    turned = os.path.join(work, "turned.nc")
+    copy_nc(rst, turned, edit_var=lambda n: (("Time", "bottom_top", "west_east_stag", "south_north"),
+                                             netCDF4.Dataset(rst)[n][:].transpose(0, 1, 3, 2)) if n == "u_2" else None)
+    renamed = os.path.join(work, "renamed.nc")  # 11 x 11 cells: west_east and south_north have one length
+    copy_nc(rst, renamed, edit_var=lambda n: (("Time", "bottom_top", "west_east", "south_north"),
+                                              netCDF4.Dataset(rst)[n][:].transpose(0, 1, 3, 2)) if n == "t_2" else None)
     v6 = os.path.join(work, "v6.nc")
     copy_nc(rst, v6, atts={"CPPWRF_RESTART_VERSION": 6})
 
@@ -113,6 +121,10 @@ def main():
         _, rc, out = run(f"nohalo_{tiles}", resume + lay + ["--set", f"run.restart_file={nohalo}"])
         check(f"{tiles}: a file without HALO_t_2 is refused", rc != 0 and "HALO_t_2 is missing" in out,
               out.strip().splitlines()[-3:])
+    for name, f, var in (("turned", turned, "u_2"), ("renamed", renamed, "t_2")):
+        _, rc, out = run(name, resume + ["--set", f"run.restart_file={f}"])
+        check(f"{var} with its horizontal dimensions exchanged is refused",
+              rc != 0 and f"variable '{var}' dimension mismatch" in out, out.strip().splitlines()[-3:])
     _, rc, out = run("v6", resume + ["--set", f"run.restart_file={v6}"])
     check("format version 6 is refused", rc != 0 and "CPPWRF restart format version 6" in out and
           "resume from the run's wrfrst file" in out, out.strip().splitlines()[-3:])
