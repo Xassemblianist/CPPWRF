@@ -14,7 +14,7 @@ configuration. Refused: an
 unknown ensemble key, a member above ensemble.members, two members with one output.dir (also spelled
 differently: dir/x/../dir; also with output.format = wrfout, whose run.json, diag.csv and restart files go there),
 two members with one output.wrf_dir, one member's output.dir as another's WRF directory, a history_outname
-directory below one member's WRF directory as another's WRF directory, a date tag in a stream name's directory,
+directory below one member's WRF directory as another's WRF directory, an auxhist3 / 22 / 23 name with '..', a date tag in a stream name's directory,
 an unknown mode, CPPWRF_G3_DUMP, dfi.opt (in the configuration, in one member's overrides, with ensemble.member).
 
 --cumulus (data: ${CPPWRF_WRF_RUNS}/run_P8_r8/steps; exit 77 without it): P8 (Grell-Freitas, cu_physics = 3) and P8
@@ -216,6 +216,12 @@ def main():
         refusals.append(("stream_sub", [f"output.wrf_namelist={nl_sub}",
                                         f"ensemble.member2=output.wrf_dir={work}/stream_sub/member1/sub"],
                          "write files to the same directory"))
+        for key in ("auxhist3_outname", "auxhist22_outname", "auxhist23_outname"):  # ../ leads to one shared file
+            nl_up = os.path.join(work, f"namelist_{key}.input")
+            with open(nl_up, "w") as f:
+                f.write(f"&time_control\n {key} = '../shared_d<domain>_<date>'\n/\n")
+            refusals.append((f"up_{key}", [f"output.wrf_namelist={nl_up}"], f"{key} = '../shared_d<domain>_<date>' "
+                                                                            "leaves the member's WRF directory"))
         nl_date = os.path.join(work, "namelist_date.input")
         with open(nl_date, "w") as f:
             f.write("&time_control\n history_outname = '<date>/wrfout_d<domain>'\n/\n")

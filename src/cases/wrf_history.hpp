@@ -128,6 +128,9 @@ class WrfHistory {
   // WRF_ALARM_ISRINGING_51 of the next write_restart: the domain's own restart alarm rang at that step (a nest's files
   // are written when domain 1's alarm rings, its own may not)
   void set_restart_ringing(int ring) { rst_ringing_ = ring; }
+  // grid%io_intervals of a history stream (0: history, N: auxhistN) in seconds: the namelist's interval, which a WRF
+  // restart file's alarms do not change (adjust_output_times)
+  void set_io_interval(int stream, std::int64_t seconds) { io_interval_[stream] = seconds; }
   // the file of the last write (write, write_auxhist3, write_restart), for the log
   const std::string& last_path() const { return last_path_; }
 
@@ -248,6 +251,10 @@ class WrfHistory {
   std::map<std::string, std::vector<double>> fed_;  // nest-feedback values of such fields
   bool move_build_ = false;
   int i_parent_start_ = 0, j_parent_start_ = 0;  // set_parent_start (0: the namelist's)
+  std::map<long, std::vector<double>> z_snap_, zw_snap_;  // Z, Z_AT_W of the solve's moist_physics_prep_em, by step
+  int heights_out_ = -1;  // whether an output stream has Z or Z_AT_W (iofields_filename); -1: not asked yet
+  bool heights_out();
+  bool solve_heights(std::vector<double>& z, std::vector<double>& zw);
   std::vector<double> t_last_;  // th_phy_m_t0 of the last solve (a moving run), (k, j, i)
   long t_last_step_ = -1;
   std::map<std::string, MoveArray> moved_;            // moving nests: by Registry varname
@@ -277,3 +284,8 @@ class WrfHistory {
 
 }  // namespace cppwrf::cases
 #endif
+  // adjust_output_times: the date of the last whole interval of a history stream (0: history, N: auxhistN) since the
+  // start of this run (a resumed run's restart time); without the option date_of
+  std::string stream_date(int stream, double time_sec) const;
+  bool adjust_output_times_ = false;
+  std::map<int, std::int64_t> io_interval_;

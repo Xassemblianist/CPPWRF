@@ -3284,6 +3284,17 @@ class TestWrfNamelistSemantics(unittest.TestCase):
             self.assertIn(err, " ".join(t.errors), nl)
 
 
+    def test_adjust_output_times(self):
+        """adjust_output_times reaches [output] of a run that writes WRF files; the Registry default does not."""
+        for val, want in ((".true.", True), (".false.", None)):
+            t = WrfTranslator(parse_namelist(real_case(
+                f"&time_control history_interval = 1, adjust_output_times = {val} /\n&domains time_step = 60 /\n"
+                "&physics /\n")))
+            t.output_format = "wrfout"
+            cfg = t.translate()
+            self.assertEqual(t.errors, [], val)
+            self.assertEqual(cfg["output"].get("adjust_output_times"), want, val)
+
     def test_adaptive_time_step(self):
         """use_adaptive_time_step (adapt_timestep_em.F): d01's options and the history / boundary intervals reach
         [time]; sst_update is an error (nests: test_adaptive_time_step_nest)."""

@@ -1538,9 +1538,6 @@ bool DomainRunner::start() {
           wrfout_->set_exact_time(elapsed(start_step), false);
           wrfout_->write_auxhist(a.stream, start_step, time_s(start_step));
         }
-    if (wrfout_)
-      // the start of this run (a wrfrst resume), or of the run that wrote CPPWRF's own file (START_DATE, alarm 55)
-      wrfout_->set_restart_time(m_.adapt ? wrf_time::real_time<double>(m_.sim_offset) : double(run_start_step_) * g.clock_dt());
     if (wrfout_ && is_wrfrst(restart_file)) wrfout_->phy_init_from_restart(restart_file);
     // med_before_solve_io writes an auxiliary history stream whose alarm the restart file left ringing
     if (aux3_write_ && wrfout_ && aux3_ring_at_start_ == 1) {
@@ -1561,6 +1558,14 @@ bool DomainRunner::start() {
     const int end_h = m_.suite->options().fdda.end_h;
     // the run's start: this one's, or (resumed from CPPWRF's own file) that of the run that wrote the file
     aux10_stop_s_ = end_h > 0 && !aux10_no_stop_ ? double(m_.suite->run_start_step) * g.clock_dt() + double(end_h) * 3600.0
+#ifdef CPPWRF_HAVE_NETCDF
+  if (wrfout_) {  // grid%io_intervals (domain_alarm_create): the configuration's intervals, before a restart file's
+    wrfout_->set_io_interval(0, m_.adapt ? std::int64_t(cfg_.get_int("time.history_interval_s", 0))
+                                         : std::llround(double(out_iv_) * g.clock_dt()));
+    wrfout_->set_io_interval(3, std::llround(double(aux3_cfg_iv_) * g.clock_dt()));
+    for (const AuxHist& a : auxh_) wrfout_->set_io_interval(a.stream, std::llround(double(a.iv) * g.clock_dt()));
+  }
+#endif
                                                   : -1.0;
     if (wrfout_)
       wrfout_->set_auxinput10_alarm(double(m_.suite->options().fdda.interval_m) * 60.0, aux10_first_s_, aux10_stop_s_);
@@ -1590,6 +1595,10 @@ bool DomainRunner::start() {
     j.end_object();
     j.key_value("case", std::string_view(cname_));
     j.key("case_params"); j.start_object();
+    if (wrfout_)
+      // the start of this run (a wrfrst resume), or of the run that wrote CPPWRF's own file (START_DATE, alarm 55,
+      // adjust_output_times): before the frames written at the restart time
+      wrfout_->set_restart_time(m_.adapt ? wrf_time::real_time<double>(m_.sim_offset) : double(run_start_step_) * g.clock_dt());
     for (auto& [k, v] : cd.params) j.key_value(k, v);
     j.end_object();
     j.key("params"); j.start_object();
