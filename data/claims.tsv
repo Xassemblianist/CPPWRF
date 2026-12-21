@@ -289,3 +289,11 @@ claim	decomp	tiles (run.tiles)	run.tiles!=1x1	-	DG R:D N:DG T:DG
 row	ideal	Ideal cases	verified	WRF's ideal.exe for em_hill2d_x, em_quarter_ss, em_squall2d_x/y, em_grav2d_x; CPPWRF's own analytic tests (rest state, warm bubble, Straka, inertia-gravity wave, 2-D squall line: checked by tests/verify/verify.py against physical expectations, not suite cases against WRF)
 claim	ideal	WRF ideal.exe cases	-	ideal_*	DGSIF T:DG
 claim	ideal	em_quarter_ss, em_squall2d_x / y, em_grav2d_x, em_hill2d_x in FP32 (WRF real\*4 ideal.exe)	run.case=em_quarter_ss,em_squall2d_x,em_squall2d_y,em_grav2d_x,em_hill2d_x	ideal_*	SI
+
+pending	real_cs20_r8_fp64_cuda_1h	rf-ae3a119255e1b19a awaiting GPU proof
+
+pending	real_ck10_r8_fp64_cuda_1h	rf-ae3a119255e1b19a awaiting GPU proof
+
+pending	real_g2nh0_r8_fp64_cuda_1h	rf-ae3a119255e1b19a awaiting GPU proof
+
+pending	real_g2dx1_r8_fp64_cuda_1h	rf-ae3a119255e1b19a awaiting GPU proof

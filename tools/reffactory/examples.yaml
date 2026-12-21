@@ -1,0 +1,14 @@
+- name: RFMYJ
+  base: P4
+  set:
+    physics.bl_pbl_physics: 2
+    physics.sf_sfclay_physics: 2
+  builds: [cpu_dp, cpu_sp]
+- name: RFWENO
+  base: P4
+  set: [dynamics.moist_adv_opt=3]
+  builds: cpu_dp
+- name: RFRAD
+  base: P4
+  set: [physics.radt=7]
+  builds: cpu_sp

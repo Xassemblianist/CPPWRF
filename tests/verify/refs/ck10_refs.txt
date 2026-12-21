@@ -1,0 +1,2 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+CK10_r8 wrf_runs/run_P4_r8 r8 dynamics.diff_opt=2 dynamics.km_opt=2 dynamics.tke_adv_opt=0 dynamics.c_k=0.1 time_control.run_seconds=3600 time_control.history_interval_s=600 run.steps=0
