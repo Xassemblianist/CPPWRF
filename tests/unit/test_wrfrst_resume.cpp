@@ -3,6 +3,7 @@
 // ITIMESTEP = 0 (write_restart_at_0h: the resumed itimestep 1 is the schemes' cold start), BEP / BEP+BEM with
 // isfflx = 0 (WRF's SF_BEP / VL_BEP are 0 then) and effective radii RE_CLOUD / RE_ICE / RE_SNOW not 0 that the run
 // does not carry (use_mp_re = 0). Small NetCDF files written here stand for the wrfrst files.
+#include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <string>
@@ -11,6 +12,7 @@
 #include <unistd.h>
 
 #include "cases/domain_runner.hpp"
+#include "core/precision.hpp"
 
 #ifdef CPPWRF_HAVE_NETCDF
 #include <netcdf.h>
@@ -126,6 +128,32 @@ int main() {
   check(r.find("CON differs") != std::string::npos, "CON differing from wrfinput refused", r);
   r = wrfrst_static_refusal(make2("rst_con3", "OA1", 0.25), make2("wi_con3", "CON", 0.5), gw);
   check(r.empty(), "CON absent from the wrfrst: nothing to compare", r);
+  // compared as the build's REAL: a wrfinput of real*8 values and the real*4 wrfrst file an FP32 run writes from it
+  auto con = [&](const std::string& name, nc_type type, std::vector<double> v) {
+    const std::string p = (dir / name).string();
+    int id, d[3], var;
+    nc_create(p.c_str(), NC_CLOBBER, &id);
+    nc_def_dim(id, "Time", NC_UNLIMITED, &d[0]);
+    nc_def_dim(id, "south_north", 2, &d[1]);
+    nc_def_dim(id, "west_east", 2, &d[2]);
+    nc_def_var(id, "CON", type, 3, d, &var);
+    nc_enddef(id);
+    const size_t s[3] = {0, 0, 0}, c[3] = {1, 2, 2};
+    nc_put_vara_double(id, var, s, c, v.data());
+    nc_close(id);
+    return p;
+  };
+  const bool fp32 = sizeof(cppwrf::real) == 4;
+  const std::string wi8 = con("wi8", NC_DOUBLE, {0.1, 0.2, 0.3, 0.7});
+  r = wrfrst_static_refusal(con("rst4", NC_FLOAT, {0.1, 0.2, 0.3, 0.7}), wi8, gw);
+  check(r.empty() == fp32, "a real*4 wrfrst of a real*8 wrfinput: resumes in FP32, differs in FP64", r);
+  r = wrfrst_static_refusal(con("rst8", NC_DOUBLE, {0.1, 0.2, 0.3, 0.7}), wi8, gw);
+  check(r.empty(), "equal real*8 values resume", r);
+  const double next = std::nextafter(0.3f, 1.0f);  // one unit in the last place of real*4 at one point
+  r = wrfrst_static_refusal(con("rst4n", NC_FLOAT, {0.1, 0.2, next, 0.7}), wi8, gw);
+  check(r.find("CON differs") != std::string::npos, "one value one real*4 ulp away refused", r);
+  r = wrfrst_static_refusal(con("rst4l", NC_FLOAT, {0.1, 0.2, 0.3, 0.8}), wi8, gw);
+  check(r.find("CON differs") != std::string::npos, "the last value changed refused", r);
   fs::remove_all(dir);
   std::printf("%s\n", fails ? "FAILED" : "PASSED");
   return fails ? 1 : 0;

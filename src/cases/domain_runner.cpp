@@ -485,7 +485,9 @@ std::string wrfrst_static_refusal(const std::string& rst_path, const std::string
     const std::vector<double> r = wrf_var_values(rst_path, n.c_str(), in_rst);
     if (!in_rst) continue;
     const std::vector<double> w = wrf_var_values(input_path, n.c_str(), in_input);
-    if (in_input && r != w)
+    // as the model holds them: an FP32 run writes the wrfrst file's real*4 values from an input file of real*8 ones
+    const auto same = [](double a, double b) { return static_cast<real>(a) == static_cast<real>(b); };
+    if (in_input && !std::equal(r.begin(), r.end(), w.begin(), w.end(), same))
       return n + " differs from that of " + input_path + " (wrf.exe takes the restart file's; CPPWRF keeps the "
              "input's): resuming with another input file is not supported";
   }
