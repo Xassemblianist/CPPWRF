@@ -4,7 +4,8 @@
 #   base_HGTP, base_HGTF: run_P4_r8 with heights.txt (iofields_filename), HGTF also with the Ferrier-Aligo table;
 #   base_NOQC: run_N3h_r8 with a cloud in wrfinput_d01 and wrfinput_d02 without QCLOUD;
 #   base_PXSS, base_ALMX: run_PX1_r8 with its wrfrst of 00:30, SST + 1 K at the water points / MAX_WRF_ALARMS 54 (the
-#   runner links no wrfrst file: rst_inname names it by its path).
+#   runner links no wrfrst file: rst_inname names it by a path from the run directory, short because WRF writes it into
+#   an 80-character message, share/mediation_wrfmain.F: a longer one stops wrf.exe with "End of record").
 set -e
 D=${WRFREF_DATA:-/w/data}/wrf_runs
 W=${WRFREF_WRF:-/w/wrf}
@@ -21,6 +22,8 @@ cp "$W/WRF-4.8.0-r8/run/ETAMPNEW_DATA.expanded_rain_DBL" base_HGTF/ETAMPNEW_DATA
 links base_NOQC "$D/run_N3h_r8"
 links base_PXSS "$D/run_PX1_r8"
 links base_ALMX "$D/run_PX1_r8"
+ln -s base_PXSS s
+ln -s base_ALMX a
 rm base_NOQC/wrfinput_d01 base_NOQC/wrfinput_d02
 python3 - "$D" <<'PY'
 import shutil

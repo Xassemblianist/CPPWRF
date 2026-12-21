@@ -15,6 +15,6 @@ NOQC_r8 /w/wrf_runs/base_NOQC r8 time_control.run_seconds=600 time_control.histo
 # HTC3: N3T (three domains) with wrfrst files after each of d01's first three steps (HT_COARSE)
 HTC3_r8 wrf_runs/run_N3T_r8 r8 time_control.run_seconds=180 time_control.history_interval_s=60,60,60 time_control.restart_interval_s=60 time_control.restart_interval=0 run.steps=0
 # PXSS: PX1 resumed at 30 min from its wrfrst file with SST 1 K warmer, wrfrst every 10 min
-PXSS_r8 /w/wrf_runs/base_PXSS r8 time_control.restart=.true. time_control.start_minute=30 time_control.rst_inname='/w/wrf_runs/base_PXSS/wrfrst_d<domain>_<date>' time_control.run_seconds=1800 time_control.history_interval_s=600 time_control.restart_interval=10 run.steps=0
+PXSS_r8 /w/wrf_runs/base_PXSS r8 time_control.restart=.true. time_control.start_minute=30 time_control.rst_inname='../s/wrfrst_d<domain>_<date>' time_control.run_seconds=1800 time_control.history_interval_s=600 time_control.restart_interval=10 run.steps=0
 # ALMX: PX1 resumed at 30 min from its wrfrst file with MAX_WRF_ALARMS 54, history every 7 min, wrfrst every 11 min
-ALMX_r8 /w/wrf_runs/base_ALMX r8 time_control.restart=.true. time_control.start_minute=30 time_control.rst_inname='/w/wrf_runs/base_ALMX/wrfrst_d<domain>_<date>' time_control.run_seconds=1800 time_control.history_interval_s=420 time_control.restart_interval=11 run.steps=0
+ALMX_r8 /w/wrf_runs/base_ALMX r8 time_control.restart=.true. time_control.start_minute=30 time_control.rst_inname='../a/wrfrst_d<domain>_<date>' time_control.run_seconds=1800 time_control.history_interval_s=420 time_control.restart_interval=11 run.steps=0
