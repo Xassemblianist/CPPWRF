@@ -138,7 +138,7 @@ class RestartEvidenceMutations(ScratchMutationCase):
                     reason = "00:15:00" if mutation == "missing-restarts" else "missing restart seed"
                     self.assertIn(reason, "\n".join(bad))
 
-    def rsa(self, mutation, *, resumed=False, zero=False, alarms=55):
+    def rsa(self, mutation, *, resumed=False, zero=False, alarms=55, mine=None):
         cfg = "configs/real_rsa_r8.ini"
         sets = ["suite.wrfrst"]
         target = "rsa"
@@ -167,7 +167,7 @@ class RestartEvidenceMutations(ScratchMutationCase):
         candidate = self.root / "candidate"
         shutil.rmtree(candidate, ignore_errors=True)
         fixture(candidate, history)
-        for sec in values:
+        for sec in mine or values:
             if mutation == "duplicate" and sec == values[0]:
                 duplicate = fixture(candidate / "d01", (sec,), kind="wrfrst")
                 with Dataset(duplicate, "a") as ds:
@@ -211,6 +211,19 @@ class RestartEvidenceMutations(ScratchMutationCase):
         rc, output = self.rsa(None, resumed=True, alarms=54)
         self.assertEqual(rc, 0, output)
         self.assertIn("4 wrfrst", output)
+        # a run that takes the file's alarms all the same, one with a file too many and one with a file too few
+        for mine, needle in (((250, 400, 500, 650), "unexpected CPPWRF restart"),
+                             ((300, 350, 400, 550, 650), "unexpected CPPWRF restart"),
+                             ((300, 400, 650), "missing CPPWRF restart")):
+            with self.subTest(mine=mine):
+                shutil.rmtree(self.root / "ref")
+                rc, output = self.rsa(None, resumed=True, alarms=54, mine=mine)
+                self.assertEqual(rc, 1, output)
+                self.assertIn(needle, output)
+        # with WRF's own alarm inventory the file's alarm counts: the namelist's schedule alone fails
+        shutil.rmtree(self.root / "ref")
+        rc, output = self.rsa(None, resumed=True, mine=(300, 400, 550, 650))
+        self.assertEqual(rc, 1, output)
 
     def test_seeded_restart_clock_must_match_file_name_and_have_exactly_one_record(self):
         for mutation in ("mislabel", "multiple", "xtime", None):
