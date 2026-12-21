@@ -1535,10 +1535,10 @@ void WrfHistory::keep_ht_coarse() {
     }
 }
 
-void WrfHistory::queue_feedback_from(WrfHistory& child, int ipos, int jpos, int ratio) {
+void WrfHistory::queue_feedback_from(WrfHistory& child, int ipos, int jpos, int ratio, bool coarse_kept) {
   // a -DMOVE_NESTS build rewrites NEST_POS from the terrain of this feedback; a moving nest's fields change
   if (tile::tiled() || move_build_) {
-    feedback_from(child, ipos, jpos, ratio);
+    feedback_from(child, ipos, jpos, ratio, coarse_kept);
     return;
   }
   for (auto it = queued_fb_.begin(); it != queued_fb_.end(); ++it)
@@ -1546,17 +1546,17 @@ void WrfHistory::queue_feedback_from(WrfHistory& child, int ipos, int jpos, int 
       queued_fb_.erase(it);
       break;
     }
-  queued_fb_.push_back({&child, ipos, jpos, ratio});
+  queued_fb_.push_back({&child, ipos, jpos, ratio, coarse_kept});
 }
 
 void WrfHistory::run_queued_feedback() {
   if (queued_fb_.empty()) return;
   std::vector<QueuedFeedback> q;
   q.swap(queued_fb_);  // feedback_from's own reads find the queue empty
-  for (const QueuedFeedback& e : q) feedback_from(*e.child, e.ipos, e.jpos, e.ratio);
+  for (const QueuedFeedback& e : q) feedback_from(*e.child, e.ipos, e.jpos, e.ratio, e.coarse_kept);
 }
 
-void WrfHistory::feedback_from(WrfHistory& child, int ipos, int jpos, int ratio) {
+void WrfHistory::feedback_from(WrfHistory& child, int ipos, int jpos, int ratio, bool coarse_kept) {
   // a decomposed run: the writer's code; the other workers answer its requests for the fields (tile::Service)
   const tile::Service svc;
   if (svc.served()) return;
@@ -1571,10 +1571,10 @@ void WrfHistory::feedback_from(WrfHistory& child, int ipos, int jpos, int ratio)
   for (std::size_t iv = 0; iv < fc.vars.size(); ++iv) {
     const wrf_io::OutVar& v = fc.vars[iv];
     if (v.name == "HT_COARSE") {  // med_feedback_domain: parent%ht_coarse = parent%ht (before the feedback)
-      // the terrain after it: the same as before for a stationary nest; a -DMOVE_NESTS build keeps it before the
-      // feedback (the nest driver's keep_ht_coarse)
+      // the terrain after it: the same as before for a stationary nest after the parent's first step; a -DMOVE_NESTS
+      // build and the first step (coarse_kept) keep it before the feedback (the nest driver's keep_ht_coarse)
       std::vector<double> h;
-      if (!move_build_ && value("HGT", "ht", v.dimlens, h)) fed_[v.name] = std::move(h);
+      if (!move_build_ && !coarse_kept && value("HGT", "ht", v.dimlens, h)) fed_[v.name] = std::move(h);
       continue;
     }
     if (!v.var || v.var->nest_up.empty() || v.dimlens.size() < 2) continue;

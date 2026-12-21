@@ -153,6 +153,9 @@ LanduseInit landuse_init(const std::string& table_dir, const std::string& mminlu
                          const std::vector<double>& snowc, int fractional_seaice, bool usemonalb,
                          const std::vector<double>& albbck_in, const std::vector<double>& snoalb_in);
 
+// The wrfinput variable of a State scalar (Registry dataname: qc QCLOUD, qnn QNCCN, ...); "" for one no input stream
+// reads (tke, passive tracers)
+std::string wrfinput_scalar_name(const std::string& q);
 // Comma-separated list (whitespace trimmed, empty entries dropped).
 std::vector<std::string> split_list(const std::string& s);
 // domain.bc_x / bc_y: periodic | symmetric | specified | open
