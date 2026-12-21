@@ -7,14 +7,16 @@ match WRF v4.8.0 default real*4 (gfortran 14.2, glibc 2.41, one process) in the 
 The comparison is exact: signed zeros must match (-0 and +0 differ), and NaN must be in the same places. WRF's output can vary with its own compiler
 flags or MPI layout.
 
-For v1.8.1 (`62a5e233`), the full CPU CI of the release commit passed (GitLab pipeline 3162090268: 1,037 suite
+See [verification status](STATUS.md) for the current CPU and CUDA results, including failed and omitted checks.
+Fast CUDA FP32 has been excluded from release GPU proofs since 1.8.0.
+
+**Historical results for v1.8.1.** At the release commit (`62a5e233`), the full CPU CI passed (GitLab pipeline 3162090268: 1,037 suite
 checks, 58 differential tests, 94 / 96 ctest tests of the CPU FP64 / FP32 builds), and so did the documented install
 routes on clean machines (`install_clean.yml` run 47743927524, 5 of 5 jobs).
 On GPUs, the 33 CUDA FP64 cases that reach 1.8.1's changed device `atan2` passed on an RTX PRO 6000 Blackwell
 (sm_120; 18 of them also on a Colab T4, sm_75), and 22/22 CUDA FP32 identity cases on a Colab T4 (NWP1 1 h also on
 sm_120), at tolerance 0; the v1.8.0 release suite's 695/695 CUDA FP64 and 248/248 CUDA FP32 identity checks on a
-Colab A100 (sm_80) hold for the device code 1.8.1 did not change. Fast CUDA FP32 is not part of the 1.8.0 or 1.8.1
-GPU proofs. Details: [1.8.1 verification](RELEASE_NOTES.md#181-verification). Most suite runs last 3 steps to 1 h;
+Colab A100 (sm_80) hold for the device code 1.8.1 did not change. Details: [1.8.1 verification](RELEASE_NOTES.md#181-verification). Most suite runs last 3 steps to 1 h;
 24 h and 72 h forecasts run separately. See [release notes](RELEASE_NOTES.md) and [verification status](STATUS.md).
 
 Run `examples/selftest/run.sh` to check your installation, then use `cppwrf-compare` to compare your own runs.
@@ -36,7 +38,8 @@ cases. In the paper benchmark above, identity takes 2.1 to 18.0 % longer in stea
 
 ### What GPU do I need?
 
-Use an NVIDIA GPU with a driver compatible with the CUDA toolkit used to build CPPWRF (CUDA 12.1 or later). The runs that prove bit identity used:
+Use an NVIDIA GPU with a driver compatible with the CUDA toolkit used to build CPPWRF (CUDA 12.1 or later). See [STATUS.md](STATUS.md) for the hardware and compiler used in release checks.
+Earlier bit-identity runs include the following GPUs.
 
 - the Tesla T4 (sm_75: v1.6.0 with CUDA 13.0.88, and two T4 in v1.7 MPI runs);
 - the A100 (sm_80);
@@ -72,8 +75,7 @@ From the difference between the two single-domain grids above (359 x 269 x 44 an
 in FP32 and 5.2 KiB in FP64.
 
 `cppwrf-fit namelist.input` estimates the memory and the run time of your namelist on your machine. On the CPU, the
-limit is the machine's RAM. All verified MPI and tile (`run.tiles`) layouts ran on one node. The CUDA FP64 checks covered up to
-two GPUs. See [MPI.md](MPI.md).
+limit is the machine's RAM. All verified MPI and tile (`run.tiles`) layouts ran on one node. CUDA FP64 and CUDA FP32 identity checks covered up to two GPUs on one node. See [MPI.md](MPI.md).
 
 ### Can I use my WRF namelist?
 
@@ -92,8 +94,8 @@ silently. `physics_suite` and its `-1` values (take the suite's scheme) work as 
   nests, BEP with a PBL other than YSU or BouLac, BEP+BEM with a PBL other than YSU, BEP+BEM's green roofs and roof PV panels; the lake model
   (`sf_lake_physics = 1`) with land surface models other than Noah / Noah-MP, on FP32 nests with an LSM other than Noah, or with
   WRF's lake depth in use (`LAKE_DEPTH_FLAG = 1` and `use_lakedepth = 1`); the lake model and the UCM on moving nests;
-- the 1-D ocean mixed layer and the 3-D PWP ocean with surface schemes other than the revised MM5 surface layer
-  and Noah / Noah-MP; the ocean mixed layer on nests runs in FP64 with `oml_hml0` > 0, the 3-D PWP ocean on one
+- either ocean model without the revised MM5 surface layer, the 1-D mixed layer without Noah or Noah-MP,
+  or the 3-D PWP ocean without Noah. The ocean mixed layer on nests runs in FP64 with `oml_hml0` > 0, the 3-D PWP ocean on one
   domain without tiles / MPI ranks, from the OM_\* fields of WRF's real.exe;
 - the schemes outside the ported list; Goddard 4-ice only in FP64 on one domain; the Pleim-Xiu LSM on one domain; Ferrier-Aligo with more than one nest;
 - Noah-MP's options outside the listed values;
@@ -137,7 +139,7 @@ hide a wrong index, sign or initialization inside that spread when it is checked
 against a fixed WRF build, such a defect shows up in the first steps where it acts. It also lets every later change be
 checked the same way. The price on the GPU is small in FP64 and, in FP32, 2.1 to 18.0 % longer steady stepping than
 fast mode in the v1.3.0 benchmark cases. Fast mode (`-DCPPWRF_CUDA_FP32_IDENTITY=OFF`) is available when WRF's exact
-real*4 bits are not needed; it is deprecated in 1.8.0 and will be removed in 1.9.0 (not part of the 1.8.0 or 1.8.1 GPU proofs).
+real*4 bits are not needed; it is deprecated in 1.8.0 and will be removed in 1.9.0 (excluded from GPU proofs since 1.8.0).
 
 ### Does it match WRF built with Intel Fortran, or WRF run with MPI?
 
@@ -171,7 +173,7 @@ build is the reference for the GPU builds, a test target and a fallback without 
 ### Does it scale to several GPUs or nodes?
 
 Verified so far: MPI runs on one machine with up to 48 CPU ranks, and CUDA FP64 and FP32 identity runs on two GPUs of
-one node (two Tesla T4: 1.87x to 2.00x one T4's steady-stepping speed on 1.9 M and 4.3 M cell domains). More than two
+one node (two Tesla T4, 1x2 layout: 1.87x to 2.00x one T4's steady-stepping speed on 1.9 M and 4.3 M cell domains). More than two
 GPUs, several nodes and GPU-aware MPI use the same code but have not been run. Rank 0 gathers and writes the output.
 See [MPI.md](MPI.md).
 
@@ -200,8 +202,9 @@ references and the release archives on Zenodo are public, so a release can be pi
 CPPWRF was developed with help from AI coding assistants. It does not ask to be trusted on review alone: each ported
 scheme is compared bit for bit with WRF v4.8.0's own compiled Fortran objects (`ctest -L diff`) and in whole-model
 runs at tolerance 0, with bounds, uninitialized-memory and `compute-sanitizer` checks in addition
-([STATUS.md](STATUS.md#verification-method)). Branches that the cases do not reach can still hide bugs, so options
-without a whole-model check are refused unless `allow_unverified` is set. The model description paper is submitted,
+([STATUS.md](STATUS.md#verification-method)). Branches that the cases do not reach can still hide bugs, so the
+[FP32 option rule](USER_GUIDE.md#option-values-of-the-fp32-builds) refuses unverified values unless
+`cppwrf.allow_unverified` is set. FP64 does not apply this rule. Unported options stop the run even with the override. The model description paper is submitted,
 not yet peer-reviewed. You can check CPPWRF on your own case: run `examples/selftest/run.sh`, then compare your WRF
 output with CPPWRF's using `cppwrf-compare`
 ([Comparing your WRF run with CPPWRF](MIGRATING_FROM_WRF.md#comparing-your-wrf-run-with-cppwrf)).

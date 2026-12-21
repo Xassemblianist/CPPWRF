@@ -42,6 +42,9 @@ or A100 GPU ran in the 1.8.5 proof (a Colab G4 was not available); the fast CUDA
 - Otherwise as in 1.8.4 (below), without its `tile_nest_stress` out-of-memory issue and with the 10 drop-in RRTMG
   legs run.
 
+Cite this version with [DOI 10.5281/zenodo.25417131](https://doi.org/10.5281/zenodo.25417131), or all versions with the
+[concept DOI 10.5281/zenodo.24442751](https://doi.org/10.5281/zenodo.24442751).
+
 # CPPWRF 1.8.4 release notes
 
 CPPWRF 1.8.4 draws the RRTMG McICA subcolumns from exact generator states, in parallel in the GPU batches (the same draws), computes
@@ -706,7 +709,8 @@ of the Noah-MP integer fields' nest interpolation ([STATUS.md](STATUS.md)).
 - The CPU CI of the release commit (above) runs the 1.7.4 cases again, all but the slow ones (`suite.slow`: the 24 h, 30 h
   and 72 h runs and 145 Noah-MP option cases, 154 CPU FP64 cases in all, which run on request).
 
-See [the 1.8.0 changelog](../CHANGELOG.md#180-2026-12-05) for case details. Cite with the [concept DOI
+See [the 1.8.0 changelog](../CHANGELOG.md#180-2026-12-05) for case details. Cite this version with
+[DOI 10.5281/zenodo.24886360](https://doi.org/10.5281/zenodo.24886360) or use the [concept DOI
 10.5281/zenodo.24442751](https://doi.org/10.5281/zenodo.24442751) for all versions. Project contact is
 `omer@cppwrf.org`.
 

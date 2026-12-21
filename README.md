@@ -31,7 +31,7 @@ MPI layout.
 |---|---|---|
 | CPU and CUDA FP64 | WRF real\*8 (`-r8`, or `-r8 -fdefault-double-8` where noted) | CPU FP64 bit-identical: the full CPU CI at <!-- fact:candidate -->cc5a6682<!-- /fact --> passed (GitLab pipeline <!-- fact:cpu_ci_pipeline -->3222184327<!-- /fact -->: <!-- fact:suite_checks -->1,164<!-- /fact --> suite checks, <!-- fact:suite_wrf_checks -->1,162<!-- /fact --> of them against WRF at tolerance 0 and <!-- fact:suite_self_checks -->2<!-- /fact --> CPPWRF self-consistency checks, <!-- fact:diff_tests -->58<!-- /fact --> differential tests, <!-- fact:ctest -->111 / 114<!-- /fact --> ctest tests of the CPU FP64 / FP32 builds). CUDA FP64 bit-identical at `83491c91`: 557 of 558 attempted `cuda_dp` legs passed (<!-- fact:gpu_dp_checks -->557/558<!-- /fact -->) on <!-- fact:gpu_dp_host -->a Colab L4 (NVIDIA L4, sm_89, nvcc 13.1.115)<!-- /fact --> (<!-- fact:gpu_dp_wrf_checks -->556<!-- /fact --> against WRF at tolerance 0 and 1 restart self-consistency check; the 10 drop-in RRTMG legs among them); of the 563 RRTMG legs, five were omitted and `real_d0_r8_fp64_cuda_chain` failed because matching WRF reference frames were unavailable; all six passed in 1.8.4; 1.8.5's model source changes are in RRTMG shortwave only, so the legs that run no RRTMG rest on the earlier proofs of that unchanged code |
 | CPU and CUDA FP32 identity (default FP32) | WRF real\*4 (default build) | bit-identical in the cases of [docs/FP32_IDENTITY.md](docs/FP32_IDENTITY.md): CPU FP32 (<!-- fact:fp32_cpu_cases -->384<!-- /fact --> cases) in the CPU CI above; CUDA FP32 identity: <!-- fact:gpu_id_checks -->419/419<!-- /fact --> checks at tolerance 0 on <!-- fact:gpu_id_host -->a Colab L4 (NVIDIA L4, sm_89, nvcc 13.1.115)<!-- /fact --> |
-| CUDA FP32 fast (opt-in, `-DCPPWRF_CUDA_FP32_IDENTITY=OFF`; deprecated in 1.8.0, scheduled for removal in 1.9.0) | WRF, by relative L2 error | not part of the 1.8.0 to 1.8.5 GPU proofs; 1.7.4: 47/47 checks on a Colab G4 (sm_120) |
+| CUDA FP32 fast (opt-in, `-DCPPWRF_CUDA_FP32_IDENTITY=OFF`; deprecated in 1.8.0, scheduled for removal in 1.9.0) | WRF, by relative L2 error | excluded from release GPU proofs since 1.8.0 ([status](docs/STATUS.md)); 1.7.4: 47/47 checks on a Colab G4 (sm_120) |
 
 The CPU CI above tested <!-- fact:candidate -->cc5a6682<!-- /fact -->, a documentation-only update to `83491c91`, which both GPU runs above tested (both GPU builds on the same Colab L4); the 1.8.5 tag is a documentation-only commit on <!-- fact:candidate -->cc5a6682<!-- /fact -->; no sm_120 or A100 GPU ran in the 1.8.5 proof (1.8.3's CUDA FP32 identity checks passed on sm_120 after that release). Details:
 [docs/RELEASE_NOTES.md](docs/RELEASE_NOTES.md#185-verification); the 1.8.4 results: [1.8.4 verification](docs/RELEASE_NOTES.md#184-verification).
@@ -87,7 +87,8 @@ the same in an installed CPPWRF.
   at tolerance 0. Turkish: [docs/tr/DOGRULA.md](docs/tr/DOGRULA.md).
 
 Version <!-- fact:version -->1.8.5<!-- /fact --> ([release notes](docs/RELEASE_NOTES.md), [changelog](CHANGELOG.md#185-2026-12-19)). Concept DOI for
-all versions: [10.5281/zenodo.24442751](https://doi.org/10.5281/zenodo.24442751). Version 1.8.4:
+all versions: [10.5281/zenodo.24442751](https://doi.org/10.5281/zenodo.24442751). Version 1.8.5:
+[10.5281/zenodo.25417131](https://doi.org/10.5281/zenodo.25417131). Version 1.8.4:
 [10.5281/zenodo.25226350](https://doi.org/10.5281/zenodo.25226350); version 1.8.3:
 [10.5281/zenodo.25130207](https://doi.org/10.5281/zenodo.25130207).
 
@@ -119,7 +120,7 @@ ported options are limited to certain combinations (for example moving nests, th
 observation nudging). `cppwrf-check namelist.input` checks a given case; the full lists are in
 [docs/STATUS.md](docs/STATUS.md#not-yet-implemented) and [docs/USER_GUIDE.md](docs/USER_GUIDE.md#rejected-options-and-why).
 
-Version 1.8.2 makes the acoustic small steps and the Kain-Fritsch scheme faster: in the timed runs the old and new
+**Release history.** Version 1.8.2 made the acoustic small steps and the Kain-Fritsch scheme faster: in the timed runs the old and new
 forms wrote byte-identical outputs, and separately the suite's comparisons with WRF pass at tolerance 0 with the new
 forms in CPU FP64, CPU FP32, CUDA FP64 and CUDA FP32 identity (the CPU CI's 2 CPPWRF self-consistency checks are no
 WRF comparison; the fast CUDA FP32 build, compared by relative L2 error, is not part of the 1.8.2 GPU runs). On an RTX PRO 6000 Blackwell, the acoustic step
@@ -130,8 +131,8 @@ steady time per step by 0 to 1.7 % with its side-stream overlap on; no measurabl
 include the first idealized cases compared with WRF real\*4 at tolerance 0 (initialised as its `ideal.exe` does); real-data cases among them
 let CPU FP32 and CUDA FP32 identity run the Pleim-Xiu LSM and the lightning options within the conditions those cases
 run (see the release notes' [Changed](docs/RELEASE_NOTES.md#changed)); and the cases together cover most option values
-that before only FP64 cases set (11 individual values remain on the FP32 `--unproven` list, 164 in 1.8.1; 11 paired
-values are listed separately; 16 accepted values have no active case yet), and a
+that before only FP64 cases set (in 1.8.2, 11 individual values remained on the FP32 `--unproven` list, 164 in 1.8.1; 11 paired
+values were listed separately and 16 accepted values had no active case), and a
 three-domain nest lets them run epssm away from 0.1. `cppwrf-check --suggest` proposes low-cost namelist edits, found
 within a bounded search, that pass the build's verification checks. It also fixes `damp_opt = 1` in CPU FP32 and CUDA FP32 identity, the reading of REAL namelist
 values in FP32, per-domain `auxhist22` / `auxhist23` intervals, SPP coefficients from the input files, `cppwrf_ndown`'s `DT`
@@ -186,9 +187,11 @@ WDM5/6, aerosol-aware Thompson, Noah-MP, RUC, NSSL and P3, and two-GPU runs veri
 
 ## How it is verified
 
-Known limitation of 1.8.2 (rule: verified = active case + failing mutant): 16 FP32 option values and 17 FP64 values
-that suite cases run without reaching their code are listed under the known limitation of
-[1.8.2](docs/RELEASE_NOTES.md#known-issues-and-limitations); the claims that name them are bound by it.
+Verification requires a case that reaches the selected code and fails when that code is deliberately changed.
+[STATUS.md](docs/STATUS.md) lists current gaps in FP64 coverage and the FP32 values refused without
+`cppwrf.allow_unverified`. The [1.8.2 limitations](docs/RELEASE_NOTES.md#known-issues-and-limitations)
+qualified claims for 16 FP32 and 17 FP64 values. In 1.8.3 targeted cases reached some of the 16 FP32 values.
+The remaining unproven FP32 values returned to the `--unproven` list.
 
 - **Column and kernel tests** (`tests/phys`, `tests/dyn`, `tests/nest`): most schemes and kernels run on the same
   inputs in C++ and in WRF's own compiled Fortran objects, and the outputs must be bit-identical (the others, as

@@ -118,7 +118,7 @@ endif()
 # the fast CUDA FP32 build: deprecated in 1.8.0, removed in 1.9.0 (CHANGELOG.md)
 if(NOT CPPWRF_CUDA_FP32_IDENTITY AND CPPWRF_ENABLE_CUDA AND NOT CPPWRF_DOUBLE)
   message(WARNING "The fast CUDA FP32 build (-DCPPWRF_CUDA_FP32_IDENTITY=OFF) is deprecated in CPPWRF 1.8.0 and will "
-                  "be removed in 1.9.0; it is not part of the 1.8.0 GPU proof. The default CUDA FP32 identity build "
+                  "be removed in 1.9.0; release GPU proofs have excluded it since 1.8.0. The default CUDA FP32 identity build "
                   "(-DCPPWRF_CUDA_FP32_IDENTITY=ON) gives the CPU FP32 build's results.")
 endif()
 # flags that change results: reassociation, reciprocals, flush-to-zero, approximate division / sqrt, x87 excess

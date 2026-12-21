@@ -1,7 +1,10 @@
 # CPPWRF CPU FP32 identity with WRF real\*4
 
 The CPU FP32 and default CUDA FP32 identity builds match WRF v4.8.0 default real\*4 (gfortran 14.2, glibc 2.41, one process)
-at tolerance 0 for the verified cases listed here. Version 1.8.2: the cases added in 1.8.2 (N3E5 and the FP32 parity
+at tolerance 0 for the verified cases listed here. See [STATUS.md](STATUS.md) for the current CPU and CUDA results
+and the summary below the case table for the FP32 suite totals.
+
+**Release history for 1.8.2.** The cases added in that release (N3E5 and the FP32 parity
 cases, `cpu_sp`) match WRF real\*4 in the CPU FP32 build (CPU CI at `8196fa7f`, and again at `1e91a5e5`, the last commit
 that changes code, tools or data, pipeline 3184323397; later commits change docs only), and the whole 1.8.2 `cuda_sp_id`
 suite, with their 88 CUDA FP32 identity twins, passed at tolerance 0 on a Colab L4 (sm_89, nvcc 13.1.115) at
@@ -199,7 +202,7 @@ Which option values the FP32 builds accept, and which stop a run, is stated once
 | `real_opg_fp32_cpu{,_1h}`, `real_oph_fp32_cpu{,_1h}` | OPG: P4 with diff_opt 2 / km_opt 2, moist / scalar_adv_opt 2, tke_adv_opt 2, Grell-Freitas-Li with clos_choice 1; OPH: the same with moist / scalar_adv_opt 3, tke_adv_opt 4, mix_isotropic, the mix2 / mix6 switches, diff_6th_opt 2, clos_choice 4 | WRF real\*4 run_OPG_r4, run_OPH_r4, 3 steps and 1 h | history | identical |
 | `real_opi_fp32_cpu{,_6h}`, `real_opj_fp32_cpu{,_1h}` | OPI: P4 with Dudhia SW and swrad_scat 1.5 (radt 10), clos_choice 7; OPJ: P4 with QNSE (sf_sfclay / bl_pbl_physics 4, mfshconv 1), clos_choice 10 | WRF real\*4 run_OPI_r4 (3 steps and 6 h), run_OPJ_r4 (3 steps and 1 h) | history | identical |
 | `real_ruc6_fp32_cpu{,_1h}`, `real_pxr_fp32_cpu{,_1h}`, `real_pxm_fp32_cpu{,_1h}` | RUC6: P4 with RUC and 6 levels; PXR: P4 with the Pleim-Xiu surface layer, ACM2 and the Pleim-Xiu LSM (2 levels); PXM: PXR with pxlsm_modis_veg 1 (inputs from WRF real\*4's real.exe) | WRF real\*4 run_RUC6_r4, run_PXR_r4, run_PXM_r4, 3 steps and 1 h | history | identical |
-| `real_x4o{c,d,e,f,g,h}_fp32_cpu{,_6h}` | Noah-MP with the P4 physics (radt 10): dveg 1, 3, 6, 7, 8, 9 with opt_btr 3, opt_rad 2, opt_rsf 3 / 4, opt_runsrf / opt_runsub 2, 6, 7, opt_scf 2, opt_snf 3 / 5, opt_tksno 2-5, opt_compact 1, opt_wetland 1, soiltstep 180 (run_X4OD_r4 also ran opt_gla 2, which acts only at glacier cells and the domain has none; X4GL's glacier cells do not reach it either: opt_gla 2 is not proven in FP32) | WRF real\*4 run_X4OC_r4 ... run_X4OH_r4, 3 steps and 6 h | history | identical |
+| `real_x4o{c,d,e,f,g,h}_fp32_cpu{,_6h}` | Noah-MP with the P4 physics (radt 10): dveg 1, 3, 6, 7, 8, 9 with opt_btr 3, opt_rad 2, opt_rsf 3 / 4, opt_runsrf / opt_runsub 2, 6, 7, opt_scf 2, opt_snf 3 / 5, opt_tksno 2-5, opt_compact 1, opt_wetland 1, soiltstep 180. X4OD and X4OE set `cppwrf.allow_unverified` for opt_runsub 6 and 7 (run_X4OD_r4 also ran opt_gla 2, which acts only at glacier cells and the domain has none; X4GL's glacier cells do not reach it either: opt_gla 2 is not proven in FP32) | WRF real\*4 run_X4OC_r4 ... run_X4OH_r4, 3 steps and 6 h | history | identical |
 | `real_myo3_fp32_cpu{,_1h}`, `real_myo4_fp32_cpu{,_1h}` | MYNN with bl_mynn_cloudpdf -1 / -2, sf_mynn_sfcflux_land 1, sf_mynn_sfcflux_water 0 / 2 | WRF real\*4 run_MYO3_r4, run_MYO4_r4, 3 steps and 1 h | history | identical |
 | `real_oml2_fp32_cpu{,_1h}`, `real_pwp2_fp32_cpu{,_1h}`, `real_lk2_fp32_cpu{,_1h}` | OML2: the ocean mixed layer with isftcflx 1, oml_hml0 20, oml_gamma 0.2, oml_relaxation_time 3600; PWP2: the 3-D PWP ocean with isftcflx 1, omdt 3, ocean_levels 20; LK2: the lake with lakedepth_default 10 | WRF real\*4 run_OML2_r4, run_PWP2L_r4 (WRF real\*4's real.exe with 20 ocean levels), run_LK2_r4, 3 steps and 1 h | history | identical |
 | `real_ob{x,y,z}_fp32_cpu{,_1h}` | OB1 with the observation-nudging options of OB2, OB3 and OB4 | WRF real\*4 run_OBX_r4, run_OBY_r4, run_OBZ_r4, 3 steps and 1 h | history | identical |
@@ -209,7 +212,7 @@ Which option values the FP32 builds accept, and which stop a run, is stated once
 | `real_x4gl_fp32_cpu{,_1h}` | X4GL: Noah-MP with the P4 physics (radt 10) and opt_gla 2 on 60 glacier cells (the highest land points of X4's wrfinput set to the ISICE category; under snow below freezing, no opt_gla 2 branch is taken: run with cppwrf.allow_unverified, opt_gla 2 stays unproven) | WRF real\*4 run_X4GL_r4, 3 steps and 1 h | history | identical |
 | `real_obn_fp32_cpu{,_1h}` | OBN: N3 with observation nudging on both domains, d02 with obs_twindo 0 (domain 1's window) | WRF real\*4 run_OBN_r4, 3 steps and 1 h | both domains | identical |
 | `real_w1c_fp32_cpu{,_75m}` | W1C: R3 (dry) at dt 450 s with w_crit_cfl 1.2: the vertical Courant number passes 1, so w_damping 1 and w_crit_cfl act | WRF real\*4 run_W1C_r4, 3 steps and 75 min | history | identical |
-| `real_adsc_fp32_cpu{,_1h}`, `real_adsh_fp32_cpu{,_1h}`, `real_adsm_fp32_cpu{,_1h}` | ADS with domain 1's target_cfl 0.15 / target_hcfl 0.1 / target_hcfl 0.05 and min_time_step 45: the targets bind (min_time_step's mutant passes ADSM, so min_time_step stays unproven: run with cppwrf.allow_unverified) | WRF real\*4 run_ADSC_r4, run_ADSH_r4, run_ADSM_r4, 3 steps and 1 h | both domains | identical |
+| `real_adsc_fp32_cpu{,_1h}`, `real_adsh_fp32_cpu{,_1h}`, `real_adsm_fp32_cpu{,_1h}` | ADS with domain 1's target_cfl 0.15 / target_hcfl 0.1 / target_hcfl 0.05 and min_time_step 45: the targets bind (all three set `cppwrf.allow_unverified` because min_time_step's mutant passes ADSM) | WRF real\*4 run_ADSC_r4, run_ADSH_r4, run_ADSM_r4, 3 steps and 1 h | both domains | identical |
 | `real_opdm_fp32_cpu{,_1h}` | OPDM: OPD with extrap_below_grnd 1 (p_lev_missing -888 below the ground) | WRF real\*4 run_OPDM_r4, 3 steps and 1 h | history, auxhist23 | identical |
 | `real_tsa0_fp32_cpu{,_1h}`, `real_tsa3_fp32_cpu{,_1h}`, `real_tsa4_fp32_cpu{,_1h}` | P4 with Thompson (mp_physics 8: QNICE / QNRAIN are WRF scalars), moist_adv_opt 1, scalar_adv_opt 0 / 3 / 4 | WRF real\*4 run_TSA0_r4, run_TSA3_r4, run_TSA4_r4, 3 steps and 1 h | history | identical |
 | `real_n2s0_fp32_cpu{,_1h}` | N2S0: N1 (dry) with two-way feedback and smooth_option 0 (no mutant has failed it on its results: smooth_option 0 stays unproven, run with cppwrf.allow_unverified) | WRF real\*4 run_N2S0_r4, 3 minutes and 1 h | both domains | identical |
@@ -217,11 +220,11 @@ Which option values the FP32 builds accept, and which stop a run, is stated once
 | `real_fdx_fp32_cpu{,_1h}`, `real_fdy_fp32_cpu{,_100m}` | grid nudging, drop-in runs of WRF's namelist: FDX with fgdt 2 and fgdtzero 1; FDY with if_ramping 1 and dtramp_min -30 before gfdda_end_h, sgfdda_end_h 1 | WRF real\*4 run_FDX_r4 (3 steps and 1 h), run_FDY_r4 (3 steps and 100 min) | history | identical |
 | `real_p4d6c_fp32_cpu{,_1h}` | P4 with WDM6 and ccn_conc 3e8 | WRF real\*4 run_P4D6C_r4, 3 steps and 1 h | history | identical |
 | `real_opk_fp32_cpu{,_1h}`, `real_opl_fp32_cpu{,_1h}` | P4D6C (WDM6's number concentrations are WRF scalars) with diff_6th_opt 2 and scalar_mix2_off (OPK) / scalar_mix6_off (OPL); OPH's WSM6 has no scalars | WRF real\*4 run_OPK_r4, run_OPL_r4, 3 steps and 1 h | history | identical |
-| `real_lt1_fp32_cpu{,_1h}`, `real_lt1b_fp32_cpu{,_1h}`, `real_lt2_fp32_cpu{,_1h}`, `real_lt3_fp32_cpu{,_1h}`, `real_g3l_fp32_cpu{,_1h}` | lightning: LT1 / LT2 on P4 with do_radar_ref 1 (lightning_option 1, 2), LT1B with iccg_method 2 (outside the Boccippio climatology's CONUS box, as every FP32 case: the prescribed ratio), flashrate_factor 0.5, lightning_dt 120 from 300 s; LT3 on P6 (option 3); G3L: P4 with Grell-3D, cugd_avedx 3 and option 11 | WRF real\*4 run_LT1_r4 ... run_G3L_r4, 3 steps and 1 h | history | identical |
+| `real_lt1_fp32_cpu{,_1h}`, `real_lt1b_fp32_cpu{,_1h}`, `real_lt2_fp32_cpu{,_1h}`, `real_lt3_fp32_cpu{,_1h}`, `real_g3l_fp32_cpu{,_1h}` | lightning: LT1 / LT2 on P4 with do_radar_ref 1 (lightning_option 1, 2), LT1B runs with `cppwrf.allow_unverified` for iccg_method 2 (outside the Boccippio climatology's CONUS box, as every FP32 case: the prescribed ratio), flashrate_factor 0.5, lightning_dt 120 from 300 s; LT3 on P6 (option 3); G3L: P4 with Grell-3D, cugd_avedx 3 and option 11 | WRF real\*4 run_LT1_r4 ... run_G3L_r4, 3 steps and 1 h | history | identical |
 | `real_gfsh_fp32_cpu{,_1h}` | GFSH: P4 with Grell-Freitas and ishallow 1 | WRF real\*4 run_GFSH_r4, 3 steps and 1 h | history | identical |
-| `real_ads_fp32_cpu{,_1h}` | ADS: N3 with smooth_option 1 and the adaptive time step's target_cfl, target_hcfl, starting / max / min_time_step per domain | WRF real\*4 run_ADS_r4, 3 minutes and 1 h | history | identical |
-| `real_myo1_fp32_cpu{,_1h}`, `real_myo2_fp32_cpu{,_1h}` | MYO1 / MYO2: MYNN with the options of MYNNX1 / MYNNX2, cldovrlp 1 / 5, MYO2 with icloud_bl 0 | WRF real\*4 run_MYO1_r4, run_MYO2_r4, 3 steps and 1 h | history | identical |
-| `real_x4l_fp32_cpu{,_6h}`, `real_x4oa_fp32_cpu{,_6h}`, `real_x4ob_fp32_cpu{,_6h}` | X4L: Noah-MP with the P4 physics (radt 10); X4OA: dveg 5, opt_crs 2, opt_runsrf / opt_runsub 1, opt_rad 1, opt_alb 1, opt_tbot 1, opt_stc 2, opt_snf 4; X4OB: dveg 2, opt_sfc 2, opt_btr 2, opt_frz 2, opt_inf 2, opt_rsf 2, opt_stc 3, opt_runsrf / opt_runsub 4, opt_snf 2 | WRF real\*4 run_X4L_r4, run_X4OA_r4, run_X4OB_r4, 3 steps and 6 h | history | identical |
+| `real_ads_fp32_cpu{,_1h}` | ADS: N3 with smooth_option 1 and the adaptive time step's target_cfl, target_hcfl, starting / max / min_time_step per domain (ADS sets `cppwrf.allow_unverified` for min_time_step) | WRF real\*4 run_ADS_r4, 3 minutes and 1 h | history | identical |
+| `real_myo1_fp32_cpu{,_1h}`, `real_myo2_fp32_cpu{,_1h}` | MYO1 / MYO2: MYNN with the options of MYNNX1 / MYNNX2, cldovrlp 1 / 5, MYO2 with icloud_bl 0 and `cppwrf.allow_unverified` for bl_mynn_mixscalars 1 | WRF real\*4 run_MYO1_r4, run_MYO2_r4, 3 steps and 1 h | history | identical |
+| `real_x4l_fp32_cpu{,_6h}`, `real_x4oa_fp32_cpu{,_6h}`, `real_x4ob_fp32_cpu{,_6h}` | X4L: Noah-MP with the P4 physics (radt 10); X4OA: dveg 5, opt_crs 2, opt_runsrf / opt_runsub 1, opt_rad 1, opt_alb 1, opt_tbot 1, opt_stc 2, opt_snf 4; X4OB: dveg 2, opt_sfc 2, opt_btr 2, opt_frz 2, opt_inf 2, opt_rsf 2, opt_stc 3, opt_runsrf / opt_runsub 4, opt_snf 2 (X4OB sets `cppwrf.allow_unverified` for opt_stc 3) | WRF real\*4 run_X4L_r4, run_X4OA_r4, run_X4OB_r4, 3 steps and 6 h | history | identical |
 | `real_{p1,p4,n3,d0,tn3}_fp32_cpu_1h_{t2x2,t3x1}, real_{tn3r,d0r}_fp32_cpu_1h_t2x2` | P1, P4, N3, D0, TN3 as 2 x 2 and 3 x 1 tiles; TN3R and D0R as 2 x 2 tiles | the same WRF real\*4 runs (1 h) | history | identical |
 
 The suite defines <!-- fact:fp32_cpu_cases -->384<!-- /fact --> `cpu_sp` cases, each with its `cuda_sp_id` twin; `cuda_sp_id` adds 19 cases that run P4, ICL3,
@@ -358,7 +361,7 @@ Proof:
   tests/unit/test_glibc_mathf.cpp repeats both checks on a sample in every build (the device part in CUDA builds).
 - The suite's backend `cuda_sp_id` (`tests/verify/wrf_suite.py --cuda-sp-id BIN`) runs every `cpu_sp` case on the
   GPU (names `..._cuda_id...`, e.g. `real_p4_fp32_cuda_id_1h`) against the same WRF real\*4 references at tolerance 0.
-  v1.8.2: the Colab L4 run at `8196fa7f` (sm_89, nvcc 13.1.115) passed all 354 checks (the 88 new twins and the
+  See [STATUS.md](STATUS.md) for current results. In v1.8.2 the Colab L4 run at `8196fa7f` (sm_89, nvcc 13.1.115) passed all 354 checks (the 88 new twins and the
   suite). v1.8.1: the Colab T4 run at `db0d1a39` (sm_75, nvcc 13.1.115) passed 22/22 (the 18 new twins and 4 existing cases), and NWP1 1 h passed on an RTX PRO 6000 Blackwell (sm_120, Modal) at `7c574eb9`. v1.8.0: the Colab A100 runs at `de4a62d6`, `fd22ab86` and `f8bcafef` (sm_80, nvcc 13.1.115) passed all 248 checks; the Colab G4 run at `0de58c78` (sm_120), before the late fixes, passed 228/228. v1.7.4: the Colab G4 run at `027eeb3b` (RTX PRO 6000 Blackwell, sm_120, nvcc 13.1.115) passed all 176 checks. v1.7.3: the Colab G4 run at `a0b976b5` (RTX PRO 6000 Blackwell, sm_120, nvcc 13.1.115) passed all 151 checks. The v1.7.2 GCP G4 run at `2cfc7559` (RTX PRO 6000 Blackwell, sm_120, nvcc 13.1.115) passed all 136 checks; the v1.6.2
   run at `bc9d2b4d` passed 63.
   Earlier verified cases on an RTX 2060 (sm_75) included: P1 and P4 (3 minutes with history every step, and 1 h), P2, P3, P9, NMP1
@@ -444,14 +447,15 @@ C3 1.61 / 1.71, C4 3.32 / 3.80. The identity build is the default from 1.3.0.
   (mp_physics 28) with wif_input_opt 2 (wif_input_opt 1 is TAN3W's), the MYNN values without a case above
   (bl_mynn_edmf_mom 0, MYNN under SPP's spp_pbl patterns; MYNNX1's / MYNNX2's options are
   MYO1's / MYO2's), WDM6 with hail_opt 1, the other microphysics, cumulus, PBL, surface and radiation schemes,
-  nests other than N1 / N3 / MON3 / MV1 / VX1, the N3 physics variants above, N3T20 and N3E5 (other three-domain
+  nests other than N1 / N3 / MON3 / MV1 / MV2 / VX1 / VX2, the N3 physics variants above, N3T20 and N3E5 (other three-domain
   configurations, vertical refinement), restarts other than those of LINN3R / D6N3R / TAN3R / TAN3WR / TN3R / NMPN3R / RUCN3R / NSN3R /
   P3N3R / LKN3R / FEN3R / N3T20R / PLK2N3R / RUC4 / N18 / P3MP / LK1 / FER1 / OML1 / PWP1 / SMS1 / D0R / SKN / BP4R / U4R / UCN3R / STAR (TN3R and D0R also as 2 x 2 tiles) and U4, BP4 and BM4 resumed from their native restart files; P3 with mp_physics 51 and NSSL with mp_physics 17 (column tests only). Each needs
   the same work: its WRF real\*4 reference, the dumps, its vectorised loops, its REAL constants.
 - The lake model and the UCM in FP32: the cases above run at night (00-01 UTC, no shortwave on any lake or urban
   point) over lakes without snow (in LKIN / LKINO the input's sea ice at lake points, which the lake model turns into
-  open water at its start), with the Noah LSM and the UCM's URBPARM.TBL. The UCM's daytime shortwave
-  and shadow branches, the LCZ tables (use_wudapt_lcz = 1), frozen or snow-covered lakes (phase change, the snow
+  open water at its start), with the Noah LSM and either URBPARM.TBL or, for U4L on one domain, URBPARM_LCZ.TBL
+  (`use_wudapt_lcz = 1`). The UCM's daytime shortwave
+  and shadow branches, frozen or snow-covered lakes (phase change, the snow
   layers) and the lake model with Noah-MP are not checked against WRF real\*4 (the FP64 build checks them: U4L,
   LK3, LKV, LKN and the column tests). On nests the FP32 build refuses the lake model over an LSM other than Noah.
 - WSM6's radar reflectivity (do_radar_ref 1) in FP32 is compared with WRF real\*4 on P4's 44 mass levels only (NWP1):

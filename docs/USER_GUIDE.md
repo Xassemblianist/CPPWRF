@@ -90,7 +90,7 @@ checks passed at tolerance 0 on a Colab L4 (sm_89, nvcc 13.1.115). All 697 CUDA 
 checks are credited at tolerance 0 across a Colab G4 and a Colab T4 (the G4 run's own summary: 695 passed, 2 failed;
 credited: 686 on the G4, RTX PRO 6000 Blackwell, sm_120, and 11 rerun on the T4, sm_75, after a data-staging error of
 the GPU runner); 1.8.2 changed device code that every configuration runs, so these runs, not
-the CUDA FP64 results of 1.8.1 and 1.8.0 below, cover it. The fast CUDA FP32 build is not part of the 1.8.0, 1.8.1 or 1.8.2 GPU proofs. Details:
+the CUDA FP64 results of 1.8.1 and 1.8.0 below, cover it. The fast CUDA FP32 build was outside the 1.8.2 proof. Details:
 [1.8.2 verification](RELEASE_NOTES.md#182-verification).
 
 For v1.8.1 (`62a5e233`), the full CPU CI of the release commit passed (GitLab pipeline 3162090268: 1,037 suite
@@ -141,7 +141,7 @@ The design (one source for CPU and GPU kernels, the physics driver, the nests) i
 
 ```bash
 git clone https://github.com/Xassemblianist/CPPWRF.git cppwrf && cd cppwrf
-# CPU build, FP64 (Debian / Ubuntu: apt install build-essential cmake libnetcdf-dev zlib1g-dev python3-netcdf4 python3-numpy)
+# CPU build, FP64 (Debian / Ubuntu: apt install build-essential cmake libnetcdf-dev zlib1g-dev libhdf5-dev python3-netcdf4 python3-numpy)
 cmake -S . -B build-cpu -DCMAKE_BUILD_TYPE=Release -DCPPWRF_ENABLE_CUDA=OFF -DCPPWRF_DOUBLE=ON
 cmake --build build-cpu -j "$(nproc)"
 ctest --test-dir build-cpu -L unit --output-on-failure
@@ -200,7 +200,8 @@ cmake -S . -B build-gpu-sp-fast -DCMAKE_BUILD_TYPE=Release -DCPPWRF_ENABLE_CUDA=
 cmake --build build-gpu-sp-fast -j "$(nproc)"
 ```
 
-Each build makes `cppwrf` (the model), `src/init_real/cppwrf_real` (real.exe) and the unit tests. A build tree
+Each build makes `cppwrf` (the model), `src/init_real/cppwrf_real` (real.exe),
+`src/init_real/cppwrf_ndown` (ndown.exe) and the unit tests. A build tree
 reads `data/` (the RRTMG tables and the WRF I/O schema) from the source tree it was built from; `cmake --install`
 copies the data next to the installed binaries, which find it from their own location ([INSTALL.md](INSTALL.md)), and the
 environment variable `CPPWRF_DATA_DIR` overrides both.
@@ -216,7 +217,7 @@ environment variable `CPPWRF_DATA_DIR` overrides both.
 | `CPPWRF_PORTABLE_LIBMVEC` | `ON` | glibc's vector `log` / `log10` as on Intel CPUs, on every x86-64 CPU (the WRF references are Intel-made) |
 | `CPPWRF_LIBMVEC_VENDOR` | `intel` | Select `intel` or `amd` reciprocal tables. See [STATUS.md](STATUS.md) for CPU cases and NVIDIA table checks. HIP is compile-only. |
 | `CPPWRF_CUDA_GLIBC_MATH` | `ON` | CUDA FP64: glibc's math functions on the device (used for the exact reference checks); `OFF`: CUDA's math library |
-| `CPPWRF_CUDA_FP32_IDENTITY` | `ON` | CUDA FP32 only: `ON` (default) gives the CPU FP32 build's results bit for bit (WRF real\*4's on [FP32_IDENTITY.md](FP32_IDENTITY.md)'s cases): no FMA contraction, glibc's float and double math on the device. `OFF`: the opt-in fast FP32 build (FMA contraction, CUDA's math; [FP32_ACCURACY.md](FP32_ACCURACY.md)); deprecated in 1.8.0, to be removed in 1.9.0; not part of the 1.8.0, 1.8.1 or 1.8.2 GPU proofs. |
+| `CPPWRF_CUDA_FP32_IDENTITY` | `ON` | CUDA FP32 only: `ON` (default) gives the CPU FP32 build's results bit for bit (WRF real\*4's on [FP32_IDENTITY.md](FP32_IDENTITY.md)'s cases): no FMA contraction, glibc's float and double math on the device. `OFF`: the opt-in fast FP32 build (FMA contraction, CUDA's math; [FP32_ACCURACY.md](FP32_ACCURACY.md)); deprecated in 1.8.0, to be removed in 1.9.0; excluded from release GPU proofs since 1.8.0 (see [STATUS.md](STATUS.md)). |
 | `CPPWRF_MPI` | `OFF` | `ON`: the program runs as MPI ranks under `mpirun` (needs an MPI library with its C API, e.g. MPICH or Open MPI; section 7, "Tiles and MPI ranks"); `OFF`: no MPI header or library is used |
 | `CPPWRF_DIFF_TESTS` | `OFF` | Register the differential tests against WRF's compiled Fortran (need a WRF build, `WRF_DIR`) |
 
@@ -281,12 +282,12 @@ download WRF v4.8.0's source (WRF itself does not need to be built).
 
 ### End-to-End Example (GFS, WPS, cppwrf_real, cppwrf)
 
-`examples/quickstart/run.sh` makes a 3-hour forecast from the GFS analysis with WRF's default domains and namelist:
-WPS 4.6's default `namelist.wps` (a 150 x 130 domain at 15 km over the south-eastern United States with a 220 x 214
-two-way nest at 5 km) and WRF v4.8.0's `test/em_real/namelist.input` (`physics_suite = 'CONUS'`: Thompson, Tiedtke,
-MYJ, the Eta surface layer, Noah, RRTMG; `diff_opt 2`, `km_opt 4`, `gwd_opt 1`, `fractional_seaice 1`), with only the
-dates, `run_hours = 3`, the low-resolution geography and the number of metgrid levels changed
-(`examples/quickstart/namelist.wps`, `namelist.input`).
+By default, `examples/quickstart/run.sh` makes a 3-hour GFS forecast on one 150 x 130 grid at 15 km
+over the southeastern United States. Both namelists in `examples/quickstart/` set `max_dom = 1`.
+The grid comes from WPS 4.6 and the physics from WRF v4.8.0's `test/em_real/namelist.input`
+(`physics_suite = 'CONUS'` with Thompson, Tiedtke, MYJ, the Eta surface layer, Noah and RRTMG,
+`diff_opt 2`, `km_opt 4`, `gwd_opt 1`, `fractional_seaice 1`). See [Quick start](QUICKSTART.md)
+for the optional 220 x 214 two-way nest at 5 km, verified with CONUS in FP64 only.
 
 You need:
 - a built WPS (4.6; its `geogrid.exe`, `ungrib.exe`, `metgrid.exe` and their `GEOGRID.TBL`, `METGRID.TBL`,
@@ -306,21 +307,20 @@ The script runs, in `~/qs`:
 
 1. **WPS** (`~/qs/wps`): downloads the GFS 0.25-degree analysis and 3 h forecast of 2026-10-12 00 UTC (NOAA's open
    data on AWS; `GFS_DATE` and `GFS_CYCLE` choose another run and update both namelists), and runs
-   `geogrid.exe`, `ungrib.exe` (Vtable.GFS) and `metgrid.exe`: `met_em.d01.*` and `met_em.d02.*`.
+   `geogrid.exe`, `ungrib.exe` (Vtable.GFS) and `metgrid.exe`: `met_em.d01.*`.
 2. **cppwrf-realexe** (`~/qs/run`): sets the dates, `num_metgrid_levels` and `num_land_cat` of `namelist.input`
    from the met_em files (real.exe stops when they differ), links `met_em.d0*.nc` into the directory and runs the
-   drop-in real.exe `cppwrf-realexe` (`--precision float` for an FP32 `MODE`), which writes `wrfinput_d01`,
-   `wrfinput_d02` and `wrfbdy_d01` as WRF's real.exe would (identical files, [REAL.md](REAL.md)). WRF's own `real.exe`
+   drop-in real.exe `cppwrf-realexe` (`--precision float` for an FP32 `MODE`), which writes `wrfinput_d01`
+   and `wrfbdy_d01` as WRF's real.exe would (identical files, [REAL.md](REAL.md)). WRF's own `real.exe`
    can be used instead.
 3. **cppwrf-wrf**: links the files of WRF's `run/` directory next to the inputs (as for wrf.exe) and runs the drop-in
    wrf.exe `cppwrf-wrf` (`--mode "$MODE"` when `MODE` is set), which translates `namelist.input` and writes
-   `wrfout_d01_*` and `wrfout_d02_*` in `~/qs/run`, as wrf.exe does (one file per hour, as `frames_per_outfile = 1`).
+   `wrfout_d01_*` in `~/qs/run`, as wrf.exe does (one file per hour, as `frames_per_outfile = 1`).
 4. **Map**: `examples/quickstart/plot.py` plots the last frame of domain 1 to `~/qs/run/slp_t2_d01.png`.
 
 Choose the build precision supported by the case. See [PERF.md](PERF.md) for measured timings.
 WRF's default namelist sets `restart_interval = 7200` (minutes): no wrfrst file is due within the
-run, but CPPWRF writes its own `restart_<step>.nc` at the last step of every domain (0.5 and 1.3 GB here;
-`--set restart.interval=0` turns restart files off).
+run. The script calls `cppwrf-wrf` without `--native-restart`, so it writes no native `restart_<step>.nc` either.
 
 ### Running from a WRF Run Directory
 
@@ -375,6 +375,7 @@ python3 tools/wrf2cppwrf.py /path/to/namelist.input -o run.ini --format wrfout
 | `--real-dir DIR` | the directory of `wrfinput_d01` / `wrfbdy_d01` (default: the namelist's) |
 | `--table-dir DIR` | WRF's tables (default: the namelist's directory when it has `LANDUSE.TBL`) |
 | `--case NAME` | the case for ideal runs (`em_quarter_ss`, ...; default: real, or WRF's `ideal_case`) |
+| `--vortex-following` | interpret the namelist for a vortex-following WRF build (nesting option 3) |
 | `--explicit-files` | write `wrfinput` / `wrfbdy` names in `[real]` |
 | `--strict` | warnings are errors |
 
@@ -400,7 +401,7 @@ on as `[cppwrf] allow_unverified = true` (wrf.exe skips the `&cppwrf` group; `cp
 
 ```bash
 cppwrf CONFIG.ini [--set section.key=value ...]
-cppwrf_real --namelist namelist.input --met-dir DIR [--out-dir DIR] [--precision double|float] [--schema FILE]
+cppwrf_real [--namelist FILE] [--met-dir DIR] [--out-dir DIR] [--precision double|float] [--schema FILE]
 ```
 
 `--set` overrides a key of the configuration (`--set run.run_time=7200 --set output.dir=out2`). A key that CPPWRF
@@ -418,7 +419,7 @@ does not know is an error at start-up (`unknown configuration key ...`), so a ty
 | `CPPWRF_GRAPHS=0` | GPU builds: no CUDA graphs |
 | `CPPWRF_TILES=PxQ` | run the domain as P x Q tiles (overrides `run.tiles`; section 7, "Tiles and MPI ranks") |
 | `CPPWRF_RANKS=PxQ` | an MPI run's layout: P patches along x times Q along y, P Q = the rank count (overrides `run.ranks`; default: the most square layout with P <= Q) |
-| `CPPWRF_RANK_DEVICES=d0,d1,...` | GPU builds under MPI: the device of rank r is `d[r % n]` (default: every rank on the current GPU) |
+| `CPPWRF_RANK_DEVICES=d0,d1,...` | GPU builds under MPI: node-local rank `r` selects `d[r % n]` from a list of `n` devices. By default ranks cycle through visible GPUs in local rank order, keeping the current device when only one is visible |
 | `CPPWRF_GPU_AWARE_MPI=auto\|on\|off` | GPU builds under MPI: the halo exchanges hand device buffers to MPI (`on`), stage through pinned host buffers (`off`), or `auto` (default): device buffers when the MPI library reports that it takes device memory (overrides `run.gpu_aware_mpi`; [MPI.md](MPI.md) section 4) |
 | `CPPWRF_HALO_STATS=1` | decomposed runs: each worker's halo exchanges, plans, messages and bytes sent at its end |
 | `CPPWRF_TILE_DEVICES=d0,d1,...` | GPU builds: the device of tile t is `d[t % n]` (default: all tiles on the current GPU) |
@@ -474,7 +475,7 @@ non-default value is an error unless it only concerns WPS / real.exe or I/O quil
 | `p_lev_diags`, `num_press_levels`, `press_levels`, `use_tot_or_hyd_p`, `extrap_below_grnd`, `p_lev_missing`; `auxhist23_interval`, `io_form_auxhist23`, `frames_per_auxhist23`, `auxhist23_outname` | 0, 1 (pressure-level fields on auxhist23; with column physics, interval a multiple of each domain's time step (nests: one time step refused), not on moving nests, resumed only on one domain at a multiple of the interval, not with the adaptive time step or a decomposed run) |
 | `z_lev_diags`, `num_z_levels`, `z_levels`, `z_lev_missing`; `auxhist22_interval`, `io_form_auxhist22`, `frames_per_auxhist22`, `auxhist22_outname` | 0, 1 (height-level fields on auxhist22; negative heights above the ground; as p_lev_diags) |
 | **&dfi_control** (digital filter initialisation) | |
-| `dfi_opt`, `dfi_nfilter`, `dfi_cutoff_seconds`, `dfi_bckstop_*`, `dfi_fwdstop_*`; `&dynamics.moist_adv_dfi_opt`, `km_opt_dfi`, `diff_opt_dfi`; `&domains.time_step_dfi` | `dfi_opt` 0, 2 (DDFI), 3 (TDFI) (1, DFL, is refused: its forecast's late start is not ported); `dfi_nfilter` 7 (Dolph; 0-6 column-verified only, they need `allow_unverified`); `moist_adv_dfi_opt` 0 only; one domain, one process, physics mp 0 / 6, cu 0 / 1, PBL 0 / 1, sfclay 0 / 1, LSM 0 / 2, RRTMG or none; windows of whole time steps, `time_step_dfi` = `time_step`; not `dfi_savehydmeteors`, `dfi_write_dfi_history`, `km_opt = 2` or `5`, `swint_opt = 1`, `aer_opt = 1`, `icloud` 2 / 3, the ocean models (`sf_ocean_physics` 1 / 2), WENO advection, passive tracers, tiles / MPI ranks, the adaptive time step, `do_radar_ref` / `nwp_diagnostics`, `sst_skin`, `cu_rad_feedback`, `p_lev_diags` / `z_lev_diags`, an `[ensemble]` (the model refuses these too). With `dfi_opt = 0` or on a restart (WRF then runs no DFI) every other key is inactive. `wrfinput_initialized_d01` (`dfi_write_filtered_input`) is not written. FP64 only: the FP32 build refuses it (not identical to WRF real\*4) |
+| `dfi_opt`, `dfi_nfilter`, `dfi_cutoff_seconds`, `dfi_bckstop_*`, `dfi_fwdstop_*`; `&dynamics.moist_adv_dfi_opt`, `km_opt_dfi`, `diff_opt_dfi`; `&domains.time_step_dfi` | `dfi_opt` 0, 2 (DDFI), 3 (TDFI) (1, DFL, is refused: its forecast's late start is not ported); `dfi_nfilter` 7 (Dolph; 0-6 column-verified only, they need `allow_unverified`); `moist_adv_dfi_opt` 0 only; one domain, one process, physics mp 0 / 6, cu 0 / 1, PBL 0 / 1, sfclay 0 / 1, LSM 0 / 2, RRTMG or none; windows of whole time steps, `time_step_dfi` = `time_step`; not `dfi_savehydmeteors`, `dfi_write_dfi_history`, `km_opt = 2` or `5`, `swint_opt = 1`, `aer_opt != 0`, `icloud` 2 / 3, the ocean models (`sf_ocean_physics` 1 / 2), WENO advection, passive tracers, tiles / MPI ranks, the adaptive time step, `do_radar_ref` / `nwp_diagnostics`, `sst_skin`, `cu_rad_feedback`, `p_lev_diags` / `z_lev_diags`, an `[ensemble]` (the model refuses these too). With `dfi_opt = 0` or on a restart (WRF then runs no DFI) every other key is inactive. `wrfinput_initialized_d01` (`dfi_write_filtered_input`) is not written. FP64 only: the FP32 build refuses it (not identical to WRF real\*4) |
 | `output_diagnostics`, `auxhist3_interval`, `io_form_auxhist3`, `frames_per_auxhist3`, `auxhist3_outname` | 0, 1 (with column physics, not with the adaptive time step) |
 | `auxinput4_interval`, `io_form_auxinput4`, `auxinput4_inname` | with `sst_update = 1` (wrflowinp); each domain's interval a multiple of its time step (else WRF stops at the first read: "Could not find matching time in input file"; the translation and the model refuse it) |
 | **&fdda** | |
@@ -521,13 +522,13 @@ non-default value is an error unless it only concerns WPS / real.exe or I/O quil
 | `cu_physics`, `cudt` | 0, 1 (Kain-Fritsch; `kfeta_trigger` 1, 3), 2 (Betts-Miller-Janjic), 3 (Grell-Freitas-Li; `ishallow` 0, 1, `clos_choice` 0-16), 5 (Grell-3D; `ishallow` 0, 1, `clos_choice` 0-16, `cugd_avedx` 1, 3), 6 (Tiedtke), 11 (multi-scale Kain-Fritsch; `kfeta_trigger` 1, 3, which MSKF ignores; its clouds always in the radiation), 16 (New Tiedtke); per domain |
 | `bmj_rad_feedback` | per domain, with BMJ only; with the radiation a microphysics scheme with cloud water and ice |
 | `cu_rad_feedback`, `shallowcu_forced_ra`, `convtrans_avglen_m` | per domain (KF and GF clouds in RRTMG) |
-| `bl_pbl_physics`, `bldt` | 0, 1 (YSU; `ysu_topdown_pblmix` 0, 1), 2 (MYJ), 5 (MYNN-EDMF, below; a microphysics with qc, qi and qs: `mp_physics` 4, 6, 8, 10, 14, 16, 17, 18), 7 (ACM2, over the surface layer 1 or 7; a microphysics with qc and qi: `mp_physics` 4, 6, 8, 10, 14, 16, 17, 18, 28, 50, 51), 8 (BouLac, over the surface layer 1 or 2), 4 (QNSE, with the surface layer 4; `mfshconv` 0, 1 (the EDKF mass flux, WRF's default)), 11 (Shin-Hong, with the surface layer 1; one domain; `shinhong_nonlocal_flux`, `shinhong_scu_mixing` (not both `.true.`), `shinhong_ke_dissipation`; `shinhong_tke_diag` is not read by WRF); per domain: a nest's `bl_pbl_physics` is domain 1's or 0 (an LES nest, vertical mixing by `diff_opt` 2 and the nest's `km_opt`; not under MYNN, not with `sf_sfclay_physics` 2, not on a moving nest), `bldt` per domain |
+| `bl_pbl_physics`, `bldt` | 0, 1 (YSU; `ysu_topdown_pblmix` 0, 1), 2 (MYJ), 5 (MYNN-EDMF, below; a microphysics with qc, qi and qs: `mp_physics` 4, 6, 8, 10, 14, 16, 17, 18), 7 (ACM2, over the surface layer 1 or 7; a microphysics with qc and qi: `mp_physics` 4, 6, 8, 10, 14, 16, 17, 18, 28, 50, 51), 8 (BouLac, over the surface layer 1 or 2), 4 (QNSE, with the surface layer 4; `mfshconv` 0, 1 (the EDKF mass flux, WRF's default)), 11 (Shin-Hong, with the surface layer 1; one domain; `shinhong_nonlocal_flux`, `shinhong_scu_mixing` (not both `.true.`), `shinhong_ke_dissipation`; `shinhong_tke_diag` is not read by WRF); per domain: a nest's `bl_pbl_physics` is domain 1's or 0 (an LES nest, vertical mixing by `diff_opt` 2 and the nest's `km_opt`; not under MYNN or EEPS, not with `sf_sfclay_physics` 2 or 4, not on a moving nest), `bldt` per domain |
 | `bl_mynn_*`, `tke_budget`, `icloud_bl` | `tkeadvect`, `cloudpdf` -2..2, `mixlength` 0..2, `closure` 2.5 / 2.6 / 3.0, `edmf` 0 / 1, `edmf_mom`, `edmf_tke`, `cloudmix`, `mixqt`, `ess`, `mixscalars`, `output` 0 / 1, `tke_budget` 0 / 1, `icloud_bl` 0 / 1 (with MYNN a value above 1 acts as 1, as in WRF; refused with other PBLs) |
 | `sf_sfclay_physics` | 0, 1 (revised MM5; `isfflx` 0, 1, `isftcflx` 0-2, `iz0tlnd` 0-2, `kim_tofd`, `tofd_factor`), 2 (Eta), 4 (QNSE, with the QNSE PBL; `fractional_seaice` 0, `isfflx` 1), 5 (MYNN; `sf_mynn_sfcflux_land` 0-3, `sf_mynn_sfcflux_water` 0-4), 7 (Pleim-Xiu, with ACM2 over Noah or the Pleim-Xiu LSM, `fractional_seaice` 0, `isfflx` 1) |
 | `grav_settling` | 0, 1, 2 |
 | `sf_surface_physics`, `num_soil_layers` | 0 (not with a surface layer or PBL scheme: CPPWRF's column physics runs over a land surface model), 1 (5-layer thermal diffusion, 5 layers; `ifsnow`), 2 (Noah, 4 layers; `opt_thcnd` 1, 2), 3 (RUC, 6 or 9 levels: real data from WRF's real.exe, one domain or two-way nests (FP64 and FP32) with nine levels and revised MM5, `sf_sfclay_physics` 1 or 2 on one domain, a microphysics with cloud water, USGS or MODIS land use), 4 (Noah-MP v5.1.2 with the `&noah_mp` values of the `[phys]` table below, including two-way nests in FP64 and in FP32 with crop and irrigation off), 7 (Pleim-Xiu, 2 layers: real data from WRF's real.exe, one domain, with `sf_sfclay_physics = 7` and ACM2; `pxlsm_smois_init` 0, 1, `pxlsm_modis_veg` 0, 1, `pxlsm_soil_nudge` 0; `num_land_cat` 20, 21, 61 (MODIS), 24, 28 (USGS), 40, 50 (NLCD), `num_soil_cat` 16); `num_soil_layers` is set from `sf_surface_physics` as WRF's check_a_mundo does (another namelist value: a translator note) |
-| `sf_urban_physics`, `use_wudapt_lcz` | 0, 1 (single-layer urban canopy model with Noah, one domain or two-way nests with `use_wudapt_lcz = 0` and the same value on every domain, FP64 and FP32 (FP32 checked with `use_wudapt_lcz = 0` at night only, [FP32_IDENTITY.md](FP32_IDENTITY.md)), restarts with `use_wudapt_lcz = 0` (WRF's restart path of urban_var_init; suite cases U4R, UCN3R), not on moving nests; URBPARM.TBL / URBPARM_LCZ.TBL with their default options in the run directory), 2 (BEP, the multi-layer urban canopy model, with Noah and the YSU or BouLac PBL on one domain, `use_wudapt_lcz = 0`, FP64 and FP32 (BouLac: FP64); URBPARM.TBL in the run directory), 3 (BEP+BEM, BEP with the building energy model, with Noah and the YSU PBL on one domain, `use_wudapt_lcz = 0`, FP64 and FP32, without green roofs and roof photovoltaic panels; URBPARM.TBL in the run directory); 0, 1 |
-| `sf_lake_physics`, `use_lakedepth`, `lakedepth_default`, `lake_min_elev` | 0, 1 (CLM lake model with Noah or Noah-MP, one real-data domain or two-way nests with the same lake options on every domain (FP64, and FP32 with Noah), not on moving nests, fixed time step; verified against WRF: the suite cases LK1, LK2, LK3, LKV, LKN, restart_lk1, LKN3, LKN3R and LKN3M; in FP32 LK1, LK2, LKIN, LKINO, LKN3, LKN3R and LKN3M, [STATUS.md](STATUS.md)); 0, 1 (1 needs LAKE_DEPTH_FLAG = 1 in the input, and the model stops on such input: use 0); any; any (used only with LAKEFLAG = 0 input, which the model stops on) |
+| `sf_urban_physics`, `use_wudapt_lcz` | 0, 1 (single-layer urban canopy model with Noah, one domain with `use_wudapt_lcz` 0 or 1, or two-way nests with `use_wudapt_lcz = 0` and the same urban scheme on every domain, FP64 and FP32 (FP32 checked at night only, including `use_wudapt_lcz = 1` on one domain in U4L, [FP32_IDENTITY.md](FP32_IDENTITY.md)), restarts with `use_wudapt_lcz = 0` (WRF's restart path of urban_var_init; suite cases U4R, UCN3R), not on moving nests; URBPARM.TBL / URBPARM_LCZ.TBL with their default options in the run directory), 2 (BEP, the multi-layer urban canopy model, with Noah and the YSU or BouLac PBL on one domain, `use_wudapt_lcz = 0`, FP64 and FP32 (BouLac: FP64); URBPARM.TBL in the run directory), 3 (BEP+BEM, BEP with the building energy model, with Noah and the YSU PBL on one domain, `use_wudapt_lcz = 0`, FP64 and FP32, without green roofs and roof photovoltaic panels; URBPARM.TBL in the run directory); 0, 1 |
+| `sf_lake_physics`, `use_lakedepth`, `lakedepth_default`, `lake_min_elev` | 0, 1 (CLM lake model with Noah or Noah-MP, one real-data domain or two-way nests with the same lake options on every domain (FP64, and FP32 with Noah), not on moving nests, fixed time step; verified against WRF: the suite cases LK1, LK2, LK3, LKV, LKN, restart_lk1, LKN3, LKN3R and LKN3M; in FP32 LK1, LK2, LKIN, LKINO, LKN3, LKN3R and LKN3M, [STATUS.md](STATUS.md)); 0, 1 (use 0. With lake physics active, FP32 refuses the default 1 without `cppwrf.allow_unverified`. The model refuses 1 with LAKE_DEPTH_FLAG = 1 even with the override); any; any (used only with LAKEFLAG = 0 input, which the model stops on) |
 | `sf_ocean_physics`, `oml_hml0`, `oml_gamma`, `oml_relaxation_time` | 0, 1 (1-D ocean mixed layer at the water points, module_sf_oml.F, with `sf_sfclay_physics = 1` and Noah or Noah-MP, one real-data domain, tiles (MPI ranks share the patch code, not run in the suite) or two-way nests (FP64, `oml_hml0` > 0), fixed time step, not with the lake model, `sst_update`, `sst_skin` or `fractional_seaice = 1`; verified against WRF: the suite cases OML1, OML2, OML3, OML4, OMLV, OMLNM, OMLN3 and restart_oml1, in FP32 OML1 and OML2, [STATUS.md](STATUS.md)), 2 (3-D PWP ocean, see `omdt`); any (> 0: that depth, 0: H0ML of the input, < 0: H0ML and TMOML of the input); any; any (<= 0: no relaxation) |
 | `omdt`, `ocean_levels` | the 3-D PWP ocean (`sf_ocean_physics = 2`, module_sf_3dpwp.F: omlinit, then DPWP at the first step and every `omdt` minutes after the land surface model) with `sf_sfclay_physics = 1` and Noah (Noah-MP is refused) on one real-data domain, without tiles / MPI ranks, fixed time step; the wrfinput must hold the OM_\* fields of WRF's real.exe run with `sf_ocean_physics = 2` (`ocean_z` / `ocean_t` / `ocean_s` are real.exe's); verified against WRF: the suite cases PWP1, PWP2, PWPV and restart_pwp1, in FP32 PWP1 and PWP2, [STATUS.md](STATUS.md); > 0 (minutes; 1 by default); >= 2 (the input's OM_\* levels; 30 by default) |
 | `rdmaxalb`, `usemonalb`, `rdlai2d`, `fractional_seaice`, `sst_update` | any; any; Noah; 0, 1; 0, 1 |
@@ -546,19 +547,19 @@ non-default value is an error unless it only concerns WPS / real.exe or I/O quil
 | Dynamics | adaptive time step | `time.adaptive=true` | D G S I | D G | D G S I | - |
 | Dynamics | adaptive time step on a two-way nest (ADN3, ADN3B, ADN3R) | `time.adaptive=true` | D G | D G | D G | - |
 | Dynamics | adaptive time step on a two-way nest in FP32 (ADN3, ADS) | `time.adaptive=true` | S I | - | S I | - |
-| Dynamics | hybrid_opt 0 | `dyn.hybrid_opt=0` | D G F | - | - | D G |
+| Dynamics | hybrid_opt 0 | `dyn.hybrid_opt=0` | D G S I F | - | - | D G S I |
 | Dynamics | hybrid_opt 2 | `dyn.hybrid_opt=2` | D G S I F | D G | D G S I F | D G |
 | Dynamics | hypsometric_opt 1 | `dyn.hypsometric_opt=1` | D G S I | - | - | - |
-| Dynamics | periodic lateral boundaries | `domain.bc_x=periodic` | D G | - | - | D G |
-| Dynamics | open lateral boundaries | `domain.bc_x=open` | D G F | - | - | D G |
+| Dynamics | periodic lateral boundaries | `domain.bc_x=periodic` | D G S I | - | - | D G S I |
+| Dynamics | open lateral boundaries | `domain.bc_x=open` | D G S I F | - | - | D G |
 | Dynamics | symmetric lateral boundaries | `domain.bc_x=symmetric` | D G | - | - | - |
-| Dynamics | w_damping 1 | `dyn.w_damping=1` | D G S I F | D G S I | D G S I F | D G |
+| Dynamics | w_damping 1 | `dyn.w_damping=1` | D G S I F | D G S I | D G S I F | D G S I |
 | Dynamics | epssm per domain (N3E5: d03 epssm 0.5) | `d03.epssm=0.5` | - | - | D G S I | - |
 | Dynamics | damp_opt 1, 2, 3 | `dyn.damp_opt=1,2,3` | D G S I | - | - | - |
 | Dynamics | damp_opt 0 in FP32 | `dyn.damp_opt=0` | S I | - | - | - |
 | Dynamics | h_adv_order 6 | `dyn.h_adv_order=6` | D G S I | - | - | - |
 | Dynamics | v_adv_order 4 | `dyn.v_adv_order=4` | D G S I | - | - | - |
-| Dynamics | positive-definite moisture and scalar advection | `dyn.moist_adv_opt=1`, `dyn.scalar_adv_opt=1` | D G S I F | D G S I | D G S I F | D G |
+| Dynamics | positive-definite moisture and scalar advection | `dyn.moist_adv_opt=1`, `dyn.scalar_adv_opt=1` | D G S I F | D G S I | D G S I F | D G S I |
 | Dynamics | positive-definite advection with h_adv_order 6 | `dyn.moist_adv_opt=1`, `dyn.h_adv_order=6` | D G | - | - | - |
 | Dynamics | moist_adv_opt 2, 3, 4 | `dyn.moist_adv_opt=2,3,4` | D G S I | - | - | - |
 | Dynamics | scalar_adv_opt 2, 3 | `dyn.scalar_adv_opt=2,3` | D G S I | - | - | - |
@@ -570,13 +571,13 @@ non-default value is an error unless it only concerns WPS / real.exe or I/O quil
 | Dynamics | momentum_adv_opt 3 | `dyn.momentum_adv_opt=3` | D G S I F | - | D G | - |
 | Diffusion | diff_opt 1 with km_opt 1, 3, 4 | `dyn.diff_opt=1`, `dyn.km_opt=1,3,4` | D G | - | - | - |
 | Diffusion | diff_opt 1 with km_opt 1 in FP32 | `dyn.diff_opt=1`, `dyn.km_opt=1` | S I | - | - | - |
-| Diffusion | diff_opt 2 with km_opt 2 | `dyn.diff_opt=2`, `dyn.km_opt=2` | D G S I F | D G | - | D G |
+| Diffusion | diff_opt 2 with km_opt 2 | `dyn.diff_opt=2`, `dyn.km_opt=2` | D G S I F | D G | - | D G S I |
 | Diffusion | diff_opt 2 with km_opt 5 (SMS-3DTKE) | `dyn.diff_opt=2`, `dyn.km_opt=5` | D G S I | D G S I | - | - |
 | Diffusion | km_opt 5 with sf_sfclay_physics 1, 5 | `dyn.km_opt=5`, `phys.sf_sfclay_physics=1,5` | D G | - | - | - |
 | Diffusion | diff_6th_opt 1, 2 | `dyn.diff_6th_opt=1,2` | D G S I | - | - | - |
-| Microphysics | Kessler (1) | `phys.mp_physics=1` | D G S I F | - | - | D G |
-| Microphysics | WSM6 (6) | `phys.mp_physics=6` | D G S I F | D G S I | D G S I | D G |
-| Microphysics | Thompson (8) | `phys.mp_physics=8` | D G S I F | D G | D G | D G |
+| Microphysics | Kessler (1) | `phys.mp_physics=1` | D G S I F | - | - | D G S I |
+| Microphysics | WSM6 (6) | `phys.mp_physics=6` | D G S I F | D G S I | D G S I | D G S I |
+| Microphysics | Thompson (8) | `phys.mp_physics=8` | D G S I F | D G S I | D G S I | D G S I |
 | Microphysics | Morrison (10) | `phys.mp_physics=10` | D G S I F | D G | D G | D G |
 | Microphysics | Morrison morr_rimed_ice 0 | `phys.mp_physics=10`, `phys.morr_rimed_ice=0` | D G S I | - | - | - |
 | Microphysics | aerosol-aware Thompson (28) | `phys.mp_physics=28` | D G S I | D G S I | D G S I | - |
@@ -586,7 +587,7 @@ non-default value is an error unless it only concerns WPS / real.exe or I/O quil
 | Microphysics | NSSL (17: WRF's namelist value) | - | D G | - | - | - |
 | Microphysics | aerosol-aware Thompson with wif_input_opt 1 (real.exe's mp_physics 28 inputs) | `phys.mp_physics=28`, `phys.wif_input_opt=1` | D G S I | D G S I | D G S I | - |
 | Microphysics | Purdue Lin (2) | `phys.mp_physics=2` | D G S I F | D G S I | D G S I | - |
-| Microphysics | WSM3 (3), WSM5 (4) | `phys.mp_physics=3,4` | D G F | D | - | - |
+| Microphysics | WSM3 (3), WSM5 (4) | `phys.mp_physics=3,4` | D G S I F | D | - | - |
 | Microphysics | WDM6 (16) | `phys.mp_physics=16` | D G S I F | D G S I | D G S I | - |
 | Microphysics | WDM6 hail_opt 1 | `phys.mp_physics=16`, `phys.hail_opt=1` | D G F | - | D G | - |
 | Microphysics | WDM5 (14) | `phys.mp_physics=14` | D G S I F | - | D G S I | - |
@@ -594,44 +595,44 @@ non-default value is an error unless it only concerns WPS / real.exe or I/O quil
 | Microphysics | Goddard 4-ice (7) | `phys.mp_physics=7` | D G | D G | - | D G |
 | Microphysics | Goddard use_mp_re 0 | `phys.mp_physics=7`, `phys.use_mp_re=0` | D G | D G | - | - |
 | Microphysics | Goddard do_radar_ref 1 | `phys.mp_physics=7`, `phys.do_radar_ref=1` | D G | D G | - | - |
-| Cumulus | Kain-Fritsch (1) | `phys.cu_physics=1` | D G S I F | D G S I | D G S I | D G |
-| Cumulus | multi-scale Kain-Fritsch (11) | `phys.cu_physics=11` | D G F | D | D G | - |
-| Cumulus | Grell-Freitas-Li (3) | `phys.cu_physics=3` | D G F | D G | D G | D G |
-| Cumulus | Tiedtke (6) | `phys.cu_physics=6` | D G S I | D | D G | D G |
+| Cumulus | Kain-Fritsch (1) | `phys.cu_physics=1` | D G S I F | D G S I | D G S I | D G S I |
+| Cumulus | multi-scale Kain-Fritsch (11) | `phys.cu_physics=11` | D G S I F | D | D G | - |
+| Cumulus | Grell-Freitas-Li (3) | `phys.cu_physics=3` | D G S I F | D G | D G | D G |
+| Cumulus | Tiedtke (6) | `phys.cu_physics=6` | D G S I | D S I | D G | D G S I |
 | Cumulus | New Tiedtke (16) | `phys.cu_physics=16` | D G S I F | D G | D G | - |
 | Cumulus | Betts-Miller-Janjic (2) | `phys.cu_physics=2` | D G S I F | D G | - | - |
 | Cumulus | bmj_rad_feedback | `phys.cu_physics=2`, `phys.bmj_rad_feedback=true` | D G S I | - | - | - |
-| Cumulus | Grell-3D (5) | `phys.cu_physics=5` | D G F | D | D G | - |
+| Cumulus | Grell-3D (5) | `phys.cu_physics=5` | D G S I F | D | D G | - |
 | Cumulus | Grell-3D ishallow 0, 1 | `phys.cu_physics=5`, `phys.ishallow=0,1` | D G | - | - | - |
 | Cumulus | Grell-3D cugd_avedx 3 | `phys.cu_physics=5`, `phys.cugd_avedx=3` | D G S I | - | - | - |
 | Cumulus | Grell-3D clos_choice 1, 4, 7, 10 | `phys.cu_physics=5`, `phys.clos_choice=1,4,7,10` | D G | - | - | - |
 | Cumulus | Grell-Freitas-Li clos_choice 1, 4, 7, 10 in FP32 | `phys.cu_physics=3`, `phys.clos_choice=1,4,7,10` | S I | - | - | - |
-| PBL, surface layer, land surface | YSU (1) | `phys.bl_pbl_physics=1` | D G S I F | D G S I | D G S I | D G |
-| PBL, surface layer, land surface | MYJ (2) | `phys.bl_pbl_physics=2` | D G S I F | D G | D G | D G |
+| PBL, surface layer, land surface | YSU (1) | `phys.bl_pbl_physics=1` | D G S I F | D G S I | D G S I | D G S I |
+| PBL, surface layer, land surface | MYJ (2) | `phys.bl_pbl_physics=2` | D G S I F | D G S I | D G | D G S I |
 | PBL, surface layer, land surface | ACM2 (7) over the surface layer 1, 7 | `phys.bl_pbl_physics=7`, `phys.sf_sfclay_physics=1,7` | D G | D | - | - |
 | PBL, surface layer, land surface | MYNN-EDMF (5) | `phys.bl_pbl_physics=5` | D G S I | D G | D | D G |
 | PBL, surface layer, land surface | MYNN over the surface layers 1, 2, 5 | `phys.bl_pbl_physics=5`, `phys.sf_sfclay_physics=1,2,5` | D G | D G | - | - |
-| PBL, surface layer, land surface | MYNN icloud_bl 0 | `phys.bl_pbl_physics=5`, `phys.icloud_bl=0` | D G | - | - | - |
-| PBL, surface layer, land surface | bl_mynn_tkeadvect | `phys.bl_mynn_tkeadvect=true` | D G | D G | D | D G |
+| PBL, surface layer, land surface | MYNN icloud_bl 0 | `phys.bl_pbl_physics=5`, `phys.icloud_bl=0` | D G S I | - | - | - |
+| PBL, surface layer, land surface | bl_mynn_tkeadvect | `phys.bl_mynn_tkeadvect=true` | D G S I | D G | D | D G |
 | PBL, surface layer, land surface | bl_mynn_cloudpdf -2, -1, 0, 1 | `phys.bl_mynn_cloudpdf=-2,-1,0,1` | D G S I | - | - | - |
-| PBL, surface layer, land surface | bl_mynn_mixlength 0, 2 | `phys.bl_mynn_mixlength=0,2` | D G | D G | - | - |
-| PBL, surface layer, land surface | bl_mynn_closure 2.5, 3.0 | `phys.bl_mynn_closure=2.5,3` | D G | D G | - | - |
-| PBL, surface layer, land surface | bl_mynn_edmf 0 | `phys.bl_mynn_edmf=0` | D G | D G | - | - |
-| PBL, surface layer, land surface | bl_mynn_edmf_tke 1 | `phys.bl_mynn_edmf_tke=1` | D G | D G | - | D G |
-| PBL, surface layer, land surface | bl_mynn_cloudmix 0 | `phys.bl_mynn_cloudmix=0` | D G | D G | - | - |
-| PBL, surface layer, land surface | bl_mynn_mixqt 1 | `phys.bl_mynn_mixqt=1` | D G | D G | - | D G |
-| PBL, surface layer, land surface | bl_mynn_ess 0 | `phys.bl_mynn_ess=0` | D G | D G | - | - |
-| PBL, surface layer, land surface | bl_mynn_output 1 | `phys.bl_mynn_output=1` | D G | D G | - | D G |
-| PBL, surface layer, land surface | tke_budget 1 | `phys.tke_budget=1` | D G | D G | - | D G |
+| PBL, surface layer, land surface | bl_mynn_mixlength 0, 2 | `phys.bl_mynn_mixlength=0,2` | D G S I | D G | - | - |
+| PBL, surface layer, land surface | bl_mynn_closure 2.5, 3.0 | `phys.bl_mynn_closure=2.5,3` | D G S I | D G | - | - |
+| PBL, surface layer, land surface | bl_mynn_edmf 0 | `phys.bl_mynn_edmf=0` | D G S I | D G | - | - |
+| PBL, surface layer, land surface | bl_mynn_edmf_tke 1 | `phys.bl_mynn_edmf_tke=1` | D G S I | D G | - | D G |
+| PBL, surface layer, land surface | bl_mynn_cloudmix 0 | `phys.bl_mynn_cloudmix=0` | D G S I | D G | - | - |
+| PBL, surface layer, land surface | bl_mynn_mixqt 1 | `phys.bl_mynn_mixqt=1` | D G S I | D G | - | D G |
+| PBL, surface layer, land surface | bl_mynn_ess 0 | `phys.bl_mynn_ess=0` | D G S I | D G | - | - |
+| PBL, surface layer, land surface | bl_mynn_output 1 | `phys.bl_mynn_output=1` | D G S I | D G | - | D G |
+| PBL, surface layer, land surface | tke_budget 1 | `phys.tke_budget=1` | D G S I | D G | - | D G |
 | PBL, surface layer, land surface | MYNN WRF defaults (MYNN, MYNNSF1, MYNNSF2) | - | D G | D G | - | - |
 | PBL, surface layer, land surface | MYNN WRF defaults in FP32 (MYNN) | - | S I | - | - | - |
 | PBL, surface layer, land surface | sf_mynn_sfcflux_land 1, 2, 3 | `phys.sf_mynn_sfcflux_land=1,2,3` | D G S I | - | - | - |
 | PBL, surface layer, land surface | sf_mynn_sfcflux_water 0, 2, 3, 4 | `phys.sf_mynn_sfcflux_water=0,2,3,4` | D G S I | - | - | - |
-| PBL, surface layer, land surface | grav_settling 1, 2 | `phys.grav_settling=1,2` | D G | D G | - | - |
+| PBL, surface layer, land surface | grav_settling 1, 2 | `phys.grav_settling=1,2` | D G S I | D G | - | - |
 | PBL, surface layer, land surface | revised MM5 (1), Eta (2), MYNN (5), Pleim-Xiu (7) surface layers | `phys.sf_sfclay_physics=1,2,5,7` | D G S I | D G | D | D G |
 | PBL, surface layer, land surface | 5-layer thermal diffusion (1) | `phys.sf_surface_physics=1` | D G S I | D G | - | - |
-| PBL, surface layer, land surface | Noah (2) | `phys.sf_surface_physics=2` | D G S I F | D G S I | D G S I | D G |
-| PBL, surface layer, land surface | usemonalb, rdlai2d | `phys.usemonalb=true`, `phys.rdlai2d=true` | D G | D G | - | - |
+| PBL, surface layer, land surface | Noah (2) | `phys.sf_surface_physics=2` | D G S I F | D G S I | D G S I | D G S I |
+| PBL, surface layer, land surface | usemonalb, rdlai2d | `phys.usemonalb=true`, `phys.rdlai2d=true` | D G S I | D G | - | - |
 | PBL, surface layer, land surface | Noah-MP (4) | `phys.sf_surface_physics=4` | D G S I F | D G S I | D G S I | - |
 | PBL, surface layer, land surface | Noah-MP dveg 1-3, 5-9 | `phys.dveg=1,2,3,5,6,7,8,9` | D\* G\* S I | - | - | - |
 | PBL, surface layer, land surface | Noah-MP opt_runsrf 1, 2, 4, 6, 7 | `phys.opt_runsrf=1,2,4,6,7` | D\* G\* S I | - | - | - |
@@ -654,11 +655,11 @@ non-default value is an error unless it only concerns WPS / real.exe or I/O quil
 | PBL, surface layer, land surface | Noah-MP opt_scf 2 | `phys.opt_scf=2` | D\* G\* S I | - | - | - |
 | PBL, surface layer, land surface | Noah-MP opt_wetland 1 | `phys.opt_wetland=1` | D G S I | D | - | - |
 | PBL, surface layer, land surface | Noah-MP soiltstep | `phys.soiltstep=180` | D\* G\* S I | D\* | - | - |
-| PBL, surface layer, land surface | fractional_seaice 1 | `phys.fractional_seaice=1` | D G | D | D G | D G |
-| PBL, surface layer, land surface | sst_update 1 | `phys.sst_update=1` | D G | - | - | - |
+| PBL, surface layer, land surface | fractional_seaice 1 | `phys.fractional_seaice=1` | D G S I | D S I | D G | D G S I |
+| PBL, surface layer, land surface | sst_update 1 | `phys.sst_update=1` | D G S I | - | - | - |
 | PBL, surface layer, land surface | sst_skin 1 | `phys.sst_skin=1` | D G S I F | D S I | D G S I | D G |
 | PBL, surface layer, land surface | tmn_update 1 | `phys.tmn_update=1` | D G S I F | D S I | D G S I | D G |
-| PBL, surface layer, land surface | gwd_opt 1 | `dyn.gwd_opt=1` | D G S I | D | D G | D G |
+| PBL, surface layer, land surface | gwd_opt 1 | `dyn.gwd_opt=1` | D G S I | D S I | D G | D G S I |
 | PBL, surface layer, land surface | gwd_opt 3, gwd_diags 0 / 1 | `dyn.gwd_opt=3`, `dyn.gwd_diags=0,1` | D G | - | - | - |
 | Land surface | RUC LSM (3) | `phys.sf_surface_physics=3` | D G S I F | D G S I | D G S I | - |
 | Land surface | RUC with MYJSFC + MYJ, 6 levels | `phys.sf_surface_physics=3`, `phys.sf_sfclay_physics=2`, `phys.num_soil_layers=6` | D G F | D | - | - |
@@ -666,19 +667,19 @@ non-default value is an error unless it only concerns WPS / real.exe or I/O quil
 | Land surface | RUC on two-way nests (RUCN3, RUCN3R) | `phys.sf_surface_physics=3` | D G S I | D G S I | D G S I | - |
 | Land surface | Pleim-Xiu LSM (7) | `phys.sf_surface_physics=7` | D G S I | D G | - | D G |
 | Land surface | pxlsm_modis_veg 1 | `phys.sf_surface_physics=7`, `phys.pxlsm_modis_veg=1` | D G S I | D | - | - |
-| PBL | BouLac (8) | `phys.bl_pbl_physics=8` | D G F | D | - | - |
+| PBL | BouLac (8) | `phys.bl_pbl_physics=8` | D G S I F | D | - | - |
 | PBL | BouLac over the surface layer 1, 2 | `phys.bl_pbl_physics=8`, `phys.sf_sfclay_physics=1,2` | D G | - | - | - |
 | PBL | BouLac with BEP | `phys.bl_pbl_physics=8`, `phys.sf_urban_physics=2` | D G | - | - | - |
 | PBL | Shin-Hong (11) | `phys.bl_pbl_physics=11` | D G S I | D | - | D G |
 | PBL | Shin-Hong options (SHO) | `phys.bl_pbl_physics=11`, `phys.shinhong_scu_mixing=true`, `phys.shinhong_nonlocal_flux=false` | D G S I | - | - | D G |
 | PBL and surface layer | QNSE (4) with mfshconv 0, 1 | `phys.bl_pbl_physics=4`, `phys.sf_sfclay_physics=4`, `phys.mfshconv=0,1` | D G F | D | - | - |
 | PBL and surface layer | QNSE (4) with its default mfshconv 1 in FP32 (OPJ) | `phys.bl_pbl_physics=4`, `phys.sf_sfclay_physics=4` | S I | - | - | - |
-| Radiation | RRTMG LW and SW (4) | `phys.ra_lw_physics=4`, `phys.ra_sw_physics=4` | D G S I F | D G S I | D G S I | D G |
-| Radiation | RRTM LW (1) with RRTMG SW | `phys.ra_lw_physics=1`, `phys.ra_sw_physics=4` | D G | - | - | - |
+| Radiation | RRTMG LW and SW (4) | `phys.ra_lw_physics=4`, `phys.ra_sw_physics=4` | D G S I F | D G S I | D G S I | D G S I |
+| Radiation | RRTM LW (1) with RRTMG SW | `phys.ra_lw_physics=1`, `phys.ra_sw_physics=4` | D G S I | - | - | - |
 | Radiation | RRTM LW (1) with Dudhia SW | `phys.ra_lw_physics=1`, `phys.ra_sw_physics=1` | D G | - | - | - |
 | Radiation | Dudhia SW (1) with RRTMG LW | `phys.ra_sw_physics=1`, `phys.ra_lw_physics=4` | D G S I F | - | - | - |
 | Radiation | swrad_scat | `phys.swrad_scat=1.5` | D G S I | - | - | - |
-| Radiation | cldovrlp 0, 1, 3, 4, 5 | `phys.cldovrlp=0,1,3,4,5` | D G | - | - | - |
+| Radiation | cldovrlp 0, 1, 3, 4, 5 | `phys.cldovrlp=0,1,3,4,5` | D G S I | - | - | - |
 | Radiation | cldovrlp 0, 4 in FP32 | `phys.cldovrlp=0,4` | S I | - | - | - |
 | Radiation | cu_rad_feedback with Kain-Fritsch, Grell-Freitas | `phys.cu_rad_feedback=true`, `phys.cu_physics=1,3` | D G | D G | - | - |
 | Radiation | icloud 0, 2, 3 | `phys.icloud=0,2,3` | D G S I | - | - | - |
@@ -689,8 +690,8 @@ non-default value is an error unless it only concerns WPS / real.exe or I/O quil
 | Radiation | aer_opt 3 with mp_physics 28 | `phys.aer_opt=3`, `phys.mp_physics=28` | D G | D | - | - |
 | Radiation | RRTM LW (1) with RRTMG SW in FP32 (RRTMP4) | `phys.ra_lw_physics=1`, `phys.ra_sw_physics=4` | S I | - | - | - |
 | Terrain options | topo_wind 1, 2 | `phys.topo_wind=1,2` | D G S I | D | D G | - |
-| Terrain options | slope_rad 1 | `phys.slope_rad=1` | D G F | D G | D G | D G |
-| Terrain options | topo_shading 1 | `phys.topo_shading=1` | D G F | D G | D G | - |
+| Terrain options | slope_rad 1 | `phys.slope_rad=1` | D G S I F | D G | D G | D G |
+| Terrain options | topo_shading 1 | `phys.topo_shading=1` | D G S I F | D G | D G | - |
 | Urban canopy | single-layer UCM (1) | `phys.sf_urban_physics=1` | D G S I F | D G S I | D G S I | - |
 | Urban canopy | UCM use_wudapt_lcz 1 | `phys.sf_urban_physics=1`, `phys.use_wudapt_lcz=1` | D G S I | - | - | - |
 | Urban canopy | UCM restarts from WRF's wrfrst (U4R, UCN3R) | - | D G S I | D G S I | D G S I | - |
@@ -714,7 +715,7 @@ non-default value is an error unless it only concerns WPS / real.exe or I/O quil
 | Nudging | grid nudging fgdt, fgdtzero, if_ramping with dtramp_min < 0 in FP32 (FDX, FDY against WRF real\*4, drop-in) | - | S I | - | - | - |
 | Nudging | surface analysis nudging in FP32 (SF1 against WRF real\*4, drop-in) | - | S I | - | - | - |
 | Nudging | observation nudging (obs_nudge_opt 1) | `fdda.obs_nudge_opt=1` | D G S I F | D | D G S I | - |
-| Nesting | two domains (max_dom 2) | `domains.max_dom=2` | D G S I F | D G S I | D G S I F | D G |
+| Nesting | two domains (max_dom 2) | `domains.max_dom=2` | D G S I F | D G S I | D G S I F | D G S I |
 | Nesting | one-way nests (feedback 0) | `domains.feedback=0` | D G S I F | - | D G S I F | - |
 | Nesting | smooth_option 0, 1, 2 | `domains.smooth_option=0,1,2` | D G | - | D G | - |
 | Nesting | three domains | `domains.max_dom=3` | D G S I | D G S I | D G S I | - |
@@ -738,6 +739,8 @@ non-default value is an error unless it only concerns WPS / real.exe or I/O quil
 | LES nests | LES nests under a PBL parent | `d02.phys_bl_pbl_physics=0` | D G S I | D G S I | D G S I | - |
 | Diagnostics | buckets bucket_mm, bucket_J | `phys.bucket_mm=0.05` | D G | - | - | - |
 | Diagnostics | prec_acc_dt | `phys.prec_acc_dt=2` | D G | - | - | - |
+| Diagnostics | buckets in FP32 (OPB) | `phys.bucket_mm=0.5`, `phys.bucket_j=1e6` | S I | - | - | - |
+| Diagnostics | prec_acc_dt in FP32 (OPB) | `phys.prec_acc_dt=30` | S I | - | - | - |
 | Diagnostics | output_diagnostics 1 | `phys.output_diagnostics=1` | D G S I | D | - | - |
 | Diagnostics | do_radar_ref 1 | `phys.do_radar_ref=1` | D G S I | D G | D G | D G |
 | Diagnostics | nwp_diagnostics 1 | `phys.nwp_diagnostics=1` | D G S I | D G | D G | D G |
@@ -747,8 +750,8 @@ non-default value is an error unless it only concerns WPS / real.exe or I/O quil
 | Lightning | lightning_option 2 restarted (LTN2) | `phys.lightning_option=2` | D G | D | - | - |
 | I/O | the restart checks (`restart_<case>`: CPPWRF's own restart file; WRF's wrfrst where WRF's resumed run exists) | - | D G | D G | - | - |
 | I/O | cppwrf_real (cppwrf-run from met_em files) | - | D G | - | - | - |
-| Domain decomposition | tiles (run.tiles) | `run.tiles!=1x1` | D G | D | D G | D G |
-| Ideal cases | WRF ideal.exe cases | - | D G S I F | - | - | D G |
+| Domain decomposition | tiles (run.tiles) | `run.tiles!=1x1` | D G S I | D S I | D G S I | D G S I |
+| Ideal cases | WRF ideal.exe cases | - | D G S I F | - | - | D G S I |
 | Ideal cases | em_quarter_ss, em_squall2d_x / y, em_grav2d_x, em_hill2d_x in FP32 (WRF real\*4 ideal.exe) | `run.case=em_quarter_ss,em_squall2d_x,em_squall2d_y,em_grav2d_x,em_hill2d_x` | S I | - | - | - |
 
 Suite checks: the builds in which suite cases (tests/verify/cases) run the claim, generated from data/claims.tsv and checked by `tools/claims.py --check` in every CI run (a claim without a case fails): D CPU FP64, G CUDA FP64 (against WRF real\*8), S CPU FP32, I CUDA FP32 identity (against WRF real\*4), all at tolerance 0; F fast CUDA FP32 (relative L2 tolerances). Restarted, Nests, Tiles: cases of that build that also restart (from WRF's or CPPWRF's restart files), run more than one domain, or run as several tiles. \* (after a letter): backed by slow suite cases only (`suite.slow`, the long runs that `wrf_suite.py --slow` runs on request), which the per-merge CI leaves out. † (after G or I): GPU proof pending: the CUDA cases are defined in the suite, but their GPU run for this version has not passed yet (the CPU checks of the same claim have).
@@ -1003,11 +1006,11 @@ an error, never silently:
 | `io_form_*` other than 2, `nocolons`, auxiliary history / input streams other than auxhist3 (output_diagnostics), auxhist22 / auxhist23 (z_lev_diags / p_lev_diags), wrflowinp (sst_update), wrffdda (grid_fdda), wrfsfdda (auxinput9, grid_sfdda) and auxinput2 (fine_input_stream = 2) | CPPWRF reads and writes NetCDF; WRF writes no other stream by default |
 | `restart = .true.` in a direct `wrf2cppwrf.py` translation | Use `cppwrf-wrf` or `cppwrf-run` to resume from WRF's NetCDF restart files. See [Restart Files](#restart-files--resuming-simulations) for the INI interface. |
 | `non_hydrostatic = .false.`, `rk_ord` 2, `use_theta_m = 0`, `h_sca_adv_order` / `v_sca_adv_order` different from `h_mom_adv_order` / `v_mom_adv_order` on any domain, `spec_exp` != 0 | not ported |
-| `km_opt` 5 (SMS-3DTKE) on nests, with run.tiles / run.ranks, with the adaptive time step, with `zadvect_implicit` > 0, with sf_sfclay_physics 0 or 91 | not verified (refused) |
+| `km_opt` 5 (SMS-3DTKE) on nests, with run.tiles / run.ranks, with the adaptive time step, with `zadvect_implicit` > 0, with sf_sfclay_physics 0 or 91 | refused even with `allow_unverified` when SMS-3DTKE is active (`diff_opt != 0`) |
 | BEP and BEP+BEM (`sf_urban_physics` 2, 3) with run.tiles / run.ranks, `fractional_seaice = 1` or `sf_sfclay_physics` other than 1, on a wrfinput with NUDAPT morphology at an urban point (HEIGHT_HISTOGRAMS, BUILD_AREA_FRACTION, BUILD_SURF_RATIO or BUILD_HEIGHT > 0), with the urban classes 1 / 3 or with a class-2 urban point and an URBPARM.TBL whose class 2 street directions / widths, building widths or building heights and their percentages differ from WRF 4.8.0's (the cases run class 2 of that table only) | not verified (refused; the input checks by the model only) |
 | `sf_ocean_physics` 1 or 2 with `fractional_seaice = 1` | not verified (refused) |
 | `zadvect_implicit` > 0 (IEVA) with the adaptive time step, WENO advection (`moist_adv_opt` / `scalar_adv_opt` 3, 4, `momentum_adv_opt` 3), `moist_adv_opt` or `scalar_adv_opt` 0, `km_opt` 2 / 3 or passive tracers | not verified (refused) |
-| `zadvect_implicit` > 0 (IEVA) with `km_opt` 1 or 5 (suite cases IEV / IEVK run `km_opt` 4) | not verified (refused unless `allow_unverified`; the files then carry `zadvect_implicit:km_opt=N:unverified`) |
+| `zadvect_implicit` > 0 (IEVA) with `km_opt` 1 (suite cases IEV / IEVK run `km_opt` 4) | not verified (refused unless `allow_unverified`; the files then carry `zadvect_implicit:km_opt=N:unverified`) |
 | `hrrr_cycling = .false.` with `restart = .true.` and `skebs` (or its alias `stoch_force_opt = 1`), `sppt` or `rand_perturb` | not ported (WRF then draws new seeds from the namelist; CPPWRF keeps the restart file's; refused by the translator, and by the model when a run translated with `hrrr_cycling = .false.` (`[stoch] hrrr_cycling = false`) is resumed with `run.restart_file`) |
 | `mp_physics` other than 0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 14, 16, 17, 18, 28, 50, 51 (97: the legacy Goddard 3-ice scheme, 9: Milbrandt-Yau, 15: Ferrier-Aligo with advected rime factor, 95: the old Eta Ferrier, 19 / 21 / 22: NSSL single-moment and without hail, 24: WSM7, 26: WDM7, 40: Morrison with aerosols, 52 / 53: P3 with two ice categories / three-moment ice, 106: WSM6R) | not ported |
 | `sf_surface_physics = 3` with `mosaic_lu` / `mosaic_soil` 1, `fractional_seaice = 1`, `sst_update = 1`, `sf_sfclay_physics = 5`, nests with 6 soil levels / MYJSFC / the MYJ PBL, or input from `cppwrf_real` | not ported (RUC's mosaic and fractional sea-ice branches, MYNNSFC's RUC branches, the nest interpolation of its fields, cppwrf_real's RUC soil levels) |
@@ -1038,7 +1041,7 @@ an error, never silently:
 | `do_radar_ref = 1` with another microphysics scheme than WSM6 (6) in the FP32 build | unverified (no WRF real\*4 reference; Thompson's `calc_refl10cm` mixes REAL and DOUBLE PRECISION in vectorised loops): the FP32 build stops unless `cppwrf.allow_unverified = true`, which runs it and marks the files in `CPPWRF_UNVERIFIED_OPTIONS` |
 | `p_lev_diags` / `z_lev_diags` with moving nests, run.tiles / run.ranks, in a resumed nested run or at a restart time that is not a multiple of `auxhistN_interval` | not ported |
 | `zadvect_implicit = 1` on nests or with run.tiles / run.ranks | not ported (IEVA runs one domain as one patch) |
-| `bl_pbl_physics = 0` on a nest under MYNN or EEPS, with the MYJ surface layer (`sf_sfclay_physics = 2`) or on a moving nest; a nest value other than domain 1's or 0 | refused (wrf.exe stops under MYNN / EEPS and for other values; MYJSFC reads TKE_PBL, which WRF does not allocate without the MYJ / BouLac PBL) |
+| `bl_pbl_physics = 0` on a nest under MYNN or EEPS, with MYJSFC or QNSESFC (`sf_sfclay_physics` 2 or 4) or on a moving nest; a nest value other than domain 1's or 0 | refused (wrf.exe stops under MYNN / EEPS and for other values; MYJSFC allocates TKE_PBL but no PBL scheme computes it on the LES nest. QNSESFC reads TKE_PBL without allocating it there) |
 | `lightning_option` on nests, with run.tiles or in an MPI run (any rank count, with or without run.ranks) or with the adaptive time step; option 11 with cumulus other than Grell-3D; `iccg_method` 1 / 3 / 4 | not ported (WRF -r8 stops with iccg_method 1: its IC:CG message overflows 80 characters; proven on one patch of one domain against WRF -r8 / -r8d8: suite cases LTN1, LTN1B, LTN2, LTN3, LTN11, and WRF real\*4: LT1, LT1B, LT2, LT3, G3L; the CRM options count cells over WRF's patch) |
 | `do_avgflx_em`, `do_avgflx_cugd` and the other diagnostic packages | not ported (the averaged fluxes) |
 | `iau`, `dyn_lightning_option`, `swint_opt = 2` (FARMS), `swint_opt = 1` without the RRTMG shortwave, on nests or with the adaptive time step, `seaice_thickness_opt`, `seaice_snowdepth_opt`, `ra_call_offset`, `shalwater_z0`, `scm_force_flux`, spectral nudging (`grid_fdda = 2`) in FP64 builds and on nests, FASDAS (`grid_sfdda = 2`), observation nudging (`obs_nudge_opt`) on grids other than Lambert conformal, with tiles or MPI ranks or with the adaptive time step, stochastic physics (`&stoch`) in FP64 builds, on nests, with tiles or MPI ranks, `multi_perturb`, `perturb_bdy`, `perturb_chem_bdy`, chemistry | not ported |
@@ -1046,7 +1049,7 @@ an error, never silently:
 | `sst_update = 1` without surface-layer, land-surface, PBL, cumulus or radiation physics | not ported (WRF still reads wrflowinp into SST, VEGFRA, LAI, ... of the history output; CPPWRF reads it with the column physics suite) |
 | `omlcall` (WRF stops: renamed `sf_ocean_physics`); the ocean mixed layer or the 3-D PWP ocean with another surface layer or land surface model, the lake model, `sst_update`, `sst_skin`, `fractional_seaice = 1`, the adaptive time step, moving nests or a nest from input stream 2 (`fine_input_stream = 2`); the ocean mixed layer on nests with `oml_hml0` <= 0, with Ferrier-Aligo (`mp_physics = 5`) or in FP32; the 3-D PWP ocean on nests or with tiles / MPI ranks | not ported (no reference run; the nest's H0ML from the parent's interp_mask_field and the nest's OM_\* fields are not ported; WRF's DPWP depends on the patch) |
 | cppwrf_real with `sf_lake_physics` /= 0, `sf_ocean_physics = 2`, `seaice_albedo_opt = 2`, `seaice_snowdepth_opt = 1` or `seaice_thickness_opt = 1` | not ported (real.exe's LAKE_DEPTH, the PWP ocean's OM_\* profiles, ALBSI, SNOWSI, ICEDEPTH and their flags) |
-| the adaptive time step with `adaptation_domain` > 1, more than two domains, a one-way nest, a nest in a decomposed run, a nest from input stream 2 (`fine_input_stream = 2`) or a nest over a lateral boundary time (a run as long as `interval_seconds`, or a step shortened to reach a boundary time while a nest runs), BEP (`sf_urban_physics = 2`), `sst_update`, `sst_skin`, `tmn_update`, `grid_fdda`, ideal cases or `output_diagnostics` | not ported |
+| the adaptive time step with `adaptation_domain` > 1, more than two domains, a one-way nest, a nest in a decomposed run, a nest from input stream 2 (`fine_input_stream = 2`) or a nest over a lateral boundary time (a run as long as `interval_seconds`, or a step shortened to reach a boundary time while a nest runs), BEP or BEP+BEM (`sf_urban_physics` 2 or 3), `sst_update`, `sst_skin`, `tmn_update`, `grid_fdda`, ideal cases or `output_diagnostics` | not ported |
 | `sst_skin = 1` or `tmn_update = 1` with a land surface model other than Noah | not ported (no reference run); `tmn_update` resumes from wrfrst files only (NYEAR, NDAY) |
 | a wind across a symmetric wall (ideal cases) | WRF's solution breaks down within a minute there (the wall keeps the normal velocity while the sign of `muu` flips) |
 | real-data runs with `periodic_*`, `open_*` or `symmetric_*` sides | WRF's channel set-up is not ported; WRF stops with the others |
@@ -1095,9 +1098,9 @@ GPU; Thompson, Tiedtke, New Tiedtke and MYJ / Eta on a moving nest in FP64 only 
 not with vortex following. Not proven and refused: a moving nest whose cu_physics differs from domain 1's, Tiedtke /
 New Tiedtke with cudt > 0, Noah with NLCD40 land use or with rdmaxalb = .false. on the moving nest. The
 suite cases MV1 (four moves, 3 parent steps and 1 h) and MV2 (moves cancelled by the corral) are identical to WRF's
-dmpar runs (one MPI rank, preset moves) on both domains at tolerance 0 on the CPU and in CUDA FP64, MV1 also in CPU
-FP32 against WRF real\*4; MNC (WRF's CONUS suite with gwd_opt 1 on domain 1) and MNT (the tropical suite) with MV1's
-moves against WRF -r8 -fdefault-double-8 on the CPU and in CUDA FP64 ([STATUS.md](STATUS.md)).
+dmpar runs (one MPI rank, preset moves) on both domains at tolerance 0 in CPU and CUDA FP64. Both cases also match in CPU FP32
+and CUDA FP32 identity against WRF real\*4. MNC (WRF's CONUS suite with gwd_opt 1 on domain 1) and MNT (the tropical suite) with MV1's
+moves match WRF -r8 -fdefault-double-8 on the CPU and in CUDA FP64 ([STATUS.md](STATUS.md)).
 `time_to_move` with prescribed moves is rejected.
 
 **Vortex-following nests.** A wrf.exe built with vortex following (configure's nesting option 3,
@@ -1111,7 +1114,9 @@ searched again when the vortex alarm rings, and the nest moves by one parent cel
 parent cell from the nest's centre ([NESTING.md](NESTING.md), "Vortex-following nests"). The output, the restrictions and the
 physics are those of the prescribed moves above, with one nest (`max_dom = 2`) and no restart file written within the
 run. The suite cases VX1 and VX2 are identical to WRF's dmpar runs built with vortex following (one MPI rank) on
-both domains at tolerance 0 on the CPU and in CUDA FP64, VX1 also in CPU FP32 against WRF real\*4 ([STATUS.md](STATUS.md)).
+both domains at tolerance 0 in CPU and CUDA FP64. Both also match in CPU FP32 and CUDA FP32 identity
+against WRF real\*4 ([STATUS.md](STATUS.md)). In FP32, VX2 uses `cppwrf.allow_unverified` because its `vortex_interval` and
+`max_vortex_speed` do not affect the moves.
 
 ---
 
@@ -1125,12 +1130,13 @@ CPU build.
 - **FP64** (`-DCPPWRF_DOUBLE=ON`) uses `--fmad=false` and the device glibc math ports in the exact
   comparisons with WRF v4.8.0 (gfortran 14.2, glibc 2.41, one process, `-r8` with case-specific flags).
   Verified CUDA configurations ran on Tesla T4 (sm_75), L4 (sm_89), A100 (sm_80) and RTX PRO 6000 Blackwell
-  (sm_120), with nvcc 13.1.115 since v1.7.0; the 1.8.2 CUDA FP64 suite's 697 checks are credited across a G4 and a T4
+  (sm_120), with nvcc 13.1.115 since v1.7.0. See [STATUS.md](STATUS.md) for current results, including omitted and failed checks.
+  For 1.8.2, the 697 CUDA FP64 checks were credited across a G4 and a T4
   (G4 summary: 695 passed, 2 failed; credited: 686 on the G4, sm_120, and 11 rerun on the T4, sm_75, after a runner
-  staging error) and the 1.8.2 CUDA FP32 identity suite passed 354/354 on an L4 (sm_89). See [STATUS.md](STATUS.md).
+  staging error) and the 1.8.2 CUDA FP32 identity suite passed 354/354 on an L4 (sm_89).
 - **FP32** (`-DCPPWRF_DOUBLE=OFF`) defaults to identity mode. The [FP32 case list](FP32_IDENTITY.md) gives the
   verified cases against the WRF v4.8.0 default real\*4 reference (gfortran 14.2, glibc 2.41, one process).
-- **FP32 fast mode** (`-DCPPWRF_DOUBLE=OFF -DCPPWRF_CUDA_FP32_IDENTITY=OFF`; deprecated in 1.8.0, to be removed in 1.9.0; not part of the 1.8.0, 1.8.1 or 1.8.2 GPU proofs): opt-in, with CUDA's math library and
+- **FP32 fast mode** (`-DCPPWRF_DOUBLE=OFF -DCPPWRF_CUDA_FP32_IDENTITY=OFF`; deprecated in 1.8.0, to be removed in 1.9.0; excluded from release GPU proofs since 1.8.0 (see [STATUS.md](STATUS.md))): opt-in, with CUDA's math library and
   FMA contraction (except in RRTMG's batch kernels, Thompson, Morrison, P3, NSSL and the physics drivers with the
   schemes compiled in them; list in [Required Flags and Determinism](#required-flags-and-determinism)). In the v1.3.0 paper benchmark (`9f9bb77`, Colab G4 RTX PRO 6000 Blackwell, history off), identity takes 2.1 to 18.0 % longer in steady stepping (identity time / fast time - 1). Its difference from WRF real\*8 is of the size of stock
   WRF real\*4's ([FP32_ACCURACY.md](FP32_ACCURACY.md): the measurement, its method and tools/verify/fp32_accuracy.py, which compares
@@ -1153,7 +1159,7 @@ cmake --build build-mpi -j --target cppwrf
 OMP_NUM_THREADS=4 mpirun -np 6 build-mpi/cppwrf configs/real_p4_r8.ini                 # 2 x 3 patches
 CPPWRF_RANKS=3x2 OMP_NUM_THREADS=4 mpirun -np 6 build-mpi/cppwrf configs/real_p4_r8.ini
 # a CUDA build with CPPWRF_MPI: two ranks on one GPU, or one GPU per rank
-mpirun -np 2 build-cuda-mpi/cppwrf CONFIG.ini
+CPPWRF_RANK_DEVICES=0 mpirun -np 2 build-cuda-mpi/cppwrf CONFIG.ini
 CPPWRF_RANK_DEVICES=0,1 mpirun -np 2 build-cuda-mpi/cppwrf CONFIG.ini
 ```
 
@@ -1296,19 +1302,19 @@ nested; a `[d0N]` key reaches that domain's configuration and is checked there.
 | `[phys]` | `morr_rimed_ice` | integer | `1` | mp_physics = 10: 1 = hail, 0 = graupel as the rimed ice (WRF: any value other than 1 means graupel) | `morr_rimed_ice` |
 | `[phys]` | `hail_opt`, `use_mp_re` | integer | `0`, `1` | WSM6 / WDM6 graupel/hail switch (0/1) and microphysics effective radii coupling to RRTMG (0/1) | `hail_opt`, `use_mp_re` |
 | `[phys]` | `ccn_conc` | float | `1.0e8` | WDM5 / WDM6: the CCN number (m-3) of the start (when the input has no QNCCN), of the first step and of the inflow boundaries | `ccn_conc` |
-| `[phys]` | `do_radar_ref` | integer | `0`, `1` | 10-cm radar reflectivity REFL_10CM (dBZ) in the history: WSM6, Thompson (8, 28) and Goddard 4-ice (7) at the steps that end on a history time (as WRF's diag_flag), 0 with other microphysics; not in restart files (0 after a restart until the next history time) | `do_radar_ref` |
+| `[phys]` | `do_radar_ref` | integer | `0` | Set to `1` for 10-cm radar reflectivity REFL_10CM (dBZ) in the history: WSM6, Thompson (8, 28) and Goddard 4-ice (7) at the steps that end on a history time (as WRF's diag_flag), 0 with other microphysics; not in restart files (0 after a restart until the next history time) | `do_radar_ref` |
 | `[phys]` | `mp_tend_lim` | double | `10.0` | Heating rate limiter for microphysics ($K/s$) | `mp_tend_lim` |
 | `[phys]` | `wif_input_opt` | integer | `0` | mp_physics = 28: 0 and 1 run alike (real.exe needs 1), 2 (black-carbon aerosols) is an error | `wif_input_opt` |
 | `[phys]` | `force_read_thompson` | bool | `false` | Thompson: `qr_acr_qg_V4.dat`, `qr_acr_qsV2.dat` and `freezeH2O.dat` must be in `table_dir` (else an error, as WRF stops) instead of being computed | `force_read_thompson` |
-| `[phys]` | `sf_sfclay_physics` | integer | `1` | Surface layer formulation (0 = off, 1 = Revised MM5 / sfclayrev, 2 = Eta / MYJ, 4 = QNSE with the QNSE PBL, 5 = MYNN, 7 = Pleim-Xiu with ACM2 and Noah or Pleim-Xiu LSM) | `sf_sfclay_physics` |
+| `[phys]` | `sf_sfclay_physics` | integer | `0` | Surface layer formulation (0 = off, 1 = Revised MM5 / sfclayrev, 2 = Eta / MYJ, 4 = QNSE with the QNSE PBL, 5 = MYNN, 7 = Pleim-Xiu with ACM2 and Noah or Pleim-Xiu LSM) | `sf_sfclay_physics` |
 | `[phys]` | `isfflx`, `kim_tofd`, `tofd_factor` | int/bool/double | `1`, `false`, `0.003` | Surface heat/moisture flux switch and turbulent orographic form drag options | `isfflx`, `kim_tofd`, `tofd_factor` |
-| `[phys]` | `sf_surface_physics`, `num_soil_layers`, `rdmaxalb`, `usemonalb`, `rdlai2d` | int/bool | `2`, `4`, `true`, `false`, `false` | Land surface model (0 = off, 1 = 5-layer thermal diffusion (slab; not with `fractional_seaice = 1`), 2 = Unified Noah, 3 = RUC, 4 = Noah-MP v5.1.2; with nests: FP64 against WRF with the Registry fix of its integer fields' nest interpolation, FP32 against stock WRF real\*4 with `opt_crop` = `opt_irr` = 0; 7 = Pleim-Xiu (one domain)), soil layers (4; 5 for the slab; 6 or 9 for RUC; 2 for Pleim-Xiu), snow albedo source, background albedo from wrfinput `ALBBCK` instead of LANDUSE.TBL / VEGPARM.TBL (snow-covered points start with `SNOALB`), Noah LAI from wrfinput `LAI` instead of VEGPARM.TBL | `sf_surface_physics`, `num_soil_layers`, `rdmaxalb`, `usemonalb`, `rdlai2d` |
+| `[phys]` | `sf_surface_physics`, `num_soil_layers`, `rdmaxalb`, `usemonalb`, `rdlai2d` | int/bool | `0`, `-1` (automatic), `true`, `false`, `false` | Land surface model (0 = off, 1 = 5-layer thermal diffusion (slab; not with `fractional_seaice = 1`), 2 = Unified Noah, 3 = RUC, 4 = Noah-MP v5.1.2; with nests: FP64 against WRF with the Registry fix of its integer fields' nest interpolation, FP32 against stock WRF real\*4 with `opt_crop` = `opt_irr` = 0; 7 = Pleim-Xiu (one domain)), soil layers (5 with the LSM off or the slab, 4 for Noah and Noah-MP, 6 for RUC unless 9 is requested, 2 for Pleim-Xiu), snow albedo source, background albedo from wrfinput `ALBBCK` instead of LANDUSE.TBL / VEGPARM.TBL (snow-covered points start with `SNOALB`), Noah LAI from wrfinput `LAI` instead of VEGPARM.TBL | `sf_surface_physics`, `num_soil_layers`, `rdmaxalb`, `usemonalb`, `rdlai2d` |
 | `[phys]` | `dveg`, `opt_*`, `soiltstep` | int/double | WRF defaults | Noah-MP sub-options when `sf_surface_physics = 4`, WRF's defaults first: `dveg` 4 (1-9), `opt_crs` 1 (2), `opt_btr` 1 (2, 3), `opt_runsrf` / `opt_runsub` 3 (1, 2, 4, 6, 7), `opt_sfc` 1 (2), `opt_frz` 1 (2), `opt_inf` 1 (2), `opt_rad` 3 (1, 2), `opt_alb` 2 (1), `opt_snf` 1 (2-5), `opt_tbot` 2 (1), `opt_stc` 1 (2, 3), `opt_gla` 1 (2), `opt_rsf` 1 (2-4), `opt_tksno` 1 (2-5), `opt_compact` 2 (1), `opt_scf` 1 (2), `opt_wetland` 0 (1), `soiltstep` 0.0 (>= 0); `opt_soil` 1, `opt_pedo` 1, `opt_crop` 0, `opt_irr` 0, `opt_irrm` 0, `opt_infdv` 0, `opt_tdrn` 0 only | `&noah_mp` options |
 | `[phys]` | `pxlsm_smois_init`, `pxlsm_modis_veg` | integer | `1`, `0` | Pleim-Xiu LSM (`sf_surface_physics = 7`): 1 sets both soil layers' moisture from MAVAIL on the first step (0: the input's), 1 takes LAI and VEGFRA from the input instead of the PX land-use tables | `pxlsm_smois_init`, `pxlsm_modis_veg` |
 | `[fdda]` | `pxlsm_soil_nudge` | integer | `0` | Pleim-Xiu soil nudging: 0 only (1 is refused) | `pxlsm_soil_nudge` |
 | `[phys]` | `ifsnow` | integer | `1` | Slab (`sf_surface_physics = 1`): 1 limits the skin and top soil temperatures under snow to 273.16 K, 0 does not | `ifsnow` |
 | `[phys]` | `opt_thcnd` | integer | `1` | Noah soil thermal conductivity (1 = Peters-Lidard, 2 = McCumber-Pielke for soil types 3 and 4) | `opt_thcnd` |
-| `[phys]` | `bl_pbl_physics`, `bldt`, `ysu_topdown_pblmix` | int/double | `1`, `0.0`, `1` | Planetary boundary layer scheme (0 = off, 1 = YSU with surface layer 1, 2 = MYJ with surface layer 2, 5 = MYNN-EDMF with surface layer 1, 2 or 5; MYNN not with `fractional_seaice = 1`; 7 = ACM2 with surface layer 1 or 7, needs qc and qi; 8 = BouLac with surface layer 1 or 2; 4 = QNSE with surface layer 4; 11 = Shin-Hong with surface layer 1), call interval (min), YSU top-down mixing | `bl_pbl_physics`, `bldt`, `ysu_topdown_pblmix` |
+| `[phys]` | `bl_pbl_physics`, `bldt`, `ysu_topdown_pblmix` | int/double | `0`, `0.0`, `1` | Planetary boundary layer scheme (0 = off, 1 = YSU with surface layer 1, 2 = MYJ with surface layer 2, 5 = MYNN-EDMF with surface layer 1, 2 or 5; MYNN not with `fractional_seaice = 1`; 7 = ACM2 with surface layer 1 or 7, needs qc and qi; 8 = BouLac with surface layer 1 or 2; 4 = QNSE with surface layer 4; 11 = Shin-Hong with surface layer 1), call interval (min), YSU top-down mixing | `bl_pbl_physics`, `bldt`, `ysu_topdown_pblmix` |
 | `[phys]` | `shinhong_nonlocal_flux`, `shinhong_scu_mixing`, `shinhong_ke_dissipation` | bool | `true`, `false`, `false` | Shin-Hong options (`bl_pbl_physics = 11`): the SH15 nonlocal heat flux (`false`: YSU's counter-gradient form), the stratocumulus top-down mixing (not with the nonlocal flux), the heating by the dissipated kinetic energy | same names |
 | `[phys]` | `mfshconv` | integer | `1` | QNSE's EDKF mass-flux shallow convection (1, WRF's default, module_bl_mfshconvpbl.F before QNSEPBL; 0 = off); ignored for the other PBL schemes, as WRF's check_a_mundo | `mfshconv` |
 | `[phys]` | `bl_mynn_tkeadvect`, `bl_mynn_cloudpdf`, `bl_mynn_mixlength`, `bl_mynn_closure`, `bl_mynn_edmf`, `bl_mynn_edmf_mom`, `bl_mynn_edmf_tke`, `bl_mynn_cloudmix`, `bl_mynn_mixqt`, `bl_mynn_ess`, `bl_mynn_mixscalars`, `bl_mynn_output`, `tke_budget` | bool/int/double | WRF defaults (`false`, `2`, `1`, `2.6`, `1`, `1`, `0`, `1`, `0`, `1`, `0`, `0`, `0`) | MYNN-EDMF options (`bl_pbl_physics = 5`): advected QKE, subgrid cloud PDF (`-2..2`), mixing length (`0..2`), closure level (`2.5`, `2.6`, `3.0`), mass flux (`0, 1`), momentum / TKE transport by the plumes, cloud water / ice mixing, total-water mixing, mixing-length form, WRF's unconnected scalar mixing, EDMF_\* output and TKE budget fields (`0, 1`); one value for all domains | same names |
@@ -1318,13 +1324,13 @@ nested; a `[d0N]` key reaches that domain's configuration and is checked there.
 | `[phys]` | `ra_lw_physics`, `ra_sw_physics` | integer | `0` | Longwave and shortwave radiation schemes (0 = off, 4 = RRTMG; `ra_lw_physics = 1`: RRTM longwave, `ra_sw_physics = 1`: Dudhia shortwave; RRTM and Dudhia pair with each other or with RRTMG) | `ra_lw_physics`, `ra_sw_physics` |
 | `[phys]` | `swrad_scat` | double | `1.0` | Dudhia clear-sky scattering factor (CSSCA = swrad_scat * 1e-5) | `swrad_scat` |
 | `[phys]` | `radt`, `icloud`, `cldovrlp`, `idcor`, `o3input`, `ghg_input`, `aer_opt` | int/double | `0.0`, `1`, `2`, `0`, `2`, `1`, `0` | Radiation call interval (min), cloud fraction, cloud overlap (`0..5`; 0 = clear sky only, the McICA clouds are left out), decorrelation, ozone (`0, 2`), GHG (`0, 1`), aerosols (`0-3`; 2: also `aer_type`, `aer_aod550_opt`, `aer_angexp_opt`, `aer_ssa_opt`, `aer_asy_opt`, `aer_*_val`) | `radt`, `icloud`, `cldovrlp`, `idcor`, `o3input`, `ghg_input`, `aer_opt` |
-| `[phys]` | `topo_wind`, `slope_rad`, `topo_shading`, `shadlen` | int/double | `0`, `0`, `0`, `25000.` | YSU topographic wind correction (1: Jimenez-Dudhia from VAR_SSO, 2: from VAR), slope-dependent surface shortwave, terrain shadows and their search length (m); real data, one domain or two-way nests (FP64, the same values on every domain) | `topo_wind`, `slope_rad`, `topo_shading`, `shadlen` |
+| `[phys]` | `topo_wind`, `slope_rad`, `topo_shading`, `shadlen` | int/double | `0`, `0`, `0`, `25000.` | YSU topographic wind correction (1: Jimenez-Dudhia from VAR_SSO, 2: from VAR), slope-dependent surface shortwave, terrain shadows and their search length (m); real data, fixed time step, one domain in FP32 or FP64, also two-way nests in FP64 with the same values on every domain | `topo_wind`, `slope_rad`, `topo_shading`, `shadlen` |
 | `[phys]` | `cu_rad_feedback` | bool | `false` | Cumulus clouds in the radiation (WRF's icloud_cu): Kain-Fritsch's `CLDFRA_DP` + `CLDFRA_SH` over the resolved cloud fraction and `QC_CU` / `QI_CU` times that fraction, Grell-Freitas' averaged `QC_CU` / `QI_CU` added to qc / qi before `cal_cldfra1`; no effect with Tiedtke / New Tiedtke; per domain (`[d0N] phys_cu_rad_feedback`) | `cu_rad_feedback` |
 | `[phys]` | `cugd_avedx` | int | `1` | Grell-3D (cu_physics = 5): 1, or 3 for G3DRV's high-resolution branch (the forcing averaged over 3 x 3 columns, the subsidence spread to the neighbours, sub_spread 1/8) | `cugd_avedx` |
 | `[phys]` | `bmj_rad_feedback` | bool | `false` | BMJ (cu_physics = 2): its convective cloud fraction `CCLDFRA` and condensates `QCCONV` / `QICONV` (`CONVCLD`; module_cu_bmj.F BMJDRV), added to the radiation's qc / qi and combined with `CLDFRA` (module_radiation_driver.F); per domain (`[d0N] phys_bmj_rad_feedback`) | `bmj_rad_feedback` |
 | `[phys]` | `bucket_mm`, `bucket_j`, `prec_acc_dt`, `prec_acc_opt` | double/bool | `-1`, `-1`, `0`, `prec_acc_dt > 0` | WRF's accumulation buckets and precipitation windows (diagnostic_output_calc; with the column physics): at each step that starts at a whole hour of the run, `RAINC` / `RAINNC` above `bucket_mm` lose `bucket_mm` and count `I_RAINC` / `I_RAINNC`; with `bucket_mm > 0` and `bucket_j > 0` the radiation accumulations `ACSWUPT` ... `ACLWDNBC` likewise (`I_ACSWUPT` ...); `PREC_ACC_C`, `PREC_ACC_NC`, `SNOW_ACC_NC` over `prec_acc_dt` minutes (per domain: `[d0N] phys_prec_acc_dt`); `prec_acc_opt`: the PREC_ACC fields on every domain (some domain's `prec_acc_dt > 0`) | `bucket_mm`, `bucket_J`, `prec_acc_dt` |
 | `[phys]` | `output_diagnostics`, `auxhist3_interval` | int | `0`, `0` | WRF's climate diagnostics (clwrf_output_calc; with the column physics): over windows of `auxhist3_interval` minutes (per domain: `[d0N] phys_auxhist3_interval`) the minima, maxima, times of the extremes, means and standard deviations of T2, Q2, SKINTEMP, U10 / V10 (wind speed), RAINCV and RAINNCV (`T2MIN` ... `RAINNCVSTD`, restart fields) | `output_diagnostics`, `auxhist3_interval` |
-| `[phys]` | `table_dir` | string | `"."` | Path to directory containing physics tables (`LANDUSE.TBL`, `NoahmpTable.TBL`, etc.) | WRF run directory |
+| `[phys]` | `table_dir` | string | `real.dir` | Path to directory containing physics tables (`LANDUSE.TBL`, `NoahmpTable.TBL`, etc.) | WRF run directory |
 | `[output]` | `dir` | string | `"out/<case>"` | Directory for simulation output files | Output path |
 | `[output]` | `format` | string | `"native"` | Output data format (`native`, `wrfout`, `both`) | `io_form_history` |
 | `[output]` | `diag_interval` | integer | `10` | Frequency (in steps) for writing rows to `diag.csv` | Diagnostic interval |
@@ -1342,7 +1348,7 @@ nested; a `[d0N]` key reaches that domain's configuration and is checked there.
 | `[output]` | `write_queue_mb` | integer | `1024` | The WRF-format files (wrfout, auxhist3, wrfrst) are written by a writer thread while the model steps on: the values of a record are copied from the model's fields first, then its NetCDF calls run in the background. At most this many MB of records (their values and precompressed chunks) wait; a new record waits for room (one record always goes). `0`: written in the model's thread, as before. The files are byte-identical either way; a writer error stops the run at the next step (or at the end) with the same message. A decomposed run (`run.tiles`, MPI ranks) writes in the model's thread ([PERF.md](PERF.md#netcdf-output-off-the-models-thread-measured-rtx-2060)). One value for the whole run: a nest or ensemble member with another value is refused | - |
 | `[output]` | `wrf_timing` | bool | `false` | Print WRF's `Timing for main` / `Timing for Writing` lines (the rsl logs of `cppwrf-wrf`) | - |
 | `[tracers]` | `names` | string list | `""` | Comma-separated names of passive scalar tracers | Tracer variables |
-| `[domains]` | `max_dom`, `feedback`, `smooth_option`, `save_topo_from_real`, `blend_width`, `spec_bdy_width` | integer | `1`, `1`, `2`, `1`, `5`, `5` | Multi-domain nesting count, two-way feedback (`0, 1`), feedback smoother (`0..2`), terrain blending | `&domains` / `&bdy_control` |
+| `[domains]` | `max_dom`, `feedback`, `smooth_option`, `blend_width`, `spec_bdy_width` | integer | `1`, `1`, `2`, `5`, `5` | Multi-domain nesting count, two-way feedback (`0, 1`), feedback smoother (`0..2`), terrain blending and boundary widths. The nest input variable `SAVE_TOPO_FROM_REAL` enables terrain blending when 1 (0 if absent) | `&domains` / `&bdy_control` |
 | `[domains]` | `num_moves`, `move_id`, `move_interval`, `move_cd_x`, `move_cd_y` | integer, comma lists | `0`, `0`, `999999999`, `0`, `0` | Prescribed nest moves (section 6): the count, and per move the domain, the time in minutes from the run's start and the move in parent cells (-1, 0, 1) | `&domains` |
 | `[d02]`..`[d0N]` | `corral_dist` | integer | `8` | Parent cells a moving nest keeps from domain 1's edge (>= 1) | `&domains corral_dist` |
 | `[domains]` | `vortex_following` | bool | `false` | Vortex-following nests (section 6): WRF built with configure nesting 3 | `wrf2cppwrf.py --vortex-following` |
@@ -1401,7 +1407,7 @@ the nest's static input `wrfndi_d02` (real.exe's `wrfinput_d02` of the nest, ren
 `wrfbdy_d02`, which the fine run reads as `wrfinput_d01` / `wrfbdy_d01` (namelist.input.ndown_3: the nest's grid as
 domain 1).
 
-    cppwrf_ndown --dir RUN_DIR --out-dir OUT_DIR --precision double|float
+    cppwrf_ndown [--namelist FILE] [--dir RUN_DIR] [--out-dir OUT_DIR] [--precision double|float] [--schema FILE]
 
 `--precision` is WRF's REAL (double for the -r8 build). Both files are identical to WRF 4.8.0's at tolerance 0 in
 every variable's stored values, the variables, dimensions, types and attributes (all but the global TITLE, which
@@ -1487,7 +1493,7 @@ PrevRingTime and one-shot RingTime; REFL_10CM and Noah-MP's land-point flag, whi
 that a run resumed from the file continues the uninterrupted one bit for bit, also between two radiation, PBL or
 cumulus calls, within a bucket, `prec_acc_dt`, `auxhist3` (output_diagnostics), FDDA or cumulus averaging period), the commit of the sources
 (`CPPWRF_COMMIT`) and the run's options (`CPPWRF_OPTIONS`: every configuration key except `[run]`, `[restart]`,
-`[output]`, `[real]`, `time.history_interval_s`, `phys.auxhist3_interval` and `phys.table_dir`). A resumed run
+`[output]`, `[real]`, `[dfi]`, `[cppwrf]`, `time.history_interval_s`, `phys.auxhist3_interval` and `phys.table_dir`). A resumed run
 refuses a file of another format version, of another commit (unless `run.restart_any_commit = true`) or of a run with
 other options, and names the differing options. The file is written as `restart_<step>.nc.partial` and renamed when it
 is complete. WRF's `wrfrst` files are the restart across versions and changed
@@ -1548,13 +1554,16 @@ Compare CPPWRF real-data simulations directly against WRF reference runs:
 python3 tests/verify/compare_real.py /path/to/wrfout_d01 out/real --interior 6
 ```
 
-Reports max absolute difference and relative $L_2$ errors across all 3D fields (`U`, `V`, `W`, `PH`, `MU`, `P`, `THM`, `QVAPOR`) and 2D surface variables (`TSK`, `HFX`, `QFX`, `LH`, `UST`, `PBLH`, `RAINNC`).
+Reports maximum absolute differences and relative $L_2$ errors for `U`, `V`, `W`, total geopotential
+(`PH + PHB`), dry column mass (`MU + MUB`) and pressure (`P + PB`). It also compares `QVAPOR` for moist
+snapshots and, when available in both files, `QCLOUD`, `QRAIN`, `QICE`, `QSNOW`, `QGRAUP`, `QNICE`,
+`QNRAIN`, `TKE`, `REFL_10CM`, `RAINNC` and `THM` (with 300 K added to WRF's value).
 
 ### Unit & Differential Physics Tests
 Run the automated CTest unit and regression suites:
 ```bash
 # Core C++ unit tests
-ctest --test-dir build-cpu --output-on-failure
+ctest --test-dir build-cpu -L unit --output-on-failure
 
 # Python translation tool tests
 python3 -m unittest tests.tools.test_wrf2cppwrf
@@ -1591,7 +1600,7 @@ tools/ci/ci_submit.sh HEAD --cases real_r1_fp64_cpu,real_n3_r8_fp64_cpu
   a run directory under the configured scratch path, or to the directory passed with `--out`. The script prints `tools/gcp/suite_status.sh`'s summary (`SUITE PASS n FAIL n
   SKIP n`, `files:`, `idealfiles:`, `diff:`, `ctest:`); exit 0 only for a run without FAIL or SKIP whose gate passed.
   Options: `--cases`, `--full`, `--data TAR,...` (instead of the cases' own tars), `--slow`, `--suite-jobs N` (default
-  13), `--data-tag`, `--out`, `--hours`, `--no-wait`. It needs `gh` logged in with the right to start the workflow
+  32), `--data-tag`, `--out`, `--hours`, `--no-wait`. It needs `gh` logged in with the right to start the workflow
   and upload release assets of cppwrf-data; no token is stored.
 - The full comparison suite is dispatched manually through `.github/workflows/wrf_suite.yml` or `tools/ci/ci_submit.sh`.
 - The workflow: `prep` takes the source and plans the jobs (`ci/plan.py`: the suite cases packed into jobs by their
@@ -1603,8 +1612,8 @@ tools/ci/ci_submit.sh HEAD --cases real_r1_fp64_cpu,real_n3_r8_fp64_cpu
   merges the logs and fails unless every job passed and the PASS lines are exactly the expected case list (a lost
   case is a FAIL, never a silent SKIP). At most 20 jobs run at once (the free plan's limit). The diff job takes
   WRF's build trees from the `wrf-build` release (built by `ci/wrf_build.sh` as below) instead of the reference
-  machine's. The full suite (13 suite jobs, 2 files jobs, idealfiles, diff, checks) takes about 45 min from start to
-  gate; the longest job about 40 min, of which up to 20 min is the data download.
+  machine's. An earlier full run with 13 suite jobs, 2 files jobs, idealfiles, diff and checks took about 45 min from start
+  to gate. The longest job took about 40 min, including up to 20 min for downloads.
 - WRF references: the workflow `wrfref.yml` of cppwrf-data builds WRF v4.8.0 from the release source as the
   references were built (`configure` option 32, serial gfortran / gcc, basic nesting, `-r8`; and with
   `-fdefault-double-8`), keeps each build as an asset of its `wrf-build` release, runs `tools/gcp/wrf_ref_run.py`
@@ -1627,7 +1636,8 @@ The suite's cases are defined in `tests/verify/cases/` (one file per group, `NN_
 their names; `wrf_suite.py --list` prints them all). A group file defines `CASES`, `DATA` (the data tars each case
 reads, in `vm_data.txt`'s order) and `STATUS` (its rows of the case table in [STATUS.md](STATUS.md), which
 `wrf_suite.py --status-table docs/STATUS.md` writes). `tests/verify/case_data.py LISTDIR [--write]` derives `DATA`
-from the tars' file lists (`tools/colab/colab_tarlist.sh` reads them on a Colab runtime) and checks or writes it.
+from the tars' file lists and checks or writes it. Read the lists locally or on GitHub CI. The Colab guard
+refuses the CPU runtime requested by `tools/colab/colab_tarlist.sh`.
 
 ---
 
