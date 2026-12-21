@@ -1009,6 +1009,9 @@ Restart and input limits that remain (each refused with an error):
   build; an `iofields_filename` that adds a field CPPWRF does not compute to a history stream (Goddard's PHYSC ...
   PHYSF and PRECR3D ... PRECH3D, FogDES's FGDP / DFGDP / VDFG, the stochastic RAND_REAL / RAND_IMAG, spectral nudging's
   DIF_ANALYSIS); URBPARM.TBL null values (`,,`, `r*`) and a nonzero `PV_FRAC_ROOF`, including negative ones.
+- the RRTMG longwave with fewer than four layers (`e_vert` = 4 with `p_top` below about 2 hPa, which adds no buffer
+  layer) and `cldovrlp` 1 to 5: McICA takes its random seeds from the pressures of the lowest four layers and WRF reads
+  the fourth outside its array.
 
 Runs only with `cppwrf.allow_unverified` (no WRF reference; their files carry the mark): `nwp_diagnostics` = 1 with the
 adaptive time step, and a run of zero time steps with physics (its t = 0 frame is written without phy_init's state,

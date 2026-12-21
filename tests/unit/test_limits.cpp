@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 #include "core/backend.hpp"
 #include "core/precision.hpp"
@@ -14,6 +15,7 @@
 #include "phys/lsm_noah/noah.hpp"
 #include "phys/lsm_noah/noah_tables.hpp"
 #include "phys/lsm_noahmp/noahmp.hpp"
+#include "phys/driver/radiation.hpp"
 #include "phys/mp_thompson/thompson.hpp"
 
 using namespace cppwrf;
@@ -36,7 +38,42 @@ template <class F> static void expect(const char* what, const std::string& want,
   ++fails;
 }
 
+// RRTMG LW's McICA seeds need four layers, nz + nint(p_top / 400 Pa): refused with three unless cldovrlp = 0
+static void mcica_layers() {
+  const auto message = [](int nz, double p_top, int cldovrlp, int lw = 4) -> std::string {
+    Grid g;
+    g.nz = nz;
+    phys::driver::RadiationOptions o;
+    o.ra_lw_physics = lw;
+    o.p_top = real(p_top);
+    o.cldovrlp = cldovrlp;
+    o.ghg_input = 0;
+    o.table_dir = "/nonexistent";
+    const std::vector<real> one(1, real(0));
+    try {
+      phys::driver::RadiationDriver d(g, o, one, one);
+    } catch (const std::exception& e) {  // (an accepted configuration may stop later: no table files)
+      return e.what();
+    }
+    return "";
+  };
+  const auto check = [&](bool refused, const char* what, const std::string& m) {
+    const bool ok = (m.find("McICA takes its seeds from four layers") != std::string::npos) == refused;
+    std::printf("%s %s%s\n", ok ? "ok  " : "FAIL", what, ok ? "" : (": " + m).c_str());
+    fails += !ok;
+  };
+  for (int c = 1; c <= 5; ++c)
+    check(true, ("RRTMG LW, 3 levels, p_top 100 Pa, cldovrlp " + std::to_string(c) + ": refused").c_str(),
+          message(3, 100, c));
+  check(true, "p_top 199 Pa: no buffer layer, refused", message(3, 199, 2));
+  check(false, "p_top 201 Pa: one buffer layer, four layers", message(3, 201, 2));
+  check(false, "4 levels, p_top 100 Pa", message(4, 100, 2));
+  check(false, "cldovrlp 0: no seeds", message(3, 100, 0));
+  check(false, "RRTM LW: no McICA", message(3, 100, 2, 1));
+}
+
 int main() {
+  mcica_layers();
   const Range2D cols{0, 1, 0, 1};
   {
     namespace y = phys::ysu;

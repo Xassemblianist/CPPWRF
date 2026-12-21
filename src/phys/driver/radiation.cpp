@@ -514,7 +514,15 @@ RadiationDriver::RadiationDriver(const Grid& g, const RadiationOptions& o, const
   if (rrtmg_lw) {  // the LW column arrays hold RRTMG_LW_SWEEP_MAX layers: the model's and the buffer layers up to 0 hPa
     RrtmgLwConfig lc;
     lc.p_top = o.p_top;
-    if (rrtmg_lw_call_config(g.nz, lc, false, false, false).nlayers > RRTMG_LW_SWEEP_MAX)
+    const int nlayers = rrtmg_lw_call_config(g.nz, lc, false, false, false).nlayers;
+    // the McICA seeds are the mid-pressures of the lowest four layers (module_ra_rrtmg_lw.F:2428-2431, pmid(i,1:4) of
+    // pmid(ncol,nlay)): with three layers wrf.exe reads past the array. The shortwave's nz + 1 layers are always four
+    // or more (cases/model.cpp: nz >= 3)
+    if (nlayers < 4 && o.cldovrlp != 0)
+      throw std::runtime_error("radiation: RRTMG LW with " + std::to_string(nlayers) + " layers (nz + nint(p_top/400 "
+                               "Pa)) and cldovrlp = " + std::to_string(o.cldovrlp) + " is not supported: McICA takes its "
+                               "seeds from four layers, wrf.exe reads the fourth outside its array");
+    if (nlayers > RRTMG_LW_SWEEP_MAX)
       throw std::runtime_error("radiation: RRTMG LW layers (nz + nint(p_top/400 Pa)) exceed " +
                                std::to_string(RRTMG_LW_SWEEP_MAX));
   }
