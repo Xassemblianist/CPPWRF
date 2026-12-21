@@ -5,7 +5,15 @@ a verified configuration, of a configuration key or of an output file is a new m
 restart files (`restart_<step>.nc`) are not a stable interface: they are bound to the commit that wrote them; a run
 resumes across versions from WRF's wrfrst files.
 
-## Unreleased
+## 1.8.6 (unreleased)
+
+Verification: the full CPU CI on GitLab of the release candidate <!-- fact:candidate -->[CI PENDING]<!-- /fact --> (pipeline <!-- fact:cpu_ci_pipeline -->[CI PENDING]<!-- /fact -->): <!-- fact:suite_checks -->[CI PENDING]<!-- /fact --> suite checks, <!-- fact:suite_wrf_checks -->[CI PENDING]<!-- /fact --> of them against WRF at tolerance 0 and
+<!-- fact:suite_self_checks -->[CI PENDING]<!-- /fact --> CPPWRF self-consistency checks, <!-- fact:files_checks -->[CI PENDING]<!-- /fact --> output-file and <!-- fact:idealfiles_checks -->[CI PENDING]<!-- /fact --> ideal-file checks, <!-- fact:diff_tests -->[CI PENDING]<!-- /fact --> differential tests and
+<!-- fact:ctest -->[CI PENDING]<!-- /fact --> ctest tests of the CPU FP64 / FP32 builds. CUDA FP32 identity: <!-- fact:gpu_id_checks -->[GPU PENDING]<!-- /fact --> checks at tolerance 0 on
+<!-- fact:gpu_id_host -->[GPU PENDING]<!-- /fact -->. CUDA FP64: <!-- fact:gpu_dp_checks -->[GPU PENDING]<!-- /fact --> `cuda_dp` legs on <!-- fact:gpu_dp_host -->[GPU PENDING]<!-- /fact -->,
+<!-- fact:gpu_dp_wrf_checks -->[GPU PENDING]<!-- /fact --> of them against WRF real\*8 at tolerance 0.
+41 Noah-MP `cuda_dp` legs are not in the 1.8.6 GPU list: their WRF data are still in the two
+legacy data tars `v05_files_data.tar` and `v05_files_links.tar`.
 
 ### Added
 - `adjust_output_times` (`[output] adjust_output_times`): the `Times` of the wrfout frames and the names of the wrfout /
@@ -15,7 +23,26 @@ resumes across versions from WRF's wrfrst files.
   updated geopotential inside the specified zone (they were the step's start), `LOWLYR` 1 with Ferrier-Aligo, MYJ, QNSE
   and Betts-Miller-Janjic (it was 0).
 
+### Changed
+- Configurations in which WRF's result is undefined or CPPWRF would differ from it are refused with an error; each is
+  listed in docs/STATUS.md. Among them: WRF restart files of time step 0 or with accumulated fields, aerosol numbers,
+  effective radii, gravity-wave statistics or Pleim-Xiu inputs the resumed run would not take as WRF does; a nest's
+  own value of a physics option WRF has once for the run; negative `time_step_sound`, negative `bldt` with the
+  adaptive time step, `damp_opt = 3` with `zdamp` 0; WRF tilings whose result depends on the tiles; option values and
+  history fields that no case runs or that the model does not compute; RRTMG longwave with fewer than four layers and
+  `cldovrlp` 1 to 5 (WRF reads a McICA seed outside its array).
+
 ### Fixed
+- Table files (Noah, Noah-MP, RUC, urban, P3) are read with Fortran's number formats (`D` exponents, `r*c` repeats) and
+  by position where WRF does; a value WRF would not read stops the run. WRF 4.8.0's own tables give the same values.
+- Noah-MP's soil time step count is rounded as gfortran's `NINT` does; the cumulus schedule of the adaptive time step
+  keeps `cudtacttime` on a skipped call; `isfflx = 0` is passed on with `diff_opt = 1`; real namelist values in the
+  FP32 builds are rounded once from their decimal text; the TKE of a wrfinput file is not read (WRF reads it from
+  restart files only).
+- `Z` in a history stream on the outermost ring of the specified zone, and everywhere without microphysics: WRF's last
+  assignment there with `diff_opt` 1 or 2 (compute_diff_metrics), which rounds otherwise than the mean of `Z_AT_W`.
+- FP32: a run resumed from its wrfrst file with a real\*8 wrfinput was refused because the two files' fields were not
+  compared in the build's precision.
 - A nest whose wrfinput lacks a hydrometeor or number concentration starts from the parent's interpolated field, as
   WRF's `med_interp_domain` leaves it (it was 0).
 - `HT_COARSE` of a restart file written after the first step of a run with a nest of a nest: the terrain before that
@@ -28,16 +55,24 @@ resumes across versions from WRF's wrfrst files.
 - Thompson (FP64): the sign of a rain-graupel or rain-snow collection rate of -0 is kept, as WRF's `SIGN` does.
 
 ### Tests and tools
-- ctest output_state (N3s's inputs), test_io_timestr and test_thompson_sign; restart_alarm, restart_guard and ensemble
-  extended. WRF reference runs prepared: tests/verify/refs/realbit186_refs.txt.
+- Seven WRF 4.8.0 real\*8 runs of the output, nest and restart rules above are suite cases at tolerance 0
+  (tests/verify/cases/93_realbit186.py: ADJO, HGTP, HGTF, NOQC, HTC3, PXSS, ALMX; `realbit186_data.tar`), and four of
+  dynamics and drag options (CS20 `c_s` 0.2, CK10 `c_k` 0.1, G2NH0 `gwd_if_nonhyd` false, G2DX1 `gwd_dx_factor` 1),
+  each on the CPU and, once the GPU proof has run, on CUDA.
+- tools/reffactory plans, runs and publishes WRF reference variants (docs/TOOLS.md).
+- Six CUDA FP64 legs whose data was missing in the 1.8.5 GPU proof read `v05_conus6_data.tar` / `v05_mynn6_data.tar`.
+- ctest output_state, test_io_timestr, test_thompson_sign, test_fortran_tables, test_cu_schedule, test_wrfrst_resume
+  and test_moist_order; restart_alarm, restart_guard, nest_guard and ensemble extended.
+- Documentation audit: the claims table lists the FP32 cases that back each option, refusal conditions are those of the
+  code, numbers of earlier releases are labelled as such; the Zenodo DOI of 1.8.5 (10.5281/zenodo.25417131).
 
 ## 1.8.5 (2026-12-19)
 
-Verification of <!-- fact:candidate -->cc5a6682<!-- /fact -->, a documentation-only update to `83491c91` (the commit of the GPU runs; docs/RELEASE_NOTES.md, "1.8.5 verification"): the full CPU CI
-passed (GitLab pipeline <!-- fact:cpu_ci_pipeline -->3222184327<!-- /fact -->: <!-- fact:suite_checks -->1,164<!-- /fact --> suite checks, <!-- fact:suite_wrf_checks -->1,162<!-- /fact --> against WRF at tolerance 0 and <!-- fact:suite_self_checks -->2<!-- /fact --> CPPWRF
-self-consistency checks, <!-- fact:files_checks -->44<!-- /fact --> output-file and <!-- fact:idealfiles_checks -->14<!-- /fact --> ideal-file checks, <!-- fact:diff_tests -->58<!-- /fact --> differential tests, <!-- fact:ctest -->111 / 114<!-- /fact --> ctest tests of the
-CPU FP64 / FP32 builds); CUDA FP32 identity: <!-- fact:gpu_id_checks -->419/419<!-- /fact --> checks at tolerance 0 on <!-- fact:gpu_id_host -->a Colab L4 (NVIDIA L4, sm_89, nvcc 13.1.115)<!-- /fact -->; CUDA FP64:
-557 of 558 attempted legs passed (<!-- fact:gpu_dp_checks -->557/558<!-- /fact -->) on <!-- fact:gpu_dp_host -->a Colab L4 (NVIDIA L4, sm_89, nvcc 13.1.115)<!-- /fact -->, <!-- fact:gpu_dp_wrf_checks -->556<!-- /fact --> of them against WRF at tolerance 0 and 1 restart
+Verification of cc5a6682, a documentation-only update to `83491c91` (the commit of the GPU runs; docs/RELEASE_NOTES.md, "1.8.5 verification"): the full CPU CI
+passed (GitLab pipeline 3222184327: 1,164 suite checks, 1,162 against WRF at tolerance 0 and 2 CPPWRF
+self-consistency checks, 44 output-file and 14 ideal-file checks, 58 differential tests, 111 / 114 ctest tests of the
+CPU FP64 / FP32 builds); CUDA FP32 identity: 419/419 checks at tolerance 0 on a Colab L4 (NVIDIA L4, sm_89, nvcc 13.1.115); CUDA FP64:
+557 of 558 attempted legs passed (557/558) on a Colab L4 (NVIDIA L4, sm_89, nvcc 13.1.115), 556 of them against WRF at tolerance 0 and 1 restart
 self-consistency check (the 10 drop-in RRTMG legs and the 18 new shortwave arms among them). Of the 563 `cuda_dp` legs
 that run RRTMG, five were omitted and `real_d0_r8_fp64_cuda_chain` failed because matching WRF reference frames were
 unavailable; all six passed in 1.8.4. The legs that run no RRTMG run no code 1.8.5 changes and rest on the earlier

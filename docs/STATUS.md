@@ -1,15 +1,24 @@
 # CPPWRF: status and verification
 
-Version <!-- fact:version -->1.8.5<!-- /fact -->. See [RELEASE_NOTES.md](RELEASE_NOTES.md) for released results and the
-[changelog](../CHANGELOG.md#185-2026-12-19) for the changes in 1.8.5.
+Version <!-- fact:version -->1.8.6<!-- /fact -->. See [RELEASE_NOTES.md](RELEASE_NOTES.md) for released results and the
+[changelog](../CHANGELOG.md#186-unreleased) for the changes in 1.8.6.
 
-For v1.8.5, the full CPU CI on GitLab of <!-- fact:candidate -->cc5a6682<!-- /fact --> (a documentation-only update to `83491c91`, the commit of the GPU runs) passed (pipeline <!-- fact:cpu_ci_pipeline -->3222184327<!-- /fact -->: <!-- fact:suite_checks -->1,164<!-- /fact --> suite checks, <!-- fact:suite_wrf_checks -->1,162<!-- /fact --> of them against WRF at tolerance 0 and
-<!-- fact:suite_self_checks -->2<!-- /fact --> CPPWRF self-consistency checks, <!-- fact:files_checks -->44<!-- /fact --> output-file and <!-- fact:idealfiles_checks -->14<!-- /fact --> ideal-file checks, <!-- fact:diff_tests -->58<!-- /fact --> differential tests and
-<!-- fact:ctest -->111 / 114<!-- /fact --> ctest tests of the CPU FP64 / FP32 builds). CUDA FP32 identity: <!-- fact:gpu_id_checks -->419/419<!-- /fact --> checks at tolerance 0 on
-<!-- fact:gpu_id_host -->a Colab L4 (NVIDIA L4, sm_89, nvcc 13.1.115)<!-- /fact -->, the whole identity suite. CUDA FP64: 557 of 558 attempted `cuda_dp` legs passed (<!-- fact:gpu_dp_checks -->557/558<!-- /fact -->; RRTMG longwave or
+For v1.8.6, the full CPU CI on GitLab of the release candidate <!-- fact:candidate -->[CI PENDING]<!-- /fact --> (pipeline <!-- fact:cpu_ci_pipeline -->[CI PENDING]<!-- /fact -->): <!-- fact:suite_checks -->[CI PENDING]<!-- /fact --> suite checks, <!-- fact:suite_wrf_checks -->[CI PENDING]<!-- /fact --> of them against WRF at tolerance 0 and
+<!-- fact:suite_self_checks -->[CI PENDING]<!-- /fact --> CPPWRF self-consistency checks, <!-- fact:files_checks -->[CI PENDING]<!-- /fact --> output-file and <!-- fact:idealfiles_checks -->[CI PENDING]<!-- /fact --> ideal-file checks, <!-- fact:diff_tests -->[CI PENDING]<!-- /fact --> differential tests and
+<!-- fact:ctest -->[CI PENDING]<!-- /fact --> ctest tests of the CPU FP64 / FP32 builds. CUDA FP32 identity: <!-- fact:gpu_id_checks -->[GPU PENDING]<!-- /fact --> checks at tolerance 0 on
+<!-- fact:gpu_id_host -->[GPU PENDING]<!-- /fact -->. CUDA FP64: <!-- fact:gpu_dp_checks -->[GPU PENDING]<!-- /fact --> `cuda_dp` legs on <!-- fact:gpu_dp_host -->[GPU PENDING]<!-- /fact -->,
+<!-- fact:gpu_dp_wrf_checks -->[GPU PENDING]<!-- /fact --> of them against WRF real\*8 at tolerance 0.
+41 Noah-MP `cuda_dp` legs are not in the 1.8.6 GPU list: their WRF data are still in the two
+legacy data tars `v05_files_data.tar` and `v05_files_links.tar`.
+Details: [RELEASE_NOTES.md](RELEASE_NOTES.md#186-verification).
+
+For v1.8.5, the full CPU CI on GitLab of cc5a6682 (a documentation-only update to `83491c91`, the commit of the GPU runs) passed (pipeline 3222184327: 1,164 suite checks, 1,162 of them against WRF at tolerance 0 and
+2 CPPWRF self-consistency checks, 44 output-file and 14 ideal-file checks, 58 differential tests and
+111 / 114 ctest tests of the CPU FP64 / FP32 builds). CUDA FP32 identity: 419/419 checks at tolerance 0 on
+a Colab L4 (NVIDIA L4, sm_89, nvcc 13.1.115), the whole identity suite. CUDA FP64: 557 of 558 attempted `cuda_dp` legs passed (557/558; RRTMG longwave or
 shortwave, `cldovrlp` 0 to 5, day and night starts, the 10 drop-in RRTMG legs that did not run for 1.8.4 and the 18 new
-shortwave arms) on the same GPU, <!-- fact:gpu_dp_host -->a Colab L4 (NVIDIA L4, sm_89, nvcc 13.1.115)<!-- /fact -->:
-<!-- fact:gpu_dp_wrf_checks -->556<!-- /fact --> against WRF real\*8 at tolerance 0 and 1 restart self-consistency check. Of the 563 RRTMG legs, five were omitted and `real_d0_r8_fp64_cuda_chain` failed because matching WRF reference frames were unavailable
+shortwave arms) on the same GPU, a Colab L4 (NVIDIA L4, sm_89, nvcc 13.1.115):
+556 against WRF real\*8 at tolerance 0 and 1 restart self-consistency check. Of the 563 RRTMG legs, five were omitted and `real_d0_r8_fp64_cuda_chain` failed because matching WRF reference frames were unavailable
 (`real_su2_r8_fp64_cuda`, `real_d0v_r8_fp64_cuda_t3x2`, `restart_mynn_fp64_cuda`, `restart_mynnsf1_fp64_cuda` and
 `restart_mynnsf2_fp64_cuda` omitted; their WRF references are in `v05_files_data.tar`, which the 1.8.5 GPU run did not
 load). All six passed in 1.8.4. 1.8.5's model source changes are in RRTMG
@@ -824,7 +833,7 @@ the same tables, the same code path and the same unit-test hashes. What was chec
 
 ### FP32 against WRF real\*4
 
-See the [FP32 case list](FP32_IDENTITY.md) for the release suite (<!-- fact:fp32_cpu_cases -->384<!-- /fact --> CPU cases)
+See the [FP32 case list](FP32_IDENTITY.md) for the release suite (<!-- fact:fp32_cpu_cases -->[CI PENDING]<!-- /fact --> CPU cases)
 and the [release summary](#cppwrf-status-and-verification) for CUDA FP32 identity results.
 
 The CPU FP32 build (`-DCPPWRF_ENABLE_CUDA=OFF -DCPPWRF_DOUBLE=OFF`) is bit-identical to stock WRF v4.8.0 real\*4 (gfortran 14.2, glibc 2.41,

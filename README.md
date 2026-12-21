@@ -27,17 +27,17 @@ matched with NaN) in the verified configurations of [docs/STATUS.md](docs/STATUS
 gfortran 14.2 and glibc 2.41 and run as one process. WRF's own last bits change with the compiler, its flags and the
 MPI layout.
 
-| Build | Compared with | v<!-- fact:version -->1.8.5<!-- /fact --> results |
+| Build | Compared with | v<!-- fact:version -->1.8.6<!-- /fact --> results |
 |---|---|---|
-| CPU and CUDA FP64 | WRF real\*8 (`-r8`, or `-r8 -fdefault-double-8` where noted) | CPU FP64 bit-identical: the full CPU CI at <!-- fact:candidate -->cc5a6682<!-- /fact --> passed (GitLab pipeline <!-- fact:cpu_ci_pipeline -->3222184327<!-- /fact -->: <!-- fact:suite_checks -->1,164<!-- /fact --> suite checks, <!-- fact:suite_wrf_checks -->1,162<!-- /fact --> of them against WRF at tolerance 0 and <!-- fact:suite_self_checks -->2<!-- /fact --> CPPWRF self-consistency checks, <!-- fact:diff_tests -->58<!-- /fact --> differential tests, <!-- fact:ctest -->111 / 114<!-- /fact --> ctest tests of the CPU FP64 / FP32 builds). CUDA FP64 bit-identical at `83491c91`: 557 of 558 attempted `cuda_dp` legs passed (<!-- fact:gpu_dp_checks -->557/558<!-- /fact -->) on <!-- fact:gpu_dp_host -->a Colab L4 (NVIDIA L4, sm_89, nvcc 13.1.115)<!-- /fact --> (<!-- fact:gpu_dp_wrf_checks -->556<!-- /fact --> against WRF at tolerance 0 and 1 restart self-consistency check; the 10 drop-in RRTMG legs among them); of the 563 RRTMG legs, five were omitted and `real_d0_r8_fp64_cuda_chain` failed because matching WRF reference frames were unavailable; all six passed in 1.8.4; 1.8.5's model source changes are in RRTMG shortwave only, so the legs that run no RRTMG rest on the earlier proofs of that unchanged code |
-| CPU and CUDA FP32 identity (default FP32) | WRF real\*4 (default build) | bit-identical in the cases of [docs/FP32_IDENTITY.md](docs/FP32_IDENTITY.md): CPU FP32 (<!-- fact:fp32_cpu_cases -->384<!-- /fact --> cases) in the CPU CI above; CUDA FP32 identity: <!-- fact:gpu_id_checks -->419/419<!-- /fact --> checks at tolerance 0 on <!-- fact:gpu_id_host -->a Colab L4 (NVIDIA L4, sm_89, nvcc 13.1.115)<!-- /fact --> |
+| CPU and CUDA FP64 | WRF real\*8 (`-r8`, or `-r8 -fdefault-double-8` where noted) | CPU FP64 bit-identical: the full CPU CI at <!-- fact:candidate -->[CI PENDING]<!-- /fact --> (GitLab pipeline <!-- fact:cpu_ci_pipeline -->[CI PENDING]<!-- /fact -->): <!-- fact:suite_checks -->[CI PENDING]<!-- /fact --> suite checks, <!-- fact:suite_wrf_checks -->[CI PENDING]<!-- /fact --> of them against WRF at tolerance 0 and <!-- fact:suite_self_checks -->[CI PENDING]<!-- /fact --> CPPWRF self-consistency checks, <!-- fact:diff_tests -->[CI PENDING]<!-- /fact --> differential tests, <!-- fact:ctest -->[CI PENDING]<!-- /fact --> ctest tests of the CPU FP64 / FP32 builds. CUDA FP64: <!-- fact:gpu_dp_checks -->[GPU PENDING]<!-- /fact --> `cuda_dp` legs on <!-- fact:gpu_dp_host -->[GPU PENDING]<!-- /fact --> (<!-- fact:gpu_dp_wrf_checks -->[GPU PENDING]<!-- /fact --> against WRF at tolerance 0); 41 Noah-MP legs are not in the 1.8.6 GPU list |
+| CPU and CUDA FP32 identity (default FP32) | WRF real\*4 (default build) | bit-identical in the cases of [docs/FP32_IDENTITY.md](docs/FP32_IDENTITY.md): CPU FP32 (<!-- fact:fp32_cpu_cases -->[CI PENDING]<!-- /fact --> cases) in the CPU CI above; CUDA FP32 identity: <!-- fact:gpu_id_checks -->[GPU PENDING]<!-- /fact --> checks at tolerance 0 on <!-- fact:gpu_id_host -->[GPU PENDING]<!-- /fact --> |
 | CUDA FP32 fast (opt-in, `-DCPPWRF_CUDA_FP32_IDENTITY=OFF`; deprecated in 1.8.0, scheduled for removal in 1.9.0) | WRF, by relative L2 error | excluded from release GPU proofs since 1.8.0 ([status](docs/STATUS.md)); 1.7.4: 47/47 checks on a Colab G4 (sm_120) |
 
-The CPU CI above tested <!-- fact:candidate -->cc5a6682<!-- /fact -->, a documentation-only update to `83491c91`, which both GPU runs above tested (both GPU builds on the same Colab L4); the 1.8.5 tag is a documentation-only commit on <!-- fact:candidate -->cc5a6682<!-- /fact -->; no sm_120 or A100 GPU ran in the 1.8.5 proof (1.8.3's CUDA FP32 identity checks passed on sm_120 after that release). Details:
-[docs/RELEASE_NOTES.md](docs/RELEASE_NOTES.md#185-verification); the 1.8.4 results: [1.8.4 verification](docs/RELEASE_NOTES.md#184-verification).
+Details of the release candidate <!-- fact:candidate -->[CI PENDING]<!-- /fact -->:
+[docs/RELEASE_NOTES.md](docs/RELEASE_NOTES.md#186-verification); the 1.8.5 results: [1.8.5 verification](docs/RELEASE_NOTES.md#185-verification).
 
 Most schemes are also tested alone: the C++ port and WRF's own compiled Fortran object run on the same column inputs
-and must give the same bits (`ctest -L diff`, <!-- fact:diff_tests -->58<!-- /fact --> tests; schemes without such a test, as RRTMG, are checked by the model
+and must give the same bits (`ctest -L diff`, <!-- fact:diff_tests -->[CI PENDING]<!-- /fact --> tests; schemes without such a test, as RRTMG, are checked by the model
 runs). FP32 identity covers fewer configurations than FP64: only the cases listed
 in [docs/FP32_IDENTITY.md](docs/FP32_IDENTITY.md) are checked against WRF real\*4. The FP32 builds refuse a few
 options (among them Goddard microphysics, DFI, `nwp_diagnostics` with Thompson, `tslist` and some nest combinations), and every build checks a run's combination of schemes and features against the suite's cases
@@ -86,7 +86,7 @@ the same in an installed CPPWRF.
   on your machine, downloads WRF's own output for a small set of cases from the public data release and compares
   at tolerance 0. Turkish: [docs/tr/DOGRULA.md](docs/tr/DOGRULA.md).
 
-Version <!-- fact:version -->1.8.5<!-- /fact --> ([release notes](docs/RELEASE_NOTES.md), [changelog](CHANGELOG.md#185-2026-12-19)). Concept DOI for
+Version <!-- fact:version -->1.8.6<!-- /fact --> ([release notes](docs/RELEASE_NOTES.md), [changelog](CHANGELOG.md#186-unreleased)). Concept DOI for
 all versions: [10.5281/zenodo.24442751](https://doi.org/10.5281/zenodo.24442751). Version 1.8.5:
 [10.5281/zenodo.25417131](https://doi.org/10.5281/zenodo.25417131). Version 1.8.4:
 [10.5281/zenodo.25226350](https://doi.org/10.5281/zenodo.25226350); version 1.8.3:
