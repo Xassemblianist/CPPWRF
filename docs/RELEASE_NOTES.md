@@ -49,7 +49,7 @@ passed at tolerance 0 in a separate CPU run of `8f84774d` (GitHub run 5111431190
 
 The WRF references are WRF 4.8.0 built with gfortran 14.2 and glibc 2.41 and run as one process: real\*8 (`-r8`, or `-r8
 -fdefault-double-8` where noted) for the FP64 builds, the default real\*4 for the FP32 builds. They are stock WRF with two
-exceptions ([STATUS.md](STATUS.md)): the Shin-Hong PBL cases (SH, SHO, SHR; FP64 and FP32), where stock 4.8.0 reads an
+exceptions ([STATUS.md](STATUS.md)): the Shin-Hong PBL cases (SH, SHO in FP64 and FP32, SHR in FP64), where stock 4.8.0 reads an
 uninitialised input TKE, use 4.8.0 with the one patch of WRF PR #2376; the FP64 cases of Noah-MP on nests (NMPN3, NMPN3R), where stock `-r8`
 aborts at the nest's start, use a Registry fix that interpolates Noah-MP's integer fields as integers.
 

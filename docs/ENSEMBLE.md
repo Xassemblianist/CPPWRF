@@ -96,7 +96,7 @@ dynamic shared memory they ask for (0, the launches unchanged, outside an ensemb
 every transfer checked. A member that stops (another member failed) reads its pending checks at a point where a
 raised code is its own error, before the destructors that free device memory; an error already on its way drops
 them unread. HIP: a launch carries the slot as a kernel argument instead, which the kernel's threads keep in a word
-of shared memory for `raise_fatal`. The HIP path was checked by compiling only, in an earlier version ([HIP.md](HIP.md)).
+of shared memory for `raise_fatal`. The HIP path has not run on an AMD GPU, and no HIP compile of it is recorded for a release ([HIP.md](HIP.md)).
 
 The output writer thread keeps each member's records apart: a writer error stops the member whose file it was
 writing (its message names the file and the member), the writer goes on with the other members' records, and a
