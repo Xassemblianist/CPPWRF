@@ -5,7 +5,8 @@ Addresses, encodings and the 8-digit hashes nvcc puts into internal names are le
 sections are not in the listing and are not compared."""
 import collections, hashlib, re, subprocess, sys
 
-HASH = re.compile(r"_[0-9a-f]{8}(?:_\d+)?(?![0-9A-Za-z])")
+# _GLOBAL__N__<hash>_<length>_<file>_cpp_<hash><length of the next name>...: the second one is followed by a digit
+HASH = re.compile(r"_[0-9a-f]{8}(?:_\d+)?(?![0-9A-Za-z])|(?<=_cpp|._cu)_[0-9a-f]{8}(?=\d)")
 
 
 def read(path):
