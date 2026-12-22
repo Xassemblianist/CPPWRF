@@ -11,6 +11,8 @@ the suite, and refuses more configurations it cannot reproduce. Details:
 ## Changed
 - More configurations are refused with an error (docs/STATUS.md lists them): a run that 1.8.5 accepted can stop with
   the reason.
+- Results that change without an error: input `TKE` is not read, FP32 namelist reals are rounded once, `isfflx = 0` acts
+  with `diff_opt = 1`, a skipped cumulus call of the adaptive time step leaves the next call's time (CHANGELOG, "Fixed").
 
 ## Fixed
 - Nests: a species missing from a nest's wrfinput keeps the parent's interpolated field; `HT_COARSE` of a first-step
@@ -24,34 +26,42 @@ the suite, and refuses more configurations it cannot reproduce. Details:
 | Where | Result |
 |---|---|
 | CPU CI | The full CPU CI on GitLab of the release candidate <!-- fact:candidate -->8f84774d<!-- /fact --> (pipeline <!-- fact:cpu_ci_pipeline -->3231443557<!-- /fact -->): <!-- fact:suite_checks -->1,175<!-- /fact --> suite checks (<!-- fact:suite_wrf_checks -->1,173<!-- /fact --> against WRF at tolerance 0, <!-- fact:suite_self_checks -->2<!-- /fact --> CPPWRF self-consistency checks; CPU FP32: <!-- fact:fp32_cpu_cases -->384<!-- /fact --> cases), <!-- fact:files_checks -->44<!-- /fact --> output-file and <!-- fact:idealfiles_checks -->14<!-- /fact --> ideal-file checks, <!-- fact:diff_tests -->58<!-- /fact --> differential tests, <!-- fact:ctest -->119 / 122<!-- /fact --> ctest tests of the CPU FP64 / FP32 builds. The pipeline's last job, which collects the results, got no runner; its script was run by hand on the artifacts of the 50 finished jobs. |
-| <!-- fact:gpu_id_host -->an NVIDIA GeForce RTX 5070 Ti (sm_120, nvcc 13.1.115)<!-- /fact --> | CUDA FP32 identity: <!-- fact:gpu_id_checks -->50/50<!-- /fact --> `cuda_sp_id` checks at tolerance 0 against WRF real\*4: the 28 cases with Noah-MP and 22 others (15 `87_sw_speed` arms, 7 cases of table readers, the cumulus schedule, a nest and a restart). ctest: 79 of the 80 tests selected (those that use the CUDA programs) passed (`tile_nest_stress` among them); `test_wrf_readers` had no data there and did not run. |
-| <!-- fact:gpu_dp_host -->an NVIDIA GeForce RTX 5070 Ti (sm_120, nvcc 13.1.115)<!-- /fact --> | CUDA FP64: <!-- fact:gpu_dp_checks -->217/217<!-- /fact --> `cuda_dp` legs, <!-- fact:gpu_dp_wrf_checks -->217<!-- /fact --> against WRF real\*8 at tolerance 0: 134 more cases with Noah-MP, 59 with Thompson, 7 cases of table readers, the cumulus schedule, a nest and a restart, the 11 legs of the cases added in 1.8.6, and the 6 RRTMG legs that were omitted or failed without their WRF reference frames in the 1.8.5 proof. ctest: 77 of the 79 tests selected (those that use the CUDA programs) passed; `test_wrf_readers` had no data there and did not run, and `tile_nest_stress` did not run its nests: it needs room for two runs of 7.1 GiB and the 16 GB card had 13.7 GiB free (it ended with that message). |
+| <!-- fact:gpu_id_host -->an NVIDIA GeForce RTX 5070 Ti (sm_120, nvcc 13.1.115)<!-- /fact --> | CUDA FP32 identity: <!-- fact:gpu_id_checks -->50/50<!-- /fact --> `cuda_sp_id` checks at tolerance 0 against WRF real\*4: 28 cases with Noah-MP and 22 without: 15 of the 16 cases of RRTMG shortwave's optional forms (the 16th uses Noah-MP) and 7 of table readers, the cumulus schedule, a nest and a restart. ctest: 79 of the 80 tests selected (those that use the CUDA programs) passed (`tile_nest_stress` among them); `test_wrf_readers` had no data there and did not run. |
+| <!-- fact:gpu_dp_host -->an NVIDIA GeForce RTX 5070 Ti (sm_120, nvcc 13.1.115)<!-- /fact --> | CUDA FP64: <!-- fact:gpu_dp_checks -->217/217<!-- /fact --> `cuda_dp` legs, <!-- fact:gpu_dp_wrf_checks -->217<!-- /fact --> against WRF real\*8 at tolerance 0: 135 legs use Noah-MP and 65 Thompson (one of them both), 18 neither: the 11 cases added in 1.8.6 and 7 of table readers, the cumulus schedule, a nest and a restart. Among the 65 are the 6 RRTMG legs that were omitted or failed without their WRF reference frames in the 1.8.5 proof. ctest: 77 of the 79 tests selected (those that use the CUDA programs) passed; `test_wrf_readers` had no data there and did not run, and `tile_nest_stress` did not run its nests: it needs room for two runs of 7.1 GiB and the 16 GB card had 13.7 GiB free (it ended with that message). |
 
 Both GPU builds are of `8f84774d`, the commit of the CPU CI; the release tag is a documentation-only commit on it. No
 sm_80 or sm_89 GPU ran for 1.8.6. In both builds `option_guard` failed and `restart_alarm` and `restart_guard` were
 skipped in the first run, because input files were missing on the GPU host; the three passed when repeated with the files.
 
 The GPU run is not the whole CUDA suite. A comparison of the sm_120 machine instructions of every kernel with 1.8.5's
-(built with the same compiler; constant tables are not part of the comparison) shows changes in Noah-MP (both builds) and in Thompson (the FP64
+(built with the same compiler; constant tables and host code are not part of the comparison) shows changes in Noah-MP (both builds) and in Thompson (the FP64
 build) only. The cases that reach neither kernel and were not run rest on the earlier proofs of that code: the CUDA
 FP32 identity cases on the [1.8.5 proof](#185-verification) (419/419), the CUDA FP64 legs on the 1.8.5 proof (RRTMG) and on those of 1.8.3 and
 1.8.2 (no RRTMG).
 
 42 `cuda_dp` legs that do reach a changed kernel were not run, because their WRF data are in the legacy tars
-`v05_files_data.tar` and `v05_files_links.tar`: 41 Noah-MP legs (the 40 `real_v*` option legs of V3, VB, VTKS2 to VTKS5, VCMP1,
-VSCF2, VGLA2, VALB1, VSTC2, VSTC3, VFRZ2, VINF2, VTBOT1, VRSF4, VDV2 and VSNF2 to VSNF5, and `restart_nmp1_fp64_cuda`)
-and `real_p6_r8_fp64_cuda_t1x3` (Thompson, 1 x 3 tiles). They passed with the earlier code: the 40 in the 1.8.5 proof, the
-other two in the [1.8.2 proof](#182-verification). Of the same runs on the CPU, only V3,
-NMP1 and P6 are in the CPU CI above; the other 39 are slow cases (`suite.slow`), which the CI leaves out, so 1.8.6 ran
-them on neither the CPU nor a GPU.
+`v05_files_data.tar` and `v05_files_links.tar`: 40 legs that use both Noah-MP and Thompson (the `real_v*` legs of V3, VB, VTKS2 to VTKS5, VCMP1,
+VSCF2, VGLA2, VALB1, VSTC2, VSTC3, VFRZ2, VINF2, VTBOT1, VRSF4, VDV2 and VSNF2 to VSNF5),
+`restart_nmp1_fp64_cuda` (Noah-MP only) and `real_p6_r8_fp64_cuda_t1x3` (Thompson only, 1 x 3 tiles). They passed with the earlier code: the 40 in the 1.8.5 proof, the
+other two in the [1.8.2 proof](#182-verification). On the CPU, the
+runs of V3, NMP1 and P6 are in the CI above. The other 39 are slow cases (`suite.slow`), which the CI leaves out; they
+passed at tolerance 0 in a separate CPU run of `8f84774d` (GitHub run 51114311905 of Xassemblianist/cppwrf-data).@@SLOW40@@
+
+The WRF references are WRF 4.8.0 built with gfortran 14.2 and glibc 2.41 and run as one process: real\*8 (`-r8`, or `-r8
+-fdefault-double-8` where noted) for the FP64 builds, the default real\*4 for the FP32 builds. They are stock WRF with two
+exceptions ([STATUS.md](STATUS.md)): the Shin-Hong PBL cases (SH, SHO, SHR; FP64 and FP32), where stock 4.8.0 reads an
+uninitialised input TKE, use 4.8.0 with the one patch of WRF PR #2376; the FP64 cases of Noah-MP on nests (NMPN3, NMPN3R), where stock `-r8`
+aborts at the nest's start, use a Registry fix that interpolates Noah-MP's integer fields as integers.
 
 ## Known issues and limitations of 1.8.6
-- 42 `cuda_dp` legs that reach the changed Noah-MP or Thompson kernels were not run for 1.8.6 (above), 39 of them not on
-  the CPU either; they last passed with the earlier code.
+- 42 `cuda_dp` legs that reach the changed Noah-MP or Thompson kernels were not run on a GPU for
+  1.8.6 (above); they last passed there with the earlier code.
 - The 1.8.6 GPU proof ran on sm_120 only. `tile_nest_stress` of the CUDA FP64 build needs about 14.2 GiB of free GPU memory and
   was not proven for 1.8.6; it passed in the CUDA FP32 identity build.
 - The fast CUDA FP32 build (`-DCPPWRF_CUDA_FP32_IDENTITY=OFF`) stays deprecated (since 1.8.0) and is scheduled for
   removal in 1.9.0; it is not part of the GPU proof.
+- HIP: 1.8.6 was neither compiled for HIP nor run on an AMD GPU. The last version with a recorded full HIP compile is
+  1.3.0 (ROCm 6.4.1, [1.3.0 notes](#cppwrf-130-release-notes)).
 - Otherwise as in 1.8.5 (below).
 
 # CPPWRF 1.8.5 release notes

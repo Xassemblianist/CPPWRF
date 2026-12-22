@@ -55,10 +55,12 @@ For v1.8.6, the full CPU CI on GitLab of the release candidate <!-- fact:candida
 <!-- fact:gpu_dp_wrf_checks -->217<!-- /fact --> of them against WRF real\*8 at tolerance 0.
 The pipeline's last job, which collects the results, got no runner; its script was run by hand on the artifacts of the 50
 finished jobs. The GPU run is not the whole CUDA suite: it has the cases that reach the device code changed since 1.8.5
-(Noah-MP in both builds, Thompson in FP64) and some others. 42 `cuda_dp` legs that reach that code were not run (41 Noah-MP legs and
-`real_p6_r8_fp64_cuda_t1x3`: their WRF data are in the legacy tars `v05_files_data.tar` and `v05_files_links.tar`); they
-last passed with the earlier code. The machine instructions of all other kernels are those of 1.8.5; the cases not run rest on the
-1.8.5 and earlier GPU proofs.
+(Noah-MP in both builds, Thompson in FP64) and some others. 42 `cuda_dp` legs that reach that code were not run (40 use both Noah-MP
+and Thompson, `restart_nmp1_fp64_cuda` Noah-MP only, `real_p6_r8_fp64_cuda_t1x3` Thompson only; their WRF data are in the
+legacy tars `v05_files_data.tar` and `v05_files_links.tar`); they last passed with the earlier code. On the CPU, 3 of the
+42 configurations passed in the CI above and the other 39, slow cases, in a separate run of `8f84774d` (GitHub run 51114311905).@@SLOW40@@
+The sm_120 machine instructions of all other kernels are those of 1.8.5 (constant tables and host code were not
+compared); the cases not run rest on the 1.8.5 and earlier GPU proofs.
 Details: [RELEASE_NOTES.md](RELEASE_NOTES.md#186-verification).
 
 For v1.8.5, the full CPU CI of cc5a6682 (a documentation-only update to `83491c91`, the commit of the GPU runs) passed (pipeline 3222184327: 1,164 suite checks, 1,162 of them against WRF at tolerance 0 and
@@ -228,7 +230,7 @@ environment variable `CPPWRF_DATA_DIR` overrides both.
 | `CMAKE_CUDA_ARCHITECTURES` | `native` | The GPU of the build machine; e.g. `80;89;120` for other GPUs |
 | `CPPWRF_NATIVE` | `ON` | Release builds: `-march=native`; `OFF` for portable binaries (same values either way) |
 | `CPPWRF_PORTABLE_LIBMVEC` | `ON` | glibc's vector `log` / `log10` as on Intel CPUs, on every x86-64 CPU (the WRF references are Intel-made) |
-| `CPPWRF_LIBMVEC_VENDOR` | `intel` | Select `intel` or `amd` reciprocal tables. See [STATUS.md](STATUS.md) for CPU cases and NVIDIA table checks. HIP is compile-only. |
+| `CPPWRF_LIBMVEC_VENDOR` | `intel` | Select `intel` or `amd` reciprocal tables. See [STATUS.md](STATUS.md) for CPU cases and NVIDIA table checks. HIP was last compiled in full for 1.3.0 (ROCm 6.4.1) and has not run on an AMD GPU. |
 | `CPPWRF_CUDA_GLIBC_MATH` | `ON` | CUDA FP64: glibc's math functions on the device (used for the exact reference checks); `OFF`: CUDA's math library |
 | `CPPWRF_CUDA_FP32_IDENTITY` | `ON` | CUDA FP32 only: `ON` (default) gives the CPU FP32 build's results bit for bit (WRF real\*4's on [FP32_IDENTITY.md](FP32_IDENTITY.md)'s cases): no FMA contraction, glibc's float and double math on the device. `OFF`: the opt-in fast FP32 build (FMA contraction, CUDA's math; [FP32_ACCURACY.md](FP32_ACCURACY.md)); deprecated in 1.8.0, to be removed in 1.9.0; excluded from release GPU proofs since 1.8.0 (see [STATUS.md](STATUS.md)). |
 | `CPPWRF_MPI` | `OFF` | `ON`: the program runs as MPI ranks under `mpirun` (needs an MPI library with its C API, e.g. MPICH or Open MPI; section 7, "Tiles and MPI ranks"); `OFF`: no MPI header or library is used |
@@ -260,7 +262,7 @@ enforce them:
   Intel-made, and CPPWRF computes these two functions as libmvec does on Intel on every x86-64 CPU (CMake option
   `CPPWRF_PORTABLE_LIBMVEC`, default ON; OFF calls the machine's libmvec, which reproduces Intel-made references
   only on Intel). To match a WRF that was built and run without any preload on an AMD CPU, build with
-  `-DCPPWRF_LIBMVEC_VENDOR=amd`: see [STATUS.md](STATUS.md) for the CPU comparisons and NVIDIA table checks. HIP remains compile-only. The
+  `-DCPPWRF_LIBMVEC_VENDOR=amd`: see [STATUS.md](STATUS.md) for the CPU comparisons and NVIDIA table checks. HIP was last compiled in full for 1.3.0 (ROCm 6.4.1) and has not run on an AMD GPU. The
   tested CPUs have only two tables, one for Intel (Comet Lake, Emerald Rapids, Granite Rapids) and one for AMD
   (Zen 3, Zen 4, Zen 5). Older generations (AMD Zen 2 and earlier, Intel before Comet Lake) were not tested. The
   suite's references stay Intel-made, so an AMD-mode build fails the suite where these functions matter. A

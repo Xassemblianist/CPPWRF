@@ -51,7 +51,7 @@ A single process uses one GPU; an MPI run uses one GPU per rank (verified on two
 
 On many consumer GeForce GPUs, FP64 arithmetic throughput is 1/32 to 1/64 of FP32 throughput. Use `gpu-fp32`
 on those cards when your configuration supports it. See [PERF.md](PERF.md) for measurements and [HIP.md](HIP.md)
-for the AMD HIP backend, which compiles but has not been run on AMD GPUs. The CPU build uses OpenMP; the verified
+for the AMD HIP backend, which was last compiled in full for 1.3.0 (ROCm 6.4.1) and has not been run on AMD GPUs. The CPU build uses OpenMP; the verified
 CPUs are x86-64 Intel and AMD processors. A portable build (`-DCPPWRF_NATIVE=OFF`) also compiles for older x86-64
 (SSE2) and aarch64, which are not verified.
 
@@ -179,7 +179,8 @@ See [MPI.md](MPI.md).
 
 ### Does it run on AMD GPUs or ARM CPUs?
 
-The HIP (ROCm) build compiles but has not been run on AMD GPU hardware ([HIP.md](HIP.md)). Verified runs use NVIDIA
+Not verified: the HIP (ROCm) build was last compiled in full for 1.3.0 (ROCm 6.4.1), not for 1.8.6, and has never
+run on an AMD GPU ([HIP.md](HIP.md)). Verified runs use NVIDIA
 GPUs through CUDA and x86-64 CPUs. ARM64 hosts are not verified.
 
 ### Why C++20 / CUDA instead of OpenACC or OpenMP offload on WRF's Fortran?

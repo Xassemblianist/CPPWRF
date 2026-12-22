@@ -110,8 +110,8 @@ rounding:
 - **`CPPWRF_LIBMVEC_VENDOR`** (`intel` by default, or `amd`). This picks the vendor whose approximate-reciprocal
   results the portable functions use. The choice applies on the CPU and GPU. AMD Zen 3, Zen 4 and Zen 5 share one table.
   The tested Intel generations (Comet Lake, Emerald Rapids and Granite Rapids) share another.
-  See [AMD libmvec mode](STATUS.md#amd-mode-cppwrf_libmvec_vendoramd) for CPU case results. NVIDIA CUDA table checks cover both modes. HIP is compile-only
-  and whole-model CUDA FP64 with AMD tables remains unverified.
+  See [AMD libmvec mode](STATUS.md#amd-mode-cppwrf_libmvec_vendoramd) for CPU case results. NVIDIA CUDA table checks cover both modes. HIP was last compiled in full for 1.3.0 (ROCm 6.4.1) and has not run on an AMD GPU;
+  whole-model CUDA FP64 with AMD tables remains unverified.
   Older generations were not tested. With `CPPWRF_PORTABLE_LIBMVEC=OFF` only the CPU's double `log` / `log10` follow the
   running CPU instead; the FP32 `powf`, the GPU and `ctest -L diff` keep the vendor's tables, so use OFF only on a
   CPU of the chosen vendor (CMake warns).

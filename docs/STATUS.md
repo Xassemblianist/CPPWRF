@@ -10,10 +10,12 @@ For v1.8.6, the full CPU CI on GitLab of the release candidate <!-- fact:candida
 <!-- fact:gpu_dp_wrf_checks -->217<!-- /fact --> of them against WRF real\*8 at tolerance 0.
 The pipeline's last job, which collects the results, got no runner; its script was run by hand on the artifacts of the 50
 finished jobs. The GPU run is not the whole CUDA suite: it has the cases that reach the device code changed since 1.8.5
-(Noah-MP in both builds, Thompson in FP64) and some others. 42 `cuda_dp` legs that reach that code were not run (41 Noah-MP legs and
-`real_p6_r8_fp64_cuda_t1x3`: their WRF data are in the legacy tars `v05_files_data.tar` and `v05_files_links.tar`); they
-last passed with the earlier code. The machine instructions of all other kernels are those of 1.8.5; the cases not run rest on the
-1.8.5 and earlier GPU proofs.
+(Noah-MP in both builds, Thompson in FP64) and some others. 42 `cuda_dp` legs that reach that code were not run (40 use both Noah-MP
+and Thompson, `restart_nmp1_fp64_cuda` Noah-MP only, `real_p6_r8_fp64_cuda_t1x3` Thompson only; their WRF data are in the
+legacy tars `v05_files_data.tar` and `v05_files_links.tar`); they last passed with the earlier code. On the CPU, 3 of the
+42 configurations passed in the CI above and the other 39, slow cases, in a separate run of `8f84774d` (GitHub run 51114311905).@@SLOW40@@
+The sm_120 machine instructions of all other kernels are those of 1.8.5 (constant tables and host code were not
+compared); the cases not run rest on the 1.8.5 and earlier GPU proofs.
 Details: [RELEASE_NOTES.md](RELEASE_NOTES.md#186-verification).
 
 For v1.8.5, the full CPU CI on GitLab of cc5a6682 (a documentation-only update to `83491c91`, the commit of the GPU runs) passed (pipeline 3222184327: 1,164 suite checks, 1,162 of them against WRF at tolerance 0 and
@@ -187,9 +189,11 @@ Such options are listed in `data/option_tiers.txt`, which the model, `cppwrf_rea
 The model refuses them unless `[cppwrf] allow_unverified = true` (in `namelist.input`: `&cppwrf allow_unverified =
 .true. /`) is set; a run with the switch logs a warning per option and writes the global attribute
 `CPPWRF_UNVERIFIED_OPTIONS` (for example `mp_physics=4:column_verified`) into its wrfout and wrfrst files. The list
-holds one row at present, the digital filter initialisation's sinc-window filters (`dfi_nfilter` 0-6: their weights
-match WRF's Fortran bit for bit, `tests/unit/test_dfi_weights.cpp`; the suite runs the Dolph filter, 7); a whole-model
-check removes an option from it.
+holds eight rows at present. One is `column_verified`: the digital filter initialisation's sinc-window filters
+(`dfi_nfilter` 0-6: their weights match WRF's Fortran bit for bit, `tests/unit/test_dfi_weights.cpp`; the suite runs the
+Dolph filter, 7). Seven are `unverified`, values that no suite case compares with WRF: `bl_mynn_edmf_mom` 0,
+`clos_choice` other than 0, 1, 4, 7 and 10, `mp_tend_lim` other than 10, `tke_upper_bound` other than 1000, `rdmaxalb`
+false, `tice2tsk_if2cold` true and `obs_nudgezrampmin` other than 50. A whole-model check removes an option from the list.
 
 **Verified combinations.** Every build also checks the run as a whole, its schemes and features (nests, restarts,
 tiles / ranks, ...), against `data/verified_combos.txt`; what it accepts, what stops a run and what the same switch

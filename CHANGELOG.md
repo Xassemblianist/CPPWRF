@@ -14,10 +14,12 @@ Verification: the full CPU CI on GitLab of the release candidate <!-- fact:candi
 <!-- fact:gpu_dp_wrf_checks -->217<!-- /fact --> of them against WRF real\*8 at tolerance 0.
 The pipeline's last job, which collects the results, got no runner; its script was run by hand on the artifacts of the 50
 finished jobs. The GPU run is not the whole CUDA suite: it has the cases that reach the device code changed since 1.8.5
-(Noah-MP in both builds, Thompson in FP64) and some others. 42 `cuda_dp` legs that reach that code were not run (41 Noah-MP legs and
-`real_p6_r8_fp64_cuda_t1x3`: their WRF data are in the legacy tars `v05_files_data.tar` and `v05_files_links.tar`); they
-last passed with the earlier code. The machine instructions of all other kernels are those of 1.8.5; the cases not run rest on the
-1.8.5 and earlier GPU proofs. Details: docs/RELEASE_NOTES.md, "1.8.6 verification".
+(Noah-MP in both builds, Thompson in FP64) and some others. 42 `cuda_dp` legs that reach that code were not run (40 use both Noah-MP
+and Thompson, `restart_nmp1_fp64_cuda` Noah-MP only, `real_p6_r8_fp64_cuda_t1x3` Thompson only; their WRF data are in the
+legacy tars `v05_files_data.tar` and `v05_files_links.tar`); they last passed with the earlier code. On the CPU, 3 of the
+42 configurations passed in the CI above and the other 39, slow cases, in a separate run of `8f84774d` (GitHub run 51114311905).@@SLOW40@@
+The sm_120 machine instructions of all other kernels are those of 1.8.5 (constant tables and host code were not
+compared); the cases not run rest on the 1.8.5 and earlier GPU proofs. Details: docs/RELEASE_NOTES.md, "1.8.6 verification".
 
 ### Added
 - `adjust_output_times` (`[output] adjust_output_times`): the `Times` of the wrfout frames and the names of the wrfout /
@@ -35,6 +37,8 @@ last passed with the earlier code. The machine instructions of all other kernels
   adaptive time step, `damp_opt = 3` with `zdamp` 0; WRF tilings whose result depends on the tiles; option values and
   history fields that no case runs or that the model does not compute; RRTMG longwave with fewer than four layers and
   `cldovrlp` 1 to 5 (WRF reads a McICA seed outside its array).
+- `nwp_diagnostics = 1` with the adaptive time step stops without `cppwrf.allow_unverified` (no WRF reference); with the
+  switch the maxima of the output interval are reset by WRF's resolved `max_time_step` (with `max_time_step` unset they were not reset).
 
 ### Fixed
 - Table files (Noah, Noah-MP, RUC, urban, P3) are read with Fortran's number formats (`D` exponents, `r*c` repeats) and

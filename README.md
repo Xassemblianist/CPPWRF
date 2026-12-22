@@ -24,13 +24,16 @@ steady stepping, history off, WRF at its fastest MPI / OpenMP layout and the fas
 CPPWRF is checked against WRF itself: the same inputs go through WRF v4.8.0 and CPPWRF, and every compared value of
 every variable and output time must match. "Bit-identical" below means tolerance 0 (signed zeros distinguished, NaN
 matched with NaN) in the verified configurations of [docs/STATUS.md](docs/STATUS.md), against WRF v4.8.0 built with
-gfortran 14.2 and glibc 2.41 and run as one process. WRF's own last bits change with the compiler, its flags and the
+gfortran 14.2 and glibc 2.41 and run as one process: real\*8 (`-r8`, or `-r8 -fdefault-double-8` where noted) for FP64,
+the default real\*4 for FP32. Two configurations have a patched WRF as the reference, because stock 4.8.0 reads
+uninitialised memory or aborts there: the Shin-Hong PBL (the one patch of WRF PR #2376) and Noah-MP on nests in FP64 (a Registry
+fix of its integer fields). WRF's own last bits change with the compiler, its flags and the
 MPI layout.
 
 | Build | Compared with | v<!-- fact:version -->1.8.6<!-- /fact --> results |
 |---|---|---|
-| CPU and CUDA FP64 | WRF real\*8 (`-r8`, or `-r8 -fdefault-double-8` where noted) | CPU FP64 bit-identical: the full CPU CI at <!-- fact:candidate -->8f84774d<!-- /fact --> (GitLab pipeline <!-- fact:cpu_ci_pipeline -->3231443557<!-- /fact -->): <!-- fact:suite_checks -->1,175<!-- /fact --> suite checks, <!-- fact:suite_wrf_checks -->1,173<!-- /fact --> of them against WRF at tolerance 0 and <!-- fact:suite_self_checks -->2<!-- /fact --> CPPWRF self-consistency checks, <!-- fact:diff_tests -->58<!-- /fact --> differential tests, <!-- fact:ctest -->119 / 122<!-- /fact --> ctest tests of the CPU FP64 / FP32 builds. CUDA FP64: <!-- fact:gpu_dp_checks -->217/217<!-- /fact --> `cuda_dp` legs on <!-- fact:gpu_dp_host -->an NVIDIA GeForce RTX 5070 Ti (sm_120, nvcc 13.1.115)<!-- /fact --> (<!-- fact:gpu_dp_wrf_checks -->217<!-- /fact --> against WRF at tolerance 0); 42 legs that reach device code changed since 1.8.5 were not run, and the other legs rest on earlier GPU proofs ([verification](docs/RELEASE_NOTES.md#186-verification)) |
-| CPU and CUDA FP32 identity (default FP32) | WRF real\*4 (default build) | bit-identical in the cases of [docs/FP32_IDENTITY.md](docs/FP32_IDENTITY.md): CPU FP32 (<!-- fact:fp32_cpu_cases -->384<!-- /fact --> cases) in the CPU CI above; CUDA FP32 identity: <!-- fact:gpu_id_checks -->50/50<!-- /fact --> checks at tolerance 0 on <!-- fact:gpu_id_host -->an NVIDIA GeForce RTX 5070 Ti (sm_120, nvcc 13.1.115)<!-- /fact -->, every case with Noah-MP among them; the other 369 passed for 1.8.5 on a Colab L4 (sm_89) and their kernels are unchanged |
+| CPU and CUDA FP64 | WRF real\*8 (`-r8`, or `-r8 -fdefault-double-8` where noted) | CPU FP64 bit-identical: the full CPU CI at <!-- fact:candidate -->8f84774d<!-- /fact --> (GitLab pipeline <!-- fact:cpu_ci_pipeline -->3231443557<!-- /fact -->): <!-- fact:suite_checks -->1,175<!-- /fact --> suite checks, <!-- fact:suite_wrf_checks -->1,173<!-- /fact --> of them against WRF at tolerance 0 and <!-- fact:suite_self_checks -->2<!-- /fact --> CPPWRF self-consistency checks, <!-- fact:diff_tests -->58<!-- /fact --> differential tests, <!-- fact:ctest -->119 / 122<!-- /fact --> ctest tests of the CPU FP64 / FP32 builds. CUDA FP64: <!-- fact:gpu_dp_checks -->217/217<!-- /fact --> `cuda_dp` legs on <!-- fact:gpu_dp_host -->an NVIDIA GeForce RTX 5070 Ti (sm_120, nvcc 13.1.115)<!-- /fact --> (<!-- fact:gpu_dp_wrf_checks -->217<!-- /fact --> against WRF at tolerance 0); 42 legs that reach device code changed since 1.8.5 were not run; the other legs not run rest on earlier GPU proofs, by a comparison of sm_120 machine instructions (not of constant tables or host code) ([verification](docs/RELEASE_NOTES.md#186-verification)) |
+| CPU and CUDA FP32 identity (default FP32) | WRF real\*4 (default build) | bit-identical in the cases of [docs/FP32_IDENTITY.md](docs/FP32_IDENTITY.md): CPU FP32 (<!-- fact:fp32_cpu_cases -->384<!-- /fact --> cases) in the CPU CI above; CUDA FP32 identity: <!-- fact:gpu_id_checks -->50/50<!-- /fact --> checks at tolerance 0 on <!-- fact:gpu_id_host -->an NVIDIA GeForce RTX 5070 Ti (sm_120, nvcc 13.1.115)<!-- /fact -->, every case with Noah-MP among them; the other 369 passed for 1.8.5 on a Colab L4 (sm_89) and were not run for 1.8.6: their kernels have the same sm_120 machine instructions (constant tables and host code were not compared) |
 | CUDA FP32 fast (opt-in, `-DCPPWRF_CUDA_FP32_IDENTITY=OFF`; deprecated in 1.8.0, scheduled for removal in 1.9.0) | WRF, by relative L2 error | excluded from release GPU proofs since 1.8.0 ([status](docs/STATUS.md)); 1.7.4: 47/47 checks on a Colab G4 (sm_120) |
 
 Details of the release candidate <!-- fact:candidate -->8f84774d<!-- /fact -->:
@@ -125,7 +128,7 @@ forms wrote byte-identical outputs, and separately the suite's comparisons with 
 forms in CPU FP64, CPU FP32, CUDA FP64 and CUDA FP32 identity (the CPU CI's 2 CPPWRF self-consistency checks are no
 WRF comparison; the fast CUDA FP32 build, compared by relative L2 error, is not part of the 1.8.2 GPU runs). On an RTX PRO 6000 Blackwell, the acoustic step
 change (the last-substep skip in every build, the other three forms in the CPU, CUDA FP64, CUDA FP32 identity and
-HIP builds; the HIP builds compile but have not run on an AMD GPU) cut the time per step by up to 5.5 % in CUDA FP32 identity and up to 3.5 % in CUDA FP64 in the timed cases,
+HIP builds; the HIP builds have not run on an AMD GPU) cut the time per step by up to 5.5 % in CUDA FP32 identity and up to 3.5 % in CUDA FP64 in the timed cases,
 and the Kain-Fritsch change (CPU, CUDA FP64 and CUDA FP32 identity builds) cut the KF kernel's time by 13-27 % (the
 steady time per step by 0 to 1.7 % with its side-stream overlap on; no measurable change on M15 and L15). 86 new CPU FP32 cases with CUDA FP32 identity twins
 include the first idealized cases compared with WRF real\*4 at tolerance 0 (initialised as its `ideal.exe` does); real-data cases among them
@@ -306,7 +309,8 @@ cmake --build build -j "$(nproc)"
 You need a C and a C++20 compiler (GNU on x86-64 Linux is the verified toolchain), CMake 3.24 or later, OpenMP,
 NetCDF-C and zlib development headers; HDF5 C headers for parallel NetCDF-4 compression; for GPU builds CUDA 12.1 or
 later and an NVIDIA GPU of compute capability 7.0 or later. The Python tools use `numpy` and `netCDF4`. An AMD HIP /
-ROCm build compiles (`-DCPPWRF_ENABLE_HIP=ON`, [docs/HIP.md](docs/HIP.md)) but has not been run on AMD GPUs; ARM64
+ROCm build (`-DCPPWRF_ENABLE_HIP=ON`, [docs/HIP.md](docs/HIP.md)) was last compiled in full for 1.3.0 (ROCm 6.4.1), not for
+1.8.6, and has not been run on AMD GPUs; ARM64
 hosts are not verified. The other builds (CPU FP32, fast GPU FP32, MPI), `cmake --install` and the self-test are in
 [docs/INSTALL.md](docs/INSTALL.md). `ctest --test-dir build-cpu -L unit --output-on-failure` runs the unit tests.
 
@@ -331,8 +335,8 @@ starts the model with `cppwrf run.ini`. See [USER_GUIDE.md](docs/USER_GUIDE.md) 
   [docs/PHYSICS_INTERFACE.md](docs/PHYSICS_INTERFACE.md): the physics port
 - [docs/NESTING.md](docs/NESTING.md), [docs/NEST_NUMERICS.md](docs/NEST_NUMERICS.md): nesting
 - [docs/REAL.md](docs/REAL.md): `cppwrf_real`
-- [docs/MPI.md](docs/MPI.md): MPI runs, tiles and two GPUs; [docs/HIP.md](docs/HIP.md): the AMD HIP build (compiles,
-  not run on AMD GPUs)
+- [docs/MPI.md](docs/MPI.md): MPI runs, tiles and two GPUs; [docs/HIP.md](docs/HIP.md): the AMD HIP build (not compiled
+  for 1.8.6, never run on AMD GPUs)
 - [docs/FAQ.md](docs/FAQ.md) and [docs/GLOSSARY.md](docs/GLOSSARY.md)
 
 ## Contributing

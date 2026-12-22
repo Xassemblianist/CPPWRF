@@ -5,8 +5,8 @@ CPPWRF's kernels are written once over `parallel_for`, `column_for`, `LaunchBatc
 AMD HIP / ROCm build path (`CPPWRF_ENABLE_HIP=ON`, `OFF` by default) over a thin runtime portability header
 (`src/core/gpu_runtime.hpp`) without changing the behaviour of existing CUDA or CPU builds.
 
-The HIP FP64, FP32 identity and fast FP32 builds compile with ROCm 6.4.1 (gfx90a, gfx942) but have not yet run on an
-AMD GPU. Every place where HIP's semantics could change a bit against CUDA is listed under
+The HIP FP64, FP32 identity and fast FP32 builds have not yet run on an AMD GPU. The last version with a recorded full
+compile is 1.3.0 (ROCm 6.4.1, gfx90a and gfx942); 1.8.6 was not compiled for HIP. Every place where HIP's semantics could change a bit against CUDA is listed under
 [Bit-identity review](#bit-identity-review) with what the code does about it; what only an AMD GPU can show is checked
 by the [first run on AMD hardware](#first-run-on-amd-hardware) (`tools/amd/amd_run.sh`, one command).
 
@@ -55,7 +55,7 @@ by the [first run on AMD hardware](#first-run-on-amd-hardware) (`tools/amd/amd_r
 
 Requirements on an AMD GPU machine:
 
-- ROCm 6.0 or later (6.4.1 is the version compiled so far) with `amdclang++` and `hip-config.cmake` (typically
+- ROCm 6.0 or later (6.4.1 is the version 1.3.0 was compiled with) with `amdclang++` and `hip-config.cmake` (typically
   under `/opt/rocm`). CMake refuses an older HIP compiler: LLVM 17 (ROCm 6.0) is the first to round the device's
   double square root correctly.
 - CMake 3.24 or later, g++ (C++20) with OpenMP for host C++ sources, NetCDF-C development headers, and Python 3
