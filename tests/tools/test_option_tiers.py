@@ -122,12 +122,35 @@ class Table(unittest.TestCase):
         for v in (10, 10.0, "10.", "1.0e1"):
             self.assertFalse(hit("phys.mp_tend_lim", v), v)
         # AUD2: the second wave's values without a case
-        for key, bad, ok in (("dyn.gwd_if_nonhyd", False, True), ("dyn.gwd_dx_factor", 1.5, 2.0),
-                             ("dyn.c_s", 0.18, 0.25), ("dyn.c_k", 0.12, 0.15), ("dyn.tke_upper_bound", 2.0, 1000.0),
+        for key, bad, ok in (("dyn.tke_upper_bound", 2.0, 1000.0),
                              ("phys.rdmaxalb", False, True), ("phys.tice2tsk_if2cold", True, False),
                              ("fdda.obs_nudgezrampmin", 100.0, 50.0)):
             self.assertTrue(hit(key, bad), (key, bad))
             self.assertFalse(hit(key, ok), (key, ok))
+
+    def test_cases_run(self):
+        # a suite case that sets a value of the table stops unless it sets cppwrf.allow_unverified: the row of a value
+        # the suite proves goes in the same change as its case
+        sys.path.insert(0, os.path.join(REPO, "tools"))
+        import claims
+        with open(os.path.join(REPO, "data", "option_tiers.txt")) as f:
+            rows = [r for r in w2c.parse_option_tiers(f.read(), "data/option_tiers.txt") if r["config_key"]]
+        cases = claims.load_cases()
+        self.assertGreater(len(cases), 1000)
+        self.assertEqual(self.stopped(cases, rows), [])
+        # the check sees a row that a case contradicts
+        bad = w2c.parse_option_tiers("dyn.c_s dynamics.c_s 0.2 unverified x\n", "t")
+        self.assertIn("real_cs20_r8_fp64_cpu_1h", " ".join(self.stopped(cases, bad)))
+
+    @staticmethod
+    def stopped(cases, rows):
+        out = []
+        for c in cases:
+            if str(c.opts.get("cppwrf.allow_unverified", "")).lower() in ("true", "1", "yes", ".true."):
+                continue
+            out += [f"{c.name}: {r['config_key']} = {c.opts[r['config_key']]}" for r in rows
+                    if r["config_key"] in c.opts and w2c.tier_value_matches(r["values"], c.opts[r["config_key"]])]
+        return out
 
     def test_parse_and_match(self):
         rows = w2c.parse_option_tiers("phys.mp_physics physics.mp_physics 4,20:23 column_verified WSM5 (x)\n"

@@ -59,6 +59,7 @@ legacy data tars `v05_files_data.tar` and `v05_files_links.tar`.
   (tests/verify/cases/93_realbit186.py: ADJO, HGTP, HGTF, NOQC, HTC3, PXSS, ALMX; `realbit186_data.tar`), and four of
   dynamics and drag options (CS20 `c_s` 0.2, CK10 `c_k` 0.1, G2NH0 `gwd_if_nonhyd` false, G2DX1 `gwd_dx_factor` 1),
   each on the CPU and, once the GPU proof has run, on CUDA.
+- test_option_tiers checks without a build that no suite case sets a value of data/option_tiers.txt it would stop on.
 - tools/reffactory plans, runs and publishes WRF reference variants (docs/TOOLS.md).
 - Six CUDA FP64 legs whose data was missing in the 1.8.5 GPU proof read `v05_conus6_data.tar` / `v05_mynn6_data.tar`.
 - ctest output_state, test_io_timestr, test_thompson_sign, test_fortran_tables, test_cu_schedule, test_wrfrst_resume

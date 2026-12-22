@@ -20,7 +20,7 @@ clos_choice = 16 (WRF v4.8.0 phys/module_cu_g3.F reads xf_ens(nall+16) before se
 with dx >= 25 km (no base run or met_em dataset with dx >= 25 km exists, and WRF's input_wrf forbids changing dx from
 wrfinput); grav_settling = 2 on USGS land use (all available base runs and met_em datasets use MODIS land use);
 tmn_update = 1 year-end rollover (all available base runs and met_em datasets start 2026-10-12, JULDAY = 285);
-gwd_if_nonhyd = .false. (the gwd_opt = 1 base run G2 is not in the reference job's base-run tars).
+gwd_if_nonhyd = .false. here (91_g2nh0.py runs it).
 
 Base-run and input-tar dependencies to verify when staging references:
 - run_P4_r8 (matrix_data.tar): LANDUSE.TBL, VEGPARM.TBL, SOILPARM.TBL, GENPARM.TBL, RRTMG_LW_DATA, RRTMG_SW_DATA,
