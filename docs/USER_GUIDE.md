@@ -58,7 +58,7 @@ finished jobs. The GPU run is not the whole CUDA suite: it has the cases that re
 (Noah-MP in both builds, Thompson in FP64) and some others. 42 `cuda_dp` legs that reach that code were not run (40 use both Noah-MP
 and Thompson, `restart_nmp1_fp64_cuda` Noah-MP only, `real_p6_r8_fp64_cuda_t1x3` Thompson only; their WRF data are in the
 legacy tars `v05_files_data.tar` and `v05_files_links.tar`); they last passed with the earlier code. On the CPU, 3 of the
-42 configurations passed in the CI above and the other 39, slow cases, in a separate run of `8f84774d` (GitHub run 51114311905).@@SLOW40@@
+42 configurations passed in the CI above and the other 39, slow cases, in a separate run of `8f84774d` (GitHub run 51114311905).
 The sm_120 machine instructions of all other kernels are those of 1.8.5 (constant tables and host code were not
 compared); the cases not run rest on the 1.8.5 and earlier GPU proofs.
 Details: [RELEASE_NOTES.md](RELEASE_NOTES.md#186-verification).

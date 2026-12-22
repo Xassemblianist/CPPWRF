@@ -45,7 +45,7 @@ VSCF2, VGLA2, VALB1, VSTC2, VSTC3, VFRZ2, VINF2, VTBOT1, VRSF4, VDV2 and VSNF2 t
 `restart_nmp1_fp64_cuda` (Noah-MP only) and `real_p6_r8_fp64_cuda_t1x3` (Thompson only, 1 x 3 tiles). They passed with the earlier code: the 40 in the 1.8.5 proof, the
 other two in the [1.8.2 proof](#182-verification). On the CPU, the
 runs of V3, NMP1 and P6 are in the CI above. The other 39 are slow cases (`suite.slow`), which the CI leaves out; they
-passed at tolerance 0 in a separate CPU run of `8f84774d` (GitHub run 51114311905 of Xassemblianist/cppwrf-data).@@SLOW40@@
+passed at tolerance 0 in a separate CPU run of `8f84774d` (GitHub run 51114311905 of Xassemblianist/cppwrf-data).
 
 The WRF references are WRF 4.8.0 built with gfortran 14.2 and glibc 2.41 and run as one process: real\*8 (`-r8`, or `-r8
 -fdefault-double-8` where noted) for the FP64 builds, the default real\*4 for the FP32 builds. They are stock WRF with two
