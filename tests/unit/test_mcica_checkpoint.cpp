@@ -24,6 +24,14 @@
 #include "core/backend.hpp"
 #include "phys/ra_rrtmg_common/kissvec.hpp"
 
+// the host's libmvec as the reference: core/backend.hpp declares it in the CPU builds only, the CUDA FP64 build
+// computes the lanes with its own port (glibc::mvec), which is what is checked there
+#if defined(CPPWRF_DOUBLE) && defined(__x86_64__) && !defined(CPPWRF_NO_LIBMVEC)
+#include <emmintrin.h>
+extern "C" __m128d _ZGVbN2v_exp(__m128d);
+#define TEST_LIBMVEC 1
+#endif
+
 using namespace cppwrf;
 using namespace cppwrf::phys;
 
@@ -140,7 +148,7 @@ int main() {
         const double xd = -(double(q) * 0.0371 + 0.013 * l);  // -(dz * Zo_inv): 0 .. about -2.5
         const rb x = rb(xd);
         rb want4 = libm::exp(x);
-#if defined(CPPWRF_DOUBLE) && defined(CPPWRF_HAVE_LIBMVEC)
+#if defined(TEST_LIBMVEC)
         const int n = nlay - 1, i = l - 1;
         const bool lane = n > 1 && !((n & 1) && i == n - 1);  // pairs from ilev = 2, an odd last trip scalar
         if (lane) want4 = _mm_cvtsd_f64(_ZGVbN2v_exp(_mm_set1_pd(x)));
@@ -158,7 +166,7 @@ int main() {
       }
     }
   }
-#if defined(CPPWRF_DOUBLE) && defined(CPPWRF_HAVE_LIBMVEC)
+#if defined(TEST_LIBMVEC)
   if (ndiff == 0) {
     ++fails;
     ++lane_fails;
