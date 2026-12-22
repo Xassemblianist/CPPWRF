@@ -2,7 +2,7 @@
 # CUDA builds of one CPPWRF commit for a GPU host with Debian 13 (glibc 2.41): FP64 and FP32 identity, nvcc 13.1.115,
 # one GPU architecture; no GPU is used here. Each build job writes a bundle (sources + build tree without objects) that
 # unpacks to the absolute path it was built at, so that ctest runs from it, and the list of kernels whose machine code
-# differs from BASE's. A pipeline starts only by trigger, API or web.
+# differs from BASE's. The programs run on another host: no -march=native, the CUDA runtime is in the bundle. A pipeline starts only by trigger, API or web.
 spec:
   inputs:
     ref: {regex: '^[0-9a-f]{40}$', description: "CPPWRF commit to build"}
