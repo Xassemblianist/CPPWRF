@@ -16,7 +16,8 @@ for c in cuda_nvcc cuda_cccl cuda_crt cuda_cudart libnvvm cuda_cuobjdump cuda_nv
   f=$(basename "$rp"); curl -fsSL --retry 5 -o "$f" "$U/$rp"; echo "$s  $f" | sha256sum -c --status || { echo "bad digest $f"; exit 1; }
   tar xf "$f"; cp -a "${f%.tar.xz}/." $C/; rm -rf "${f%.tar.xz}" "$f"
 done
-export PATH=$C/bin:$PATH
+ln -sfn lib $C/lib64  # nvcc looks in lib64, the redist packages use lib
+export PATH=$C/bin:$PATH LIBRARY_PATH=$C/lib
 $C/bin/nvcc --version | grep -q 'V13\.1\.115'; $C/bin/ptxas --version | grep -q 'V13\.1\.115'
 [ "$KIND" = dp ] && { DP=ON; ID=OFF; } || { DP=OFF; ID=ON; }
 build() {  # SHA DIR TARGET LOGNAME
@@ -33,6 +34,7 @@ build "$REF" "$TOP" all release
   echo "nvcc=$($C/bin/nvcc --version | sed -n 's/.*release .*, V//p')"; g++ --version | head -1; ldd --version | head -1
   echo "cmake: $(sed -n 's/.*CPPWRF commit: /commit /p' "$OUT/release.cmake.log")"
   "$TOP/b/cppwrf" --version || echo "cppwrf --version rc=$?"; ldd "$TOP/b/cppwrf"; } | tee "$OUT/build_info.txt"
+if grep -E 'not found|libcudart|/opt/cuda' "$OUT/build_info.txt"; then echo "a library of the build host is needed"; exit 1; fi
 cp "$OUT/build_info.txt" "$TOP/build_info.txt"
 ( cd "$TOP/b" && ctest -N ) > "$OUT/ctest_list.txt"
 # the bundle: everything of the build tree except objects, archives of objects and CMake's work files
@@ -43,6 +45,11 @@ cp "$OUT/binaries.sha256" "$KIND/"
 du -sh "$KIND/src" "$KIND/b"
 tar cf - --owner=0 --group=0 "$KIND" | zstd -T0 -12 --long=30 -o "$OUT/cuda_$KIND.tar.zst"
 ( cd "$OUT" && sha256sum "cuda_$KIND.tar.zst" > "cuda_$KIND.tar.zst.sha256" ); ls -l "$OUT"
+if [ "$(stat -c %s "$OUT/cuda_$KIND.tar.zst")" -gt 900000000 ]; then  # a job's artifacts may hold 1 GB: the package registry then
+  curl -fsS --retry 3 -H "JOB-TOKEN: $CI_JOB_TOKEN" --upload-file "$OUT/cuda_$KIND.tar.zst" \
+    "$CI_API_V4_URL/projects/$CI_PROJECT_ID/packages/generic/cuda/$REF/cuda_$KIND.tar.zst"
+  rm "$OUT/cuda_$KIND.tar.zst"; echo "packages/generic/cuda/$REF/cuda_$KIND.tar.zst" > "$OUT/cuda_$KIND.in_registry"
+fi
 # machine code: min/max with a zero operand, then the kernels that differ from BASE's
 dis() { $C/bin/cuobjdump -sass "$1" > "$2" 2>/dev/null; }
 dis "$TOP/b/cppwrf" /tmp/new.sass
