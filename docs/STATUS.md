@@ -1,15 +1,19 @@
 # CPPWRF: status and verification
 
 Version <!-- fact:version -->1.8.6<!-- /fact -->. See [RELEASE_NOTES.md](RELEASE_NOTES.md) for released results and the
-[changelog](../CHANGELOG.md#186-unreleased) for the changes in 1.8.6.
+[changelog](../CHANGELOG.md#186-2026-12-22) for the changes in 1.8.6.
 
-For v1.8.6, the full CPU CI on GitLab of the release candidate <!-- fact:candidate -->[CI PENDING]<!-- /fact --> (pipeline <!-- fact:cpu_ci_pipeline -->[CI PENDING]<!-- /fact -->): <!-- fact:suite_checks -->[CI PENDING]<!-- /fact --> suite checks, <!-- fact:suite_wrf_checks -->[CI PENDING]<!-- /fact --> of them against WRF at tolerance 0 and
-<!-- fact:suite_self_checks -->[CI PENDING]<!-- /fact --> CPPWRF self-consistency checks, <!-- fact:files_checks -->[CI PENDING]<!-- /fact --> output-file and <!-- fact:idealfiles_checks -->[CI PENDING]<!-- /fact --> ideal-file checks, <!-- fact:diff_tests -->[CI PENDING]<!-- /fact --> differential tests and
-<!-- fact:ctest -->[CI PENDING]<!-- /fact --> ctest tests of the CPU FP64 / FP32 builds. CUDA FP32 identity: <!-- fact:gpu_id_checks -->[GPU PENDING]<!-- /fact --> checks at tolerance 0 on
-<!-- fact:gpu_id_host -->[GPU PENDING]<!-- /fact -->. CUDA FP64: <!-- fact:gpu_dp_checks -->[GPU PENDING]<!-- /fact --> `cuda_dp` legs on <!-- fact:gpu_dp_host -->[GPU PENDING]<!-- /fact -->,
-<!-- fact:gpu_dp_wrf_checks -->[GPU PENDING]<!-- /fact --> of them against WRF real\*8 at tolerance 0.
-41 Noah-MP `cuda_dp` legs are not in the 1.8.6 GPU list: their WRF data are still in the two
-legacy data tars `v05_files_data.tar` and `v05_files_links.tar`.
+For v1.8.6, the full CPU CI on GitLab of the release candidate <!-- fact:candidate -->8f84774d<!-- /fact --> (pipeline <!-- fact:cpu_ci_pipeline -->3231443557<!-- /fact -->): <!-- fact:suite_checks -->1,175<!-- /fact --> suite checks, <!-- fact:suite_wrf_checks -->1,173<!-- /fact --> of them against WRF at tolerance 0 and
+<!-- fact:suite_self_checks -->2<!-- /fact --> CPPWRF self-consistency checks, <!-- fact:files_checks -->44<!-- /fact --> output-file and <!-- fact:idealfiles_checks -->14<!-- /fact --> ideal-file checks, <!-- fact:diff_tests -->58<!-- /fact --> differential tests and
+<!-- fact:ctest -->119 / 122<!-- /fact --> ctest tests of the CPU FP64 / FP32 builds. CUDA FP32 identity: <!-- fact:gpu_id_checks -->50/50<!-- /fact --> checks at tolerance 0 on
+<!-- fact:gpu_id_host -->an NVIDIA GeForce RTX 5070 Ti (sm_120, nvcc 13.1.115)<!-- /fact -->. CUDA FP64: <!-- fact:gpu_dp_checks -->217/217<!-- /fact --> `cuda_dp` legs on <!-- fact:gpu_dp_host -->an NVIDIA GeForce RTX 5070 Ti (sm_120, nvcc 13.1.115)<!-- /fact -->,
+<!-- fact:gpu_dp_wrf_checks -->217<!-- /fact --> of them against WRF real\*8 at tolerance 0.
+The pipeline's last job, which collects the results, got no runner; its script was run by hand on the artifacts of the 50
+finished jobs. The GPU run is not the whole CUDA suite: it has the cases that reach the device code changed since 1.8.5
+(Noah-MP in both builds, Thompson in FP64) and some others. 42 `cuda_dp` legs that reach that code were not run (41 Noah-MP legs and
+`real_p6_r8_fp64_cuda_t1x3`: their WRF data are in the legacy tars `v05_files_data.tar` and `v05_files_links.tar`); they
+last passed with the earlier code. The machine instructions of all other kernels are those of 1.8.5; the cases not run rest on the
+1.8.5 and earlier GPU proofs.
 Details: [RELEASE_NOTES.md](RELEASE_NOTES.md#186-verification).
 
 For v1.8.5, the full CPU CI on GitLab of cc5a6682 (a documentation-only update to `83491c91`, the commit of the GPU runs) passed (pipeline 3222184327: 1,164 suite checks, 1,162 of them against WRF at tolerance 0 and
@@ -833,7 +837,7 @@ the same tables, the same code path and the same unit-test hashes. What was chec
 
 ### FP32 against WRF real\*4
 
-See the [FP32 case list](FP32_IDENTITY.md) for the release suite (<!-- fact:fp32_cpu_cases -->[CI PENDING]<!-- /fact --> CPU cases)
+See the [FP32 case list](FP32_IDENTITY.md) for the release suite (<!-- fact:fp32_cpu_cases -->384<!-- /fact --> CPU cases)
 and the [release summary](#cppwrf-status-and-verification) for CUDA FP32 identity results.
 
 The CPU FP32 build (`-DCPPWRF_ENABLE_CUDA=OFF -DCPPWRF_DOUBLE=OFF`) is bit-identical to stock WRF v4.8.0 real\*4 (gfortran 14.2, glibc 2.41,

@@ -8,23 +8,23 @@
 # Values are strings, written as the documents show them (thousands with a comma, "FP64 / FP32" for the two ctest counts; every ctest test passed).
 
 version = "1.8.6"
-release_date = "[DATE PENDING]"
+release_date = "2026-12-22"
 
 # the full CPU CI of the release candidate (tools/ci/gitlab_submit.sh <sha> --full)
-candidate = "[CI PENDING]"             # commit, 8 hex digits
-cpu_ci_pipeline = "[CI PENDING]"       # GitLab pipeline id
-suite_checks = "[CI PENDING]"               # suite checks in all (all passed)
-suite_wrf_checks = "[CI PENDING]"           # of them against WRF at tolerance 0
-suite_self_checks = "[CI PENDING]"              # of them CPPWRF self-consistency checks (no WRF comparison)
-files_checks = "[CI PENDING]"                  # output-file checks
-idealfiles_checks = "[CI PENDING]"             # ideal-file checks
-diff_tests = "[CI PENDING]"                    # differential tests (ctest -L diff)
-ctest = "[CI PENDING]"                  # ctest counts of the CPU FP64 / CPU FP32 builds, respectively (all passed)
-fp32_cpu_cases = "[CI PENDING]"               # cpu_sp cases among the suite checks
+candidate = "8f84774d"             # commit, 8 hex digits
+cpu_ci_pipeline = "3231443557"       # GitLab pipeline id
+suite_checks = "1,175"               # suite checks in all (all passed)
+suite_wrf_checks = "1,173"           # of them against WRF at tolerance 0
+suite_self_checks = "2"              # of them CPPWRF self-consistency checks (no WRF comparison)
+files_checks = "44"                  # output-file checks
+idealfiles_checks = "14"             # ideal-file checks
+diff_tests = "58"                    # differential tests (ctest -L diff)
+ctest = "119 / 122"                  # ctest counts of the CPU FP64 / CPU FP32 builds, respectively (all passed)
+fp32_cpu_cases = "384"               # cpu_sp cases among the suite checks
 
 # the GPU proof
-gpu_id_checks = "[GPU PENDING]"            # "PASSED/TOTAL" cuda_sp_id checks at tolerance 0
-gpu_id_host = "[GPU PENDING]"
-gpu_dp_checks = "[GPU PENDING]"              # "PASSED/ATTEMPTED" cuda_dp legs of this release (the docs state the failed leg and the legs that reach changed code but were not run)
-gpu_dp_wrf_checks = "[GPU PENDING]"             # of them against WRF real*8 at tolerance 0 (the rest: restart self-consistency)
-gpu_dp_host = "[GPU PENDING]"
+gpu_id_checks = "50/50"            # "PASSED/TOTAL" cuda_sp_id checks at tolerance 0
+gpu_id_host = "an NVIDIA GeForce RTX 5070 Ti (sm_120, nvcc 13.1.115)"
+gpu_dp_checks = "217/217"              # "PASSED/ATTEMPTED" cuda_dp legs of this release (the docs state the legs that reach changed code but were not run)
+gpu_dp_wrf_checks = "217"             # of them against WRF real*8 at tolerance 0 (the rest, if any: restart self-consistency)
+gpu_dp_host = "an NVIDIA GeForce RTX 5070 Ti (sm_120, nvcc 13.1.115)"

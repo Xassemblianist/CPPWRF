@@ -5,15 +5,19 @@ a verified configuration, of a configuration key or of an output file is a new m
 restart files (`restart_<step>.nc`) are not a stable interface: they are bound to the commit that wrote them; a run
 resumes across versions from WRF's wrfrst files.
 
-## 1.8.6 (unreleased)
+## 1.8.6 (2026-12-22)
 
-Verification: the full CPU CI on GitLab of the release candidate <!-- fact:candidate -->[CI PENDING]<!-- /fact --> (pipeline <!-- fact:cpu_ci_pipeline -->[CI PENDING]<!-- /fact -->): <!-- fact:suite_checks -->[CI PENDING]<!-- /fact --> suite checks, <!-- fact:suite_wrf_checks -->[CI PENDING]<!-- /fact --> of them against WRF at tolerance 0 and
-<!-- fact:suite_self_checks -->[CI PENDING]<!-- /fact --> CPPWRF self-consistency checks, <!-- fact:files_checks -->[CI PENDING]<!-- /fact --> output-file and <!-- fact:idealfiles_checks -->[CI PENDING]<!-- /fact --> ideal-file checks, <!-- fact:diff_tests -->[CI PENDING]<!-- /fact --> differential tests and
-<!-- fact:ctest -->[CI PENDING]<!-- /fact --> ctest tests of the CPU FP64 / FP32 builds. CUDA FP32 identity: <!-- fact:gpu_id_checks -->[GPU PENDING]<!-- /fact --> checks at tolerance 0 on
-<!-- fact:gpu_id_host -->[GPU PENDING]<!-- /fact -->. CUDA FP64: <!-- fact:gpu_dp_checks -->[GPU PENDING]<!-- /fact --> `cuda_dp` legs on <!-- fact:gpu_dp_host -->[GPU PENDING]<!-- /fact -->,
-<!-- fact:gpu_dp_wrf_checks -->[GPU PENDING]<!-- /fact --> of them against WRF real\*8 at tolerance 0.
-41 Noah-MP `cuda_dp` legs are not in the 1.8.6 GPU list: their WRF data are still in the two
-legacy data tars `v05_files_data.tar` and `v05_files_links.tar`.
+Verification: the full CPU CI on GitLab of the release candidate <!-- fact:candidate -->8f84774d<!-- /fact --> (pipeline <!-- fact:cpu_ci_pipeline -->3231443557<!-- /fact -->): <!-- fact:suite_checks -->1,175<!-- /fact --> suite checks, <!-- fact:suite_wrf_checks -->1,173<!-- /fact --> of them against WRF at tolerance 0 and
+<!-- fact:suite_self_checks -->2<!-- /fact --> CPPWRF self-consistency checks, <!-- fact:files_checks -->44<!-- /fact --> output-file and <!-- fact:idealfiles_checks -->14<!-- /fact --> ideal-file checks, <!-- fact:diff_tests -->58<!-- /fact --> differential tests and
+<!-- fact:ctest -->119 / 122<!-- /fact --> ctest tests of the CPU FP64 / FP32 builds. CUDA FP32 identity: <!-- fact:gpu_id_checks -->50/50<!-- /fact --> checks at tolerance 0 on
+<!-- fact:gpu_id_host -->an NVIDIA GeForce RTX 5070 Ti (sm_120, nvcc 13.1.115)<!-- /fact -->. CUDA FP64: <!-- fact:gpu_dp_checks -->217/217<!-- /fact --> `cuda_dp` legs on <!-- fact:gpu_dp_host -->an NVIDIA GeForce RTX 5070 Ti (sm_120, nvcc 13.1.115)<!-- /fact -->,
+<!-- fact:gpu_dp_wrf_checks -->217<!-- /fact --> of them against WRF real\*8 at tolerance 0.
+The pipeline's last job, which collects the results, got no runner; its script was run by hand on the artifacts of the 50
+finished jobs. The GPU run is not the whole CUDA suite: it has the cases that reach the device code changed since 1.8.5
+(Noah-MP in both builds, Thompson in FP64) and some others. 42 `cuda_dp` legs that reach that code were not run (41 Noah-MP legs and
+`real_p6_r8_fp64_cuda_t1x3`: their WRF data are in the legacy tars `v05_files_data.tar` and `v05_files_links.tar`); they
+last passed with the earlier code. The machine instructions of all other kernels are those of 1.8.5; the cases not run rest on the
+1.8.5 and earlier GPU proofs. Details: docs/RELEASE_NOTES.md, "1.8.6 verification".
 
 ### Added
 - `adjust_output_times` (`[output] adjust_output_times`): the `Times` of the wrfout frames and the names of the wrfout /
@@ -58,7 +62,7 @@ legacy data tars `v05_files_data.tar` and `v05_files_links.tar`.
 - Seven WRF 4.8.0 real\*8 runs of the output, nest and restart rules above are suite cases at tolerance 0
   (tests/verify/cases/93_realbit186.py: ADJO, HGTP, HGTF, NOQC, HTC3, PXSS, ALMX; `realbit186_data.tar`), and four of
   dynamics and drag options (CS20 `c_s` 0.2, CK10 `c_k` 0.1, G2NH0 `gwd_if_nonhyd` false, G2DX1 `gwd_dx_factor` 1),
-  each on the CPU and, once the GPU proof has run, on CUDA.
+  each on the CPU and on CUDA.
 - test_mcica_checkpoint compares alpha's lanes with the host's libmvec in the CUDA FP64 build too (it compared them with
   the scalar exp there, and exited 77 off glibc 2.41).
 - test_option_tiers checks without a build that no suite case sets a value of data/option_tiers.txt it would stop on.
