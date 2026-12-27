@@ -1763,6 +1763,26 @@ void WrfHistory::write_restart(long step, double time_sec, double restart_secs_t
     const double iv = wc_->num("interval_seconds"), eps = 1e-6 * g.clock_dt();
     bdy_due = iv > 0 && std::floor((time_sec + eps) / iv) > std::floor((time_sec - g.clock_dt() + eps) / iv);
   }
+  // set_timekeeping creates the boundary alarm with the interval last set, inputout_interval's (without one: the forever
+  // interval, whose time left stays). A specified boundary's alarm loses it when med_latbound_in sets the next ring time
+  // (ESMF_AlarmSet): it rings at the file's times alone; no other boundary turns the ringer off, and it goes on by the interval
+  long bdy_secs = 1700000000;
+  if (d.grid_id == 1 && inputout_iv_s_ > 0) {
+    const double dt = g.clock_dt(), eps = 1e-6 * dt, iv = wc_->num("interval_seconds");
+    double prev = restart_sec_;  // PrevRingTime: this run's start, then the time each ring was noticed
+    if (specified) {
+      const double at = iv > 0 ? std::floor((time_sec + eps) / iv) * iv : 0.0;
+      if (at > restart_sec_ + eps) prev = m_.adapt ? at : std::ceil((at - eps) / dt) * dt;
+    } else {  // one interval a step at most
+      const auto rings = [&](double t) {
+        const double by_iv = std::floor((t - restart_sec_ + eps) / double(inputout_iv_s_));
+        return std::max(0.0, std::min(by_iv, std::round((t - restart_sec_) / dt)));
+      };
+      prev += rings(time_sec) * double(inputout_iv_s_);
+      bdy_due = rings(time_sec) > rings(time_sec - dt);
+    }
+    bdy_secs = inputout_iv_s_ - long(std::floor(time_sec - prev + eps));
+  }
   phy_init_["WE_JUST_D01_LBC"] = {bdy_due ? 1.0 : 0.0};
   for (int a = 1; a <= 55; ++a) {
     if (a == 26 || a == 54 || (a == 52 && d.grid_id > 1)) continue;  // nests have no boundary alarm
@@ -1803,6 +1823,7 @@ void WrfHistory::write_restart(long step, double time_sec, double restart_secs_t
       // set_timekeeping creates d01's boundary alarm ringing; only med_latbound_in of a specified boundary (real
       // data) turns it off
       ring = specified && !bdy_due ? 0 : 1;
+      secs = int(bdy_secs);
     } else if (a == 55) {  // created at the start of this run (the restart time of a resumed run)
       // interval 0 - (time - start).S: WRFU_TimeIntervalGet's S truncates the fraction (an adaptive time step's
       // restart time, a time_step_fract run), it does not round

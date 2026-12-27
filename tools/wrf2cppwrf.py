@@ -1700,6 +1700,7 @@ class WrfTranslator:
         if stream > 25:  # auxiliary input stream - 25 (registry.io_boilerplate; 9 and 10: Registry.EM_COMMON's own names)
             name = {34: "sgfdda", 35: "gfdda"}.get(stream, f"auxinput{stream - 25}")
             group = "fdda" if stream in (34, 35) else group
+            name = "inputout" if stream == 52 else name  # INPUTOUT_ALARM (write_input is refused: no file)
 
         def v(unit):
             return self.get_dom_opt(group, f"{name}_{what}{unit}", d, 0, fallback_d0=False) or 0
@@ -1772,7 +1773,9 @@ class WrfTranslator:
                                "is not supported by CPPWRF.")
                     continue
                 items.append((n, iv, begin, end, 1 if n == 0 or forms[n] else 0))
-            for n in inputs:  # their alarms alone (the restart files' attributes); the model stops if one rings: WRF reads
+            # their alarms alone (the restart files' attributes): with io_form_auxinputN 0 (another is refused) a ring reads
+            # nothing; inputout_interval's (52) too, which is also the boundary alarm's interval in those attributes
+            for n in inputs + [52]:
                 begin, end = self.stream_window(n, d)
                 on, iv = self.stream_seconds(n, "interval", d)
                 if n in (29, 34, 35):  # check_a_mundo: no interval (nor end of 9 and 10) without the option that reads them
@@ -1780,7 +1783,8 @@ class WrfTranslator:
                 if not on and begin == 0:
                     continue
                 if (on and iv <= 0) or begin < 0 or end < -1:
-                    self.error(f"Domain d{d + 1:02d}: WRF auxiliary input stream {n - 25}: an interval, begin or end with "
+                    what = "inputout" if n == 52 else f"auxiliary input stream {n - 25}"
+                    self.error(f"Domain d{d + 1:02d}: WRF {what}: an interval, begin or end with "
                                "components of both signs is not supported by CPPWRF.")
                     continue
                 items.append((n, iv, begin, end, 0))

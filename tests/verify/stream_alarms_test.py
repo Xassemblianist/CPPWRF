@@ -144,8 +144,16 @@ def main():
     i = run("inputs_resumed", spec.replace(",35:0:240:-1:0", ""), "run.restart_file="
             + glob.glob(os.path.join(i, "wrfrst_d01_*_00:02:00"))[0])
     check("auxiliary input alarms of a resumed run at 240 s", inputs(i, 240), [(4080, 0), (FOREVER, 0)])
-    rc, text = run("inputs_read", "output.alarm_only_streams=33:60:0:-1:0", "cppwrf.allow_unverified=true", allow=False)
-    check("an auxiliary input that WRF would read is refused", (rc != 0, "WRF reads its file" in text), (True, True))
+    # rings without a file (io_form_auxinput8 0) read nothing: 60 - 0 s; input 11's ringer (37) nobody turns off. Inputout's
+    # every 50 s (53): 50 - (120 - 100), 50 - (240 - 200); the boundary alarm (52) has its interval and, with no
+    # specified boundary, stays ringing
+    def rung(d, at, alarms=(34, 37, 52, 53)):
+        with netCDF4.Dataset(glob.glob(os.path.join(d, f"wrfrst_d01_*_00:0{at // 60}:00"))[0]) as nc:
+            return [(int(nc.getncattr(f"WRF_ALARM_SECS_TIL_NEXT_RING_{n}")), int(nc.getncattr(f"WRF_ALARM_ISRINGING_{n}")))
+                    for n in alarms]
+    i = run("inputs_ring", "output.alarm_only_streams=33:60:0:-1:0,36:60:0:-1:0,52:50:0:-1:0")
+    check("alarms that ring without a file", (rung(i, 120), rung(i, 240)),
+          ([(60, 0), (60, 1), (30, 1), (30, 0)], [(60, 1), (60, 1), (10, 1), (10, 0)]))
     rc, text = run("native_override", f"run.restart_file={a}/restart_000010.nc", "restart.override_restart_timers=true",
                    "cppwrf.allow_unverified=true", again[0], allow=False)
     check("override_restart_timers with CPPWRF's own restart file is refused", (rc != 0, "no effect" in text), (True, True))
