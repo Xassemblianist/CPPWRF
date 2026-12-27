@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # wrfref prep of the output stream references (history windows, auxiliary history streams, their restarts), run in
-# /w/wrf_runs with no reference lines. FL (set by a line before this script in the dispatch's prep): r8 or r4, one
-# dispatch each. The runs, all in base_P03<FL>/ (the resumed ones need the wrfrst files of the first):
+# /w/wrf_runs with no reference lines. FL (set by a line before this script in the dispatch's prep): r8 or r4. The runs,
+# all in base_P03<FL>/ (the resumed ones need the wrfrst files of the first):
 #   run_P03B   P4, 12 min: history window 1-7 min every 2 min (adjust_output_times), stream 7 every 150 s in 95-420 s, 8
 #              one frame (begin 125 s, no interval), 24 every 2 min (the _m component over the bare 3) to 8 min, 9 an
 #              alarm without files; wrfrst every 5 min
@@ -10,6 +10,7 @@
 #   run_P03E   N3T20 (three domains, d03's step 20 / 9 s), 3 min: streams 7 (2 frames per file) and 8 (one file) every
 #              20 / 10 / 5 s, wrfrst every minute;  run_P03ER: resumed at 1 min
 #   run_P03D   A09 (output_diagnostics, stream 3), 12 min: history window 3-9 min, streams 1 and 7 (r8 only)
+# Both in one dispatch: "for FL in r4 r8; do (", this script, "); done".
 # &cppwrf allow_unverified: read by CPPWRF alone (WRF looks for its own groups).
 set -euo pipefail
 case $FL in r8) P4=wrf_runs/run_P4_r8 ;; r4) P4=wrf_runs/run_P4_cpu_sp ;; *) echo "FL=$FL"; exit 1 ;; esac
@@ -44,10 +45,16 @@ resume() {  # resume NAME FIRST TIME section.key=value ...
   local name=$1 first=$2 at=$3 f
   shift 3
   python3 "$R" "$D" "$B" "$X" "$name" "$B/run_$first" "$@" time_control.restart=.true. run.steps=0 --prepare-only
+  # wrf_ref_run.py links the first run's stream files as if they were inputs: WRF would write a file of the same name
+  # through the link, over the first run's
+  find "$B/run_$name" -type l -lname "*/run_$first/*" -delete
   [ -z "$PREP" ] || return 0
+  touch "$B/resumed"
   for f in "$B/run_$first"/wrfrst_d0?_"$at"; do ln -s "../run_$first/${f##*/}" "$B/run_$name/"; done
   (cd "$B/run_$name" && MALLOC_PERTURB_=128 OMP_NUM_THREADS=1 ./wrf.exe > wrf.log 2>&1) || true
   grep -q 'SUCCESS COMPLETE WRF' "$B/run_$name/wrf.log" || failed "$name"
+  f=$(find "$B/run_$first" -type f -newer "$B/resumed")
+  [ -z "$f" ] || { echo "$name FAILED: it changed $f"; exit 1; }
   echo "$name SUCCESS"
 }
 T=time_control
