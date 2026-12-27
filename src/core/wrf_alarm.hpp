@@ -48,7 +48,7 @@ struct Alarm {
       interval = make(secs);
       ring_time = now + interval;
       ring_time_set = true;
-      stop_set = false;
+      if (!mut("keepstop")) stop_set = false;
     }
     ringing = ring;
   }

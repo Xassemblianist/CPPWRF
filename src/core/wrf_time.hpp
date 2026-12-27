@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
+#include <cstdlib>
+#include <cstring>
 // WRF's time intervals (external/esmf_time_f90: ESMF_TimeInterval.F90, ESMF_BaseTime.F90, Meat.F90): seconds as
 // S + Sn/Sd in 8-byte integers, normalised after every operation. The adaptive time step (adapt_timestep_em.F)
 // computes dt and the model time with this arithmetic; the results (sums, rounded fractions, comparisons) are exact
@@ -145,6 +147,12 @@ inline bool operator<=(const Interval& a, const Interval& b) { return cmp(a, b) 
 inline bool operator>=(const Interval& a, const Interval& b) { return cmp(a, b) >= 0; }
 inline bool operator==(const Interval& a, const Interval& b) { return cmp(a, b) == 0; }
 inline bool operator!=(const Interval& a, const Interval& b) { return cmp(a, b) != 0; }
+
+// THROWAWAY BRANCH: the deliberate bug CPPWRF_MUT names
+inline bool mut(const char* name) {
+  const char* e = std::getenv("CPPWRF_MUT");
+  return e && std::strcmp(e, name) == 0;
+}
 
 // adapt_timestep_em.F real_time: REAL(S) + Sn / REAL(Sd) (R = WRF's REAL)
 template <class R>

@@ -308,7 +308,7 @@ class PhysicsSuite : public dyn::ColumnPhysics {
     return adaptive ? run_now : dt_clock_ * int(itimestep - run_start_step - 1);
   }
   // grid%xtime (domain_clock_get's minutesSinceSimulationStart, a REAL computed in REAL) of the step start
-  real clock_xtime() const { return wrf_time::minutes<real>(clock_since_start()); }
+  real clock_xtime() const { if (wrf_time::mut("xtime")) return real(wrf_time::minutes<double>(clock_since_start())); return wrf_time::minutes<real>(clock_since_start()); }
   real radtacttime = 0, bldtacttime = 0, cudtacttime = 0;
   // the large step of the coming step (adaptive time step)
   void set_dt(double dt);

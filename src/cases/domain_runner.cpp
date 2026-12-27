@@ -1774,7 +1774,7 @@ void DomainRunner::before_step(long n) {
     if (p % out_iv_ == 0 || hist_due(p) || aux_due(p)) {
       // med_before_solve_io comes before solve_em's adapt_timestep: a file opened now has the step before's DT
 #ifdef CPPWRF_HAVE_NETCDF
-      if (wrfout_) wrfout_->set_file_dt(dt_before);
+      if (wrfout_ && !wrf_time::mut("filedt")) wrfout_->set_file_dt(dt_before);
 #endif
       do_snap(p);
 #ifdef CPPWRF_HAVE_NETCDF
@@ -2316,7 +2316,7 @@ void DomainRunner::write_start_streams(bool restarted, bool at_0h_rst) {
     write_stream(streams_[0], start_step);
     if (!streams_[0].alarm.ringing_at_start())
       for (const HistStream& h : streams_)
-        if (h.stream != 0) write_stream(h, start_step);
+        if (h.stream != 0 && !wrf_time::mut("noaux")) write_stream(h, start_step);
   }
   for (const HistStream& h : streams_) {
     if (!h.alarm.ringing_at_start()) continue;
