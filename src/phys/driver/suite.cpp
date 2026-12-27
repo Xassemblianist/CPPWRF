@@ -1220,7 +1220,7 @@ void PhysicsSuite::topo_shading_step() {
   const rb julian = wrf_julian(o_.rad.julyr, o_.rad.julday, o_.rad.gmt, clock_since_start());
   rb declin = 0, solcon = 0;
   radconst(julian, declin, solcon);
-  const real xtime = real(clock_xtime()), radfrq = real(o_.rad.radt);
+  const real xtime = clock_xtime(), radfrq = real(o_.rad.radt);
   const real xt24 = std::fmod(xtime + radfrq * real(0.5), real(1440.));
   const real dx = real(g_.dx), dy = real(g_.dy);
   const int gpshad = int(real(o_.shadlen) / dx + real(1.));
@@ -2153,7 +2153,7 @@ void PhysicsSuite::part1(dyn::State& s, const dyn::BaseState& b, dyn::Tendencies
   if (before_radiation) before_radiation();
   if (rad_) {  // radiation_driver: xtime (minutes) and julian of the step start
     // WRF's clock (grid%xtime = minutesSinceSimulationStart, grid%julian = currentDayOfYearReal)
-    const double xtime = clock_xtime();
+    const real xtime = clock_xtime();
     const double julian = wrf_julian(o_.rad.julyr, o_.rad.julday, o_.rad.gmt, clock_since_start());
     // YR: first_rk_step_part1's WRFU_TimeGet(currentTime, YY=yr), a new year after 31 December
     const int yr = wrf_year(o_.rad.julyr, o_.rad.julday, o_.rad.gmt, clock_since_start());

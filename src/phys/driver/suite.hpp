@@ -307,11 +307,8 @@ class PhysicsSuite : public dyn::ColumnPhysics {
   wrf_time::Interval clock_since_run_start() const {
     return adaptive ? run_now : dt_clock_ * int(itimestep - run_start_step - 1);
   }
-  // grid%xtime (minutesSinceSimulationStart) of the step start; the FP32 build keeps the fixed time step's in double
-  double clock_xtime() const {
-    const wrf_time::Interval t = clock_since_start();
-    return adaptive ? double(wrf_time::minutes<real>(t)) : wrf_time::minutes<double>(t);
-  }
+  // grid%xtime (domain_clock_get's minutesSinceSimulationStart, a REAL computed in REAL) of the step start
+  real clock_xtime() const { return wrf_time::minutes<real>(clock_since_start()); }
   real radtacttime = 0, bldtacttime = 0, cudtacttime = 0;
   // the large step of the coming step (adaptive time step)
   void set_dt(double dt);
