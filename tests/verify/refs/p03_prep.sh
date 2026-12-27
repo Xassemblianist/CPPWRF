@@ -25,13 +25,21 @@ links() {  # links DIR BASE: BASE's inputs and tables
   done
 }
 links "$B/src_P4" "$D/$P4"
+if [ "$FL" = r4 ]; then  # run_P4_cpu_sp is CPPWRF's own run: it has no RRTMG tables; WRF reads the real*4 build's
+  for t in RRTMG_LW_DATA RRTMG_SW_DATA; do rm -f "$B/src_P4/$t"; cp -L "${X%/*}/WRF-4.8.0-r4/run/$t" "$B/src_P4/"; done
+fi
 links "$B/src_N3" "$D/wrf_runs/run_N3T20_$FL"
 [ "$FL" != r8 ] || links "$B/src_A09" "$D/wrf_runs/run_A09_r8"
 printf '%s\n' '+:h:7:U,V,W,QVAPOR,QCLOUD,XTIME' '+:h:8:T2,PSFC' '-:h:24:C1H' '+:h:24:U,XTIME' > "$B/src_P4/p03_b.txt"
 for d in 1 2 3; do printf '%s\n' '+:h:7:U,V,W,PH,MU,QVAPOR,XTIME' '+:h:8:U,V,W,PH,MU,QVAPOR,XTIME' > "$B/src_N3/p03_e$d.txt"; done
 echo '+:h:8:QCLOUD' >> "$B/src_N3/p03_e3.txt"
 printf '%s\n' '-:h:1:T2' '+:h:1:QCLOUD' '+:h:3:QVAPOR,QCLOUD' '+:h:7:T2,QVAPOR,QCLOUD' > "$B/src_A09/p03_d.txt"
-leg() { python3 "$R" "$D" "$B" "$X" "$@" run.steps=0 cppwrf.allow_unverified=.true. $PREP; }
+failed() {  # failed NAME: the end of the run's logs, for the job log
+  local f
+  for f in "$B/run_$1"/wrf.log "$B/run_$1"/rsl.*.0000; do [ ! -f "$f" ] || { echo "== $f"; tail -20 "$f"; }; done
+  exit 1
+}
+leg() { python3 "$R" "$D" "$B" "$X" "$@" run.steps=0 cppwrf.allow_unverified=.true. $PREP || failed "$1"; }
 resume() {  # resume NAME FIRST TIME section.key=value ...
   local name=$1 first=$2 at=$3 f
   shift 3
@@ -39,7 +47,7 @@ resume() {  # resume NAME FIRST TIME section.key=value ...
   [ -z "$PREP" ] || return 0
   for f in "$B/run_$first"/wrfrst_d0?_"$at"; do ln -s "../run_$first/${f##*/}" "$B/run_$name/"; done
   (cd "$B/run_$name" && MALLOC_PERTURB_=128 OMP_NUM_THREADS=1 ./wrf.exe > wrf.log 2>&1) || true
-  grep -q 'SUCCESS COMPLETE WRF' "$B/run_$name/wrf.log" || { tail -20 "$B/run_$name/wrf.log"; exit 1; }
+  grep -q 'SUCCESS COMPLETE WRF' "$B/run_$name/wrf.log" || failed "$name"
   echo "$name SUCCESS"
 }
 T=time_control
