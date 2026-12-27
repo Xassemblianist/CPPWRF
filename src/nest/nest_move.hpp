@@ -16,6 +16,7 @@
 // the tile ranges are nits = 1, nite = ide (every stagger), njts = 1, njte = jde.
 // ============================================================================
 
+#include "core/mut.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -138,7 +139,7 @@ struct Geo {
   int nide = 0, njde = 0;  // nest ide / jde (1-based)
   int ipos = 1, jpos = 1, nri = 3, nrj = 3;
   int nims() const { return 1 - wrf_mem; }
-  static int round_up(int n, int r) { return (n + r - 1) / r * r; }
+  static int round_up(int n, int r) { return mut("round") ? n : (n + r - 1) / r * r; }
   int nime() const { return round_up(nide + wrf_mem, nri); }
   int njms() const { return 1 - wrf_mem; }
   int njme() const { return round_up(njde + wrf_mem, nrj); }

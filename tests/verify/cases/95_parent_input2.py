@@ -47,3 +47,12 @@ _SETS = {"qs": ["real.input_from_file=false"], "qw": ["real.input_from_file=fals
          "qpb": ["d02.phys_bl_pbl_physics=0"], "qt0": ["domains.feedback=0"],
          "qtp": ["diags.p_lev_diags=1", "diags.num_press_levels=3", "diags.press_levels=85000,70000,50000"]}
 DROPIN_SETS = {c[0]: _SETS[t] for c in CASES if (t := c[0].split("_")[1]) in _SETS}
+
+# THROWAWAY BRANCH: every case with its deliberate bug (CPPWRF_MUT): each must FAIL against WRF's files
+def _bug(name):
+    if name.startswith("real_p01") and name.endswith("_rst"):
+        return "lag"
+    return {"qr12": "round", "qu": "bdylu", "qz": "thm", "qt0": "lag", "qtp": "plz"}.get(name.split("_")[1], "base")
+
+
+CASES = [tuple(c[:3]) + (list(c[3]) + [f"suite.env=CPPWRF_MUT={_bug(c[0])}"],) + tuple(c[4:]) for c in CASES]

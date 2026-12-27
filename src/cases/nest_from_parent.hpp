@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "core/libm.hpp"
+#include "core/mut.hpp"
 
 namespace cppwrf::cases::from_parent {
 
@@ -38,7 +39,7 @@ inline void base_from_mub(const BaseProfile<T>& q, T mub, T c3h, T c4h, T& pb, T
   const T warm = q.t00 + q.a * libm::log(pb / q.p00);
   T temp = q.tiso > warm ? q.tiso : warm;
   if (pb < q.p_strat) temp = q.tiso + q.a_strat * libm::log(pb / q.p_strat);
-  t_init = temp * libm::pow(q.p00 / pb, r_d / cp) - t0;
+  t_init = temp * libm::pow(q.p00 / pb, mut("base") ? T(0.2857) : r_d / cp) - t0;
   alb = base_alb(pb, t_init);
 }
 

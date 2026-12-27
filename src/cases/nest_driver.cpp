@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "core/mut.hpp"
 #include "cases/nest_from_parent.hpp"
 #include "cases/nest_driver.hpp"
 #include "cases/nest_move.hpp"
@@ -942,7 +943,7 @@ std::vector<NestDomainSpec> parse_nest_specs(const io::Config& root_cfg) {
     }
     if (max_dom > 1) sp.cfg.set("real.several_domains", "true");  // start_em's max_dom test (real_case.cpp)
     if (sp.cfg.has("real.several_domains")) sp.cfg.mark_accessed("real.several_domains");
-    if (sp.fine_input_stream == 2) sp.cfg.set("real.thm_from_parent", "true");  // start_em's test of t_2 (real_case.cpp)
+    if (sp.fine_input_stream == 2 && !mut("thm")) sp.cfg.set("real.thm_from_parent", "true");  // start_em's test of t_2 (real_case.cpp)
     if (sp.cfg.has("real.thm_from_parent")) sp.cfg.mark_accessed("real.thm_from_parent");
     // a domain's own configuration file cannot say it alone: the driver has to know before it builds the nest
     if (id >= 2 && sp.cfg.get_bool("real.input_from_file", true) != sp.input_from_file)
@@ -2288,8 +2289,8 @@ int run_nested(const io::Config& root_cfg, const std::string& out_dir) {
 #endif
         // idx's last start_domain is the one above, after its parent's first force: the state kept before that force
         // is not what its first step and its pld / zld read
-        doms[idx].runner->keep_plz_start_state();
-        if (doms[idx].model.suite) doms[idx].model.suite->keep_start_t1(*doms[idx].model.st, true);
+        if (!mut("plz")) doms[idx].runner->keep_plz_start_state();
+        if (doms[idx].model.suite && !mut("again")) doms[idx].model.suite->keep_start_t1(*doms[idx].model.st, true);
         opened[c_idx] = true;
       }
   };

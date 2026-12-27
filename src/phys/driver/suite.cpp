@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "core/mut.hpp"
 #include "phys/driver/suite.hpp"
 #include "phys/driver/diag_nwp.hpp"
 #include "phys/driver/lightning.hpp"
@@ -2345,7 +2346,7 @@ void PhysicsSuite::part2(const dyn::State& s, const dyn::BaseState& b, dyn::Tend
     if (!wrf_t1_lag) {
       conv_t_tendf_to_moist(t, s.t_1, s, g_);
     } else {  // grid%t_1 lags one step behind the dycore's t_1 here (see conv_t_tendf_to_moist)
-      if (!t1_lag_set_) t1_lag_.copy_from(s.t_1);
+      if (!t1_lag_set_ || mut("lag")) t1_lag_.copy_from(s.t_1);
       conv_t_tendf_to_moist(t, t1_lag_, s, g_);
       t1_lag_.copy_from(s.t_1);
       t1_lag_set_ = true;
