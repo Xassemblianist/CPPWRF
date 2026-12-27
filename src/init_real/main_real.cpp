@@ -26,6 +26,7 @@ static int run(const RealOptions& o, const Namelist& nl, const WrfSchema& sc, co
                const std::string& out_dir, const std::string& nml_dir) {
   RealDomain<T> dom(o);
   WrfConfig cfg(nl, sc.defaults(), o.dom, &sc.entries());
+  cfg.set_real4(sizeof(T) == 4);
   char dn[8];
   std::snprintf(dn, sizeof dn, "d%02d", o.dom);
   for (const char* opt : {"vert_refine_method", "tracer_opt", "chem_opt"})
@@ -87,7 +88,7 @@ static int run(const RealOptions& o, const Namelist& nl, const WrfSchema& sc, co
     {  // real_em.F: geth_julgmt at every time (the GMT / JULDAY of the files; its February persists)
       int jy, jd;
       double gm;
-      cppwrf::wrf_io::julgmt(date, jy, jd, gm);
+      cppwrf::wrf_io::julgmt(date, jy, jd, gm, int(sizeof(T)));
     }
     const MetEm m = MetEm::read(met_dir + "/met_em." + dn + "." + date + ".nc");
     if (m.time != date)  // the data of the file are those of its Times, which must be the date it is read for
@@ -203,7 +204,7 @@ int main(int argc, char** argv) {
       if (!cppwrf::wrf_io::physics_suite_known(c0.get("physics_suite")))
         throw std::runtime_error("real: Unrecognized physics suite (check_a_mundo)");
     }
-    const RealOptions o1 = RealOptions::from_namelist(nl, sc, 1);
+    const RealOptions o1 = RealOptions::from_namelist(nl, sc, 1, prec == "float");
     if (o1.interval_seconds <= 0) throw std::runtime_error("real: namelist value for interval_seconds must be > 0");
     {  // verification tiers (io/option_tiers.hpp): options below verified need &cppwrf allow_unverified = .true.
       const std::string a = cppwrf::to_lower(cppwrf::trim(nl.raw("cppwrf", "allow_unverified").value_or("")));
@@ -236,7 +237,7 @@ int main(int argc, char** argv) {
       }
     }
     for (int id = 1; id <= o1.max_dom; ++id) {
-      const RealOptions o = RealOptions::from_namelist(nl, sc, id);
+      const RealOptions o = RealOptions::from_namelist(nl, sc, id, prec == "float");
       if (id > 1 && !o.input_from_file) continue;  // real_em.F: only domains with input_from_file
       const std::string nml_dir = std::filesystem::path(nml).parent_path().string();
       const int rc = prec == "float" ? run<float>(o, nl, sc, met_dir, out_dir, nml_dir)

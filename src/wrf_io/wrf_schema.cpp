@@ -89,7 +89,7 @@ std::string WrfConfig::get(const std::string& name0, int dom) const {
   return d == defaults_.end() ? std::string() : d->second.second;
 }
 
-double WrfConfig::num(const std::string& name, int dom) const {
+double WrfConfig::value(const std::string& name, int dom, bool real4) const {
   std::string v = get(name, dom);
   if (v.empty()) return 0;
   std::string t = to_lower(v);
@@ -97,7 +97,7 @@ double WrfConfig::num(const std::string& name, int dom) const {
   if (!t.empty() && (t[0] == 't' || t[0] == 'f')) return t[0] == 't';  // a logical: [.]T... or [.]F...
   for (char& c : v)
     if (c == 'd' || c == 'D') c = 'e';
-  return std::strtod(v.c_str(), nullptr);
+  return real4 ? double(std::strtof(v.c_str(), nullptr)) : std::strtod(v.c_str(), nullptr);
 }
 
 bool WrfConfig::logical(const std::string& name, int dom) const { return is_true(get(name, dom)); }
@@ -218,6 +218,21 @@ void derive_config(WrfConfig& c, int max_dom, bool real_exe) {
     // gwd_diags_used (module_check_a_mundo.F:1894-1898): 3 with gwd_used = 3 and gwd_diags = 1 (package gwd_diags_used_3)
     c.set("gwd_diags_used", gwd == 3 && c.integer("gwd_diags") == 1 ? "3" : "0");
   }
+  // check_nml_consistency (module_check_a_mundo.F:1063-1077): sf_urban_physics is the innermost domain's on every domain
+  // (the model's own options are WrfHistory's, which sets them so)
+  if (real_exe) c.set("sf_urban_physics", c.get("sf_urban_physics", ndom));
+  // check_nml_consistency (module_check_a_mundo.F:1207-1218): the obsolete stoch_vertstruc_opt = 1 of any domain sets
+  // skebs_vertstruc = 1
+  for (int id = 1; id <= ndom; ++id)
+    if (c.integer("stoch_vertstruc_opt", id) == 1) c.set("skebs_vertstruc", "1");
+  // check_nml_consistency (module_check_a_mundo.F:1676-1701): with grid_sfdda = 1 on any domain a nest's rinblw of -1
+  // is domain 1's
+  if (c.domain() > 1 && c.num("rinblw") == -1)
+    for (int id = 1; id <= ndom; ++id)
+      if (c.integer("grid_sfdda", id) == 1) {
+        c.set("rinblw", c.get("rinblw", 1));
+        break;
+      }
   c.set("aercu_used", c.integer("aercu_opt") > 0 ? "1" : "0");
   c.set("fft_used", "0");
   c.set("cam_used", "0");

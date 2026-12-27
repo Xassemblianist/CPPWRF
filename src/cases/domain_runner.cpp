@@ -272,6 +272,27 @@ void check_no_frame(const std::string& path) {
   }
 }
 
+// an integer (Time, j, i) variable of a WRF restart file into the whole array `h` of field `f` (local_whole's layout);
+// a variable the file does not have or has in another shape: `h` stays
+void read_wrfrst_int(const std::string& path, const std::string& name, const phys::driver::IntField2& f,
+                     std::vector<int>& h) {
+  int id, var = -1, nd = 0;
+  if (nc_open(path.c_str(), NC_NOWRITE, &id) != NC_NOERR) throw std::runtime_error("cannot open " + path);
+  for (const std::string& wn : wrf_names(name))
+    if (nc_inq_varid(id, wn.c_str(), &var) == NC_NOERR) break; else var = -1;
+  std::vector<int> scratch;
+  const Layout L = tile::local_whole(f, scratch);
+  nc_type t = 0;
+  if (var >= 0 && nc_inq_vartype(id, var, &t) == NC_NOERR && t == NC_INT && nc_inq_varndims(id, var, &nd) == NC_NOERR && nd == 3) {
+    const std::size_t st[3] = {0, 0, 0}, ct[3] = {1, std::size_t(L.ny), std::size_t(L.nx)};
+    std::vector<int> v(ct[1] * ct[2]);
+    if (nc_get_vara_int(id, var, st, ct, v.data()) != NC_NOERR) throw std::runtime_error("wrfrst: cannot read " + name);
+    for (int j = 0; j < L.ny; ++j)
+      for (int i = 0; i < L.nx; ++i) h[std::size_t(L.offset + j * L.sj + i)] = v[std::size_t(j) * ct[2] + std::size_t(i)];
+  }
+  nc_close(id);
+}
+
 // Restart fields from a WRF wrfrst file (Time = 0); WRF's kms:kme arrays give their first nz levels
 void read_wrfrst(const std::string& path, io_netcdf::RestartMeta& meta, std::vector<io_netcdf::VarView>& vars) {
   int id;
@@ -892,7 +913,7 @@ void DomainRunner::load_restart_file(const std::string& path) {
     if (!wrf_file && rk->physics()->refl_10cm.layout().total > 0) reg_field3("refl_10cm", rk->physics()->refl_10cm);
   }
 
-  struct TargetI { phys::driver::IntField2* f; size_t buf_idx; };
+  struct TargetI { phys::driver::IntField2* f; size_t buf_idx; std::string name; };
   std::vector<TargetI> targets_i;
   // HGT_URB2D (Registry ir, BUILD_HEIGHT) of a wrfrst file into the UCM's scratch field: urban_var_init's restart
   // path refuses NUDAPT morphology there as the initialisation does (PhysicsSuite::restarted)
@@ -912,7 +933,7 @@ void DomainRunner::load_restart_file(const std::string& path) {
       size_t idx = bufs.size();
       bufs.emplace_back(hi.begin(), hi.end());
       vars.emplace_back(name, 'M', L.nx, L.ny, 1, bufs.back().data() + L.offset, dt, L.sj, 0);
-      targets_i.push_back({f, idx});
+      targets_i.push_back({f, idx, name});
     }
   }
 
@@ -959,24 +980,8 @@ void DomainRunner::load_restart_file(const std::string& path) {
     }
     read_wrfrst(path, meta, vars);
     meta.dx = g.dx; meta.dy = g.dy;
-    // phy_init on a restart too (module_physics_init.F:1411-1419): U10E = U10, V10E = V10 for MYJSFC and QNSESFC;
-    // U10E / V10E are not in the restart stream (Registry hdu), so read_wrfrst left them at 0
-    if (m_.suite && (m_.suite->options().sf_sfclay_physics == 2 || m_.suite->options().sf_sfclay_physics == 4)) {
-      auto view = [&](const char* n) -> io_netcdf::VarView* {
-        for (io_netcdf::VarView& v : vars)
-          if (v.name == n) return &v;
-        return nullptr;
-      };
-      for (const auto& [from, to] : {std::pair{"sfc_u10", "sfc_u10e"}, std::pair{"sfc_v10", "sfc_v10e"}}) {
-        const io_netcdf::VarView* a = view(from);
-        io_netcdf::VarView* b = view(to);
-        if (!a || !b) throw std::runtime_error(std::string("wrfrst: no ") + (a ? to : from) + " to set (phy_init)");
-        const real* src = static_cast<const real*>(a->data);
-        real* dst = static_cast<real*>(const_cast<void*>(b->data));
-        for (int j = 0; j < b->ny; ++j)
-          for (int i = 0; i < b->nx; ++i) dst[j * b->sj + i] = src[j * a->sj + i];
-      }
-    }
+    // U10E / V10E (MYJSFC, QNSESFC) are not in the restart stream (Registry hdu), and phy_init's U10E = U10, V10E = V10
+    // is inside its .NOT. restart block (module_physics_init.F:1247-1439): 0 until the surface layer's next call
     // &stoch: the spectral coefficients and seeds of WRF's restart stream, then INITIALIZE_STOCH's restart path
     if (m_.suite && m_.suite->stoch()) load_stoch_wrfrst(path, *m_.suite->stoch());
   } else {
@@ -1254,6 +1259,7 @@ void DomainRunner::load_restart_file(const std::string& path) {
   for (const auto& t : targets_i) {
     std::vector<int> hw(bufs[t.buf_idx].size());
     for (size_t k = 0; k < hw.size(); ++k) hw[k] = int(std::lround(bufs[t.buf_idx][k]));
+    if (wrf_file) read_wrfrst_int(path, t.name, *t.f, hw);  // not through REAL: an FP32 real holds 24 bits
     t.f->upload(tile::local_part(*t.f, hw));
   }
   run_start_step_ = wrf_file ? start_step : native_run_start;

@@ -505,9 +505,9 @@ WRF reads them but they do not change the run here (WPS / real.exe options, infr
 | `rh2qv_method` | real.exe only |
 | `rh2qv_wrt_liquid` | real.exe only |
 | `rinblw` | surface analysis nudging (grid_sfdda) only |
-| `s_sn` | Domain starting index in Y (always 1) |
-| `s_vert` | Domain starting index in Z (always 1) |
-| `s_we` | Domain starting index in X (always 1) |
+| `s_sn` | Domain starting index in Y (1 only) |
+| `s_vert` | Domain starting index in Z (1 only) |
+| `s_we` | Domain starting index in X (1 only) |
 | `sfcp_to_sfcp` | real.exe only |
 | `sgfdda_begin_d` | surface analysis nudging (grid_sfdda) only |
 | `sgfdda_begin_h` | surface analysis nudging (grid_sfdda) only |

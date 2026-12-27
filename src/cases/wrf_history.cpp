@@ -157,6 +157,7 @@ WrfHistory::WrfHistory(const io::Config& cfg, const Model& m, std::string out_di
   fb_schema_ = std::make_unique<wrf_io::WrfSchema>(*schema_);
   const int dom = domain_tag_.size() == 3 ? std::atoi(domain_tag_.c_str() + 1) : 1;
   wc_ = std::make_unique<wrf_io::WrfConfig>(*nl_, schema_->defaults(), dom, &schema_->entries());
+  wc_->set_real4(sizeof(real) == 4);
   // the model's options (INI configuration) where namelist.input does not set them
   struct ModelOpts {
     wrf_io::WrfConfig& c;
@@ -187,6 +188,8 @@ WrfHistory::WrfHistory(const io::Config& cfg, const Model& m, std::string out_di
   c.set("hybrid_opt", std::to_string(m_.hybrid_opt));
   c.set("damp_opt", std::to_string(m_.ap.damp_opt)); c.set("dampcoef", str(double(m_.ap.dampcoef)));
   c.set("zdamp", str(double(m_.ap.zdamp))); c.set("hypsometric_opt", std::to_string(m_.ap.hypsometric_opt));
+  // an ideal case: hypsometric_opt = 1 whatever the namelist says (input_wrf.F:1032-1040)
+  if (real_dir.empty()) wc_->set("hypsometric_opt", std::to_string(m_.ap.hypsometric_opt));
   c.set("khdif", str(double(m_.lp.khdif))); c.set("kvdif", str(double(m_.lp.kvdif)));
   c.set("w_damping", std::to_string(m_.lp.w_damping));
   c.set("use_theta_m", m_.st->P_QV >= 0 ? "1" : "0");
@@ -216,7 +219,8 @@ WrfHistory::WrfHistory(const io::Config& cfg, const Model& m, std::string out_di
     c.set("tmn_update", std::to_string(o.tmn_update));
     c.set("lagday", std::to_string(o.lagday));
     c.set("num_soil_layers", std::to_string(o.num_soil_layers));
-    c.set("sf_urban_physics", std::to_string(o.sf_urban_physics));  // the UCM fields (feedback), SF_URBAN_PHYSICS
+    // the UCM fields (feedback), SF_URBAN_PHYSICS: the model's, the innermost domain's of the namelist (check_a_mundo)
+    wc_->set("sf_urban_physics", std::to_string(o.sf_urban_physics));
     c.set("use_wudapt_lcz", std::to_string(o.use_wudapt_lcz));
     if (o.sf_urban_physics == 2 || o.sf_urban_physics == 3) {
       // check_a_mundo's urban dimensions (module_check_a_mundo.F:466-486, 3305-3339): BEP's (bep_ndm, ...) or BEP_BEM's
@@ -1463,6 +1467,10 @@ void WrfHistory::phy_init_from_restart(const std::string& wrfrst_path) {
   int id;
   if (nc_open(wrfrst_path.c_str(), NC_NOWRITE, &id) != NC_NOERR)
     throw std::runtime_error("cannot open the restart file " + wrfrst_path);
+  // the grid-scale hail accumulation is in WRF's restart stream whatever the microphysics (Registry HAILNC, HAILNCV r, no
+  // package) and zeroed nowhere: a microphysics without hail keeps the file's values
+  if (!(m_.rk && m_.rk->physics() && m_.rk->physics()->hail()))
+    for (const char* n : {"HAILNC", "HAILNCV"}) phy_init_[n] = std::vector<double>(std::size_t(m_.g.nx) * m_.g.ny, 0.0);
   // what wrf.exe computes again on a restart whatever the file says: phy_init's STEPRA / STEPBL / STEPCU / STEPFG
   // (ra_init, bl_init, cu_init, fg_init: nint(*DT*60./DT)) and LANDUSE_ISICE (isice, module_physics_init.F:1190),
   // start_em's lbc_fcx_gcx (FCX, GCX: start_em.F:365)
@@ -1687,6 +1695,7 @@ wrf_io::DomainAtts WrfHistory::domain_atts() {
   } else {  // ideal: no land-use attributes (the namelist defaults)
     d.mminlu = "";
     d.iswater = d.islake = d.isice = d.isurban = d.isoilwater = 0;
+    d.num_land_cat = wc_->integer("num_land_cat");
     // ideal.exe writes the namelist's gmt / julyr / julday (Registry defaults 0, 0, 1)
     d.have_julgmt = true;
     d.gmt = wc_->num("gmt");
@@ -1887,7 +1896,8 @@ void WrfHistory::plz_after_solve(long n, long s0) {
   if (!plz_on() || plz_done_ == n) return;
   plz_done_ = n;
   // NINT(curr_secs2 + grid%dt): curr_secs2 = the time of the step's start since this run's start (REAL)
-  const real cs2 = real(double(n - 1 - s0) * m_.g.dt);
+  // from the clock, whose step is the exact one (a nest's REAL grid%dt is not: 60 s could count as 59.999996)
+  const real cs2 = real(double(n - 1 - s0) * m_.g.clock_dt());
   const long t = std::lround(cs2 + real(m_.g.dt));
   auto due = [&](double iv) { const long v = std::lround(iv); return v > 0 && t % v == 0; };
   const bool do_p = plz_.p_lev_diags == 1 && due(plz_p_iv_s_), do_z = plz_.z_lev_diags == 1 && due(plz_z_iv_s_);

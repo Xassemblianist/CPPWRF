@@ -275,7 +275,7 @@ def _tokenize(text: str) -> List[Tuple[str, str, int]]:
                         i += 1
                 else:
                     raise NamelistParseError(f"Line {line_idx}: unterminated string literal starting with {quote}")
-                tokens.append(('VALUE', ''.join(s_chars), line_idx))
+                tokens.append(('VALUE', _Quoted(''.join(s_chars)), line_idx))
                 continue
                 
             # Word / Number / Expression / Identifier
@@ -288,8 +288,14 @@ def _tokenize(text: str) -> List[Tuple[str, str, int]]:
     return tokens
 
 
+class _Quoted(str):
+    """The text of a quoted namelist value."""
+
+
 def _parse_scalar_value(s: str) -> Any:
-    """Parse a single token string into a Python bool, int, float, or str."""
+    """Parse a single token string into a Python bool, int, float, or str (a quoted value is text: '001' is a name)."""
+    if isinstance(s, _Quoted):
+        return str(s).rstrip(" ")
     low = s.strip().lower()
     
     # Booleans
@@ -396,7 +402,11 @@ def parse_namelist(text: str) -> Dict[str, Dict[str, List[Any]]]:
                     idx += 1
                     continue
                 if t_type == 'VALUE':
-                    repeat_match = re.fullmatch(r'(\d+)\*(.*)', t_val)
+                    reg = REGISTRY_DEFAULTS.get(key)
+                    if isinstance(t_val, _Quoted) and reg and not isinstance(reg[1], str) and reg[1] is not None:
+                        raise NamelistParseError(f"Line {tokens[idx][2]}: {key} = '{t_val}': a quoted value of an option "
+                                                 "that is not text (wrf.exe stops reading the namelist)")
+                    repeat_match = None if isinstance(t_val, _Quoted) else re.fullmatch(r'(\d+)\*(.*)', t_val)
                     if repeat_match:
                         count = int(repeat_match.group(1))
                         val_str = repeat_match.group(2)
@@ -678,9 +688,9 @@ IGNORED_WRF_OPTIONS = {
     "e_we": "Grid dimension (real case: checked against wrfinput as input_wrf does)",
     "e_sn": "Grid dimension (real case: checked against wrfinput as input_wrf does)",
     "e_vert": "Grid dimension (real case: checked against wrfinput as input_wrf does)",
-    "s_we": "Domain starting index in X (always 1)",
-    "s_sn": "Domain starting index in Y (always 1)",
-    "s_vert": "Domain starting index in Z (always 1)",
+    "s_we": "Domain starting index in X (1 only)",
+    "s_sn": "Domain starting index in Y (1 only)",
+    "s_vert": "Domain starting index in Z (1 only)",
     "p_top_requested": "Real case p_top read directly from wrfinput_d01",
     "dzbot": "real.exe vertical level generation (eta levels read from wrfinput_d01)",
     "dzstretch_s": "real.exe vertical level generation (eta levels read from wrfinput_d01)",
@@ -850,12 +860,13 @@ SPNUDGING_OPTIONS = (
 
 
 def _same_value(v: Any, default: Any) -> bool:
-    """A namelist value equal to the Registry default (numbers by value, text without surrounding blanks)."""
+    """A namelist value equal to the Registry default (numbers by value, text without trailing blanks: TRIM
+    keeps leading ones, which a file name has)."""
     if isinstance(v, bool) or isinstance(default, bool):
         return v is default or (isinstance(v, bool) and isinstance(default, bool) and v == default)
     if isinstance(v, (int, float)) and isinstance(default, (int, float)):
         return float(v) == float(default)
-    return str(v).strip() == str(default).strip()
+    return str(v).rstrip(" ") == str(default).rstrip(" ")
 
 
 class _Real(float):
@@ -1444,6 +1455,8 @@ class WrfTranslator:
             self.warn("WRF grid_sfdda = 1: CPPWRF runs surface analysis nudging in one patch only (proven there); "
                       "run.tiles / run.ranks are refused.")
             sname = str(self.get_opt("fdda", "sgfdda_inname", "sgfdda_d<domain>")).strip("'\"")
+            if sname.startswith(" "):  # Fortran's TRIM keeps leading blanks: another file
+                self.error(f"WRF sgfdda_inname = '{sname}': a leading blank in a file name is not supported.")
             if any(t != "<domain>" for t in re.findall(r"<[^>]*>", sname)):
                 self.error(f"WRF sgfdda_inname = '{sname}': only <domain> is supported in the file name.")
             if "<domain>" not in sname and sum(1 for v in sf if v == 1) > 1:
@@ -1459,6 +1472,8 @@ class WrfTranslator:
                         sections.setdefault(f"d{d + 1:02d}", {})["wrfsfdda"] = name
         # auxinput10_inname = gfdda_inname (default "gfdda_d<domain>"); real.exe writes wrffdda_d0N
         inname = str(self.get_opt("fdda", "gfdda_inname", "gfdda_d<domain>")).strip("'\"")
+        if inname.startswith(" "):  # Fortran's TRIM keeps leading blanks: another file
+            self.error(f"WRF gfdda_inname = '{inname}': a leading blank in a file name is not supported.")
         if any(t != "<domain>" for t in re.findall(r"<[^>]*>", inname)):
             # construct_filename2a expands <date>, <year>, ... (one file per time); the model reads one file
             self.error(f"WRF gfdda_inname = '{inname}': only <domain> is supported in the file name.")
@@ -1582,6 +1597,13 @@ class WrfTranslator:
                       "obs_no_pbl_nudge_t", "obs_no_pbl_nudge_q"):
                 if dv[k] not in (0, 1):
                     self.error(f"WRF {k} = {dv[k]} is not supported (0 or 1; domain {d + 1}).")
+            # in4dob and the nudging take the domain's file, unit and nest level by the namelist's grid_id (Registry
+            # default 1 for a missing entry), not by the domain's number
+            gid = self.get_dom_opt("domains", "grid_id", d, 1, fallback_d0=False)
+            if gid != d + 1:
+                self.error(f"WRF obs_nudge_opt = 1 on domain {d + 1} with grid_id = {gid} (WRF's default of a missing "
+                           f"entry is 1): wrf.exe takes domain {gid}'s observation file and nest level; not supported, "
+                           f"set grid_id = {d + 1}.")
             if dv["obs_nudge_pstr"] != 0:
                 self.error(f"WRF obs_nudge_pstr = {dv['obs_nudge_pstr']}: not used by WRF 4.8, not supported "
                            f"(domain {d + 1}).")
@@ -2482,6 +2504,7 @@ class WrfTranslator:
                 sections["real"][k] = self.get_opt("domains", k, 200.0)
             # input_wrf.F: the grid dimensions (Registry defaults 32, 32, 31) and num_land_cat (21) must equal the
             # input's (fatal otherwise); nests get their own entries below
+            sections["real"]["start_date"] = self.domain_date("start", 0).strftime("%Y-%m-%d_%H:%M:%S")
             for k in ("e_we", "e_sn", "e_vert"):
                 sections["real"][k] = self.get_dom_opt("domains", k, 0, REGISTRY_DEFAULTS[k][1], fallback_d0=False)
             sections["real"]["num_land_cat"] = self.get_opt("physics", "num_land_cat", 21)
@@ -2601,6 +2624,8 @@ class WrfTranslator:
             # check_a_mundo rejects -1 only; with a time step of 0 (or below) WRF's clock does not advance
             self.error(f"WRF time_step = {time_step} without use_adaptive_time_step: the time step must be positive.")
             dt = 60.0
+        if num and den <= 0 and not adaptive:  # WRFU_TimeIntervalSet(S, Sn, Sd) fails: wrf.exe stops
+            self.error(f"WRF time_step_fract_den = {den} with time_step_fract_num = {num}: wrf.exe stops.")
         if den and den > 0 and num and not adaptive:
             self.error("WRF time_step_fract_num/den (fractional time step) is not supported: WRF's boundary "
                        "time dtbc is a running sum of dt, not verified for a non-integer dt.")
@@ -3394,6 +3419,8 @@ class WrfTranslator:
                     # Registry default auxinput4_d<domain>_<date> (one file per time): the model reads one file
                     inname = str(self.get_opt("time_control", "auxinput4_inname",
                                               "auxinput4_d<domain>_<date>")).strip("'\"")
+                    if inname.startswith(" "):  # Fortran's TRIM keeps leading blanks: another file
+                        self.error(f"WRF auxinput4_inname = '{inname}': a leading blank in a file name is not supported.")
                     if any(t != "<domain>" for t in re.findall(r"<[^>]*>", inname)):
                         self.error(f"WRF auxinput4_inname = '{inname}': only <domain> is supported in the file name "
                                    "(set auxinput4_inname = 'wrflowinp_d<domain>' as real.exe's output).")
@@ -5048,11 +5075,22 @@ class WrfTranslator:
         self.check_input_intervals(sections, max_dom)
 
         # s_we / s_sn / s_vert set WRF's domain start index (ids = s_we, frame/module_domain.F); a real case reads
-        # its dimensions from wrfinput (start index 1)
-        if case_name == "real":
-            for k in ("s_we", "s_sn", "s_vert"):
-                if any(v not in (1, None) for v in self.get_opt_list("domains", k)[:max(1, self._max_dom)]):
-                    self.error(f"WRF {k} other than 1 is not supported for real-data runs.")
+        # its dimensions from wrfinput (start index 1), an ideal one writes the patch start 1
+        for k in ("s_we", "s_sn", "s_vert"):
+            if any(v not in (1, None) for v in self.get_opt_list("domains", k)[:max(1, self._max_dom)]):
+                self.error(f"WRF {k} other than 1 is not supported.")
+        if case_name == "real" or case_name.startswith("em_"):
+            # start_em.F:172-178, domain 1 too: the grid must be a multiple of its parent_grid_ratio
+            ratio = self.get_dom_opt("domains", "parent_grid_ratio", 0, 1, fallback_d0=False)
+            ext = [self.get_dom_opt("domains", k, 0, REGISTRY_DEFAULTS[k][1], fallback_d0=False) - 1
+                   for k in ("e_we", "e_sn")]
+            if ratio < 1 or any(e % ratio for e in ext):
+                self.error(f"Nested dimensions are illegal for domain 1: e_we - 1 = {ext[0]} and e_sn - 1 = {ext[1]} must "
+                           f"be multiples of parent_grid_ratio = {ratio} (wrf.exe stops).")
+        if case_name.startswith("em_"):
+            nlc = self.get_opt("physics", "num_land_cat", 21)
+            if not 1 <= nlc <= 1000:  # input_wrf.F:643-660: the input file's value is taken as 24
+                self.error(f"WRF num_land_cat = {nlc}: wrf.exe stops (input_wrf).")
 
         # check_a_mundo (wrf_tsin_exist): a file named tslist in wrf.exe's directory (the namelist's; else the real
         # data's) turns the time series on (process_time_series = 1): [output] tslist and &domains max_ts_locs,

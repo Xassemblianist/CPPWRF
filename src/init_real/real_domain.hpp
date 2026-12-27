@@ -58,7 +58,7 @@ struct RealOptions {
 
   int dom = 1, max_dom = 1, parent_id = 0, i_parent_start = 1, j_parent_start = 1, parent_grid_ratio = 1;
   // WRF's namelist read with the Registry defaults (sc: the I/O schema)
-  static RealOptions from_namelist(const Namelist& nl, const WrfSchema& sc, int dom = 1);
+  static RealOptions from_namelist(const Namelist& nl, const WrfSchema& sc, int dom = 1, bool real4 = false);
 };
 
 std::string add_seconds(const std::string& date, long seconds);  // geth_newdate

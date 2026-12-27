@@ -51,7 +51,8 @@ void write_global_atts(NcOut& nc, const WrfConfig& c, const DomainAtts& d, Strea
 
 // geth_julgmt (share/module_date_time.F) for a date yyyy-mm-dd_hh:mm:ss; as WRF's, February keeps 29 days
 // once a leap-year date was seen
-void julgmt(const std::string& date, int& julyr, int& julday, double& gmt);
+// gmt in WRF's REAL kind (real_bytes 4 or 8)
+void julgmt(const std::string& date, int& julyr, int& julday, double& gmt, int real_bytes);
 // date + seconds (geth_newdate), yyyy-mm-dd_hh:mm:ss
 std::string add_seconds(const std::string& date, long seconds);
 // construct_filename2a (share/module_io_domain.F): a stream's file name from its namelist name (history_outname,

@@ -7,7 +7,7 @@
 
 namespace cppwrf::wrf_io {
 
-void julgmt(const std::string& date, int& julyr, int& julday, double& gmt) {
+void julgmt(const std::string& date, int& julyr, int& julday, double& gmt, int real_bytes) {
   const int y = std::atoi(date.substr(0, 4).c_str()), m = std::atoi(date.substr(5, 2).c_str()),
             dd = std::atoi(date.substr(8, 2).c_str()), h = std::atoi(date.substr(11, 2).c_str()),
             mi = std::atoi(date.substr(14, 2).c_str()), sec = std::atoi(date.substr(17, 2).c_str());
@@ -18,7 +18,8 @@ void julgmt(const std::string& date, int& julyr, int& julday, double& gmt) {
   julday = dd;
   for (int k = 1; k < m; ++k) julday += mdays[k - 1] + (k == 2 && feb29 ? 1 : 0);
   julyr = y;
-  gmt = double(h) + double(mi) / 60. + double(sec) / 3600.;
+  gmt = real_bytes == 4 ? double(float(h) + float(mi) / 60.f + float(sec) / 3600.f)  // WRF's REAL
+                        : double(h) + double(mi) / 60. + double(sec) / 3600.;
 }
 
 std::string stream_filename(std::string r, int domain_id, const std::string& date) {
@@ -202,7 +203,7 @@ void write_global_atts(NcOut& nc, const WrfConfig& c, const DomainAtts& d, Strea
   if (s != Stream::boundary && s != Stream::auxinput10) {  // output_wrf.F:925
     int jy = d.julyr, jd = d.julday;
     double gm = d.gmt;
-    if (!d.have_julgmt) julgmt(d.gmt_date.empty() ? d.start_date : d.gmt_date, jy, jd, gm);  // real.exe: this domain's start
+    if (!d.have_julgmt) julgmt(d.gmt_date.empty() ? d.start_date : d.gmt_date, jy, jd, gm, d.real_bytes);  // real.exe: this domain's start
     r("GMT", gm); i("JULYR", jy); i("JULDAY", jd);
   }
   const int mp = d.map_proj;

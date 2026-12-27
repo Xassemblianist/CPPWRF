@@ -30,8 +30,7 @@ wrf_io::DomainAtts domain_atts(const WrfConfig& c, const MetEm& m, const RealDom
   d.grid_id = dm.o.dom; d.parent_id = dm.o.parent_id; d.i_parent_start = dm.o.i_parent_start;
   d.j_parent_start = dm.o.j_parent_start; d.parent_grid_ratio = dm.o.parent_grid_ratio;
   // grid%dt: time_step divided by the parent time-step ratios down to this domain
-  d.dt = c.num("time_step", 1) + c.num("time_step_fract_num", 1) / std::max(1.0, c.num("time_step_fract_den", 1));
-  for (int id = dm.o.dom; id > 1; id = c.integer("parent_id", id)) d.dt = d.dt / c.num("parent_time_step_ratio", id);
+  d.dt = double(wrf_io::grid_dt<T>(c, dm.o.dom));
   // the projection comes from the metgrid input (float attributes there)
   for (const char* a : {"CEN_LAT", "CEN_LON", "TRUELAT1", "TRUELAT2", "MOAD_CEN_LAT", "STAND_LON", "POLE_LAT", "POLE_LON"})
     d.proj[a] = double(float(m.att_real(a)));

@@ -251,6 +251,33 @@ int main() {
     check(mminlu("", true).empty(), "MMINLU ideal: empty attribute");
   }
 #endif
+  // WRF's REAL (real*4) values of the namelist
+  {
+    const Namelist nl = Namelist::parse(
+        "&domains\n max_dom = 3, time_step = 20, parent_id = 1, 1, 2, parent_time_step_ratio = 1, 3, 3,\n/\n"
+        "&dynamics\n base_temp = 290.000015258789063,\n/\n&time_control\n run_seconds = 16777217,\n/\n");
+    WrfConfig c(nl, schema().defaults(), 3, &schema().entries());
+    check(double(grid_dt<float>(c, 3)) == 2.222222089767456, "real*4 DT of d03: rounded at every level");
+    check(grid_dt<double>(c, 3) == 20. / 3. / 3., "real*8 DT of d03");
+    check(float(c.num("base_temp")) == 290.0f, "real*8: the decimal in double");
+    c.set_real4(true);
+    check(c.num("base_temp") == 290.000030517578125, "real*4: the decimal rounded once to float");
+    check(c.integer("run_seconds") == 16777217, "real*4: integers stay exact");
+    int jy, jd;
+    double gmt;
+    julgmt("2026-10-12_01:03:01", jy, jd, gmt, 4);
+    check(gmt == 1.0502777099609375, "GMT of a real*4 WRF");
+    julgmt("2026-10-12_01:03:01", jy, jd, gmt, 8);
+    check(gmt == 1. + 3. / 60. + 1. / 3600., "GMT of a real*8 WRF");
+  }
+  // check_nml_consistency's derived skebs_vertstruc and rinblw
+  {
+    Run s("&stoch\n skebs = 1, stoch_vertstruc_opt = 1, skebs_vertstruc = 0,\n/\n", 1);
+    check(s.c.integer("skebs_vertstruc") == 1, "stoch_vertstruc_opt = 1: skebs_vertstruc = 1");
+    const std::string fd = "&domains\n max_dom = 2,\n/\n&fdda\n rinblw = 250., -1, grid_sfdda = ";
+    check(Run(fd + "1, 1,\n/\n", 2).c.num("rinblw") == 250., "rinblw = -1 on a nest: domain 1's");
+    check(Run(fd + "0, 0,\n/\n", 2).c.num("rinblw") == -1., "rinblw = -1 without grid_sfdda: kept");
+  }
   if (failures) std::cout << failures << " failure(s)\n";
   return failures ? 1 : 0;
 }

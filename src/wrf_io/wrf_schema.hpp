@@ -44,19 +44,31 @@ class WrfConfig {
   WrfConfig(const Namelist& nl, const std::map<std::string, std::pair<std::string, std::string>>& defaults,
             int dom = 1, const std::map<std::string, std::string>* entries = nullptr);
   std::string get(const std::string& name, int dom = 0) const;  // "" if unknown; dom 0: this domain
-  double num(const std::string& name, int dom = 0) const;
-  int integer(const std::string& name, int dom = 0) const { return int(num(name, dom)); }
+  double num(const std::string& name, int dom = 0) const { return value(name, dom, real4_); }
+  int integer(const std::string& name, int dom = 0) const { return int(value(name, dom, false)); }
   bool logical(const std::string& name, int dom = 0) const;
   int domain() const { return dom_; }
   void set(const std::string& name, const std::string& value) { derived_[name] = value; }
+  // num() as a real*4 WRF reads it: the decimal rounded once to float (gfortran's READ), not to double and then to float
+  void set_real4(bool on) { real4_ = on; }
 
  private:
+  double value(const std::string& name, int dom, bool real4) const;
   const Namelist& nl_;
+  bool real4_ = false;
   const std::map<std::string, std::pair<std::string, std::string>>& defaults_;  // name -> (group, default)
   const std::map<std::string, std::string>* entries_ = nullptr;                  // name -> 1, max_domains, ...
   std::map<std::string, std::string> derived_;
   int dom_ = 1;
 };
+
+// set_timekeeping.F:343, 368: grid%dt of a domain in WRF's REAL (T), rounded at every level of the nest
+template <typename T>
+T grid_dt(const WrfConfig& c, int dom) {
+  if (dom > 1) return grid_dt<T>(c, c.integer("parent_id", dom)) / T(c.integer("parent_time_step_ratio", dom));
+  const int den = c.integer("time_step_fract_den", 1);
+  return T(c.integer("time_step", 1)) + T(c.integer("time_step_fract_num", 1)) / T(den > 1 ? den : 1);
+}
 
 // Values WRF derives from the namelist before its I/O (setup_physics_suite,
 // set_physics_rconfigs, check_nml_consistency) that the Registry package conditions use. real_exe: as

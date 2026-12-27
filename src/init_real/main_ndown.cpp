@@ -337,6 +337,8 @@ class Ndown {
     o_.end = date_of(c1_, "end");
     o_.interval = c1_.integer("interval_seconds");
     o_.spec_bdy_width = c1_.integer("spec_bdy_width");
+    c1_.set_real4(sizeof(T) == 4);
+    c2_.set_real4(sizeof(T) == 4);
     o_.blend_width = c1_.integer("blend_width");
     o_.ide1 = c1_.integer("e_we", 1);
     o_.jde1 = c1_.integer("e_sn", 1);
@@ -1413,7 +1415,7 @@ void Ndown<T>::run() {
         auto first = [&](NcOut& o) {
           int jy, jd;
           double gm;
-          wrf_io::julgmt(this_date, jy, jd, gm);
+          wrf_io::julgmt(this_date, jy, jd, gm, int(sizeof(T)));
           if (sizeof(T) == 8) o.att_d("GMT", gm); else o.att_f("GMT", float(gm));
           o.att("JULYR", jy);
           o.att("JULDAY", jd);

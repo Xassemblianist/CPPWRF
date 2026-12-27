@@ -11,12 +11,13 @@
 namespace cppwrf::init_real {
 
 // ---------------------------------------------------------------- options and dates
-RealOptions RealOptions::from_namelist(const Namelist& nl, const WrfSchema& sc, int dom) {
+RealOptions RealOptions::from_namelist(const Namelist& nl, const WrfSchema& sc, int dom, bool real4) {
   RealOptions o;
   o.dom = dom;
   // WRF's namelist read: a max_domains option without a value for this domain takes the Registry default,
   // other options their first value (wrf_schema entries)
   WrfConfig c(nl, sc.defaults(), dom, &sc.entries());
+  c.set_real4(real4);
   o.max_dom = c.integer("max_dom");
   auto date = [&](const char* p) {
     char b[32];
@@ -38,14 +39,17 @@ RealOptions RealOptions::from_namelist(const Namelist& nl, const WrfSchema& sc, 
   int factor = 1;
   for (int id = dom, n = 0; id > 1 && n < o.max_dom; id = c.integer("parent_id", id), ++n)
     factor *= c.integer("parent_grid_ratio", id);
-  o.dx = c.num("dx", 1) / double(factor);
-  o.dy = c.num("dy", 1) / double(factor);
+  auto nest_dx = [&](const char* k) {  // dx(1) / REAL(factor) in WRF's REAL
+    return real4 ? double(float(c.num(k, 1)) / float(factor)) : c.num(k, 1) / double(factor);
+  };
+  o.dx = nest_dx("dx");
+  o.dy = nest_dx("dy");
   o.p_top_requested = c.num("p_top_requested");
   // Fortran list-directed read: d / D exponents; a null value keeps the Registry default -1
   for (std::string v : nl.values("domains", "eta_levels")) {
     for (char& ch : v)
       if (ch == 'd' || ch == 'D') ch = 'e';
-    o.eta_levels.push_back(v.empty() ? -1.0 : std::strtod(v.c_str(), nullptr));
+    o.eta_levels.push_back(v.empty() ? -1.0 : real4 ? double(std::strtof(v.c_str(), nullptr)) : std::strtod(v.c_str(), nullptr));
   }
   o.auto_levels_opt = c.integer("auto_levels_opt");
   o.max_dz = c.num("max_dz");

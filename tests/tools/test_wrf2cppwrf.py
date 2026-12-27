@@ -2941,7 +2941,8 @@ class TestWrfNamelistSemantics(unittest.TestCase):
     def test_obs_nudging(self):
         # obs_nudge_opt = 1: the &fdda obs options to [fdda], a nest's own max_domains entries to [d02] fdda_obs_*;
         # printouts and options WRF 4.8 does not use are notices
-        t, sec = self.translate(self.NEST + self.FDDA_PHYS + self.OBS.replace(" X", ""))
+        nest = self.NEST.replace("&domains ", "&domains grid_id = 1, 2, ")
+        t, sec = self.translate(nest + self.FDDA_PHYS + self.OBS.replace(" X", ""))
         self.assertEqual(t.errors, [])
         f = sec["fdda"]
         self.assertEqual((f["obs_nudge_opt"], f["max_obs"], f["fdda_end"], f["obs_ionf"]), (1, 1000, 360.0, 2))
@@ -2971,6 +2972,38 @@ class TestWrfNamelistSemantics(unittest.TestCase):
             self.assertTrue(any(expected in e for e in t.errors), (extra, t.errors))
         t, _ = self.translate(self.NEST + self.OBS.replace(" X", ""))
         self.assertTrue(any("obs_nudge_opt = 1 needs a real-data case" in e for e in t.errors), t.errors)
+
+    def test_obs_nudging_grid_id(self):
+        # wrf_fddaobs_in.F: inest = grid%grid_id, the namelist's (Registry default 1 for a missing entry)
+        t, _ = self.translate(self.NEST + self.FDDA_PHYS + self.OBS.replace(" X", ""))
+        self.assertTrue(any("on domain 2 with grid_id = 1" in e for e in t.errors), t.errors)
+
+    IDEAL_187 = ("&time_control run_minutes = 10 /\n&domains time_step = 3, e_we = 202, e_sn = 3, e_vert = 81,"
+                 " dx = 250, dy = 250, ztop = 20000 X /\n&bdy_control periodic_x = .true., periodic_y = .true. /\n"
+                 "&ideal ideal_case = 1 /\n&physics num_land_cat = N /\n")
+
+    def test_wrf_stops_and_start_index(self):
+        # settings wrf.exe stops on (start_em.F:172-178, set_timekeeping.F, input_wrf.F) and s_we / s_sn / s_vert
+        for x, n, want in ((", s_we = 1, parent_grid_ratio = 1, time_step_fract_den = 0", 24, None),
+                           (", s_we = 2", 21, "s_we other than 1"), (", s_vert = 2", 21, "s_vert other than 1"),
+                           (", parent_grid_ratio = 2", 21, "illegal for domain 1"),
+                           (", time_step_fract_num = 1, time_step_fract_den = 0", 21, "time_step_fract_den = 0"),
+                           ("", 0, "num_land_cat = 0")):
+            t, _ = self.translate(self.IDEAL_187.replace(" X", x).replace("= N", f"= {n}"))
+            if want is None:
+                self.assertEqual(t.errors, [])
+            else:
+                self.assertTrue(any(want in e for e in t.errors), (x, n, t.errors))
+
+    def test_quoted_values(self):
+        # a quoted value is text whatever it looks like, with its leading blanks (Fortran's TRIM keeps them)
+        nml = parse_namelist("&fdda gfdda_inname = '001', '2*a', sgfdda_inname = ' b ' /\n&domains max_dom = 1 /\n")
+        self.assertEqual(nml["fdda"], {"gfdda_inname": ["001", "2*a"], "sgfdda_inname": [" b"]})
+        with self.assertRaises(NamelistParseError):  # gfortran: Bad integer
+            parse_namelist("&domains max_dom = '1' /\n")
+        t, _ = self.translate(self.IDEAL_187.replace(" X", "").replace("= N", "= 21").replace(
+            "&time_control ", "&time_control input_inname = ' wrfinput_d<domain>', "))
+        self.assertTrue(any("input_inname" in e for e in t.errors), t.errors)
 
     def test_buckets_and_prec_acc(self):
         # diagnostic_output_calc: bucket_mm, bucket_J (one entry) and prec_acc_dt (every domain's entry; check_a_mundo's

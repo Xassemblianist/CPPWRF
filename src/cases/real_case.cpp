@@ -138,6 +138,17 @@ void init_real_case(const io::Config& cfg, Model& m) {
   m.moad_cen_lat = d.moad_cen_lat;
   m.stand_lon = d.stand_lon;
   if (!d.start_date.empty()) m.start_date = d.start_date;
+  // input_wrf.F:1105-1157: wrf.exe reads the record of its start time and stops without one; the readers here take the
+  // first record (a resumed run starts from its restart file)
+  if (const std::string start = cfg.get_string("real.start_date", "");
+      !start.empty() && cfg.get_string("run.restart_file", "").empty() && !d.times.empty() &&
+      d.times[0].substr(0, 19) != start) {
+    const bool later = std::any_of(d.times.begin(), d.times.end(),
+                                   [&](const std::string& t) { return t.substr(0, 19) == start; });
+    throw std::runtime_error("input_wrf: the namelist's start time " + start + (later
+                                 ? " is not the first record of the input file (" + d.times[0] + "): not supported"
+                                 : " is not in the input file (" + d.times[0] + "): wrf.exe stops"));
+  }
   const int nx = g.nx, ny = g.ny, nz = g.nz;
 
   // ---- base state and coefficients
