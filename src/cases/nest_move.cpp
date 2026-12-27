@@ -1139,7 +1139,8 @@ void write_parent_input(Domain& P, const ParentInputSpec& S) {
     Arr a;
     a.L = Layout::make(q, v.xstag ? Stagger::U : v.ystag ? Stagger::V : Stagger::M, 2);
     a.L.nz = nk;
-    a.L.total = std::size_t(a.L.sk) * std::size_t(nk);
+    a.L.sk = std::ptrdiff_t(a.L.total);  // a 2-D layout has no level stride (sk = 0)
+    a.L.total *= std::size_t(nk);
     a.esz = int(sizeof(real));
     a.h.assign(a.L.total * sizeof(real), 0);
     return a;
