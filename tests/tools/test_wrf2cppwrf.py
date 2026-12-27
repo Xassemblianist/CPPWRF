@@ -3027,6 +3027,13 @@ class TestWrfNamelistSemantics(unittest.TestCase):
         t, sec = run("history_interval = 10, auxinput8_interval = 10, auxinput8_begin = 60 /\n&fdda gfdda_begin_m = 3, "
                      "gfdda_interval_m = 5, sgfdda_begin_h = 1", allow=False)
         self.assertEqual((t.errors, sec["output"].get("alarm_only_streams")), ([], "33:600:3600:-1:0,34:0:3600:-1:0,35:0:180:-1:0"))
+        # inputout_interval (52); a file of an input stream without a reader, or write_input's, stays refused
+        t, sec = run("history_interval = 10, inputout_interval = 2, inputout_begin_s = 30", allow=False)
+        self.assertEqual((t.errors, sec["output"].get("alarm_only_streams")), ([], "52:120:30:-1:0"))
+        for tc, word in (("auxinput8_interval = 2, io_form_auxinput8 = 2", "io_form_auxinput8"),
+                         ("inputout_interval = 2, write_input = .true.", "write_input")):
+            t, _ = run("history_interval = 10, " + tc, allow=False)
+            self.assertTrue(any(word in e and "not supported" in e for e in t.errors), t.errors)
         t, _ = run("history_interval = 10, auxhist8_begin_s = 125, io_form_auxhist8 = 2", allow=False)
         self.assertTrue(any("auxhist8_begin" in e and "unverified" in e for e in t.errors), t.errors)
         # native output: a history interval between two steps is refused, not rounded (the radar diagnostic's flag)

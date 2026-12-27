@@ -389,3 +389,7 @@ p03r4_data.tar
 # WRF runs of the restart files' alarms and of a plain three-domain history (the same cases file): real*8, real*4
 p03s_data.tar
 p03sr4_data.tar
+# WRF runs of the restart-only fields on a stream, frames at the restart time, the remaining alarms and the real*4 clock
+# (the same cases file): real*8, real*4
+p03x_data.tar
+p03xr4_data.tar

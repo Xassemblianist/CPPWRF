@@ -67,11 +67,7 @@ def _alarm_cases(fl, key, tag):
     ]
 
 
-def _more_cases(fl, key, tag):
-    """tests/verify/refs/p03x_prep.sh (its header: what each run is). Not in CASES until its data tars are staged."""
-    b = f"{WR}/base_P03X{fl}"
-    two = ("d01", "d02")
-
+def _maker(b, key, tag):
     def case(name, first, end, doms=("d01",), streams="0", seed=None):  # seed: the first run and its restart time
         src = f"{b}/run_{seed[0] if seed else name}"
         sets = ([f"suite.dropin_namelist={b}/run_{name}"]
@@ -80,6 +76,12 @@ def _more_cases(fl, key, tag):
         ref = {d: f"{b}/run_{name}/wrfout_{d}_{first}" for d in doms}
         return (f"dropin_{name.lower()}_{tag}", key, f"dropin:{src}", sets + ["suite.wrfrst", f"suite.streams={streams}"],
                 ref["d01"] if len(doms) == 1 else ref, end, var)
+    return case
+
+
+def _more_cases(fl, key, tag):
+    """tests/verify/refs/p03x_prep.sh (its header: what each run is)."""
+    case, two = _maker(f"{WR}/base_P03X{fl}", key, tag), ("d01", "d02")
     out = [
         case("P03X", f"{_D}_00:00:00", 180, streams="0,7"),
         case("P03XR", f"{_D}_00:07:00", 840, seed=("P03XB", f"{_D}_00:05:00")),
@@ -87,12 +89,29 @@ def _more_cases(fl, key, tag):
         case("P03XA", f"{_D}_00:00:00", 480, two, "0,7"),
         case("P03XG", f"{_D}_00:00:00", 180),
         case("P03XN", f"{_D}_00:00:00", 360),
+        case("P03XI", f"{_D}_00:00:00", 360),
         case("P03XV", f"{_D}_00:00:00", 4200),
     ]
     if fl == "r4":
         out += [case("P03XD", f"{_D}_00:03:00", 720, streams="0,1,3,7"),
                 case("P03XLR", "2026-10-13_09:05:00", 120000, seed=("P03XL", "2026-10-13_09:00:00")),
-                case("P03XTR", f"{_D}_05:05:00", 19200, two, seed=("P03XT", f"{_D}_05:00:00"))]
+                case("P03XTR", f"{_D}_05:05:00", 19200, two, seed=("P03XT", f"{_D}_05:00:00")),
+                case("P03XQW", "0001-01-01_00:01:00", 120, seed=("P03XQ", "0001-01-01_00:01:00"))]
+    return out
+
+
+def _ring_cases(fl, key, tag):
+    """tests/verify/refs/p03y_prep.sh (its header). Not in CASES until its data tars are staged."""
+    case = _maker(f"{WR}/base_P03Y{fl}", key, tag)
+    out = [
+        case("P03YA", f"{_D}_00:00:00", 360),
+        case("P03YAR", f"{_D}_00:06:00", 540, seed=("P03YA", f"{_D}_00:03:00")),
+        case("P03YG", f"{_D}_00:00:00", 180),
+        case("P03YI", f"{_D}_00:00:00", 360),
+        case("P03YIR", f"{_D}_00:06:00", 540, seed=("P03YI", f"{_D}_00:03:00")),
+    ]
+    if fl == "r4":
+        out += [case("P03YB", f"{_D}_00:00:00", 28800), case("P03YQ", "0001-01-01_00:00:00", 180)]
     return out
 
 
@@ -102,11 +121,24 @@ DATA = {c[0]: "p03_data.tar" for c in CASES}
 _SP = _cases("r4", "cpu_sp", "fp32_cpu")
 CASES += _SP
 DATA.update({c[0]: "p03r4_data.tar" for c in _SP})
-for _fl, _key, _t, _tar in (("r8", "cpu_dp", "r8_fp64_cpu", "p03s_data.tar"), ("r4", "cpu_sp", "fp32_cpu", "p03sr4_data.tar")):
-    _C = _alarm_cases(_fl, _key, _t)
+for _make, _fl, _key, _t, _tar in ((_alarm_cases, "r8", "cpu_dp", "r8_fp64_cpu", "p03s_data.tar"),
+                                   (_alarm_cases, "r4", "cpu_sp", "fp32_cpu", "p03sr4_data.tar"),
+                                   (_more_cases, "r8", "cpu_dp", "r8_fp64_cpu", "p03x_data.tar"),
+                                   (_more_cases, "r4", "cpu_sp", "fp32_cpu", "p03xr4_data.tar")):
+    _C = _make(_fl, _key, _t)
     CASES += _C
     DATA.update({c[0]: _tar for c in _C})
-# the suite case of each drop-in case's physics and domains (tools/verified_combos.py)
-DROPIN_LIKE = {c[0]: "real_a09_r8_fp64_cpu_1h" if "_p03d_" in c[0] else
-               ("real_n3t20_" if "_p03e" in c[0] or "_p03h_" in c[0] else "real_p4_") + ("fp32_cpu" if c[1] == "cpu_sp" else "r8_fp64_cpu")
-               for c in CASES}
+# the suite case of each drop-in case's physics and domains (tools/verified_combos.py), by the run's name; else P4
+_LIKE = {"p03e": "n3t20", "p03er": "n3t20", "p03h": "n3t20", "p03xw": "n3t20", "p03xa": "adn3",
+         "p03xtr": "n3"}
+
+
+def _like(name, key):
+    run, sp = name.split("_")[1], key == "cpu_sp"
+    fixed = {"p03xqw": "ideal_quarter_ss_fp32_cpu", "p03d": "real_a09_r8_fp64_cpu_1h", "p03xd": "real_a09_r8_fp64_cpu_1h"}
+    if run == "p03xa" and not sp:
+        return "real_adn3b_r8_fp64_cpu_1h"
+    return fixed.get(run) or f"real_{_LIKE.get(run, 'p4')}_" + ("fp32_cpu" if sp else "r8_fp64_cpu")
+
+
+DROPIN_LIKE = {c[0]: _like(c[0], c[1]) for c in CASES}

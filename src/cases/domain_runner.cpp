@@ -582,6 +582,7 @@ void DomainRunner::save_restart_file(const std::string& path, long step, double 
     put("RING", a.ring_time);
     meta.scalars.emplace_back(k + "STOP_SET", a.stop_set ? 1.0 : 0.0);
     put("STOP", a.stop);
+    if (h.stream == kNoReader11) meta.scalars.emplace_back(k + "RINGER", a.ringing ? 1.0 : 0.0);
   }
   meta.scalars.emplace_back("RST_PREV", rst_prev_);
   meta.scalars.emplace_back("RST_RING_TIME", rst_ring_time_);
@@ -2096,7 +2097,8 @@ void DomainRunner::init_streams() {
   // whole seconds (interval 0: none, end -1: none; write 1: io_form 2, 0: the alarm only)
   const std::string spec = cfg_.get_string("output.stream_alarms", "none");
   // output.alarm_only_streams: the same list for streams 1-24 without files (write 0), which leave only their alarm's
-  // attributes in the restart files, and for auxiliary input N as 25 + N, whose alarm must not ring before the last step
+  // attributes in the restart files, for auxiliary input N as 25 + N (io_form_auxinputN 0: a ring reads nothing) and for
+  // inputout_interval as 52 (write_input off: a ring writes nothing)
   const std::string only = cfg_.get_string("output.alarm_only_streams", "none");
   if (spec == "none" && only == "none") return;
   if (!write_wrfout_)
@@ -2106,7 +2108,7 @@ void DomainRunner::init_streams() {
     std::istringstream items(only);
     for (std::string item; std::getline(items, item, ',');)
       if (item.size() < 2 || item.compare(item.size() - 2, 2, ":0") != 0 || item.compare(0, 2, "0:") == 0)
-        throw std::runtime_error("output.alarm_only_streams: '" + item + "' is not a stream 1-24 or 26-49 without files");
+        throw std::runtime_error("output.alarm_only_streams: '" + item + "' is not a stream 1-24, 26-49 or 52 without files");
   }
   std::istringstream in(spec == "none" ? only : only == "none" ? spec : spec + "," + only);
   std::vector<int> given;
@@ -2116,10 +2118,11 @@ void DomainRunner::init_streams() {
     int wr = 0;
     char tail = 0;
     if (std::sscanf(item.c_str(), " %d:%lld:%lld:%lld:%d %c", &h.stream, &iv, &b, &e, &wr, &tail) != 5 || h.stream < 0 ||
-        (h.stream > 24 && (h.stream < 26 || h.stream > 49 || wr != 0 || input_stream_on(h.stream - 25))) || iv < 0 || iv >= wrf_time::kForever || b < 0 || e < -1 || (wr != 0 && wr != 1) ||
+        (h.stream > 24 && h.stream != kInputout && (h.stream < 26 || h.stream > 49 || input_stream_on(h.stream - 25))) ||
+        (h.stream > 24 && wr != 0) || iv < 0 || iv >= wrf_time::kForever || b < 0 || e < -1 || (wr != 0 && wr != 1) ||
         std::find(given.begin(), given.end(), h.stream) != given.end())
-      throw std::runtime_error("output.stream_alarms: '" + item + "' is not <stream 0-24 (26-49: auxiliary input 1-24)>:<interval>:<begin>:<end or -1>:"
-                               "<0 or 1> (whole seconds, each stream once)");
+      throw std::runtime_error("output.stream_alarms: '" + item + "' is not <stream 0-24 (26-49: auxiliary input 1-24, 52: "
+                               "inputout_interval)>:<interval>:<begin>:<end or -1>:<0 or 1> (whole seconds, each stream once)");
     given.push_back(h.stream);
     h.iv_s = iv;
     h.begin_s = b;
@@ -2154,9 +2157,9 @@ void DomainRunner::init_alarms(const std::string& restart_file) {
   const wrf_time::Interval now = elapsed(start_step);
   // the auxiliary streams' alarms this run's namelist does not set: WRF has one for every stream and gives it the restart
   // file's time left all the same (share/input_wrf.F:287-337), so the next restart file has it again
-  // (26-49: auxiliary input n - 25, restored whatever override_restart_timers says)
-  for (int n = 1; n <= 49; ++n) {
-    if (n == 25 || (n > 25 && input_stream_on(n - 25))) continue;
+  // (26-49: auxiliary input n - 25, 52: inputout_interval's, restored whatever override_restart_timers says)
+  for (int n = 1; n <= kInputout; ++n) {
+    if (n == 25 || (n > 49 && n != kInputout) || (n > 25 && n < 50 && input_stream_on(n - 25))) continue;
     if (std::any_of(streams_.begin(), streams_.end(), [&](const HistStream& h) { return h.stream == n; })) continue;
     bool saved = false;
 #ifdef CPPWRF_HAVE_NETCDF
@@ -2192,6 +2195,7 @@ void DomainRunner::init_alarms(const std::string& restart_file) {
     auto create = [&](const wrf_time::Interval& start) {  // set_timekeeping
       Alarm x = Alarm::create(start, h.iv_s, h.begin_s, h.end_s);
       if (h.step_iv.S != 0 || h.step_iv.Sn != 0) x.interval = h.step_iv;
+      if (h.stream == kInputout) x.ringing = false;  // set_timekeeping turns no ringer on for INPUTOUT_ALARM
       return x;
     };
     Alarm a = create(now);
@@ -2256,8 +2260,8 @@ void DomainRunner::init_alarms(const std::string& restart_file) {
       a = create(elapsed(run_start_step_));
       for (long n = run_start_step_ + 1; n <= start_step; ++n) a.advance(elapsed(n), m_.dt_clock);
     }
-    if (native) a.ringing = false;  // the run that wrote the file wrote the frames of that time
-    if (h.stream > 25 && a.ringing) input_stream_rings(h.stream - 25, start_step);
+    // the run that wrote the file wrote the frames of that time; input 11's ringer stays as it was
+    if (native) a.ringing = h.stream == kNoReader11 && native_alarms_.count("HA36_RINGER") && native_alarms_.at("HA36_RINGER") == 1.0;
     h.alarm = wrf_time::AlarmSchedule(a);
   }
   if (!m_.adapt)  // else adapt_before_step, with each step's length
@@ -2266,10 +2270,7 @@ void DomainRunner::init_alarms(const std::string& restart_file) {
 
 void DomainRunner::advance_alarms(long n) {
   const wrf_time::Interval now = elapsed(n), dt = m_.adapt ? now - elapsed(n - 1) : m_.dt_clock;
-  for (HistStream& h : streams_) {
-    h.alarm.advance(n, now, dt);
-    if (h.stream > 25 && n < m_.nsteps && h.alarm.rings_at(n)) input_stream_rings(h.stream - 25, n);
-  }
+  for (HistStream& h : streams_) h.alarm.advance(n, now, dt);
 }
 
 // an auxiliary input stream this run reads by its own reader (its alarm: WrfHistory's restart attributes)
@@ -2277,13 +2278,6 @@ bool DomainRunner::input_stream_on(int n) const {
   if (!m_.suite) return false;
   return (n == 4 && m_.suite->options().sst_update == 1) || (n == 9 && aux9_on()) || (n == 10 && aux10_on()) ||
          (n == 11 && m_.suite->options().obs.obs_nudge_opt == 1);
-}
-
-// med_before_solve_io of step n + 1 reads the stream's file
-void DomainRunner::input_stream_rings(int n, long step) const {
-  throw std::runtime_error("auxiliary input stream " + std::to_string(n) + ": its alarm rings at " +
-                           std::to_string(time_s(step)) + " s, where WRF reads its file (auxinput" + std::to_string(n) +
-                           "_interval / _begin, or the time left in the restart file): not supported by CPPWRF");
 }
 
 void DomainRunner::write_stream(const HistStream& h, long n) {
@@ -2426,8 +2420,14 @@ void DomainRunner::do_restart(long n, bool ring, bool wrfrst) {
     // med_restart_out, except at the last step (med_last_solve_io comes later); a nest's files are written by its
     // parent's med_restart_out, before the nest's own med_before_solve_io
     for (const HistStream& h : streams_)
-      wrfout_->set_alarm(h.stream + 1, (n == m_.nsteps || domain_tag_ != "d01") && due(h, n) ? 1 : 0,
+      // auxiliary input 11's ringer nobody turns off without obs_nudge_opt (med_before_solve_io's own branch for it)
+      wrfout_->set_alarm(h.stream + 1,
+                         ((n == m_.nsteps || domain_tag_ != "d01") && due(h, n)) ||
+                                 (h.stream == kNoReader11 && h.alarm.at(n).ringing) ? 1 : 0,
                          long(h.alarm.at(n).secs_til_next(elapsed(n))));
+  if (wrfout_ && wrfrst)
+    for (const HistStream& h : streams_)
+      if (h.stream == kInputout) wrfout_->set_inputout_interval(long(h.iv_s));
   if (wrfout_ && wrfrst && m_.adapt) {
     // output_wrf.F:413-435: interval - (current time - PrevRingTime) in whole seconds
     const wrf_time::Interval t = t_end_[std::size_t(n - start_step)];

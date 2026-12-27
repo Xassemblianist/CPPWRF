@@ -54,6 +54,8 @@ class WrfHistory {
   // never set: the forever interval)
   int aux_io_form(int n) const;  // the namelist's io_form_auxhist<n>
   void set_alarm(int alarm, int ring, long secs) { alarms_[alarm] = {ring, secs}; }
+  // inputout_interval in seconds (0: none): BOUNDARY_ALARM's RingInterval too (set_timekeeping.F:547)
+  void set_inputout_interval(long secs) { inputout_iv_s_ = secs; }
   // grid_fdda: AUXINPUT10_ALARM for the restart files (alarm 36): its interval, a time it rang and its StopTime, in
   // seconds since the simulation start (interval 0: none; stop < 0: none)
   void set_auxinput10_alarm(double interval_s, double ref_s, double stop_s) {
@@ -235,6 +237,7 @@ class WrfHistory {
   };
   std::map<int, AuxStream> aux_;
   std::map<int, std::pair<int, long>> alarms_;  // set_alarm
+  long inputout_iv_s_ = 0;                      // set_inputout_interval
   std::vector<int> streams_{0};                 // set_streams
   // p_lev_diags / z_lev_diags (cases/plz_diags.hpp): the fields as last computed (plz_start, plz_after_solve)
   PlzOptions plz_;
