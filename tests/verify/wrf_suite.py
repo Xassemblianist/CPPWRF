@@ -634,6 +634,9 @@ def streams_case(refs, out, streams):
             ref = {os.path.basename(f): f for f in glob.glob(os.path.join(os.path.dirname(w), pre + "*"))}
             mine = {os.path.basename(f): f for f in glob.glob(os.path.join(out, pre + "*"))
                     + glob.glob(os.path.join(out, d, pre + "*"))}
+            if two := ({os.path.basename(f) for f in glob.glob(os.path.join(out, pre + "*"))}
+                       & {os.path.basename(f) for f in glob.glob(os.path.join(out, d, pre + "*"))}):
+                bad.append(f"{what}: two files of one name in the run: {sorted(two)}")  # one would hide the other
             if not ref:
                 bad.append(f"{what}: no WRF reference files {pre}*")
             if ref.keys() - mine.keys():
@@ -793,7 +796,8 @@ def wrfrst_case(refs, out, cfg, sets, *, compared_vars=None):
         nml = os.path.join(nl_dir, "namelist.input")
         nl = read_namelist(nml)
         from tools.wrf2cppwrf import WrfTranslator
-        conf = WrfTranslator(nl, namelist_path=nml, output_format="wrfout").translate()
+        conf = WrfTranslator(nl, namelist_path=nml, output_format="wrfout",
+                             resuming=any(os.path.basename(f).startswith("wrfrst_") for f in links)).translate()
         for f in links:
             if match := re.fullmatch(r"wrfrst_(d\d\d)_(.+)", os.path.basename(f)):
                 seeds[match[1]] = match[2]
@@ -804,6 +808,9 @@ def wrfrst_case(refs, out, cfg, sets, *, compared_vars=None):
                     with _NC, netCDF4.Dataset(f) as ds:
                         # (input_wrf disregards the alarms of a file with another MAX_WRF_ALARMS than the code's 55)
                         left = int(ds.getncattr(RESTART_ALARM)) if getattr(ds, "MAX_WRF_ALARMS", 55) == 55 else -1
+                    rst = conf.get("restart", {})
+                    if left >= 0 and rst.get("override_restart_timers"):  # input_wrf.F:259-267: the namelist's interval
+                        left = int(rst.get("override_seconds", rst.get("interval", 0)))
                     if 0 <= left < 1700000000:
                         pending = begin + left
         conf["run"]["run_time"] += begin

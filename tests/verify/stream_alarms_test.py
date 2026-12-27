@@ -43,7 +43,7 @@ def main():
     nl = nl.replace("&time_control", "&time_control\n iofields_filename = 'fields.txt',\n frames_per_auxhist7 = 2,\n"
                     " auxhist7_outname = 'seven_d<domain>_<date>',", 1)
     open(os.path.join(work, "namelist.input"), "w").write(nl)
-    open(os.path.join(work, "fields.txt"), "w").write("+:h:7:U,W,MU,XTIME,LU_MASK\n+:h:8:QVAPOR\n-:h:24:C1H\n+:h:24:U\n")
+    open(os.path.join(work, "fields.txt"), "w").write("+:h:7:U,W,MU,XTIME,LU_MASK,BN2\n+:h:8:QVAPOR\n-:h:24:C1H\n+:h:24:U\n")
     base = [binary, "configs/wrf_quarter_ss.ini"]
     for s in ("domain.nx=11", "domain.ny=11", "run.run_time=240", "restart.interval=120", "output.format=wrfout",
               "output.diag_interval=1000", f"output.wrf_namelist={work}/namelist.input"):
@@ -120,12 +120,30 @@ def main():
     b = run("resumed", *again)
     late = {0: [144, 168, 192, 216, 240], 7: [132] + list(range(144, 241, 12)), 8: [], 9: [], 24: [180, 240]}
     check("resumed from the wrfrst file", times(b), late)
+    # past 120 + 180 s, the end the namelist's window would have in the resumed run
+    far = run("no_end", *again, "run.run_time=360")
+    check("resumed, no end of the window", times(far)[0], list(range(144, 361, 24)))
+    # streams the resumed run's namelist does not set keep the file's time left (input_wrf restores every alarm)
+    lost = run("lost", again[1], "output.out_interval=2")
+    kept = {n: alarms(lost, 240)[n] for n in (8, 9, 24)}
+    check("alarms at 240 s of streams the namelist lost", kept, {8: (FOREVER, 0), 9: (60, 0), 24: (60, 1)})
+    only = run("alarm_only", "output.alarm_only_streams=9:300:0:-1:0", "output.out_interval=2")
+    rc, text = run("only_plain", "output.alarm_only_streams=9:300:0:-1:0", allow=False)  # (stops on the case's physics)
+    check("a stream without files is no unverified option", "alarm_only_streams" in text, False)
+    check("its alarm at 120 and 240 s", (alarms(only, 120)[9], alarms(only, 240)[9]), ((180, 0), (60, 0)))
+    rc, text = run("native_override", f"run.restart_file={a}/restart_000010.nc", "restart.override_restart_timers=true",
+                   "cppwrf.allow_unverified=true", again[0], allow=False)
+    check("override_restart_timers with CPPWRF's own restart file is refused", (rc != 0, "no effect" in text), (True, True))
     # the namelist's alarms from the restart time (ringers on at the start, but for the history's)
     o = run("override", *again, "restart.override_restart_timers=true")
     check("resumed, override_restart_timers", times(o), {0: [144, 192, 228], 7: [156, 204], 8: [192], 9: [],
                                                          24: [120, 180, 240]})
     w = run("at_0h", *again, "restart.write_hist_at_0h_rst=true")
     check("resumed, write_hist_at_0h_rst", times(w), {n: ([120] if n != 9 else []) + t for n, t in late.items()})
+    with netCDF4.Dataset(rst) as nc:  # WRF reads BN2 back (Registry irh)
+        nc.set_auto_maskandscale(False)
+        check("BN2 of the frame at the restart time is the restart file's",
+              (records(w, "seven", ("BN2",))[120, "BN2"] == nc["BN2"][0].tobytes(), bool(nc["BN2"][0].any())), (True, True))
     # a history without begin: its ringer is on at the resumed start too, and med_before_solve_io turns it off unwritten
     p = run("override_plain", "output.stream_alarms=24:60:0:-1:1", "output.out_interval=5", again[1],
             "restart.override_restart_timers=true")

@@ -645,6 +645,8 @@ bool WrfHistory::from_wrfinput(const std::string& name, std::size_t n, std::vect
   return nc_get_vara_double(wrfinput_id_, id, st.data(), ct.data(), out.data()) == NC_NOERR;
 }
 
+int WrfHistory::aux_io_form(int n) const { return int(wc_->integer("io_form_auxhist" + std::to_string(n))); }
+
 bool WrfHistory::out_value(const wrf_io::OutVar& v, std::vector<double>& out) {
   // a member of the fdda3d / fdda2d arrays (U_NDG_OLD, ..., MU_NDG_NEW): the member's name (the suite field's)
   const bool fdda = v.member && (v.member->array == "fdda3d" || v.member->array == "fdda2d");

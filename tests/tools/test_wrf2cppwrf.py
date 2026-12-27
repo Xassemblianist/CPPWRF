@@ -3018,6 +3018,16 @@ class TestWrfNamelistSemantics(unittest.TestCase):
         for tc, word in ((h7, "auxhist7 output"), ("history_interval = 10, history_begin = 1", "history_begin")):
             t, _ = run(tc, allow=False)
             self.assertTrue(any(word in e and "unverified" in e for e in t.errors), t.errors)
+        # without the switch: the alarms of streams without files alone, a frame at a begin refused
+        t, sec = run("history_interval = 10, auxhist9_interval = 5", allow=False)
+        self.assertEqual((t.errors, sec["output"].get("alarm_only_streams"), sec["output"].get("stream_alarms")),
+                         ([], "9:300:0:-1:0", None))
+        t, _ = run("history_interval = 10, auxhist8_begin_s = 125, io_form_auxhist8 = 2", allow=False)
+        self.assertTrue(any("auxhist8_begin" in e and "unverified" in e for e in t.errors), t.errors)
+        # native output: a history interval between two steps is refused, not rounded (the radar diagnostic's flag)
+        t = WrfTranslator(parse_namelist(complete("&time_control history_interval_s = 90 /\n" + one)), output_format="native")
+        t.translate()
+        self.assertTrue(any("not a multiple of the time step" in e for e in t.errors), t.errors)
         for tc, want in (
                 (h7, "7:150:95:420:1"),
                 ("history_interval = 10", None),

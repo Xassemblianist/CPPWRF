@@ -777,6 +777,9 @@ void DomainRunner::load_restart_file(const std::string& path) {
     const char* const key = kw.first;
     const char* const what = kw.second;
     if (!cfg_.get_bool(key, false)) continue;
+    if (!is_wrfrst(path))
+      throw std::runtime_error(std::string(key) + " = true has no effect on a run resumed from CPPWRF's own restart file (" +
+                               path + "): resume from the run's wrfrst file, or leave it out");
     const std::string msg = std::string(key) + " = true in a resumed run (run.restart_file): WRF " + what;
     if (!cfg_.get_bool("cppwrf.allow_unverified", false))
       throw std::runtime_error(msg + "; unverified: set cppwrf.allow_unverified = true (namelist.input: &cppwrf "
@@ -912,6 +915,11 @@ void DomainRunner::load_restart_file(const std::string& path) {
   if (wrf_file && m_.suite && m_.suite->urb_) reg_field2("sfc_hgt_urb2d", m_.suite->urb_->u10_urb);
   if (m_.diff)
     for (auto& [name, f] : m_.diff->restart_fields2()) reg_field2(name, *f);
+  // BN2 of a frame written at the restart time: the file's, until the first step evaluates it
+  if (Field3* bn2 = m_.diff && wrf_file ? m_.diff->bn2() : nullptr;
+      bn2 && (cfg_.get_bool("restart.write_hist_at_0h_rst", false) ||
+              cfg_.get_string("output.stream_alarms", "none") != "none"))
+    reg_field3("bn2", *bn2);
   if (m_.suite) {
     for (auto& [name, f] : m_.suite->carried2()) reg_field2(name, *f);
     for (auto& [name, f] : m_.suite->carried3()) reg_field3(name, *f);
@@ -2087,10 +2095,20 @@ void DomainRunner::init_streams() {
   // output.stream_alarms: "N:interval:begin:end:write,...": the history (0) or auxhistN as WRF's alarms have them, in
   // whole seconds (interval 0: none, end -1: none; write 1: io_form 2, 0: the alarm only)
   const std::string spec = cfg_.get_string("output.stream_alarms", "none");
-  if (spec == "none") return;
-  if (!write_wrfout_) throw std::runtime_error("output.stream_alarms needs output.format = wrfout or both");
-  if (moving) throw std::runtime_error("output.stream_alarms with moving nests is not supported");
-  std::istringstream in(spec);
+  // output.alarm_only_streams: the same list for streams 1-24 without files (write 0), which leave only their alarm's
+  // attributes in the restart files
+  const std::string only = cfg_.get_string("output.alarm_only_streams", "none");
+  if (spec == "none" && only == "none") return;
+  if (!write_wrfout_)
+    throw std::runtime_error("output.stream_alarms / alarm_only_streams need output.format = wrfout or both");
+  if (moving && spec != "none") throw std::runtime_error("output.stream_alarms with moving nests is not supported");
+  if (only != "none") {
+    std::istringstream items(only);
+    for (std::string item; std::getline(items, item, ',');)
+      if (item.size() < 2 || item.compare(item.size() - 2, 2, ":0") != 0 || item.compare(0, 2, "0:") == 0)
+        throw std::runtime_error("output.alarm_only_streams: '" + item + "' is not a stream 1-24 without files");
+  }
+  std::istringstream in(spec == "none" ? only : only == "none" ? spec : spec + "," + only);
   std::vector<int> given;
   for (std::string item; std::getline(in, item, ',');) {
     HistStream h;
@@ -2134,6 +2152,40 @@ void DomainRunner::init_alarms(const std::string& restart_file) {
   const bool native = !restart_file.empty() && !wrf_file;
   const bool override_timers = wrf_file && cfg_.get_bool("restart.override_restart_timers", false);
   const wrf_time::Interval now = elapsed(start_step);
+  // the auxiliary streams' alarms this run's namelist does not set: WRF has one for every stream and gives it the restart
+  // file's time left all the same (share/input_wrf.F:287-337), so the next restart file has it again
+  for (int n = 1; n <= 24; ++n) {
+    if (std::any_of(streams_.begin(), streams_.end(), [&](const HistStream& h) { return h.stream == n; })) continue;
+    bool saved = false;
+#ifdef CPPWRF_HAVE_NETCDF
+    if (match && !override_timers) {
+      const auto [ring, secs] = wrf_alarm(restart_file, n + 1);
+      saved = ring == 1 || (secs >= 0 && secs < wrf_time::kForever);
+      if (saved && wrfout_ && wrfout_->aux_io_form(n) != 0)
+        throw std::runtime_error(restart_file + ": holds an alarm of auxhist" + std::to_string(n) + ", which has an "
+                                 "io_form and no interval in this run: WRF writes its files, unverified (namelist.input: "
+                                 "&cppwrf allow_unverified = .true. /, or io_form_auxhist" + std::to_string(n) + " = 0)");
+    }
+#endif
+    if (native) {  // CPPWRF's own file of a run that had such an alarm
+      const std::string k = "HA" + std::to_string(n) + "_CFG_";
+      const auto is = [&](const char* name, double v) {
+        const auto it = native_alarms_.find(k + name);
+        return it != native_alarms_.end() && it->second == v;
+      };
+      saved = is("IV", 0.0) && is("BEGIN", 0.0) && is("END", -1.0);
+    }
+    if (!saved) continue;
+    HistStream h;
+    h.stream = n;
+    h.iv_s = 0;
+    h.begin_s = 0;
+    h.end_s = -1;
+    h.write = false;
+    h.general = true;
+    streams_.push_back(h);
+  }
+  std::sort(streams_.begin(), streams_.end(), [](const HistStream& a, const HistStream& b) { return a.stream < b.stream; });
   for (HistStream& h : streams_) {
     auto create = [&](const wrf_time::Interval& start) {  // set_timekeeping
       Alarm x = Alarm::create(start, h.iv_s, h.begin_s, h.end_s);

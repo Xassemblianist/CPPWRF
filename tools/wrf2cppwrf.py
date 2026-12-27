@@ -1681,7 +1681,7 @@ class WrfTranslator:
                 self.error(f"{tag}WRF writes no history without a history interval (history_interval, "
                            "history_interval_d/h/m/s); not supported by CPPWRF.")
             return fallback
-        if wrf_files and abs(steps - round(steps)) > 1e-9 * steps:
+        if abs(steps - round(steps)) > 1e-9 * steps:  # (native output too: the microphysics' diag_flag follows the alarm)
             self.error(f"{tag}WRF history interval {sec} s is not a multiple of the time step {dt:g} s (WRF's alarm then "
                        "rings at the first step past each interval): not supported by CPPWRF.")
         return max(1, round(steps))
@@ -1720,9 +1720,12 @@ class WrfTranslator:
 
     def translate_streams(self, sections: Dict[str, Dict[str, Any]]):
         """[output] stream_alarms (a nest: [d0N] stream_alarms) = "N:interval:begin:end:write,...", in seconds: the
-        history (0) where its schedule is not every k steps from the start, and the auxiliary history streams."""
-        if self.output_format not in ("wrfout", "both") or not self.streams_allowed():
+        history (0) where its schedule is not every k steps from the start, and the auxiliary history streams. Without
+        &cppwrf allow_unverified only the alarms of streams without files (the restart files' attributes), as
+        alarm_only_streams."""
+        if self.output_format not in ("wrfout", "both"):
             return
+        allowed = self.streams_allowed()
         own, nd, specs, names = self.diagnostic_streams(), max(1, self._max_dom), [], {}
         forms = {n: self.get_opt("time_control", f"io_form_auxhist{n}", 0) for n in range(1, 25)}
         for d in range(nd):
@@ -1737,6 +1740,11 @@ class WrfTranslator:
                     # write_hist_at_0h_rst's frame)
                     continue
                 what = f"auxhist{n}" if n else "history"
+                if not allowed and forms[n]:
+                    if not on and begin:  # one frame, at the begin (with an interval: check_history_stream)
+                        self.error(f"WRF {what} output ({what}_begin, io_form_{what}) is unverified in CPPWRF (no WRF "
+                                   "reference); set &cppwrf allow_unverified = .true. to run it.")
+                    continue
                 if (on and iv <= 0) or begin < 0 or end < -1:
                     self.error(f"Domain d{d + 1:02d}: WRF {what}_interval / _begin / _end with components of both signs "
                                "is not supported by CPPWRF.")
@@ -1757,16 +1765,18 @@ class WrfTranslator:
                            "not supported by CPPWRF.")
             names[name] = what
             self.get_opt_list("time_control", f"frames_per_{what}" if n else "frames_per_outfile")  # read by the model
-        if nd > 1 and (self.vortex_following or (self.get_opt("domains", "num_moves", 0) or 0) > 0):
+        if written != [0] and nd > 1 and (self.vortex_following or (self.get_opt("domains", "num_moves", 0) or 0) > 0):
             self.error("WRF history windows and auxiliary history streams with moving nests are not supported by CPPWRF.")
+        key = "stream_alarms" if allowed else "alarm_only_streams"
         for d, items in enumerate(specs):
             text = ",".join(":".join(str(x) for x in it) for it in items) or "none"
             if d == 0:
-                sections["output"]["stream_alarms"] = text
+                sections["output"][key] = text
             else:
-                sections[f"d{d + 1:02d}"]["stream_alarms"] = text
-        self.warn("WRF history windows (history_begin / _end) and auxiliary history streams: ported from WRF's alarms, not "
-                  "compared with a WRF run (unverified); runs because &cppwrf allow_unverified = .true.")
+                sections[f"d{d + 1:02d}"][key] = text
+        if allowed:
+            self.warn("WRF history windows (history_begin / _end) and auxiliary history streams: ported from WRF's alarms, not "
+                      "compared with a WRF run (unverified); runs because &cppwrf allow_unverified = .true.")
 
     def check_history_stream(self):
         """History and auxiliary history stream options CPPWRF does not port (registry.io_boilerplate); the output

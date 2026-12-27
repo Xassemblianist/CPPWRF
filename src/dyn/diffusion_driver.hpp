@@ -71,6 +71,7 @@ class DiffusionDriver {
   std::vector<const Field2*> fields2() const;  // hfx without column physics (wrfout HFX); km_opt 5: gamu, gamv
   // the fields a resumed run takes from the restart file (km_opt 5: GAMU, GAMV, Registry r), by their restart names
   std::vector<std::pair<std::string, Field2*>> restart_fields2();
+  Field3* bn2() { return bn2_.layout().total > 0 ? &bn2_ : nullptr; }  // BN2 (Registry irh), null when not evaluated
   // compute_diff_metrics' z, zx, zy, rdzw (first_rk_step_part2 computes them with diff_opt 1 or 2 only): cal_helicity
   bool has_metrics() const { return c_.diff_opt == 1 || c_.diff_opt == 2; }
   const Field3& z() const { return z_; }  // grid%z from then on (moist_physics_prep_em sets it inside the spec zone)

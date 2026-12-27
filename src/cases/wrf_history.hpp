@@ -52,6 +52,7 @@ class WrfHistory {
   }
   // HISTORY_ALARM (1), AUXHISTN_ALARM (N + 1) of the next write_restart: ringing, WRF_ALARM_SECS_TIL_NEXT_RING (an alarm
   // never set: the forever interval)
+  int aux_io_form(int n) const;  // the namelist's io_form_auxhist<n>
   void set_alarm(int alarm, int ring, long secs) { alarms_[alarm] = {ring, secs}; }
   // grid_fdda: AUXINPUT10_ALARM for the restart files (alarm 36): its interval, a time it rang and its StopTime, in
   // seconds since the simulation start (interval 0: none; stop < 0: none)

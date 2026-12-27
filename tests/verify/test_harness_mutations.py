@@ -1143,6 +1143,12 @@ class StreamsCase(unittest.TestCase):
         self.assertTrue(any("files WRF did not write" in b for b in self.check()))
         self.assertTrue(any("no WRF reference files" in b for b in self.check([8])))
 
+    def test_two_files_of_one_name(self):
+        (self.out / "d01").mkdir()
+        self.write(self.out / "d01", "seven_d01_", [120, 300])  # right, next to a wrong one of the same name
+        self.write(self.out, "seven_d01_", [120, 300], 2.0)
+        self.assertTrue(any("two files of one name" in b for b in self.check()))
+
     def test_stream_without_files(self):
         self.assertEqual(self.check([0, 7, -8]), [])
         self.assertTrue(any("WRF's reference has" in b for b in self.check([0, -7])))
