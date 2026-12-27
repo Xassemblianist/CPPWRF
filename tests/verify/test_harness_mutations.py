@@ -1042,6 +1042,25 @@ class ReferenceClockAndAttributes(unittest.TestCase):
                 ds.setncattr("TITLE", "x")
             self.assertEqual(len(wrf_suite.mark_check(d, [mark])), 1)
 
+    def test_required_variables_are_required_on_every_domain(self):
+        # d02's files (WRF's and CPPWRF's alike) without the variable: d01's comparison of it does not count
+        with tempfile.TemporaryDirectory(dir=SCRATCH) as tmp:
+            root = Path(tmp)
+            refs = {}
+            for d in ("d01", "d02"):
+                for side in ("ref", "out"):
+                    f = fixture(root / side, (0, 180), domain=d)
+                    if side == "ref":
+                        refs[d] = str(f)
+                    if d == "d01":
+                        with Dataset(f, "a") as ds:
+                            ds.createVariable("ONLY1", "f8", ("Time", "x"))[:] = [[1.0, 2.0], [3.0, 4.0]]
+            seen = set()
+            bad, _ = wrf_suite.exact_case(refs, str(root / "out"), 180, [], compared_vars=seen)
+            self.assertEqual(bad, [])
+            self.assertIn("d01.ONLY1", seen)
+            self.assertEqual(wrf_suite.missing_vars(("ONLY1",), refs, seen), ["d02.ONLY1"])
+
     def test_require_vars_and_env_wrfrst_compare_surface_sw_outputs(self):
         self.assertEqual(
             wrf_suite.required_vars(["suite.require_vars=SWDDIR,SWDDIF", "suite.require_vars=SWDDIF,DIFFUSE_FRAC"]),
@@ -1061,7 +1080,7 @@ class ReferenceClockAndAttributes(unittest.TestCase):
             # wrfout alone does not contain SWDDIR: compared_vars lacks it
             seen_hist = set()
             self.assertFalse(wrf_suite.exact_case({"": str(ref)}, str(out), 180, [], compared_vars=seen_hist)[0])
-            self.assertNotIn("SWDDIR", seen_hist)
+            self.assertNotIn("d01.SWDDIR", seen_hist)
 
             # suite.env_wrfrst runs baseline with tile_env cleared and compares wrfrst bit-for-bit
             calls = []
@@ -1081,7 +1100,7 @@ class ReferenceClockAndAttributes(unittest.TestCase):
             self.assertIn("identical vs default env", msg)
             self.assertEqual(calls[0][1], ("CPPWRF_SW_SFCDIR",))
             self.assertIn("run.run_time=180", calls[0][0])
-            self.assertTrue({"SWDDIR", "DIFFUSE_FRAC"} <= seen)
+            self.assertTrue({"d01.SWDDIR", "d01.DIFFUSE_FRAC"} <= seen)
 
             # 1-ULP difference in SWDDIR on switched run fails env_wrfrst_case
             with Dataset(rst_cpp, "r+") as ds:

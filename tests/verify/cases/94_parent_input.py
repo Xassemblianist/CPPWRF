@@ -14,7 +14,7 @@ from cases.common import WR  # noqa: F401
 
 _D = "2026-10-12_00:00:00"
 # the prognostic state, the base state, what only the interpolation gives, and the physics start (WRF's names): in both
-# files and compared in the straight runs (suite.require_vars)
+# files and compared on both domains (suite.require_vars)
 _V = ("U", "V", "W", "PH", "THM", "T", "MU", "P", "PB", "PHB", "MUB", "QVAPOR", "QCLOUD", "QRAIN", "QICE", "QSNOW",
       "QGRAUP", "HGT", "XLAT", "XLONG", "LU_INDEX", "ISLTYP", "IVGTYP", "XLAND", "TSLB", "SMOIS", "SH2O", "SNOW", "VEGFRA",
       "TMN", "SST", "MAPFAC_M", "F", "SINALPHA", "T2", "Q2", "PSFC", "U10", "V10", "TSK", "HFX", "ALBEDO", "ZNT", "RAINC",
@@ -43,7 +43,7 @@ def _case(tag, build, kind, sets):
         sets = sets + [f"d02.out_interval={n}", f"d02.diag_interval={n}"]
     return (name, build, "configs/real_n3_steps.ini" if kind == "steps" else "configs/real_n3.ini",
             [f"real.dir={run}", f"phys.table_dir={run}"] + _NOFILE + sets +
-            (["suite.restart_at=1800"] if kind == "rst" else ["suite.require_vars=" + ",".join(_V)]),
+            (["suite.restart_at=1800"] if kind == "rst" else []) + ["suite.require_vars=" + ",".join(_V)],
             {d: f"{run}/wrfout_{d}_{_D}" for d in ("d01", "d02")}, 180 if kind == "steps" else 3600, _T)
 
 

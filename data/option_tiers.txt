@@ -34,4 +34,4 @@ phys.rdmaxalb   physics.rdmaxalb   false   unverified   Noah's snow albedo from 
 phys.tice2tsk_if2cold   physics.tice2tsk_if2cold   true   unverified   the sea-ice skin temperature limited to the ice temperature (no case runs tice2tsk_if2cold = .true.)
 fdda.obs_nudgezrampmin   fdda.obs_nudgezrampmin   -1e30:49.9999999,50.0000001:1e30   unverified   observation nudging's minimum ramp depth at another value than WRF's default 50 m (no case sets it)
 # a nest without an input file: tests/verify/cases/94_parent_input.py
-real.input_from_file   -   false   unverified   a nest initialised from its parent without wrfinput_d0N (input_from_file = .false. or omitted): ported from share/mediation_integrate.F and dyn_em/start_em.F
+real.input_from_file   -   false   unverified   a nest initialised from its parent without wrfinput_d0N, or domain 1 with wrfinput_d01's own base state (input_from_file = .false. or omitted): ported from share/mediation_integrate.F and dyn_em/start_em.F

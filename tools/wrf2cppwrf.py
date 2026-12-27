@@ -645,7 +645,7 @@ IGNORED_WRF_OPTIONS = {
     # &time_control
     "frames_per_outfile": "Frame count per NetCDF file handled by output format",
     "debug_level": "WRF internal logging verbosity",
-    "input_from_file": "Real case initialization always reads wrfinput",
+    "input_from_file": "read for real cases, per domain, .false. when missing (this one does change a run: domain 1 then keeps the base state of wrfinput_d01, a nest is interpolated from its parent; unverified tier)",
     "iofields_filename": "Custom NetCDF field selection (handled by WrfHistory via output.wrf_namelist)",
     "use_netcdf_classic": "NetCDF classic format of the wrfout / wrfrst files (read by the model from the WRF namelist)",
     "io_form_restart": "No restart files (restart_interval = 0)",
@@ -2155,13 +2155,25 @@ class WrfTranslator:
             return self.get_dom_opt("physics", k, dom, 0) or 0
         def on(group: str, k: str) -> bool:
             return any(v not in (0, None, False) for v in self.get_opt_list(group, k)[:max_dom])
+        # src/cases/nest_move.cpp write_parent_input / check_window: SINT's reach and the window inside domain 1
+        def geo(k: str, dom: int, dflt: int) -> int:
+            v = self.get_dom_opt("domains", k, dom, dflt, fallback_d0=False)
+            return v if isinstance(v, int) else dflt
+        ratio = max(1, geo("parent_grid_ratio", d, 1))
+        inside = all(geo(p, d, 1) >= 5 and geo(p, d, 1) + geo(e, d, 32) // ratio + 5 <= geo(e, 0, 32) - 1
+                     for p, e in (("i_parent_start", "e_we"), ("j_parent_start", "e_sn")))
         return [(max_dom > 2, "more than two domains"),
+                (ratio > 12, f"parent_grid_ratio = {ratio} > 12"),
+                (max_dom == 2 and not inside,
+                 "the nest too near domain 1's edge (i_parent_start, j_parent_start >= 5 and i_parent_start + e_we / "
+                 "parent_grid_ratio + 5 <= e_we - 1 of domain 1, and in y)"),
                 (bool(self.get_opt("domains", "use_adaptive_time_step", False)), "use_adaptive_time_step"),
                 (phys("mp_physics") not in (0, 1, 2, 3, 4, 6), f"mp_physics = {phys('mp_physics')}"),
                 (phys("sf_sfclay_physics") not in (1, 91), f"sf_sfclay_physics = {phys('sf_sfclay_physics')}"),
                 (phys("sf_surface_physics") != 2, "sf_surface_physics other than 2 (Noah)"),
-                (phys("bl_pbl_physics", 0) != 1, "bl_pbl_physics other than 1 (YSU)"),
-                (phys("cu_physics", 0) not in (0, 1), "cu_physics other than 1 (Kain-Fritsch) or none"),
+                (any(phys("bl_pbl_physics", x) != 1 for x in (0, d)), "bl_pbl_physics other than 1 (YSU)"),
+                (any(phys("cu_physics", x) not in (0, 1) for x in (0, d)),
+                 "cu_physics other than 1 (Kain-Fritsch) or none"),
                 (self.get_dom_opt("dynamics", "km_opt", d, 1) in (2, 3), "km_opt = 2 / 3"),
                 (bool(self.get_opt("physics", "usemonalb", False)), "usemonalb = .true."),
                 (self.get_opt("physics", "rdmaxalb", True) is False, "rdmaxalb = .false."),
@@ -2198,8 +2210,12 @@ class WrfTranslator:
                               f"({row['note']}), not compared with a whole WRF run; {then}")
                 continue
             if row["config_key"] == "real.input_from_file":
-                # only in a nested run: a missing entry is .false. too, so the namelist's values alone do not show it
-                doms = [d + 1 for d in range(self._max_dom if self._max_dom > 1 else 0)
+                # a missing entry is .false. too, so the namelist's values alone do not show it (real cases only: an
+                # ideal case has no wrfinput terrain block)
+                real = self.override_case == "real" or (not self.override_case and self._max_dom > 1) or (
+                    not self.override_case and self.get_opt("ideal", "ideal_case", None) in (None, 0)
+                    and bool(self.get_opt("bdy_control", "specified", False)))
+                doms = [d + 1 for d in range(self._max_dom if real else 0)
                         if not self.get_dom_opt("time_control", "input_from_file", d, False, fallback_d0=False)]
                 if doms:
                     then = ("runs because &cppwrf allow_unverified = .true." if allow else
@@ -4671,6 +4687,12 @@ class WrfTranslator:
                 vals = self.get_opt_list("domains", vr_key)
                 if any((v != 1 if vr_key == "vert_refine_fact" else v != 0) for v in vals):
                     self.error(f"WRF vertical nest refinement (&domains.{vr_key} = {vals}) is not supported by CPPWRF.")
+
+        if max_dom == 1 and case_name == "real" and \
+                not self.get_dom_opt("time_control", "input_from_file", 0, False, fallback_d0=False):
+            # also the default of a missing entry: wrf.exe reads wrfinput_d01 all the same, but start_em takes MUB, PHB
+            # and T_INIT from it instead of computing them from the terrain (start_em.F:569-570, 685-696)
+            sections.setdefault("real", {})["input_from_file"] = False
 
         if max_dom > 1:
             if case_name != "real":

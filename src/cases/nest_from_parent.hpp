@@ -9,6 +9,16 @@
 
 namespace cppwrf::cases::from_parent {
 
+// dyn_em/start_em.F:569-603: the terrain block (not a restart, a domain with input_from_file) stops on a t_2 that is
+// zero at (its, kte-1, jts), the mark of an input of WRF 3. t_2 is the field start_domain gets: with
+// fine_input_stream = 2 the parent's, interpolated (THM is no field of stream 2), not the one of the nest's file.
+template <class T>
+inline bool old_thm(bool input_from_file, bool restart, T t2_top_corner) {
+  return input_from_file && !restart && t2_top_corner == T(0);
+}
+inline constexpr const char* old_thm_message =
+    "start_em: Cannot use moist theta option with old data (THM is 0 at the first point of the top level)";
+
 // dyn_em/start_em.F:697-713 (more than one domain, a real run): pb, t_init and alb of one column from the MUB the
 // domain already has. With input_from_file = .false. start_em skips its terrain block (569-654), so MUB and PHB stay
 // what they were (a nest: med_interp_domain's); with .true. this follows the terrain block.

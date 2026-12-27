@@ -128,6 +128,10 @@ inline int landuse_default(std::string mminlu, const std::string& att) {
   if (att == "ISICE") return umd ? 14 : modis ? 15 : 24;
   return umd || modis ? 13 : 1;  // ISURBAN
 }
+// share/input_wrf.F:642-650: NUM_LAND_CAT of an input file without the attribute
+inline int num_land_cat_default(const std::string& mminlu) {
+  return mminlu.rfind("MODIFIED_IGBP_MODIS_NOAH", 0) == 0 ? 20 : 24;
+}
 
 // Namelist options of the P1/P2 suite (WRF Registry defaults unless noted).
 struct SuiteOptions {
@@ -700,8 +704,10 @@ class PhysicsSuite : public dyn::ColumnPhysics {
   // a nest that has not taken a step, before its parent's first med_nest_force: grid%t_1 of its first
   // first_rk_step_part2 is what start_domain left (t_1 = t_2). The force's couple / uncouple round trip then changes
   // t_2 in the last bit, and the dycore's t_1 = t_2 at the step's start comes earlier here than WRF's small_step_prep
-  void keep_start_t1(const dyn::State& s) {
-    if (!wrf_t1_lag || t1_lag_set_ || o_.use_theta_m != 1) return;
+  // again: the nest opened a nest of its own at its first step, whose med_nest_initial started this domain once more
+  // (mediation_integrate.F:852, with feedback or without: t_1 = t_2 as the force and the feedback left t_2)
+  void keep_start_t1(const dyn::State& s, bool again = false) {
+    if (!wrf_t1_lag || (t1_lag_set_ && !again) || o_.use_theta_m != 1) return;
     t1_lag_.copy_from(s.t_1);
     t1_lag_set_ = true;
   }

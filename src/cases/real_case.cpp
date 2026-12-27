@@ -417,11 +417,11 @@ void init_real_case(const io::Config& cfg, Model& m) {
   // t_2 = theta_m - t0: WRF reads it from wrfinput (Registry dataname THM)
   const WArray thm = io_netcdf::read_window_var(wi_path, "THM", win);
   if (thm.empty()) throw std::runtime_error("real: " + wi_path + " lacks THM (needs real.exe of WRF v4)");
-  // start_em.F:600-603, in the terrain block only (input_from_file): t_2(its,kte-1,jts) = 0 is an input of WRF 3
-  if (cfg.get_bool("real.input_from_file", true) && !tile::tiled() &&
-      real(thm[std::size_t(nz - 1) * std::size_t(ny) * std::size_t(nx)]) == real(0))
-    throw std::runtime_error("start_em: Cannot use moist theta option with old data (THM is 0 at the first point of the "
-                             "top level of " + wi_path + ")");
+  // a nest from input stream 2 is checked on its interpolated t_2 (recompute_start_domain, nest_driver.cpp)
+  if (!tile::tiled() && !cfg.get_bool("real.thm_from_parent", false) &&
+      from_parent::old_thm(cfg.get_bool("real.input_from_file", true), !cfg.get_string("run.restart_file", "").empty(),
+                           real(thm[std::size_t(nz - 1) * std::size_t(ny) * std::size_t(nx)])))
+    throw std::runtime_error(std::string(from_parent::old_thm_message) + ": " + wi_path);
   auto idx3 = [&](int i, int j, int k, int ni, int nj) { return (std::size_t(k) * nj + j) * ni + i; };
   s.u_2.fill_host([&](int i, int j, int k) { return d.u[idx3(i, j, k, nxs, ny)]; });
   s.v_2.fill_host([&](int i, int j, int k) { return d.v[idx3(i, j, k, nx, nys)]; });

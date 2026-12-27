@@ -314,6 +314,10 @@ void recompute_start_domain(const io::Config& cfg, Model& m, const BaseField2* h
   const Layout Lph = tile::local_whole(s.ph_2, h_ph);
   const Layout Lmu = tile::local_whole(s.mu_2, h_mu);
   const Layout Lm = tile::local_whole(s.t_2, h_thm);
+  if (!tile::tiled() &&
+      from_parent::old_thm(cfg.get_bool("real.input_from_file", true), !cfg.get_string("run.restart_file", "").empty(),
+                           h_thm[Lm.index(0, 0, nz - 1)]))
+    throw std::runtime_error(from_parent::old_thm_message);
 
   auto idx3 = [&](int i, int j, int k) { return (std::size_t(k) * ny + j) * nx + i; };
   std::vector<double> al(pb.size()), p(pb.size());
@@ -938,6 +942,8 @@ std::vector<NestDomainSpec> parse_nest_specs(const io::Config& root_cfg) {
     }
     if (max_dom > 1) sp.cfg.set("real.several_domains", "true");  // start_em's max_dom test (real_case.cpp)
     if (sp.cfg.has("real.several_domains")) sp.cfg.mark_accessed("real.several_domains");
+    if (sp.fine_input_stream == 2) sp.cfg.set("real.thm_from_parent", "true");  // start_em's test of t_2 (real_case.cpp)
+    if (sp.cfg.has("real.thm_from_parent")) sp.cfg.mark_accessed("real.thm_from_parent");
     // a domain's own configuration file cannot say it alone: the driver has to know before it builds the nest
     if (id >= 2 && sp.cfg.get_bool("real.input_from_file", true) != sp.input_from_file)
       throw std::runtime_error(sp.tag + ": real.input_from_file of its configuration file differs from [" + sp.tag +
@@ -1691,8 +1697,11 @@ int run_nested(const io::Config& root_cfg, const std::string& out_dir) {
     const io::Config& c = sp.cfg;
     auto on = [&](const char* k) { return c.get_int(k, 0) != 0 || specs[0].cfg.get_int(k, 0) != 0; };
     const long mp = c.get_int("phys.mp_physics", 0), sfclay = c.get_int("phys.sf_sfclay_physics", 0);
-    const long lsm = c.get_int("phys.sf_surface_physics", 0), cu = specs[0].cfg.get_int("phys.cu_physics", 0);
-    const long pbl = specs[0].cfg.get_int("phys.bl_pbl_physics", 0);
+    // cumulus and PBL of the nest as well as domain 1's: the first of the two outside the list is named
+    const long lsm = c.get_int("phys.sf_surface_physics", 0), cu1 = specs[0].cfg.get_int("phys.cu_physics", 0);
+    const long pbl1 = specs[0].cfg.get_int("phys.bl_pbl_physics", 0);
+    const long cu = cu1 != 0 && cu1 != 1 ? cu1 : c.get_int("phys.cu_physics", 0);
+    const long pbl = pbl1 != 1 ? pbl1 : c.get_int("phys.bl_pbl_physics", 0);
     std::string bad;
     if (max_dom > 2) bad = "more than two domains (max_dom = " + std::to_string(max_dom) + ")";
     else if (moves.any()) bad = "moving nests";
@@ -2272,6 +2281,10 @@ int run_nested(const io::Config& root_cfg, const std::string& out_dir) {
         for (int d : {c_idx, idx})
           if (doms[d].runner->history()) doms[d].runner->history()->restart_slopes();
 #endif
+        // idx's last start_domain is the one above, after its parent's first force: the state kept before that force
+        // is not what its first step and its pld / zld read
+        doms[idx].runner->keep_plz_start_state();
+        if (doms[idx].model.suite) doms[idx].model.suite->keep_start_t1(*doms[idx].model.st, true);
         opened[c_idx] = true;
       }
   };

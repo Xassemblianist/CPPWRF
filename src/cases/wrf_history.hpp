@@ -248,6 +248,9 @@ class WrfHistory {
   double aux9_iv_s_ = 0, aux9_ref_s_ = 0, aux9_stop_s_ = -1;     // grid_sfdda: the AUXINPUT9 alarm
   int wrfinput_id_ = -1;
   std::vector<double> p_hyd0_;  // P_HYD of the initial state (start_em)
+  std::vector<double> p_hyd_w0_;  // P_HYD_W of it
+  std::vector<double> start_p_hyd_w(const std::vector<double>& p, const std::vector<double>& pb,
+                                    const std::vector<double>& hgt);
   std::unique_ptr<phys::driver::PhyPrepFields> prep_;  // runs without column physics
   std::map<long, std::vector<double>> p_hyd_snap_;  // P_HYD of phy_prep at the start of the step
   std::map<long, std::vector<double>> t_snap_;  // T at the end of the solve, by step

@@ -120,6 +120,14 @@ class NestInputs(unittest.TestCase):
                         " start_day = 12, 12,\n/\n&domains\n max_dom = 2,\n/\n&bdy_control\n specified = .true.,\n/\n")
             got = dropin.inputs_of(d, d)
             self.assertEqual((got[0], got[2]), (ready, "wrfinput_d01 and wrfbdy_d01" if ready else "wrfinput_d02"), entry)
+        # a restart directory without wrfinput_d01 is not ready: the model opens it before the wrfrst files
+        os.remove(os.path.join(d, "wrfinput_d01"))
+        with open(os.path.join(d, "namelist.input"), "w") as f:
+            f.write("&time_control\n input_from_file = .true., restart = .true.,\n start_year = 2026,\n"
+                    " start_month = 10,\n start_day = 12,\n/\n&domains\n max_dom = 1,\n/\n"
+                    "&bdy_control\n specified = .true.,\n/\n")
+        got = dropin.inputs_of(d, d)
+        self.assertEqual((got[0], got[2]), (False, "wrfinput_d01"))
 
 
 class Checker(unittest.TestCase):
@@ -549,7 +557,11 @@ class OneCommandBuilds(unittest.TestCase):
         r = self.run_tool(d, "--dry-run", "--real", "always")
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
         self.assertIn("--real always with restart", r.stderr)
-        r = self.run_tool(d, "--dry-run")  # no wrfinput_d01 needed, and real does not run
+        r = self.run_tool(d, "--dry-run")  # the model opens wrfinput_d01 on a restart too; real does not make it
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("wrfinput_d01 missing (CPPWRF reads it on a restart", r.stderr)
+        open(os.path.join(d, "wrfinput_d01"), "w").close()
+        r = self.run_tool(d, "--dry-run")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertNotIn("real (", r.stdout)
 

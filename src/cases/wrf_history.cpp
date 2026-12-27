@@ -440,8 +440,8 @@ WrfHistory::WrfHistory(const io::Config& cfg, const Model& m, std::string out_di
         lu_.mminlu = mminlu;
         lu_.julday = att_i("JULDAY", 0);
         lu_.cen_lat = cen_lat;
-        lu_.iswater = att_i("ISWATER", 17);
-        lu_.isice = att_i("ISICE", 15);
+        lu_.iswater = att_i("ISWATER", phys::driver::landuse_default(mminlu, "ISWATER"));
+        lu_.isice = att_i("ISICE", phys::driver::landuse_default(mminlu, "ISICE"));
         lu_.fractional_seaice = int(cfg.get_int("phys.fractional_seaice", 0));
         lu_.usemonalb = cfg.get_bool("phys.usemonalb", false);
         std::vector<double> albbck_in, snoalb_in;
@@ -917,6 +917,17 @@ bool WrfHistory::value(const std::string& name, const std::string& varname, cons
       p_hyd0_ = out;
     }
     out = p_hyd0_;
+    return out.size() == n;
+  }
+  if (name == "P_HYD_W" && !(m_.suite && step_ > 0)) {  // start_em's until phy_prep sets it
+    if (p_hyd_w0_.empty()) {
+      const std::size_t mx = std::size_t(m_.g.nx), my = std::size_t(m_.g.ny), mz = std::size_t(m_.g.nz);
+      std::vector<double> pp, pb0, ht;
+      if (!value("P", "p", {mz, my, mx}, pp) || !value("PB", "pb", {mz, my, mx}, pb0) || !value("HGT", "ht", {my, mx}, ht))
+        throw std::runtime_error("P_HYD_W of the start: no P, PB or HGT");
+      p_hyd_w0_ = start_p_hyd_w(pp, pb0, ht);
+    }
+    out = p_hyd_w0_;
     return out.size() == n;
   }
   if (name == "SAVE_TOPO_FROM_REAL") { out.assign(1, 0.0); return true; }
@@ -1678,8 +1689,12 @@ wrf_io::DomainAtts WrfHistory::domain_atts() {
       nc_get_att_text(wrfinput_id_, NC_GLOBAL, "MMINLU", s.data());
       d.mminlu = s;
     }
-    d.num_land_cat = gatt_i("NUM_LAND_CAT", 21); d.iswater = gatt_i("ISWATER", 17); d.islake = gatt_i("ISLAKE", -1);
-    d.isice = gatt_i("ISICE", 15); d.isurban = gatt_i("ISURBAN", 13); d.isoilwater = gatt_i("ISOILWATER", 14);
+    // without an attribute: input_wrf's value for the file's MMINLU, as the physics takes it (real_physics.cpp)
+    auto lu_def = [&](const char* a) { return phys::driver::landuse_default(d.mminlu, a); };
+    d.num_land_cat = gatt_i("NUM_LAND_CAT", phys::driver::num_land_cat_default(d.mminlu));
+    d.iswater = gatt_i("ISWATER", lu_def("ISWATER")); d.islake = gatt_i("ISLAKE", -1);
+    d.isice = gatt_i("ISICE", lu_def("ISICE")); d.isurban = gatt_i("ISURBAN", lu_def("ISURBAN"));
+    d.isoilwater = gatt_i("ISOILWATER", 14);
     wc_->set("num_land_cat", std::to_string(d.num_land_cat));
     // input_wrf: config_flags%gmt/julyr/julday from the input file (real.exe's geth_julgmt), else the namelist's
     d.have_julgmt = true;
@@ -1900,6 +1915,40 @@ void WrfHistory::plz_after_solve(long n, long s0) {
   plz_compute(false, false, do_p, do_z);
 }
 
+// start_em.F:859-882: grid%p_hyd_w of a domain's start from its p, pb and terrain (an ideal run: from MUB), WRF's
+// order of operations in REAL
+std::vector<double> WrfHistory::start_p_hyd_w(const std::vector<double>& p, const std::vector<double>& pb,
+                                              const std::vector<double>& hgt) {
+  const Grid& g = m_.g;
+  const std::size_t nx = std::size_t(g.nx), ny = std::size_t(g.ny), nz = std::size_t(g.nz);
+  const dyn::BaseState& b = *m_.base;
+  const bool ideal = wrfinput_id_ < 0;
+  std::vector<double> t00v, p00v, av, mub;
+  if (ideal) {
+    if (!value("MUB", "mub", {ny, nx}, mub)) throw std::runtime_error("P_HYD_W of the start: no MUB");
+  } else if (!from_wrfinput("T00", 1, t00v) || !from_wrfinput("P00", 1, p00v) || !from_wrfinput("TLP", 1, av)) {
+    throw std::runtime_error("P_HYD_W of the start (p_lev_diags, z_lev_diags): the wrfinput's T00, P00, TLP are needed");
+  }
+  const real t00 = ideal ? real(0) : real(t00v[0]), p00 = ideal ? real(0) : real(p00v[0]);
+  const real a = ideal ? real(1) : real(av[0]), p_top = real(b.p_top), gr = real(cst::g), r_d = real(cst::r_d);
+  std::vector<double> pw((nz + 1) * ny * nx);
+  for (std::size_t j = 0; j < ny; ++j)
+    for (std::size_t i = 0; i < nx; ++i) {
+      const std::size_t ij = j * nx + i;
+      const real p_surf = ideal ? real(mub[ij]) + p_top
+                                : p00 * libm::exp(-t00 / a + libm::pow((t00 / a) * (t00 / a) -
+                                                                       real(2.) * gr * real(hgt[ij]) / a / r_d, real(0.5)));
+      real w = real(p[ij]) + real(b.c3f[0]) * (p_surf - p_top) + real(b.c4f[0]) + p_top;
+      pw[ij] = double(w);
+      for (std::size_t k = 1; k <= nz; ++k) {
+        const std::size_t m = (k - 1) * ny * nx + ij;
+        w = real(2.) * (real(p[m]) + real(pb[m])) - w;
+        pw[k * ny * nx + ij] = double(w);
+      }
+    }
+  return pw;
+}
+
 // start: start_em's inputs (t = t_2; p_hyd = p + pb and p_hyd_w from p_surf of the terrain, start_em.F:855-871, or
 // a resumed run's P_HYD / P_HYD_W of the restart file); else diagnostics_driver's at the end of the step (t =
 // th_phy_m_t0, the step's phy_prep p_hyd / p_hyd_w). Reads the current state.
@@ -1932,28 +1981,9 @@ void WrfHistory::plz_compute(bool start, bool resumed, bool do_p, bool do_z) {
   get("HGT", "ht", {ny, nx}, in.ht);
   step_ = saved;
   if (start && !resumed) {  // start_em.F:855-871 (a real-data run): p_hyd = p + pb, p_hyd_w from p_surf of the terrain
-    std::vector<double> t00v, p00v, av;
-    if (!from_wrfinput("T00", 1, t00v) || !from_wrfinput("P00", 1, p00v) || !from_wrfinput("TLP", 1, av))
-      throw std::runtime_error("p_lev_diags / z_lev_diags: the wrfinput's T00, P00, TLP are needed");
-    const dyn::BaseState& b = *m_.base;
-    const real t00 = real(t00v[0]), p00 = real(p00v[0]), a = real(av[0]), p_top = real(b.p_top);
-    const real gr = real(cst::g), r_d = real(cst::r_d);
     in.p.resize(nz * ny * nx);
     for (std::size_t m = 0; m < in.p.size(); ++m) in.p[m] = double(real(in.pp[m]) + real(in.pb[m]));
-    in.pw.assign((nz + 1) * ny * nx, 0.0);
-    for (std::size_t j = 0; j < ny; ++j)
-      for (std::size_t i = 0; i < nx; ++i) {
-        const real ht = real(in.ht[j * nx + i]);
-        const real p_surf = p00 * libm::exp(-t00 / a + libm::pow((t00 / a) * (t00 / a) - real(2.) * gr * ht / a / r_d,
-                                                                 real(0.5)));
-        real w = real(in.pp[j * nx + i]) + real(b.c3f[0]) * (p_surf - p_top) + real(b.c4f[0]) + p_top;
-        in.pw[j * nx + i] = double(w);
-        for (std::size_t k = 1; k <= nz; ++k) {
-          const std::size_t m = ((k - 1) * ny + j) * nx + i;
-          w = real(2.) * (real(in.pp[m]) + real(in.pb[m])) - w;
-          in.pw[(k * ny + j) * nx + i] = double(w);
-        }
-      }
+    in.pw = start_p_hyd_w(in.pp, in.pb, in.ht);
   } else {  // phy_prep's p_hyd / p_hyd_w (of the restart file at a resumed start)
     if (!m_.suite || !copy_field(m_.suite->prep.p_hyd, {nz, ny, nx}, in.p) ||
         !copy_field(m_.suite->prep.p_hyd_w, {nz + 1, ny, nx}, in.pw))

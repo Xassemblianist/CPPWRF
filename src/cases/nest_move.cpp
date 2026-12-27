@@ -1209,6 +1209,12 @@ void write_parent_input(Domain& P, const ParentInputSpec& S) {
   // input's; the model's copy, when it differs, must be one of a field it does not fill (below), or the run stops
   static const std::set<std::string> started = {"phb", "mub", "pb", "alb", "t_init", "xland", "ivgtyp", "snowh", "sh2o",
                                                 "canwat"};
+  // table rows without an input variable of their name that need none: the prognostic fields are interpolated by name
+  // below (U .. MU), and the nest's own start_domain sets the others at every point, whatever the interpolation gave:
+  // ctopo, ctopo2 = 1 (start_em.F:1620-1621; topo_wind is refused), xicem = XICE (landuse_init,
+  // module_physics_init.F:2105), W without a W in the input (set_w_surface, start_em.F:1512-1573)
+  static const std::set<std::string> nest_start_sets = {"u_2", "v_2", "w_2", "ph_2", "t_2", "mu_2",
+                                                        "ctopo", "ctopo2", "xicem"};
   std::string differing;
   auto parent_field = [&](const std::string& reg, const Var& v) {
     Arr f = from_file(v);
@@ -1277,9 +1283,22 @@ void write_parent_input(Domain& P, const ParentInputSpec& S) {
   for (const auto& [dn, regs] : registry_names())
     if (by_name.count(dn))
       for (const std::string& r : regs) file_name.emplace(r, dn);
+  std::string not_in_file;  // interpolated by WRF, no variable of the input, not 0 on the started parent
   for (const InterpRow& row : interp_table()) {
     auto fit = file_name.find(row.field);
-    if (fit == file_name.end()) continue;
+    if (fit == file_name.end()) {
+      Arr m;
+      if (!nest_start_sets.count(row.field) && parent_array(P, row.field, 0, m)) {
+        as_real(m);
+        const real* pm = reinterpret_cast<const real*>(m.data());
+        bool zero = true;
+        for (int k = 0; k < std::max(1, m.L.nz); ++k)
+          for (int j = 0; j < m.L.ny; ++j)
+            for (int i = 0; i < m.L.nx; ++i) zero = zero && pm[m.L.index(i, j, k)] == real(0);
+        if (!zero) not_in_file += (not_in_file.empty() ? "" : ", ") + row.field;
+      }
+      continue;
+    }
     Var& v = *by_name.at(fit->second);
     if (!v.grid || done.count(v.name)) continue;
     if (row.xstag != v.xstag || row.ystag != v.ystag)
@@ -1322,6 +1341,9 @@ void write_parent_input(Domain& P, const ParentInputSpec& S) {
       nx[row.field] = std::move(n);
     }
   }
+  if (!not_in_file.empty())
+    throw std::runtime_error("input_from_file = .false.: fields WRF interpolates from the started parent that the input "
+                             "file does not have: " + not_in_file);
   if (!differing.empty())
     throw std::runtime_error("input_from_file = .false.: domain 1's start changed input fields whose value for the nest "
                              "is not established: " + differing);

@@ -375,7 +375,7 @@ WRF reads them but they do not change the run here (WPS / real.exe options, infr
 | `if_zfac_uv` | grid_fdda = 1 / 2 only |
 | `ifsnow` | Snow effects flag (used by the slab LSM only) |
 | `ignore_iofields_warning` | read by the history output from namelist.input |
-| `input_from_file` | Real case initialization always reads wrfinput |
+| `input_from_file` | read for real cases, per domain, .false. when missing (this one does change a run: domain 1 then keeps the base state of wrfinput_d01, a nest is interpolated from its parent; unverified tier) |
 | `interp_theta` | real.exe only |
 | `interp_type` | real.exe only |
 | `interval_seconds` | Lateral boundary interval (read directly from wrfbdy_d01 NetCDF in real case) |

@@ -69,10 +69,22 @@ def complete(text: str) -> str:
     return text
 
 
-def real_case(text: str) -> str:
+def with_input_file(text: str) -> str:
+    """A single domain's missing input_from_file (Registry default .false., the unverified tier) written as .true.,
+    as em_real's namelists have it."""
+    if "input_from_file" in text or re.search(r"\bmax_dom\s*=\s*([2-9]|\d\d)", text):
+        return text
+    g = re.search(r"&time_control\b", text, re.I)
+    entry = " input_from_file = .true.,"
+    return text[:g.end()] + entry + text[g.end():] if g else f"&time_control{entry} /\n" + text
+
+
+def real_case(text: str, input_file: bool = True) -> str:
     """A real-case namelist: domain 1 needs specified = .true. (Registry default .false.; with no condition on a
     side wrf.exe stops in share/module_bc.F boundary_condition_check, and the translator asks for --case); the
-    options complete() adds."""
+    options complete() adds; input_file: with_input_file()."""
+    if input_file:
+        text = with_input_file(text)
     return complete(text) + "\n&bdy_control specified = .true. /\n"
 
 
@@ -2076,7 +2088,7 @@ class TestWrfNamelistSemantics(unittest.TestCase):
 
     @staticmethod
     def translate(text, **kw):
-        t = WrfTranslator(parse_namelist(complete(text)), **kw)
+        t = WrfTranslator(parse_namelist(complete(with_input_file(text))), **kw)
         return t, t.translate()
 
     @staticmethod
@@ -4096,6 +4108,32 @@ class TestWrfNamelistSemantics(unittest.TestCase):
         self.assertTrue(any("io_form_auxinput2" in e for e in t.errors), t.errors)
         t, _ = run("input_from_file = .true.", p=phys.replace("sf_surface_physics = 2, 2", "sf_surface_physics = 4, 4"))
         self.assertTrue(any("no wrfinput_d02) with sf_surface_physics" in e for e in t.errors), t.errors)
+        # the nest's own PBL and cumulus, not domain 1's alone
+        for old, new in (("bl_pbl_physics = 1, 1", "bl_pbl_physics = 1, 0"), ("cu_physics = 1, 1", "cu_physics = 1, 2")):
+            t, _ = run("input_from_file = .true.", p=phys.replace(old, new))
+            self.assertTrue(any("no wrfinput_d02) with " + old.split()[0] in e for e in t.errors), (new, t.errors))
+        # the window inside domain 1 (e_we = 120, e_sn = 90; the nest 121 x 91, ratio 3) and SINT's reach, as the model
+        def moved(i, j, ratio=3):
+            nest = self.NEST.replace(", .true. /", ", .false. /", 1).replace("i_parent_start = 1, 40", f"i_parent_start = 1, {i}")
+            nest = nest.replace("j_parent_start = 1, 30", f"j_parent_start = 1, {j}")
+            nest = nest.replace("parent_grid_ratio = 1, 3", f"parent_grid_ratio = 1, {ratio}")
+            return [e for e in self.translate(nest + phys)[0].errors if "no wrfinput_d02) with" in e]
+        for i, j, ok in ((5, 5, True), (4, 5, False), (5, 4, False), (74, 54, True), (75, 54, False), (74, 55, False)):
+            self.assertEqual(not any("too near" in e for e in moved(i, j)), ok, (i, j))
+        for ratio, ok in ((12, True), (13, False)):
+            self.assertEqual(not any("> 12" in e for e in moved(40, 30, ratio)), ok, ratio)
+
+    def test_single_domain_input_from_file(self):
+        """One domain: a missing entry is the Registry's .false. too, and start_em.F:569-570, 685-696 tests it."""
+        phys = "&physics mp_physics = 6, sf_sfclay_physics = 1, sf_surface_physics = 2, num_soil_layers = 4 /\n&cppwrf allow_unverified = .true. /\n"
+        for entry, want in (("input_from_file = .true.", None), ("input_from_file = .false.", False), ("", False),
+                            ("input_from_file = .false., .true.", False), ("input_from_file = .true., .false.", None)):
+            t = WrfTranslator(parse_namelist(real_case(
+                f"&time_control {entry} /\n&domains time_step = 60, max_dom = 1 /\n" + phys, input_file=False)))
+            sec = t.translate()
+            self.assertEqual(t.errors, [], entry)
+            self.assertIs(sec.get("real", {}).get("input_from_file"), want, entry)
+            self.assertEqual(any("input_from_file" in w and "unverified" in w for w in t.warnings), want is False, entry)
 
     def test_interp_method_type(self):
         # 0 is NOT_DEFINED_YET, which WRF makes SINT (2); the others stay refused

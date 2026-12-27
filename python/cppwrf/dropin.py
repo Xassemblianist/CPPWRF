@@ -458,11 +458,12 @@ def inputs_of(run_dir: str, met_dir: str) -> "tuple[bool, bool, str, str]":
     # every file real.exe writes that wrf.exe will read: wrfinput of d01 and of each nest read from a file
     # (input_from_file), wrfbdy_d01 (specified), wrflowinp of every domain with sst_update = 1, wrffdda of each domain
     # with grid_fdda
-    restart = bool(nlm.get(nml, "time_control", "restart", False))  # (a restart reads the wrfrst files instead)
-    need = ([] if restart else ["wrfinput_d01"]) + (["wrfbdy_d01"] if specified else [])
+    # a restart too: wrf.exe reads the wrfrst files only, but the model builds its domains from the wrfinput files before
+    # it loads them (src/cases/real_case.cpp)
+    need = ["wrfinput_d01"] + (["wrfbdy_d01"] if specified else [])
     max_dom = int(nlm.get(nml, "domains", "max_dom", 1))
     for d in range(1, max_dom):
-        if entry("time_control", "input_from_file", d, False) and not restart:  # WRF: a missing entry is .false.
+        if entry("time_control", "input_from_file", d, False):  # WRF: a missing entry is .false.
             need.append(f"wrfinput_d{d + 1:02d}")
     if int(nlm.get(nml, "physics", "sst_update", 0)) == 1:
         pat = nlm.get(nml, "time_control", "auxinput4_inname", "wrflowinp_d<domain>")
@@ -576,7 +577,7 @@ def run_main(argv: Optional[Sequence[str]] = None) -> int:
         return fail(f"--real always: {met_first} not found in {met_dir}")
     if not do_real and not model_ready:
         return fail(f"no model input in {path}: {wrfin} missing" + (
-            "" if restart else f" and {met_first} (metgrid.exe's output{', in --met-dir' if a.met_dir else ''}) "
+            " (CPPWRF reads it on a restart as well; wrf.exe does not)" if restart else f" and {met_first} (metgrid.exe's output{', in --met-dir' if a.met_dir else ''}) "
             "not there"))
     if do_real:  # the real step's binary before anything runs
         try:

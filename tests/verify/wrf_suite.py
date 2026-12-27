@@ -444,7 +444,9 @@ def _exact_case(refs, out, t, sets, after, ignore_atts, cfg, required_times, spl
     import exact
     bad, stats, noise, no_nl = [], {}, set(), []
     first, *resumed = out if isinstance(out, list) else [out]
+    seen = {}  # domain: the variables compared on it
     for dom, w in refs.items():
+        stats.pop("compared_vars", None)
         d = dom or re.search(r"wrfout_(d\d\d)_", os.path.basename(w)).group(1)
         wstream = reference_stream(w)  # WRF's later files of this history stream (frames_per_outfile)
         final = []
@@ -547,12 +549,24 @@ def _exact_case(refs, out, t, sets, after, ignore_atts, cfg, required_times, spl
         # for byte against the case's (output.tslist; the first leg's output directory)
         if not resumed and time_series_check(sets):
             bad += time_series_compare(os.path.dirname(w), first, d)
+        seen[d] = stats.get("compared_vars", set())
     what = exact.summary(stats, [(noise, "WRF leaves them uninitialised")])
     if no_nl:
         what += f" (no namelist.input next to the {', '.join(no_nl)} reference: global attributes not compared)"
-    if compared_vars is not None:
-        compared_vars.update(stats.get("compared_vars", ()))
+    note_compared(compared_vars, seen)
     return bad, what
+
+
+def note_compared(compared_vars, seen):
+    """Adds {domain: variables compared} to the set `compared_vars` (None: not asked for) as "<domain>.<variable>"."""
+    if compared_vars is not None:
+        compared_vars.update(f"{d}.{v}" for d, vs in seen.items() for v in vs)
+
+
+def missing_vars(req_vars, refs, compared):
+    """suite.require_vars not compared on a domain of the case: every domain has to have compared every one (the
+    comparison of d01 says nothing about d02)."""
+    return [f"{d}.{v}" for d in case_domains(refs) for v in req_vars if f"{d}.{v}" not in compared]
 
 
 def aux_prefix(refdir, stream, dom):
@@ -610,7 +624,7 @@ def env_wrfrst_check(sets):
 
 def required_vars(sets):
     """suite.require_vars=VAR,... (repeatable): variables that must be present and actually compared in the case's
-    tolerance-0 streams (wrfout and/or wrfrst); missing any fails the case."""
+    tolerance-0 streams (wrfout and/or wrfrst) on every one of its domains; missing any fails the case."""
     out = []
     for x in sets:
         if x.startswith("suite.require_vars="):
@@ -754,7 +768,9 @@ def wrfrst_case(refs, out, cfg, sets, *, compared_vars=None):
     required = configured_restart_times(conf, origin, begin=begin, pending=pending)
     if not required:
         bad.append("configured restart schedule has no files")
+    seen = {}
     for dom, w in refs.items():
+        stats.pop("compared_vars", None)
         d = dom or re.search(r"wrfout_(d\d\d)_", os.path.basename(w)).group(1)
         ref, errors = restart_inventory(stream_files(os.path.dirname(w), "wrfrst", d), d, origin, required,
                                         side="WRF reference", seed=seeds.get(d))
@@ -765,8 +781,8 @@ def wrfrst_case(refs, out, cfg, sets, *, compared_vars=None):
             b2, _ = wrfrst_pair(mine[name], ref[name], stats, noise)
             bad += [f"{name}.{x}" for x in b2]
             n += 1
-    if compared_vars is not None:
-        compared_vars.update(stats.get("compared_vars", ()))
+        seen[d] = stats.get("compared_vars", set())
+    note_compared(compared_vars, seen)
     return bad, f"{n} wrfrst files" + (" identical" if not bad else "") + f" ({exact.summary(stats, [(noise, 'WRF leaves them uninitialised')])})"
 
 
@@ -789,8 +805,9 @@ def env_wrfrst_case(b, cfg, sets, refs, t, out, tile_env, *, compared_vars=None)
         rc, log = run(b, cfg, base_sets, base_out, clear_env=tuple(tile_env))
         if rc != 0:
             return [f"default-env baseline run failed: {log[-200:]}"], ""
-        bad, n, stats = [], 0, {}
+        bad, n, stats, seen = [], 0, {}, {}
         for dom, w in refs.items():
+            stats.pop("compared_vars", None)
             d = dom or re.search(r"wrfout_(d\d\d)_", os.path.basename(w)).group(1)
             base, errors_b = restart_inventory(stream_files(base_out, "wrfrst", d), d, origin, required,
                                                side="default-env baseline")
@@ -802,8 +819,8 @@ def env_wrfrst_case(b, cfg, sets, refs, t, out, tile_env, *, compared_vars=None)
                     dif, _ = exact.compare_stream([mine[name]], [base[name]], global_atts=True, stats=stats)
                 bad += [f"{name}.{k}: {v}" for k, v in dif.items()]
                 n += 1
-        if compared_vars is not None:
-            compared_vars.update(stats.get("compared_vars", ()))
+            seen[d] = stats.get("compared_vars", set())
+        note_compared(compared_vars, seen)
         return bad, f"{n} wrfrst files" + (" identical vs default env" if not bad else " vs default env") + \
             f" ({exact.summary(stats)})"
     finally:
@@ -898,7 +915,7 @@ def reference_domain_errors(cfg, sets, refs):
             if not os.path.basename(w).startswith(f"wrfout_{d}_")]
 
 
-def restarted_case(b, cfg, sets, refs, t, mid, out, native=False, rst_waive=()):
+def restarted_case(b, cfg, sets, refs, t, mid, out, native=False, rst_waive=(), *, compared_vars=None):
     """A run to `t` s restarted at `mid` s from its own wrfrst files: the first run (to one step past mid, wrfrst files
     at mid only: written within the run, as WRF's, not at its last step, where WRF's history alarm is still ringing)
     and the resumed one (mid to t) together against WRF's uninterrupted run at tolerance 0 (every reference frame;
@@ -979,7 +996,7 @@ def restarted_case(b, cfg, sets, refs, t, mid, out, native=False, rst_waive=()):
         aux_schedules[d] = end, aux_shared, aux_ref
     b2, what = exact_case(refs, [first, resumed], t, sets, cfg=cfg, split=split, required_times=shared,
                           ignore_atts=() if native else ("START_DATE",), aux_schedules=aux_schedules,
-                          reference_schedules=reference_schedules)
+                          reference_schedules=reference_schedules, compared_vars=compared_vars)
     detail = (f"wrfrst at {mid:g}s vs WRF's: {exact.summary(stats, [(noise, 'WRF leaves them uninitialised')])}"
               if seeds else f"native seed {os.path.basename(seed)}")
     return bad + b2, f"{what}, restarted at {mid:g}s; {detail}"
@@ -2032,9 +2049,8 @@ def main():
         if env_rst and (not tile_env or rst_check or mid or chain or lrst):
             return False, (f"FAIL  {name:22s} suite.env_wrfrst requires suite.env on a straight run (no suite.wrfrst, "
                            "restart, chain or layout_restart)")
-        if req_vars and (mid or chain or lrst):
-            return False, (f"FAIL  {name:22s} suite.require_vars is for straight runs (no restart, chain or "
-                           "layout_restart)")
+        if req_vars and (chain or lrst):
+            return False, f"FAIL  {name:22s} suite.require_vars is not for chain or layout_restart runs"
         sets = [x for x in sets if not x.startswith("suite.")]
         if lrst:  # the restart files of a decomposed run against those of one patch (layout_restart)
             bad, what = layout_restart(b, cfg, sets, refs, t, lrst[0], lrst[1], out)
@@ -2054,8 +2070,11 @@ def main():
                 if dif:
                     return False, f"FAIL  {name:22s} configuration differs from {nl}: {'; '.join(dif)}"
             sets = sets + ["output.format=wrfout"] + ([f"output.wrf_namelist={nl}"] if os.path.exists(nl) else [])
+        compared = set()
         if exact and mid:
-            bad, what = restarted_case(b, cfg, sets, refs, t, mid, out, native, rst_waive)
+            bad, what = restarted_case(b, cfg, sets, refs, t, mid, out, native, rst_waive, compared_vars=compared)
+            if req_vars and (missing := missing_vars(req_vars, refs, compared)):
+                bad.append(f"required variables not compared: {', '.join(missing)}")
             done(out, not bad)
             return not bad, (f"{'PASS' if not bad else 'FAIL'}  {name:22s} t={t:g}s exact: {what}"
                              + (f"  [{'; '.join(x[:300] for x in bad[:6])}{' ...' if len(bad) > 6 else ''}]" if bad else ""))
@@ -2065,7 +2084,6 @@ def main():
         if rc != 0:
             return False, f"FAIL  {name:22s} run failed: {log[-200:]}"
         if exact:
-            compared = set()
             bad, what = exact_case(refs, out, t, sets, ignore_atts=skip_atts, cfg=cfg, compared_vars=compared)
             if rst_check:
                 b2, w2 = wrfrst_case(refs, out, cfg, sets, compared_vars=compared)
@@ -2074,7 +2092,7 @@ def main():
                 b2, w2 = env_wrfrst_case(b, cfg, sets, refs, t, out, tile_env, compared_vars=compared)
                 bad, what = bad + b2, f"{what}, {w2}"
             if req_vars:
-                missing = [v for v in req_vars if v not in compared]
+                missing = missing_vars(req_vars, refs, compared)
                 if missing:
                     bad.append(f"required variables not compared: {', '.join(missing)}")
                 else:
