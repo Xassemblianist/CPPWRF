@@ -100,7 +100,8 @@ NO_GPU_TWIN = {
     "p4bmj": "BMJ in P4, a variant of the BMJ cases with cuda_dp twins (P9BMJ)",
     "p9bmj5": "BMJ with cudt 5, a variant of P9BMJ (its cuda_dp case)",
     **{f"dropin_{t}": "alarms and files of the output streams (host code), not run on the GPU; the physics of P4, A09 and N3T20 "
-                      "has cuda_dp cases" for t in ("p03b", "p03br", "p03bo", "p03bw", "p03d", "p03e", "p03er")},
+                      "has cuda_dp cases" for t in ("p03b", "p03br", "p03bo", "p03bw", "p03d", "p03e", "p03er", "p03s", "p03sl",
+                                                         "p03so", "p03z", "p03zr", "p03f", "p03fr", "p03h")},
     "q1": "QNSE PBL; the GPU suite runs QNSE in Q4",
     "q1m": "QNSE with mfshconv 1; the GPU suite runs it in Q4M",
 }

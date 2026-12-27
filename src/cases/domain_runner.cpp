@@ -2206,9 +2206,10 @@ void DomainRunner::init_alarms(const std::string& restart_file) {
       if (h.level_diag && secs >= 0 && std::abs(double(secs) - iv) > 1e-6)
         throw std::runtime_error(restart_file + ": WRF_ALARM_SECS_TIL_NEXT_RING_" + id + " = " + std::to_string(secs) +
                                  " s differs from output.auxhist" + std::to_string(h.stream) + "_interval: not supported");
-      // the first ring and the later interval of a stream outside output.stream_alarms: multiples of the time step
+      // stream 3's first ring and later interval (the CLWRF statistics count time steps): multiples of the time step.
+      // The history's are any seconds: 0 (written past a window's end, or by a longer interval) rings at every step
       const double st = double(secs) / m_.g.clock_dt();
-      if (!h.general && secs >= 0 && secs < wrf_time::kForever &&
+      if (!h.general && h.stream != 0 && secs >= 0 && secs < wrf_time::kForever &&
           (secs == 0 || (!m_.adapt && std::abs(st - std::round(st)) > 1e-9 * st)))
         throw std::runtime_error(restart_file + ": WRF_ALARM_SECS_TIL_NEXT_RING_" + id + " = " + std::to_string(secs) +
                                  " s (the stream's interval after the restart) is not a multiple of the time step");
