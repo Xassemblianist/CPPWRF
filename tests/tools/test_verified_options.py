@@ -56,7 +56,7 @@ def suite_runs():
     for build, name, cfg, sets, _ in legs:
         if build in vo.BUILDS:
             c = vc.configuration(cfg, [s.replace("${CPPWRF_SCRATCH:-/nonexistent}", "/nonexistent") for s in sets])
-            if vo.canon(c.get("cppwrf.allow_unverified", "0")) == 1.0 and not vo.held_by_tier(c):
+            if vo.canon(c.get("cppwrf.allow_unverified", "0")) == 1.0:
                 ALLOW_UNVERIFIED.add(name)
             out.append((build, name, vo.domain_configs(c)))
     return out
@@ -608,7 +608,7 @@ class ComboCheck5(unittest.TestCase):
             miss = vo.option_misses(cls.table, b, vo.domain_configs(c)) if b in vo.BUILDS else []
             toks = " ".join(f"{k}={v}@{','.join(str(d) for d in ds)}" for k, v, ds in miss)
             cls.verdicts.append((not miss, f"{i} not verified: {b} options: {toks}" if miss else f"{i} verified"))
-            if b in vo.BUILDS and vo.canon(c.get("cppwrf.allow_unverified", "0")) == 1.0 and not vo.held_by_tier(c):
+            if b in vo.BUILDS and vo.canon(c.get("cppwrf.allow_unverified", "0")) == 1.0:
                 cls.allow.append(i)
             elif b in vo.BUILDS:
                 cls.plain.append(i)

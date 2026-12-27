@@ -1,0 +1,7 @@
+# WRF v4.8.0 resumed from its wrfrst files at 30 min in a directory without any wrfinput_d0N, for the cppwrf-data wrfref
+# workflow with tests/verify/refs/restart_noinput_prep.sh. Data: parent_input_data.tar (data-v3). RNI: run_P01HR_r8's
+# second half (two domains, 30 min, history every 10 min, wrfrst at 60 min), to be compared with that run's frames.
+# QR13, QR15: N3 with a nest without an input file at ratio 13 / 15; 20 min and 3 steps (steps/).
+RNI_r8 /w/wrf_runs/base_RNI r8 time_control.restart=.true. time_control.start_minute=30,30 time_control.run_seconds=1800 time_control.history_interval_s=600,600 time_control.restart_interval=30 run.steps=0
+QR13_r8 /w/wrf_runs/base_RNP r8 time_control.input_from_file=.true.,.false. domains.e_we=120,27 domains.e_sn=90,27 domains.parent_grid_ratio=1,13 domains.parent_time_step_ratio=1,13 domains.dx=15000,1153.846154 domains.dy=15000,1153.846154 time_control.run_seconds=1200 time_control.restart_interval=10 time_control.history_interval_s=600,600
+QR15_r8 /w/wrf_runs/base_RNP r8 time_control.input_from_file=.true.,.false. domains.e_we=120,31 domains.e_sn=90,31 domains.parent_grid_ratio=1,15 domains.parent_time_step_ratio=1,15 domains.dx=15000,1000 domains.dy=15000,1000 time_control.run_seconds=1200 time_control.restart_interval=10 time_control.history_interval_s=600,600

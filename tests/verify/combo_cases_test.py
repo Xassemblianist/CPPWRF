@@ -74,7 +74,7 @@ def suite_option_failures(verdicts, legs, table):
     bad, allowed = [], 0
     for (ok, text), (b, name, cfg, sets, _r) in zip(verdicts, legs):
         c = _cfg(cfg, sets)
-        if b in vo.BUILDS and vo.canon(c.get("cppwrf.allow_unverified", "0")) == 1.0 and not vo.held_by_tier(c):
+        if b in vo.BUILDS and vo.canon(c.get("cppwrf.allow_unverified", "0")) == 1.0:
             allowed += 1
             want = {(k, v, tuple(ds)) for k, v, ds in vo.option_misses(table, b, vo.domain_configs(c))}
             if ok or not want or _tokens(text) != want:

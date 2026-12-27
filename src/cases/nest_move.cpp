@@ -458,6 +458,13 @@ Arr from_vec(std::vector<double>& v, const Grid& g) {
 
 // the wrfinput attribute of a domain (ISWATER, ISICE, ISLAKE), read at the first move (WRF reads them at the input)
 int input_att(const Domain& d, const char* att, int def) {
+  if (d.m && d.m->bdy_landuse.on) {  // domain 1 after its first boundary input: wrfbdy_d01's
+    const auto& b = d.m->bdy_landuse;
+    const std::string a = att;
+    if (a == "ISWATER") return b.iswater;
+    if (a == "ISICE") return b.isice;
+    if (a == "ISLAKE") return b.islake;
+  }
   const std::string path = d.cfg->get_string("real.dir") + "/" + d.cfg->get_string("real.wrfinput", "wrfinput_d01");
   static std::mutex mu;
   static std::map<std::string, int> cache;
@@ -1075,14 +1082,18 @@ void write_parent_input(Domain& P, const ParentInputSpec& S) {
   using namespace nest::move;
   const Grid& pg = P.m->g;
   if (pg.patched()) throw std::runtime_error("input_from_file = .false. in a decomposed run is not supported");
-  // SINT's staggered points reach (ratio - 1) / 2 beyond the nest: up to 12 they lie in WRF's memory (nest::move::wrf_mem)
+  // a hold: ratios 2 to 5, 8, 9, 11 and 12 are compared with WRF, nothing above 12
   if (S.ratio > 12)
     throw std::runtime_error("input_from_file = .false. with parent_grid_ratio = " + std::to_string(S.ratio) +
-                             " > 12 is not supported (WRF reads its masks outside their memory)");
+                             " > 12 is not supported (no comparison with WRF)");
   Grid g = pg;  // the nest's grid, for the layouts
   g.nx = S.nx;
   g.ny = S.ny;
-  check_window(pg, g, S.ratio, S.i_parent_start, S.j_parent_start, "a nest with input_from_file = .false.");
+  // SINT reads 2 parent points beyond the nest's cells: they must be domain 1's mass points
+  if (S.i_parent_start < 3 || S.j_parent_start < 3 || S.i_parent_start + g.nx / S.ratio + 2 > pg.nx ||
+      S.j_parent_start + g.ny / S.ratio + 2 > pg.ny)
+    throw std::runtime_error("input_from_file = .false.: the nest needs 2 parent cells between it and domain 1's edges "
+                             "(i_parent_start, j_parent_start >= 3)");
   Geo G;
   G.nide = g.nx + 1;
   G.njde = g.ny + 1;
@@ -1096,7 +1107,10 @@ void write_parent_input(Domain& P, const ParentInputSpec& S) {
   constexpr int shw = 2;  // the intermediate domain, as in move_nest
   const int c_ids = G.ipos - shw, c_ide = c_ids + G.nide / S.ratio + 1 + 2 * shw, c_jds = G.jpos - shw,
             c_jde = c_jds + G.njde / S.ratio + 1 + 2 * shw;
-  const int cits = c_ids - shw, cite = c_ide + shw, cjts = c_jds - shw, cjte = c_jde + shw;
+  // interp_mask_water_field's search (up to 5 cells) stops at domain 1's edge: beyond it the intermediate domain gets no
+  // point of the parent, its land use is 0 there and never the flag
+  const int cits = std::max(c_ids - shw, 1), cite = std::min(c_ide + shw, pg.nx), cjts = std::max(c_jds - shw, 1),
+            cjte = std::min(c_jde + shw, pg.ny);
 
   const std::string ppath = P.cfg->get_string("real.dir") + "/" + P.cfg->get_string("real.wrfinput", "wrfinput_d01");
   NcFile in, out;
@@ -1185,6 +1199,18 @@ void write_parent_input(Domain& P, const ParentInputSpec& S) {
         for (std::size_t i = 0; i < ni; ++i) p[a.L.index(int(i), int(j), int(k))] = real(x[(k * nj + j) * ni + i]);
     return a;
   };
+  // a hold: no WRF run of a nest without an input file has sea ice. The reference that lifts it: QK of
+  // tests/verify/refs/parent_input2_refs.txt with SEAICE = 1 on a few water points under the nest, 20 min, XICEM, TSK,
+  // TSLB, ALBEDO and SEAICE of both domains, and its wrfrst files
+  if (const auto it = by_name.find("SEAICE"); it != by_name.end()) {
+    Arr ice = from_file(*it->second);
+    const real* p = reinterpret_cast<const real*>(ice.data());
+    for (int j = cjts; j <= cjte; ++j)
+      for (int i = cits; i <= cite; ++i)
+        if (p[ice.L.index(i - 1, j - 1, 0)] != real(0))
+          throw std::runtime_error("input_from_file = .false.: sea ice (SEAICE) of domain 1 under or next to the nest is not "
+                                   "supported (no comparison with WRF)");
+  }
   auto from_field = [](const auto& f) {
     Arr a;
     std::vector<real> h;

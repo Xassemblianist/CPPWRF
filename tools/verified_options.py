@@ -517,13 +517,6 @@ _RUN_WIDE = ("domains.feedback", "domains.smooth_option", "domains.spec_bdy_widt
              "domains.track_level")
 
 
-def held_by_tier(c):
-    """True when the run's cppwrf.allow_unverified is for a nest without an input file (input_from_file = false): the
-    model's option tiers refuse that in every build (nest structure, no option of this table), so the run's option
-    values are checked as any other run's."""
-    return any(k.endswith(".input_from_file") and canon(v) == 0.0 for k, v in c.items())
-
-
 def _gated_key(k):
     return k.split(".", 1)[0] in GATED_SECTIONS or k in EXTRA_KEYS
 

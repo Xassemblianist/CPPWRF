@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """A nest without an input file (time_control input_from_file .false. or missing for the nest): WRF fills it from its
 parent (init_domain_constants, med_interp_domain; share/mediation_integrate.F:662-685, 771-786) and start_em keeps the
-interpolated MUB and PHB (dyn_em/start_em.F:569-570). Unverified tier: every case sets cppwrf.allow_unverified.
+interpolated MUB and PHB (dyn_em/start_em.F:569-570).
 References: tests/verify/refs/parent_input_refs.txt.
 
 N3 with a 12 x 12 nest (A; B a missing nest entry; C no entry at all; D one-way; E1-E3 the parities of the centre
@@ -20,7 +20,7 @@ _V = ("U", "V", "W", "PH", "THM", "T", "MU", "P", "PB", "PHB", "MUB", "QVAPOR", 
       "TMN", "SST", "MAPFAC_M", "F", "SINALPHA", "T2", "Q2", "PSFC", "U10", "V10", "TSK", "HFX", "ALBEDO", "ZNT", "RAINC",
       "RAINNC")
 _T = {f"{d}.{x}": 0.0 for d in ("d01", "d02") for x in _V}  # tolerance 0: every variable of the files is compared
-_NOFILE = ["d02.input_from_file=false", "cppwrf.allow_unverified=true"]
+_NOFILE = ["d02.input_from_file=false"]
 
 
 def _size(we, sn):
@@ -51,11 +51,11 @@ CASES = [_case(t, b, k, s) for b in ("cpu_dp", "cpu_sp") for t, s in _S.items() 
          if k != "rst" or t in ("a", "c", "d", "h")]
 for _t in ("b", "c"):
     _r = f"{WR}/run_P01{_t.upper()}_r8/steps"
-    CASES.append((f"dropin_p01{_t}_r8_fp64_cpu", "cpu_dp", f"dropin:{_r}", ["cppwrf.allow_unverified=true"],
+    CASES.append((f"dropin_p01{_t}_r8_fp64_cpu", "cpu_dp", f"dropin:{_r}", [],
                   {d: f"{_r}/wrfout_{d}_{_D}" for d in ("d01", "d02")}, 180, _T))
 CASES += [(c[0].replace("_fp64_cpu", "_fp64_cuda"), "cuda_dp") + tuple(c[2:]) for c in list(CASES)
           if c[1] == "cpu_dp" and not c[0].endswith("_rst")]
-STATUS = []  # unverified: no row in the documents
+STATUS = []
 DATA = {c[0]: "parent_input_r4_data.tar" if c[1] == "cpu_sp" else "parent_input_data.tar" for c in CASES}
 # the suite case of each drop-in case's physics and domains (tools/verified_combos.py)
 DROPIN_LIKE = {c[0]: "real_" + c[0][len("dropin_"):] for c in CASES if c[0].startswith("dropin_")}

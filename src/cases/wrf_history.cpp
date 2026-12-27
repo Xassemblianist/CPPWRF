@@ -1695,6 +1695,10 @@ wrf_io::DomainAtts WrfHistory::domain_atts() {
     d.iswater = gatt_i("ISWATER", lu_def("ISWATER")); d.islake = gatt_i("ISLAKE", -1);
     d.isice = gatt_i("ISICE", lu_def("ISICE")); d.isurban = gatt_i("ISURBAN", lu_def("ISURBAN"));
     d.isoilwater = gatt_i("ISOILWATER", 14);
+    if (const auto& b = m_.bdy_landuse; b.on) {  // after the first boundary input: wrfbdy_d01's
+      d.mminlu = b.mminlu;
+      d.iswater = b.iswater; d.islake = b.islake; d.isice = b.isice; d.isurban = b.isurban; d.isoilwater = b.isoilwater;
+    }
     wc_->set("num_land_cat", std::to_string(d.num_land_cat));
     // input_wrf: config_flags%gmt/julyr/julday from the input file (real.exe's geth_julgmt), else the namelist's
     d.have_julgmt = true;

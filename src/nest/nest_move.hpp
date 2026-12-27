@@ -37,14 +37,16 @@ struct HView {
 };
 
 // WRF's memory of an undecomposed domain beyond ids / ide: bdyzone (4, share/module_bc.F:33) + 1 points
-// (external/RSL_LITE/module_dm.F:1175-1176, 1200-1201). Wider than Grid::halo: the staggered interpolation of a ratio
+// (external/RSL_LITE/module_dm.F:1175-1176, 1200-1201); a nest's ime and jme are then rounded up to a multiple of
+// parent_grid_ratio (module_dm.F:356-361, Geo::nime). Wider than Grid::halo: the staggered interpolation of a ratio
 // of 8 or more tests the mask there (interp_fcn_sint)
 constexpr int wrf_mem = 5;
+constexpr int max_ratio_pad = 24;  // the masks' room for that rounding: ratios up to 25
 
 // The four interpolation masks over the nest's memory, 0-based i in [-h, nx + 1 + h), j likewise
 struct Masks {
   enum Which { NOSTAG = 0, XSTAG = 1, YSTAG = 2, XYSTAG = 3 };
-  static constexpr int h = wrf_mem;
+  static constexpr int h = wrf_mem + max_ratio_pad;
   int nx = 0, ny = 0;  // the nest's mass points
   std::vector<int> m[4];
   int ni() const { return nx + 1 + 2 * h; }
@@ -136,9 +138,10 @@ struct Geo {
   int nide = 0, njde = 0;  // nest ide / jde (1-based)
   int ipos = 1, jpos = 1, nri = 3, nrj = 3;
   int nims() const { return 1 - wrf_mem; }
-  int nime() const { return nide + wrf_mem; }
+  static int round_up(int n, int r) { return (n + r - 1) / r * r; }
+  int nime() const { return round_up(nide + wrf_mem, nri); }
   int njms() const { return 1 - wrf_mem; }
-  int njme() const { return njde + wrf_mem; }
+  int njme() const { return round_up(njde + wrf_mem, nrj); }
 };
 
 // share/interp_fcn.F:874 interp_fcn_sint (interp_method_type 2), nk levels. The SINT of a coarse cell depends only
@@ -154,6 +157,8 @@ inline void interp_fcn_sint(const HView<T>& c, const HView<T>& n, int nk, const 
   const int nrio2 = nri / 2, nrjo2 = nrj / 2;
   const int nits = 1, nite = G.nide, njts = 1, njte = G.njde;
   const int nims = G.nims(), nime = G.nime(), njms = G.njms(), njme = G.njme();
+  if (nri > max_ratio_pad + 1 || nrj > max_ratio_pad + 1)
+    throw std::logic_error("interp_fcn_sint: parent_grid_ratio > " + std::to_string(max_ratio_pad + 1));
   auto icmask = [&](int i, int j) {
     const int ni = (i - ipos) * nri + (nrio2 + 1), nj = (j - jpos) * nrj + (nrjo2 + 1);
     bool r = false;

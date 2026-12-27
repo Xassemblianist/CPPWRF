@@ -1897,6 +1897,10 @@ void DomainRunner::before_step(long n) {
     m_.rk->physics()->diag_full = hist_due(n);
   }
   if (m_.before_step) m_.before_step(n);
+  if (m_.bdy_landuse.differs && !m_.bdy_landuse.on) {  // the first boundary input of the run
+    m_.bdy_landuse.on = true;
+    if (m_.suite) m_.suite->set_landuse_indices(m_.bdy_landuse.iswater, m_.bdy_landuse.isurban);
+  }
 #ifdef CPPWRF_HAVE_NETCDF
   // sst_update: med_before_solve_io reads auxinput4 after the history output when its alarm rings
   if (m_.suite && m_.suite->options().sst_update == 1 && aux4_read_step_ != n - 1 && aux4_due(n - 1))

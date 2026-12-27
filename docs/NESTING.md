@@ -2,7 +2,8 @@
 
 Scope: WRF 4.8.0 two-way (feedback = 1) and one-way (feedback = 0) static nests with odd
 parent_grid_ratio, the same vertical levels in all domains (no vertical refinement), nests that read
-their own wrfinput_d0N (input_from_file = .true.), real-data cases; prescribed moves and vortex following of a nest
+their own wrfinput_d0N (input_from_file = .true.) or, with two domains, start from their parent (section "A nest
+without an input file"), real-data cases; prescribed moves and vortex following of a nest
 of domain 1 (sections "Moving nests" and "Vortex-following nests" below). Not implemented: ideal-case nests,
 vertical refinement.
 
@@ -43,6 +44,30 @@ med_interp_domain(parent, nest) (all 'd' fields by interp_fcn; ht_int, mub_fine,
 read wrfinput_d0N, blend_terrain(ht, mub, phb) when save_topo_from_real = 1, adjust_tempqv,
 med_nest_feedback(parent, nest) right away (the parent changes at t = 0 under feedback),
 start_domain(nest), start_domain(parent) again. Details: [NEST_NUMERICS.md](NEST_NUMERICS.md).
+
+## A nest without an input file (input_from_file = .false. or omitted)
+WRF fills the nest from its started parent (init_domain_constants, med_interp_domain; share/mediation_integrate.F:662-685,
+771-786) and start_em keeps the interpolated MUB and PHB (dyn_em/start_em.F:569-570, 697-713). `nestmove::write_parent_input`
+does the same. Two points of WRF decide bits there:
+- a nest's ime / jme are ide + 5 rounded up to a multiple of parent_grid_ratio (external/RSL_LITE/module_dm.F:356-361); the
+  staggered masks of interp_fcn_sint are read up to there;
+- interp_mask_water_field searches the parent's points only.
+
+`input_from_file = .false.` for domain 1 (also the Registry default of a missing entry) keeps the base state of wrfinput_d01.
+
+Compared with WRF 4.8.0 at tolerance 0 on the CPU (tests/verify/cases/94_parent_input.py, 95_parent_input2.py): two domains,
+WSM6, sf_sfclay_physics 1, Noah, YSU (the nest also without a PBL), Kain-Fritsch (the nest also without), RRTMG; ratios 2, 3,
+5, 8, 9 in FP64 and FP32, 11 and 12 in FP64; one-way and two-way; frozen soil; a USGS input; domain 1 with `.false.`, alone
+or with a nest. mp_physics 0 to 4 are in the unverified tier (`allow_unverified`). Refused, because
+no WRF run has been compared: more than two domains, ratios above 12, other physics, a decomposed run, the adaptive time
+step, a moving nest, sea ice under the nest; also a nest with fewer than 2 parent cells to domain 1's edges.
+
+## Land-use attributes of wrfbdy_d01
+input_wrf reads MMINLU, ISWATER, ISLAKE, ISICE, ISURBAN and ISOILWATER at each boundary input as well
+(share/input_wrf.F:595-900). When wrfbdy_d01 and wrfinput_d01 disagree, domain 1's surface physics takes ISWATER and
+ISURBAN of wrfbdy_d01 from its first step on, and the files opened later carry its attributes. Compared for Noah from a
+start; refused on a restart and, when ISWATER or ISURBAN differ, with another land surface model above 2, urban physics, the
+lake model or dfi_opt.
 
 ## CPPWRF design
 - A domain is a cases::Model (grid, base, state, tendencies, RK3, LateralBC,

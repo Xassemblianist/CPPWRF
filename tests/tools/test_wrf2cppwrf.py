@@ -4080,7 +4080,7 @@ class TestWrfNamelistSemantics(unittest.TestCase):
         """input_from_file per domain (Registry default .false., also for a missing entry): the nest from its parent."""
         phys = ("&physics mp_physics = 6, 6, ra_lw_physics = 4, 4, ra_sw_physics = 4, 4, radt = 1, 1,"
                 " sf_sfclay_physics = 1, 1, sf_surface_physics = 2, 2, bl_pbl_physics = 1, 1, cu_physics = 1, 1,"
-                " num_soil_layers = 4 /\n&cppwrf allow_unverified = .true. /\n")
+                " num_soil_layers = 4 /\n")
 
         def run(entry, extra="", p=phys):
             nest = self.NEST.replace("&time_control input_from_file = .true., .true.", "&time_control " + entry + extra)
@@ -4093,8 +4093,11 @@ class TestWrfNamelistSemantics(unittest.TestCase):
             self.assertEqual(t.errors, [], entry)
             self.assertIs(sec["real"].get("input_from_file"), d01, entry)
             self.assertIs(sec["d02"].get("input_from_file"), d02, entry)
-            self.assertEqual(any("input_from_file" in w and "unverified" in w for w in t.warnings),
-                             d01 is False or d02 is False, (entry, t.warnings))
+            self.assertFalse(any("unverified" in w for w in t.warnings), (entry, t.warnings))
+        # accepted, not compared with WRF: the unverified tier
+        for entry, hit in (("input_from_file = .true.", True), ("input_from_file = .true., .true.", False)):
+            t, _ = run(entry, p=phys.replace("mp_physics = 6, 6", "mp_physics = 4, 4"))
+            self.assertEqual(any("input_from_file" in w and "unverified" in w for w in t.warnings), hit, (entry, t.warnings))
         # a stream that is not read; check_a_mundo's io_form_auxinput2 rule stands all the same
         t, sec = run("input_from_file = .true., .false.,", " fine_input_stream = 0, 2, io_form_auxinput2 = 2")
         self.assertEqual(t.errors, [])
@@ -4109,23 +4112,27 @@ class TestWrfNamelistSemantics(unittest.TestCase):
         t, _ = run("input_from_file = .true.", p=phys.replace("sf_surface_physics = 2, 2", "sf_surface_physics = 4, 4"))
         self.assertTrue(any("no wrfinput_d02) with sf_surface_physics" in e for e in t.errors), t.errors)
         # the nest's own PBL and cumulus, not domain 1's alone
-        for old, new in (("bl_pbl_physics = 1, 1", "bl_pbl_physics = 1, 0"), ("cu_physics = 1, 1", "cu_physics = 1, 2")):
+        for old, new in (("bl_pbl_physics = 1, 1", "bl_pbl_physics = 1, 2"), ("bl_pbl_physics = 1, 1", "bl_pbl_physics = 0, 1"),
+                         ("cu_physics = 1, 1", "cu_physics = 1, 2")):
             t, _ = run("input_from_file = .true.", p=phys.replace(old, new))
             self.assertTrue(any("no wrfinput_d02) with " + old.split()[0] in e for e in t.errors), (new, t.errors))
-        # the window inside domain 1 (e_we = 120, e_sn = 90; the nest 121 x 91, ratio 3) and SINT's reach, as the model
+        for old, new in (("bl_pbl_physics = 1, 1", "bl_pbl_physics = 1, 0"), ("cu_physics = 1, 1", "cu_physics = 1, 0")):
+            t, _ = run("input_from_file = .true.", p=phys.replace(old, new))
+            self.assertEqual(t.errors, [], new)  # QPB, QCU
+        # SINT's 2 parent points beyond the nest inside domain 1 (e_we = 120, e_sn = 90; the nest 121 x 91, ratio 3)
         def moved(i, j, ratio=3):
             nest = self.NEST.replace(", .true. /", ", .false. /", 1).replace("i_parent_start = 1, 40", f"i_parent_start = 1, {i}")
             nest = nest.replace("j_parent_start = 1, 30", f"j_parent_start = 1, {j}")
             nest = nest.replace("parent_grid_ratio = 1, 3", f"parent_grid_ratio = 1, {ratio}")
             return [e for e in self.translate(nest + phys)[0].errors if "no wrfinput_d02) with" in e]
-        for i, j, ok in ((5, 5, True), (4, 5, False), (5, 4, False), (74, 54, True), (75, 54, False), (74, 55, False)):
-            self.assertEqual(not any("too near" in e for e in moved(i, j)), ok, (i, j))
+        for i, j, ok in ((3, 3, True), (2, 3, False), (3, 2, False), (77, 57, True), (78, 57, False), (77, 58, False)):
+            self.assertEqual(not any("less than 2 parent cells" in e for e in moved(i, j)), ok, (i, j))
         for ratio, ok in ((12, True), (13, False)):
             self.assertEqual(not any("> 12" in e for e in moved(40, 30, ratio)), ok, ratio)
 
     def test_single_domain_input_from_file(self):
         """One domain: a missing entry is the Registry's .false. too, and start_em.F:569-570, 685-696 tests it."""
-        phys = "&physics mp_physics = 6, sf_sfclay_physics = 1, sf_surface_physics = 2, num_soil_layers = 4 /\n&cppwrf allow_unverified = .true. /\n"
+        phys = "&physics mp_physics = 6, sf_sfclay_physics = 1, sf_surface_physics = 2, num_soil_layers = 4 /\n"
         for entry, want in (("input_from_file = .true.", None), ("input_from_file = .false.", False), ("", False),
                             ("input_from_file = .false., .true.", False), ("input_from_file = .true., .false.", None)):
             t = WrfTranslator(parse_namelist(real_case(
@@ -4133,7 +4140,7 @@ class TestWrfNamelistSemantics(unittest.TestCase):
             sec = t.translate()
             self.assertEqual(t.errors, [], entry)
             self.assertIs(sec.get("real", {}).get("input_from_file"), want, entry)
-            self.assertEqual(any("input_from_file" in w and "unverified" in w for w in t.warnings), want is False, entry)
+            self.assertFalse(any("input_from_file" in w and "unverified" in w for w in t.warnings), entry)
 
     def test_interp_method_type(self):
         # 0 is NOT_DEFINED_YET, which WRF makes SINT (2); the others stay refused

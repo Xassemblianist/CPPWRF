@@ -75,10 +75,10 @@ constexpr std::uint64_t sint_r8[3][11] = {
          0xe224c2c2ba7fb3faull, 0xf6aedfef68e22e2dull, 0x5f5e95306db619e4ull},
         {0xedca463e905c1d5dull, 0x4a96827bb3b2a1c2ull, 0xef3af50ba1763417ull, 0x2be1c33733f1150cull,
          0x45dfb964f3524f2full, 0x84aa863987b2fae0ull, 0x92a3087efb8123aaull, 0x89e0be0af8e6fa7bull,
-         0xd89bf9b27df842ceull, 0x9c47ae500ecdcdb5ull, 0xac20a946e57ffb03ull},
+         0xd89bf9b27df842ceull, 0x9c47ae500ecdcdb5ull, 0xbcc60481cdbed6efull},
         {0x805b3b49904a62dbull, 0xd79cd0d549e48a9eull, 0xb2cbc032a240b5fbull, 0x7a462d42a66d550eull,
          0xf113059b33aaa37dull, 0x546e47a82a97fe91ull, 0x3a7333c315c90be7ull, 0xfce8f105a8da3f85ull,
-         0x207ed6e78de172b1ull, 0x6508a7e17442446ull, 0x4c161d9c8056a59ull},
+         0x207ed6e78de172b1ull, 0x6508a7e17442446ull, 0xb30ee973b7a6157full},
 };
 constexpr std::uint64_t sint_r4[3][11] = {
         {0x6c80bf64cf68ebf0ull, 0xaa4ad6f24b38d5edull, 0x4b0e795f6b85028dull, 0x7a421aca26247392ull,
@@ -86,10 +86,10 @@ constexpr std::uint64_t sint_r4[3][11] = {
          0x4da707108f5bf8f1ull, 0xf935a45ae6fc1b5full, 0x7187a212cf661b38ull},
         {0x4ac869615be57c2bull, 0x35a44db461964780ull, 0x7809ce2550c42e43ull, 0x8d3c7ef4f9d2d9aeull,
          0xadf0a153fc485f7ull, 0xaafedecc09208503ull, 0x5a52b5b5ae25cbbull, 0xbf6dfc19ce3bf2deull,
-         0x18d74befa3f4f3e6ull, 0x756874ccd15a35dull, 0x58b1411bd9687331ull},
+         0x18d74befa3f4f3e6ull, 0x756874ccd15a35dull, 0x6fdb2af59e13bdcdull},
         {0x73a5e5ccbb73d19dull, 0xb9c60020574ae47dull, 0x31d384cb4bbdcd8eull, 0xde71d10c7bb8ef41ull,
          0x1ec50826b8f369b7ull, 0x574ec5840bd1a21ull, 0x4ab2a12f6a38991cull, 0x6175add1a816bb86ull,
-         0xe8df76a359f07339ull, 0xc07f8a36828dc851ull, 0x951aaf966c174b50ull},
+         0xe8df76a359f07339ull, 0xc07f8a36828dc851ull, 0xf060dabec17563a7ull},
 };
 constexpr std::uint64_t base_r8 = 0x5b83789ced18f3e3ull, base_r4 = 0x1b495aa8bdfbe3aaull;
 
@@ -120,7 +120,8 @@ int wrf_base(const char* kind, std::uint64_t want) {
 }
 
 // interp_fcn_sint of a parent field that varies in both directions: every point of the nest, all masks 1 (a nest's
-// start). With masks narrower than WRF's memory a ratio of 8 left the last staggered point uninterpolated
+// start). With masks narrower than WRF's memory a ratio of 8 left the last staggered point uninterpolated, with a
+// memory end not rounded up to a multiple of the ratio a ratio of 12 the last six
 template <class T>
 int wrf_sint(const char* kind, const std::uint64_t (&want)[3][11]) {
   using namespace cppwrf;

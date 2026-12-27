@@ -47,6 +47,14 @@ struct Model {
   std::unique_ptr<dyn::RK3> rk;  // null when nsteps == 0
   std::unique_ptr<dyn::LateralBC> bc;  // real data: specified lateral boundaries
   double bdy_interval_s = 0.0;          // real data: the wrfbdy interval (seconds)
+  // input_wrf (share/input_wrf.F:595-900) reads the land-use attributes at every boundary input too: from domain 1's
+  // first step on, the surface physics and the files opened later have wrfbdy_d01's. Set only when they are not
+  // wrfinput_d01's (real_case.cpp); on: the first boundary input is done
+  struct BdyLanduse {
+    bool differs = false, on = false;
+    std::string mminlu;
+    int iswater = 0, islake = -1, isice = 0, isurban = 0, isoilwater = 14;
+  } bdy_landuse;
   std::unique_ptr<dyn::DiffusionDriver> diff;
   std::unique_ptr<phys::driver::PhysicsSuite> suite;  // column physics (sfclay/LSM/PBL), null: off  // WRF diff_opt 1 / sixth-order diffusion (null: off)
   // Called before step n (1-based) of the time loop: boundary interval switching (real data).

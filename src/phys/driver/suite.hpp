@@ -679,6 +679,12 @@ class PhysicsSuite : public dyn::ColumnPhysics {
   bool t1_lag_set_ = false;
 
   const SuiteOptions& options() const { return o_; }
+  // iswater, isurban as first_rk_step_part1 reads them each step (nl_get_iswater, nl_get_isurban), once wrfbdy's
+  // attributes replaced the input's; isice stays the start's (grid%landuse_isice)
+  void set_landuse_indices(int iswater, int isurban) {
+    o_.iswater = iswater;
+    o_.isurban = isurban;
+  }
   // the simulation start of a digital-filter stage (start_em's domain_setgmtetc: grid%julyr, grid%julday, grid%gmt of
   // the stage's clock), which the radiation and the surface drivers' julian take
   void set_start_time(int julyr, int julday, real gmt) {

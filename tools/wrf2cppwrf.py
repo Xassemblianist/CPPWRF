@@ -645,7 +645,7 @@ IGNORED_WRF_OPTIONS = {
     # &time_control
     "frames_per_outfile": "Frame count per NetCDF file handled by output format",
     "debug_level": "WRF internal logging verbosity",
-    "input_from_file": "read for real cases, per domain, .false. when missing (this one does change a run: domain 1 then keeps the base state of wrfinput_d01, a nest is interpolated from its parent; unverified tier)",
+    "input_from_file": "read for real cases, per domain, .false. when missing (this one does change a run: domain 1 then keeps the base state of wrfinput_d01, a nest is interpolated from its parent: compared with WRF for two domains with WSM6, sf_sfclay_physics 1, Noah and YSU, the unverified tier with mp_physics 0 to 4, other physics refused)",
     "iofields_filename": "Custom NetCDF field selection (handled by WrfHistory via output.wrf_namelist)",
     "use_netcdf_classic": "NetCDF classic format of the wrfout / wrfrst files (read by the model from the WRF namelist)",
     "io_form_restart": "No restart files (restart_interval = 0)",
@@ -2155,23 +2155,24 @@ class WrfTranslator:
             return self.get_dom_opt("physics", k, dom, 0) or 0
         def on(group: str, k: str) -> bool:
             return any(v not in (0, None, False) for v in self.get_opt_list(group, k)[:max_dom])
-        # src/cases/nest_move.cpp write_parent_input / check_window: SINT's reach and the window inside domain 1
+        # src/cases/nest_move.cpp write_parent_input: SINT reads 2 parent points beyond the nest
         def geo(k: str, dom: int, dflt: int) -> int:
             v = self.get_dom_opt("domains", k, dom, dflt, fallback_d0=False)
             return v if isinstance(v, int) else dflt
         ratio = max(1, geo("parent_grid_ratio", d, 1))
-        inside = all(geo(p, d, 1) >= 5 and geo(p, d, 1) + geo(e, d, 32) // ratio + 5 <= geo(e, 0, 32) - 1
+        inside = all(geo(p, d, 1) >= 3 and geo(p, d, 1) + (geo(e, d, 32) - 1) // ratio + 2 <= geo(e, 0, 32) - 1
                      for p, e in (("i_parent_start", "e_we"), ("j_parent_start", "e_sn")))
         return [(max_dom > 2, "more than two domains"),
                 (ratio > 12, f"parent_grid_ratio = {ratio} > 12"),
                 (max_dom == 2 and not inside,
-                 "the nest too near domain 1's edge (i_parent_start, j_parent_start >= 5 and i_parent_start + e_we / "
-                 "parent_grid_ratio + 5 <= e_we - 1 of domain 1, and in y)"),
+                 "less than 2 parent cells between the nest and domain 1's edges (i_parent_start, j_parent_start >= 3 and "
+                 "i_parent_start + (e_we - 1) / parent_grid_ratio + 2 <= e_we - 1 of domain 1, and in y)"),
                 (bool(self.get_opt("domains", "use_adaptive_time_step", False)), "use_adaptive_time_step"),
                 (phys("mp_physics") not in (0, 1, 2, 3, 4, 6), f"mp_physics = {phys('mp_physics')}"),
-                (phys("sf_sfclay_physics") not in (1, 91), f"sf_sfclay_physics = {phys('sf_sfclay_physics')}"),
+                (phys("sf_sfclay_physics") != 1, f"sf_sfclay_physics = {phys('sf_sfclay_physics')}"),
                 (phys("sf_surface_physics") != 2, "sf_surface_physics other than 2 (Noah)"),
-                (any(phys("bl_pbl_physics", x) != 1 for x in (0, d)), "bl_pbl_physics other than 1 (YSU)"),
+                (phys("bl_pbl_physics", 0) != 1 or phys("bl_pbl_physics") not in (0, 1),
+                 "bl_pbl_physics other than 1 (YSU) on domain 1 and 1 or 0 on the nest"),
                 (any(phys("cu_physics", x) not in (0, 1) for x in (0, d)),
                  "cu_physics other than 1 (Kain-Fritsch) or none"),
                 (self.get_dom_opt("dynamics", "km_opt", d, 1) in (2, 3), "km_opt = 2 / 3"),
@@ -2209,14 +2210,11 @@ class WrfTranslator:
                     self.warn(f"Vortex following (--vortex-following): verification tier {row['tier']} "
                               f"({row['note']}), not compared with a whole WRF run; {then}")
                 continue
-            if row["config_key"] == "real.input_from_file":
-                # a missing entry is .false. too, so the namelist's values alone do not show it (real cases only: an
-                # ideal case has no wrfinput terrain block)
-                real = self.override_case == "real" or (not self.override_case and self._max_dom > 1) or (
-                    not self.override_case and self.get_opt("ideal", "ideal_case", None) in (None, 0)
-                    and bool(self.get_opt("bdy_control", "specified", False)))
-                doms = [d + 1 for d in range(self._max_dom if real else 0)
-                        if not self.get_dom_opt("time_control", "input_from_file", d, False, fallback_d0=False)]
+            if row["config_key"] == "real.parent_input_physics":
+                # set by the model (src/cases/nest_driver.cpp) for a nest without an input file, a missing entry too
+                doms = [d + 1 for d in range(1, self._max_dom)
+                        if not self.get_dom_opt("time_control", "input_from_file", d, False, fallback_d0=False)
+                        and (self.get_dom_opt("physics", "mp_physics", d, 0) or 0) != 6]
                 if doms:
                     then = ("runs because &cppwrf allow_unverified = .true." if allow else
                             "CPPWRF stops on it unless &cppwrf allow_unverified = .true.")

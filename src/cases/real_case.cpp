@@ -105,6 +105,48 @@ double seconds_between(const std::string& a, const std::string& b) {
 void init_real_case(const io::Config&, Model&) { throw std::runtime_error("case = real needs NetCDF"); }
 void init_real_aerosols(const io::Config&, Model&) { throw std::runtime_error("case = real needs NetCDF"); }
 #else
+// input_wrf reads MMINLU, ISWATER, ISLAKE, ISICE, ISURBAN and ISOILWATER from wrfbdy_d01 as from wrfinput_d01, with the
+// same defaults (share/input_wrf.F:595-900): Model::bdy_landuse when the two files do not agree
+static void read_bdy_landuse(Model& m, const io::Config& cfg, const io_netcdf::WrfBdyData& bd, const std::string& input) {
+  using phys::driver::landuse_default;
+  auto& b = m.bdy_landuse;
+  b.mminlu = bd.mminlu;
+  auto of = [](int v, int def) { return v == -9999 ? def : v; };
+  b.iswater = of(bd.iswater, landuse_default(bd.mminlu, "ISWATER"));
+  b.isice = of(bd.isice, landuse_default(bd.mminlu, "ISICE"));
+  b.isurban = of(bd.isurban, landuse_default(bd.mminlu, "ISURBAN"));
+  b.islake = of(bd.islake, -1);
+  b.isoilwater = of(bd.isoilwater, 14);
+  int nc = 0;
+  if (nc_open(input.c_str(), NC_NOWRITE, &nc) != NC_NOERR) throw std::runtime_error("real: cannot open " + input);
+  std::string lu;
+  std::size_t len = 0;
+  if (nc_inq_attlen(nc, NC_GLOBAL, "MMINLU", &len) == NC_NOERR) {
+    lu.assign(len, ' ');
+    if (nc_get_att_text(nc, NC_GLOBAL, "MMINLU", lu.data()) != NC_NOERR) lu.clear();
+    lu = lu.substr(0, lu.find('\0'));
+  }
+  auto att = [&](const char* a, int def) {
+    int v = 0;
+    return nc_get_att_int(nc, NC_GLOBAL, a, &v) == NC_NOERR ? v : def;
+  };
+  const int water = att("ISWATER", landuse_default(lu, "ISWATER")), urban = att("ISURBAN", landuse_default(lu, "ISURBAN"));
+  const bool physics = b.iswater != water || b.isurban != urban;
+  auto trim = [](std::string t) { while (!t.empty() && t.back() == ' ') t.pop_back(); return t; };
+  b.differs = physics || trim(lu) != trim(b.mminlu) || b.isice != att("ISICE", landuse_default(lu, "ISICE")) ||
+              b.islake != att("ISLAKE", -1) || b.isoilwater != att("ISOILWATER", 14);
+  nc_close(nc);
+  if (!b.differs) return;
+  // a hold: compared with WRF for the Noah LSM only, from a start (reference QU)
+  const bool restart = !cfg.get_string("run.restart_file", "").empty();
+  if (restart || (physics && (cfg.get_int("phys.sf_surface_physics", 0) > 2 || cfg.get_int("phys.sf_urban_physics", 0) != 0 ||
+                              cfg.get_int("phys.sf_lake_physics", 0) != 0 || cfg.get_int("dfi.opt", 0) != 0)))
+    throw std::runtime_error("real: the land-use attributes (MMINLU, ISWATER, ISLAKE, ISICE, ISURBAN, ISOILWATER) of wrfbdy_d01 "
+                             "and " + input + " differ; WRF then changes them at the first boundary input, which is not "
+                             "supported on a restart or with sf_surface_physics > 2, urban physics, the lake model or dfi_opt. "
+                             "Make both files with the same real.exe run");
+}
+
 void init_real_case(const io::Config& cfg, Model& m) {
   const std::string dir = cfg.get_string("real.dir");
   const io_netcdf::WrfInputData d =
@@ -540,6 +582,7 @@ void init_real_case(const io::Config& cfg, Model& m) {
   auto bd = std::make_shared<io_netcdf::WrfBdyData>(
       io_netcdf::read_wrfbdy(dir + "/" + cfg.get_string("real.wrfbdy", "wrfbdy_d01")));
   if (bd->bdy_width != 5) throw std::runtime_error("real: spec_bdy_width must be 5");
+  read_bdy_landuse(m, cfg, *bd, dir + "/" + cfg.get_string("real.wrfinput", "wrfinput_d01"));
   m.bc = std::make_unique<dyn::LateralBC>(g, g.dt, bd->bdy_width);
   // flow_dep_bdy_qnn (NSSL: start_em's ccn_conc = 0, the inflow of flow_dep_bdy)
   if (s.P_QNN >= 0)

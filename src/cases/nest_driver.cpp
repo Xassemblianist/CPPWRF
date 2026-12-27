@@ -1701,7 +1701,7 @@ int run_nested(const io::Config& root_cfg, const std::string& out_dir) {
     const long lsm = c.get_int("phys.sf_surface_physics", 0), cu1 = specs[0].cfg.get_int("phys.cu_physics", 0);
     const long pbl1 = specs[0].cfg.get_int("phys.bl_pbl_physics", 0);
     const long cu = cu1 != 0 && cu1 != 1 ? cu1 : c.get_int("phys.cu_physics", 0);
-    const long pbl = pbl1 != 1 ? pbl1 : c.get_int("phys.bl_pbl_physics", 0);
+    const long pbl = pbl1 != 1 ? pbl1 : c.get_int("phys.bl_pbl_physics", 0);  // the nest's: YSU or none
     std::string bad;
     if (max_dom > 2) bad = "more than two domains (max_dom = " + std::to_string(max_dom) + ")";
     else if (moves.any()) bad = "moving nests";
@@ -1709,9 +1709,10 @@ int run_nested(const io::Config& root_cfg, const std::string& out_dir) {
     else if (tile::tiled() || tile::options(root_cfg.get_string("run.tiles", "1")).on())
       bad = "a decomposed run (run.tiles, MPI ranks)";
     else if (mp != 0 && mp != 1 && mp != 2 && mp != 3 && mp != 4 && mp != 6) bad = "mp_physics = " + std::to_string(mp);
-    else if (sfclay != 1 && sfclay != 91) bad = "sf_sfclay_physics = " + std::to_string(sfclay);
+    else if (sfclay != 1) bad = "sf_sfclay_physics = " + std::to_string(sfclay);
     else if (lsm != 2) bad = "sf_surface_physics = " + std::to_string(lsm) + " (Noah, 2, only)";
-    else if (pbl != 1) bad = "bl_pbl_physics = " + std::to_string(pbl) + " (YSU, 1, only)";
+    else if (pbl1 != 1 || (pbl != 0 && pbl != 1))
+      bad = "bl_pbl_physics = " + std::to_string(pbl) + " (YSU, 1, on domain 1; 1 or 0 on the nest)";
     else if (cu != 0 && cu != 1) bad = "cu_physics = " + std::to_string(cu) + " (Kain-Fritsch, 1, or none)";
     else if (c.get_int("dyn.km_opt", 1) == 2 || c.get_int("dyn.km_opt", 1) == 3) bad = "km_opt = 2 / 3";
     else if (c.get_bool("phys.usemonalb", false)) bad = "usemonalb = .true.";
@@ -1724,6 +1725,10 @@ int run_nested(const io::Config& root_cfg, const std::string& out_dir) {
     if (!bad.empty())
       throw std::runtime_error(sp.tag + ": input_from_file = .false. (a nest without wrfinput_" + sp.tag + ") with " +
                                bad + " is not supported");
+    if (mp != 6) {  // accepted, not compared with WRF: the tier row of data/option_tiers.txt
+      sp.cfg.set("real.parent_input_physics", "other");
+      sp.cfg.mark_accessed("real.parent_input_physics");
+    }
     for (const char* k : {"real.e_we", "real.e_sn"})
       if (!c.has(k))
         throw std::runtime_error(sp.tag + ": input_from_file = .false. needs [" + sp.tag + "] " + std::string(k).substr(5));

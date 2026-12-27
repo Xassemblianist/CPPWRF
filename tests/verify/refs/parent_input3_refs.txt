@@ -1,0 +1,11 @@
+# WRF v4.8.0 reference runs, third set of nests without an input file, for the cppwrf-data wrfref workflow with
+# tests/verify/refs/parent_input2_prep.sh. Data: n3_data.tar, nest3_data.tar (r8); fp32id4_data.tar, fp32nb_data.tar (r4).
+# Q3A three domains, d02 from its parent and d03 from its file; Q3B d02 from its file and d03 from d02; Q3C both from their
+# parents (N3T, all files present: WRF does not open those of a .false. domain).
+# Each: 20 min, history every 10 min, wrfrst at 10 and 20 min, and 3 steps with a frame every d01 step (steps/).
+Q3A_r8 /w/wrf_runs/base_Q8T r8 time_control.input_from_file=.true.,.false.,.true. time_control.run_seconds=1200 time_control.restart_interval=10 time_control.history_interval_s=600,600,600
+Q3B_r8 /w/wrf_runs/base_Q8T r8 time_control.input_from_file=.true.,.true.,.false. time_control.run_seconds=1200 time_control.restart_interval=10 time_control.history_interval_s=600,600,600
+Q3C_r8 /w/wrf_runs/base_Q8T r8 time_control.input_from_file=.true.,.false.,.false. time_control.run_seconds=1200 time_control.restart_interval=10 time_control.history_interval_s=600,600,600
+Q3A_r4 /w/wrf_runs/base_Q4T r4 time_control.input_from_file=.true.,.false.,.true. time_control.run_seconds=1200 time_control.restart_interval=10 time_control.history_interval_s=600,600,600
+Q3B_r4 /w/wrf_runs/base_Q4T r4 time_control.input_from_file=.true.,.true.,.false. time_control.run_seconds=1200 time_control.restart_interval=10 time_control.history_interval_s=600,600,600
+Q3C_r4 /w/wrf_runs/base_Q4T r4 time_control.input_from_file=.true.,.false.,.false. time_control.run_seconds=1200 time_control.restart_interval=10 time_control.history_interval_s=600,600,600

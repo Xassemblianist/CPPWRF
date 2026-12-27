@@ -39,7 +39,7 @@ contains
   close(10)
   end subroutine
   subroutine edges
-  integer :: r, s, i, j, ide
+  integer :: r, s, i, j, ide, ime
   real, allocatable :: n(:,:,:)
   integer, allocatable :: m(:,:)
   real :: c(-4:26,1:1,-4:26)
@@ -51,11 +51,12 @@ contains
   end do
   do r = 2, 12
     ide = 4*r + 1
+    ime = (ide + 5 + r - 1) / r * r  ! external/RSL_LITE/module_dm.F:356-361
     do s = 0, 2
-      allocate(n(-4:ide+5,1:1,-4:ide+5), m(-4:ide+5,-4:ide+5))
+      allocate(n(-4:ime,1:1,-4:ime), m(-4:ime,-4:ime))
       n = -999.; m = 1
       call interp_fcn_sint(c, 1,21,1,1,1,21, -4,26,1,1,-4,26, 4,17,1,1,4,17, &
-                           n, 1,ide,1,1,1,ide, -4,ide+5,1,1,-4,ide+5, 1,ide,1,1,1,ide, &
+                           n, 1,ide,1,1,1,ide, -4,ime,1,1,-4,ime, 1,ide,1,1,1,ide, &
                            2, m, s==1, s==2, 8, 8, r, r)
       write(fn,'(a,i0,a,i0,a)') 'e', r, '_', s, '.bin'
       open(10, file=fn, access='stream', form='unformatted', status='replace')

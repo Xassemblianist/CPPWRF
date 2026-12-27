@@ -388,6 +388,19 @@ WrfBdyData read_wrfbdy(const std::string& path) {
   data.this_bdy_times = read_time_strings(ncid, "md___thisbdytimee_x_t_d_o_m_a_i_n_m_e_t_a_data_");
   data.next_bdy_times = read_time_strings(ncid, "md___nextbdytimee_x_t_d_o_m_a_i_n_m_e_t_a_data_");
 
+  std::size_t lu_len = 0;
+  if (nc_inq_attlen(ncid, NC_GLOBAL, "MMINLU", &lu_len) == NC_NOERR) {
+    data.mminlu.assign(lu_len, ' ');
+    if (nc_get_att_text(ncid, NC_GLOBAL, "MMINLU", data.mminlu.data()) != NC_NOERR) data.mminlu.clear();
+    data.mminlu = data.mminlu.substr(0, data.mminlu.find('\0'));
+  }
+  auto lu_att = [&](const char* a, int& v) {
+    int x = 0;
+    if (nc_get_att_int(ncid, NC_GLOBAL, a, &x) == NC_NOERR) v = x;
+  };
+  lu_att("ISWATER", data.iswater); lu_att("ISLAKE", data.islake); lu_att("ISICE", data.isice);
+  lu_att("ISURBAN", data.isurban); lu_att("ISOILWATER", data.isoilwater);
+
   auto read_bdy_var = [&](const char* name, std::vector<double>& out) -> bool {
     int varid = -1;
     if (nc_inq_varid(ncid, name, &varid) != NC_NOERR) return false;
