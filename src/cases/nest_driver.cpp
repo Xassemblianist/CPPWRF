@@ -2286,6 +2286,11 @@ int run_nested(const io::Config& root_cfg, const std::string& out_dir) {
         c.started = true;
         c.step = c.runner->start_step;
       }
+      {
+        const tile::Use use(c.model.g);
+        const auto s = move_scope(c_idx);
+        c.runner->write_resumed_start();
+      }
       if (c.model.adapt) {
         // integrate: the nest steps until its clock reaches the parent's (stop_subtime, domain_clockisstopsubtime);
         // its steps divide the parent's step evenly (adapt_timestep)

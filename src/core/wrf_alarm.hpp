@@ -36,7 +36,7 @@ struct Alarm {
     a.prev = a.ring_time;
     a.stop_set = end_s >= 0;
     if (a.stop_set) a.stop = start + make(end_s);
-    a.ringing = iv_s > 0 && begin_s == 0;
+    a.ringing = iv_s > 0 && iv_s != kForever && begin_s == 0;  // interval .NE. padding_interval
     return a;
   }
 

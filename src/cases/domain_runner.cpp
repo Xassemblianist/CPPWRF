@@ -915,7 +915,10 @@ void DomainRunner::load_restart_file(const std::string& path) {
   if (m_.suite) {
     for (auto& [name, f] : m_.suite->carried2()) reg_field2(name, *f);
     for (auto& [name, f] : m_.suite->carried3()) reg_field3(name, *f);
-    if (level_diags()) {  // start_em's pld / zld of this resumed run (save_restart_file)
+    // start_em's pld / zld of this resumed run (save_restart_file); P_HYD of a frame written at the restart time, before
+    // the first step's phy_prep
+    if (level_diags() || (wrf_file && (cfg_.get_bool("restart.write_hist_at_0h_rst", false) ||
+                                       cfg_.get_string("output.stream_alarms", "none") != "none"))) {
       reg_field3("sfc_p_hyd", m_.suite->prep.p_hyd);
       reg_field3("sfc_p_hyd_w", m_.suite->prep.p_hyd_w);
     }
@@ -1497,7 +1500,9 @@ bool DomainRunner::start() {
     if (level_diags()) wrfout_->plz_start(true);  // start_em's pld / zld of the restart's fields
     if (is_wrfrst(restart_file)) {
       wrfout_->phy_init_from_restart(restart_file);
-      write_start_streams(true, cfg_.get_bool("restart.write_hist_at_0h_rst", false));
+      // a nest's: after the parent's first med_nest_force (write_resumed_start)
+      resumed_start_ = true;
+      if (domain_tag_ == "d01") write_resumed_start();
     }
   }
 #endif
@@ -1748,6 +1753,7 @@ void DomainRunner::before_step(long n) {
 #ifdef CPPWRF_HAVE_NETCDF
   wrf_io::output_queue::check();  // an error of the output writer stops the run at the next step, with its message
 #endif
+  const double dt_before = m_.g.dt;
   if (m_.adapt) adapt_before_step(n);
 #ifdef CPPWRF_HAVE_NETCDF
   if (write_wrfout_ && wrfout_ && (hist_due(n) || n == m_.nsteps || rst_due(n) || restart_files_due(n) || aux_due(n)))
@@ -1757,7 +1763,16 @@ void DomainRunner::before_step(long n) {
     const long p = pending_;
     pending_ = -1;
     if (p % diag_iv_ == 0) do_diag(p);
-    if (p % out_iv_ == 0 || hist_due(p) || aux_due(p)) do_snap(p);
+    if (p % out_iv_ == 0 || hist_due(p) || aux_due(p)) {
+      // med_before_solve_io comes before solve_em's adapt_timestep: a file opened now has the step before's DT
+#ifdef CPPWRF_HAVE_NETCDF
+      if (wrfout_) wrfout_->set_file_dt(dt_before);
+#endif
+      do_snap(p);
+#ifdef CPPWRF_HAVE_NETCDF
+      if (wrfout_) wrfout_->set_file_dt(0);
+#endif
+    }
   }
   step_start_ = std::chrono::steady_clock::now();
   // solve_em: restart_flag = Is_alarm_tstep(restart alarm) (PrevRingTime + interval <= CurrTime + dt), i.e. the
@@ -1999,6 +2014,7 @@ bool DomainRunner::do_diag(long n) {
 void DomainRunner::last_solve_io(long n) {
 #ifdef CPPWRF_HAVE_NETCDF
   if (!defer_output_ || n == m_.nsteps || !wrfout_) return;
+  wrfout_->set_exact_time(elapsed(n));  // the frame before was the last to set it: Times would repeat, and lose a record
   write_due_streams(n);
 #else
   (void)n;
@@ -2231,6 +2247,12 @@ void DomainRunner::write_start_streams(bool restarted, bool at_0h_rst) {
     if (restarted && (h.stream == 0 || h.stream == 5 || h.stream == 6)) continue;
     write_stream(h, start_step);
   }
+}
+
+void DomainRunner::write_resumed_start() {
+  if (!resumed_start_) return;
+  resumed_start_ = false;
+  write_start_streams(true, cfg_.get_bool("restart.write_hist_at_0h_rst", false));
 }
 
 void DomainRunner::do_snap(long n) {

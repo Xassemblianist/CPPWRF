@@ -18,14 +18,14 @@ def _cases(fl, key, tag):
     b = f"{WR}/base_P03{fl}"
     src = f"dropin:{b}/run_P03B"
 
-    def resumed(name):
+    def resumed(name, streams="0,7,8,24"):
         return [f"suite.dropin_namelist={b}/run_{name}", f"suite.dropin_link={b}/run_P03B/wrfrst_d01_{_D}_00:05:00",
-                "suite.wrfrst", "suite.streams=0,7,8,24"]
+                "suite.wrfrst", f"suite.streams={streams}"]
     out = [
         (f"dropin_p03b_{tag}", key, src, ["suite.wrfrst", "suite.streams=0,7,8,24"],
          f"{b}/run_P03B/wrfout_d01_{_D}_00:00:00", 420, _T),
         # the wrfout file names: the first frame's time, back to a multiple of the interval (adjust_output_times)
-        (f"dropin_p03br_{tag}", key, src, resumed("P03BR"), f"{b}/run_P03BR/wrfout_d01_{_D}_00:07:00", 660, _T),
+        (f"dropin_p03br_{tag}", key, src, resumed("P03BR", "0,7,-8,24"), f"{b}/run_P03BR/wrfout_d01_{_D}_00:07:00", 660, _T),
         (f"dropin_p03bo_{tag}", key, src, resumed("P03BO"), f"{b}/run_P03BO/wrfout_d01_{_D}_00:05:00", 720, _T),
         (f"dropin_p03bw_{tag}", key, src, resumed("P03BW"), f"{b}/run_P03BW/wrfout_d01_{_D}_00:05:00", 660, _T),
         (f"dropin_p03e_{tag}", key, f"dropin:{b}/run_P03E", ["suite.wrfrst", "suite.streams=0,7,8"],

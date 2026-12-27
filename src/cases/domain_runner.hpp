@@ -76,6 +76,9 @@ class DomainRunner {
   // med_last_solve_io of a deferred nest at step n before its last (an ancestor at its stop time): the history /
   // auxhist3 frame whose alarm rings, written now; the deferred frame of n is still written at the next step
   void last_solve_io(long n);
+  // med_before_solve_io at the first step of a run resumed from a wrfrst file; of a nest after its parent's first
+  // med_nest_force, whose couple / uncouple round trip has changed the nest's state (once; else nothing)
+  void write_resumed_start();
   // two-way nests: the WRF-field view (WrfHistory) carries the physics feedback, also when no wrfout is written
   void set_need_history(bool h) { need_history_ = h; }
   // Nests: only domain 1's restart alarm writes restart files (med_before_solve_io: "Only the parent initiates the
@@ -172,6 +175,7 @@ class DomainRunner {
   void write_stream(const HistStream& h, long n);  // med_hist_out: a frame of the state at step n
   void write_due_streams(long n);                  // the frames whose alarms ring at step n
   void write_start_streams(bool restarted, bool at_0h_rst);  // the frames of the start (med_before_solve_io)
+  bool resumed_start_ = false;  // write_resumed_start is due
   std::map<std::string, double> native_alarms_;  // the alarms of CPPWRF's own restart file (save_restart_file)
   // the step this run started at: 0, the restart step of a wrfrst resume, or (CPPWRF's own restart file) the start of
   // the run that wrote the file

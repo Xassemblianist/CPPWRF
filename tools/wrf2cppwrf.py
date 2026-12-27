@@ -1710,7 +1710,7 @@ class WrfTranslator:
         """(begin, end) in seconds from the start of the run; no end: -1."""
         begin = self.stream_seconds(stream, "begin", d)[1]
         on, end = self.stream_seconds(stream, "end", d)
-        return begin, end if on else -1
+        return begin, (end if end >= 0 else -2) if on else -1  # -2: an end before the start (refused)
 
     def diagnostic_streams(self) -> set:
         """The auxiliary history streams with a translation of their own (output_diagnostics, z_lev_diags, p_lev_diags)."""
@@ -1732,8 +1732,10 @@ class WrfTranslator:
                     continue
                 on, iv = self.stream_seconds(n, "interval", d)
                 begin, end = self.stream_window(n, d)
-                if not on and begin == 0 and n:
-                    continue  # the forever interval from the start: never rings
+                if not on and begin == 0 and n and not (self.resuming and forms[n]):
+                    # the forever interval from the start: never rings (a resumed run: the restart file's time left, or
+                    # write_hist_at_0h_rst's frame)
+                    continue
                 what = f"auxhist{n}" if n else "history"
                 if (on and iv <= 0) or begin < 0 or end < -1:
                     self.error(f"Domain d{d + 1:02d}: WRF {what}_interval / _begin / _end with components of both signs "
@@ -1741,8 +1743,8 @@ class WrfTranslator:
                     continue
                 items.append((n, iv, begin, end, 1 if n == 0 or forms[n] else 0))
             specs.append(items)
-        if not any(it[4] for items in specs for it in items):
-            return  # alarms without files: nothing to write
+        if not any(specs):
+            return  # (alarms without files are in the restart files' attributes)
         written = sorted({it[0] for items in specs for it in items if it[4]} | {0})
         for n in written:
             what, default = (f"auxhist{n}", f"auxhist{n}_d<domain>_<date>") if n else ("history", "wrfout_d<domain>_<date>")

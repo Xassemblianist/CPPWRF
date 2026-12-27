@@ -1143,6 +1143,13 @@ class StreamsCase(unittest.TestCase):
         self.assertTrue(any("files WRF did not write" in b for b in self.check()))
         self.assertTrue(any("no WRF reference files" in b for b in self.check([8])))
 
+    def test_stream_without_files(self):
+        self.assertEqual(self.check([0, 7, -8]), [])
+        self.assertTrue(any("WRF's reference has" in b for b in self.check([0, -7])))
+        self.write(self.out, "auxhist8_d01_", [180])
+        self.assertTrue(any("the run has" in b for b in self.check([0, 7, -8])))
+        self.assertTrue(any("unlisted stream" in b for b in self.check([0, 7])))
+
     def test_dropin_links_no_stream_file(self):
         (self.ref / "wrfinput_d01").write_text("")
         with patch.object(wrf_suite.subprocess, "run", return_value=subprocess.CompletedProcess([], 1, "", "")):

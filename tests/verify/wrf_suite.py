@@ -138,7 +138,7 @@ def dropin_run(binary, cfg, sets, out):
     os.makedirs(out)
     # WRF's stream files under names of their own (auxhistN_outname) are outputs too: a link to one would let the run
     # write into the reference
-    named = tuple(aux_prefix(x, n, f"d{d:02d}") for x in {src, nl_dir} for n in checked_streams(sets) if n
+    named = tuple(aux_prefix(x, n, f"d{d:02d}") for x in {src, nl_dir} for n in map(abs, checked_streams(sets)) if n
                   for d in range(1, 22))
     for f in sorted(os.listdir(src)):
         if not DROPIN_OUTPUT.fullmatch(f) and not (met and REAL_OUTPUT.fullmatch(f)) and not (named and f.startswith(named)):
@@ -601,7 +601,8 @@ def time_series_compare(refdir, outdir, dom):
 
 
 def checked_streams(sets):
-    """suite.streams=0,7,...: the history streams (0: the history) whose files a case compares one by one (streams_case)."""
+    """suite.streams=0,7,-8,...: the history streams (0: the history) whose files a case compares one by one, and (-N) those
+    WRF opens no file of (streams_case)."""
     return [int(n) for x in sets if x.startswith("suite.streams=") for n in x.split("=", 1)[1].split(",")]
 
 
@@ -615,7 +616,19 @@ def streams_case(refs, out, streams):
     bad, nf, nr, stats = [], 0, 0, {}
     for dom, w in refs.items():
         d = dom or re.search(r"wrfout_(d\d\d)_", os.path.basename(w)).group(1)
+        # auxiliary files of streams that are not listed: none that WRF did not write
+        listed = tuple(aux_prefix(os.path.dirname(w), abs(n), d) for n in streams if n)
+        for f in sorted(glob.glob(os.path.join(out, f"auxhist*_{d}_*")) + glob.glob(os.path.join(out, d, f"auxhist*_{d}_*"))):
+            b = os.path.basename(f)
+            if not b.startswith(listed or ("/",)) and not os.path.exists(os.path.join(os.path.dirname(w), b)):
+                bad.append(f"{d}: a file of an unlisted stream that WRF did not write: {b}")
         for n in streams:
+            if n < 0:  # WRF writes no file of this stream: nor may the run
+                pre = aux_prefix(os.path.dirname(w), -n, d)
+                for side, where in (("WRF's reference", [os.path.dirname(w)]), ("the run", [out, os.path.join(out, d)])):
+                    if some := [os.path.basename(f) for x in where for f in glob.glob(os.path.join(x, pre + "*"))]:
+                        bad.append(f"{d}.auxhist{-n}: listed as without files, {side} has {sorted(some)}")
+                continue
             pre = aux_prefix(os.path.dirname(w), n, d) if n else f"wrfout_{d}_"
             what = f"{d}.auxhist{n}" if n else f"{d}.history"
             ref = {os.path.basename(f): f for f in glob.glob(os.path.join(os.path.dirname(w), pre + "*"))}

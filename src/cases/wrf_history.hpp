@@ -122,6 +122,9 @@ class WrfHistory {
   void take_dfi_moist();
   // a run resumed from a restart file at time_sec: START_DATE is the restart time
   void set_restart_time(double time_sec) { restart_sec_ = time_sec; }
+  // the DT attribute of files opened from now on (0: the grid's time step): the frame of a nest with the adaptive time
+  // step is written after its next step's adapt_timestep, WRF's before it
+  void set_file_dt(double dt) { file_dt_ = dt; }
   // the clock's exact time since the simulation start of the next write (Times = its whole seconds, XTIME =
   // minutesSinceSimulationStart, in WRF's REAL)
   void set_exact_time(const wrf_time::Interval& t) {
@@ -279,6 +282,7 @@ class WrfHistory {
   long prep_step_ = -1;
   double restart_sec_ = 0;
   double time_sec_ = 0;
+  double file_dt_ = 0;
   bool has_exact_ = false;
   wrf_time::Interval exact_;
   std::string date_of(double time_sec) const;  // Times of a write

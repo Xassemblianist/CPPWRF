@@ -3029,15 +3029,23 @@ class TestWrfNamelistSemantics(unittest.TestCase):
                  "io_form_auxhist24 = 2", "24:60:0:0:1"),
                 # an alarm without files goes with the written ones (the restart file's attributes)
                 (h7 + ", auxhist9_interval = 5", "7:150:95:420:1,9:300:0:-1:0"),
-                ("history_interval = 10, auxhist9_interval = 5", None)):
+                ("history_interval = 10, auxhist9_interval = 5", "9:300:0:-1:0")):
             t, sec = run(tc)
             self.assertEqual(t.errors, [], tc)
             self.assertEqual(sec["output"].get("stream_alarms"), want, tc)
         for tc, word in ((h7.replace("io_form_auxhist7 = 2", "io_form_auxhist7 = 11"), "io_form_auxhist7 = 11"),
                          (h7 + ", auxhist7_outname = 'wrfout_d<domain>_<date>'", "two streams in one file"),
-                         (h7 + ", auxhist7_interval_h = -1", "both signs")):
+                         (h7 + ", auxhist7_interval_h = -1", "both signs"),
+                         ("history_interval = 10, auxhist7_interval = 1, auxhist7_end_m = 1, auxhist7_end_s = -61, "
+                          "io_form_auxhist7 = 2", "both signs")):  # an end one second before the start
             t, _ = run(tc)
             self.assertTrue(any(word in e for e in t.errors), (tc, t.errors))
+        # a resumed run: a stream with files and no interval has the restart file's alarm (input_wrf)
+        for resuming, want in ((True, "7:0:0:-1:1"), (False, None)):
+            nml = complete("&time_control history_interval = 10, io_form_auxhist7 = 2 /\n" + one)
+            t = WrfTranslator(parse_namelist(nml + "&cppwrf allow_unverified = .true. /\n"), output_format="wrfout",
+                              resuming=resuming)
+            self.assertEqual(t.translate()["output"].get("stream_alarms"), want, t.errors)
         # nests: each domain's own entries (a missing one is the Registry default 0)
         nest = self.NEST.replace("&time_control ", "&time_control history_interval = 2*60, auxhist7_interval_s = 0, 30, io_form_auxhist7 = 2, ")
         t = WrfTranslator(parse_namelist(complete(nest) + "&cppwrf allow_unverified = .true. /\n"), output_format="wrfout")

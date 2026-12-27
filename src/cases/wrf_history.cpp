@@ -1649,7 +1649,7 @@ wrf_io::DomainAtts WrfHistory::domain_atts() {
   // moved nest's are the move's (WRF dmpar: nl_set_i/j_parent_start in med_nest_move)
   if (i_parent_start_ > 0) d.i_parent_start = i_parent_start_;
   if (j_parent_start_ > 0) d.j_parent_start = j_parent_start_;
-  d.dt = g.dt;
+  d.dt = file_dt_ > 0 ? file_dt_ : g.dt;
   if (m_.adapt) {
     d.adaptive = true;
     d.adapt_dt_start = m_.adapt->starting_time_step();
