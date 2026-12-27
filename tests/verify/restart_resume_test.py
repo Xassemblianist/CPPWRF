@@ -10,8 +10,9 @@
   output_diagnostics = 1 is refused (CLWRF's sums of the file's interval).
 - A run resumed from a wrfrst file computes phy_init's step counts from its own options as wrf.exe does (bldt 2 min,
   radt 2 min: STEPBL = STEPRA = 2 in its next wrfrst file, not the file's 1).
-- A run resumed from a wrfrst file with MYJ (bldt 3 min, resumed at 1 min) writes U10E = U10, V10E = V10 before its
-  next surface-layer call, as phy_init sets them on a restart (P4, ${CPPWRF_WRF_RUNS}/run_P4_r8/steps).
+- A run resumed from a wrfrst file with MYJ (bldt 3 min, resumed at 1 min) writes U10E = V10E = 0 before its next
+  surface-layer call: they are not in the restart stream and phy_init sets them only when not restarting (P4,
+  ${CPPWRF_WRF_RUNS}/run_P4_r8/steps). HAILNC, which WSM6 does not have, and I_RAINNC above 2**24 keep the file's values.
 - A moving frame (U_FRAME / V_FRAME not 0) in the wrfrst file of a resumed run or in the wrfinput file is refused
   with the file and the value; so is a wrfinput UOCE on the staggered grid (the bounded read checks the shape).
 - A wrfrst file whose ITIMESTEP x dt is not its Times (WRF resumes at the whole-second Times) and a resume with
@@ -192,9 +193,9 @@ def main():
                 ds["V_FRAME"][0] = -2.5
         rc, out = run(f"input_{name}", ["run.run_time=60", "restart.interval=0", f"real.dir={stage}"], fail=True)
         check(f"wrfinput with {name}: refused", (rc != 0, want in out), (True, True))
-    # phy_init sets U10E = U10, V10E = V10 for MYJSFC / QNSESFC on a restart too (U10E / V10E are not in the restart
-    # stream): P4 with MYJ resumed from its wrfrst at 1 min with bldt = 3 min (no surface-layer call at step 2), the
-    # history frame at 2 min has U10E = U10 and V10E = V10 (the resumed run had 0 there)
+    # phy_init's U10E = U10, V10E = V10 (MYJSFC, QNSESFC) is inside its .NOT. restart block (module_physics_init.F:
+    # 1247-1439) and U10E / V10E are not in the restart stream: P4 with MYJ resumed from its wrfrst at 1 min with
+    # bldt = 3 min (no surface-layer call at step 2) has U10E = V10E = 0 in the history frame at 2 min
     p4 = os.path.join(os.environ.get("CPPWRF_WRF_RUNS", ""), "run_P4_r8", "steps")
     if not os.path.isfile(os.path.join(p4, "wrfinput_d01")):
         check(f"MYJ wrfrst resume: {p4}/wrfinput_d01 present", False, True)
@@ -202,18 +203,26 @@ def main():
         # output.wrf_namelist names no file: the WRF files take the model's options (sf_sfclay_physics 2, package
         # myjsfcscheme: U10E / V10E in wrfout, Registry hdu), not P4's namelist.input (sf_sfclay_physics 1)
         myj = ["phys.sf_sfclay_physics=2", "phys.bl_pbl_physics=2", "restart.native=false", "output.out_interval=1",
-               "cppwrf.allow_unverified=true", f"output.wrf_namelist={work}/no_namelist.input"]
+               "cppwrf.allow_unverified=true", "phys.bucket_mm=1", f"output.wrf_namelist={work}/no_namelist.input"]
         a = run("myj_wrfrst", myj + ["run.run_time=60", "restart.interval=60"], ini="configs/real_p4_r8.ini",
                 inputs=p4)
-        b = run("myj_resume_bldt3", myj + ["run.run_time=120", "restart.interval=0", "phys.bldt=3",
+        with netCDF4.Dataset(f"{a}/wrfrst_d01_2026-10-12_00:01:00", "a") as ds:
+            ds["HAILNC"][:] = 0.25
+            ds["I_RAINNC"][:] = 2**24 + 1
+        b = run("myj_resume_bldt3", myj + ["run.run_time=120", "restart.interval=60", "phys.bldt=3",
                                            f"run.restart_file={a}/wrfrst_d01_2026-10-12_00:01:00"],
                 ini="configs/real_p4_r8.ini", inputs=p4)
         with netCDF4.Dataset(f"{b}/wrfout_d01_2026-10-12_00:02:00") as ds:
             ds.set_auto_mask(False)
-            u10, v10, u10e, v10e = (ds[x][0].tobytes() for x in ("U10", "V10", "U10E", "V10E"))
-            nonzero = bool(abs(ds["U10"][0]).max() > 0)
-        check("MYJ wrfrst resume, bldt = 3: U10E = U10, V10E = V10 at 2 min (U10 not 0)",
-              (u10e == u10, v10e == v10, nonzero), (True, True, True))
+            uv = [float(abs(ds[x][0]).max()) for x in ("U10", "V10", "U10E", "V10E")]
+        check("MYJ wrfrst resume, bldt = 3: U10E = V10E = 0 at 2 min (U10, V10 not 0)",
+              (uv[0] > 0, uv[1] > 0, uv[2], uv[3]), (True, True, 0.0, 0.0))
+        for kind in ("wrfout", "wrfrst"):
+            with netCDF4.Dataset(f"{b}/{kind}_d01_2026-10-12_00:02:00") as ds:
+                ds.set_auto_mask(False)
+                h, n = ds["HAILNC"][:], ds["I_RAINNC"][:]
+            check(f"wrfrst resume: HAILNC and I_RAINNC of the file in {kind} at 2 min",
+                  (float(h.min()), float(h.max()), int(n.min()), int(n.max())), (0.25, 0.25, 2**24 + 1, 2**24 + 1))
     shutil.rmtree(work, ignore_errors=True)
     return 1 if fails else 0
 

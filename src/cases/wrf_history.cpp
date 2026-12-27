@@ -1897,7 +1897,7 @@ void WrfHistory::plz_after_solve(long n, long s0) {
   plz_done_ = n;
   // NINT(curr_secs2 + grid%dt): curr_secs2 = the time of the step's start since this run's start (REAL)
   // from the clock, whose step is the exact one (a nest's REAL grid%dt is not: 60 s could count as 59.999996)
-  const real cs2 = real(double(n - 1 - s0) * m_.g.clock_dt());
+  const real cs2 = wrf_time::real_time<real>(m_.dt_clock * int(n - 1 - s0));
   const long t = std::lround(cs2 + real(m_.g.dt));
   auto due = [&](double iv) { const long v = std::lround(iv); return v > 0 && t % v == 0; };
   const bool do_p = plz_.p_lev_diags == 1 && due(plz_p_iv_s_), do_z = plz_.z_lev_diags == 1 && due(plz_z_iv_s_);
