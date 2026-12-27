@@ -3004,6 +3004,46 @@ class TestWrfNamelistSemantics(unittest.TestCase):
             t, sec = self.translate(self.NEST + f"&physics mp_physics = 2*6, {opt} /\n")
             self.assertTrue(any("bucket_mm / bucket_J / prec_acc_dt" in e for e in t.errors), opt)
 
+    def test_stream_alarms(self):
+        # history windows and auxiliary history streams: refused without &cppwrf allow_unverified, else
+        # output.stream_alarms = "N:interval:begin:end:write" in seconds (set_timekeeping_alarms.inc)
+        one = ("&domains time_step = 60, dx = 15000, dy = 15000 /\n&bdy_control specified = .true. /\n"
+               "&physics mp_physics = 6, sf_sfclay_physics = 1, sf_surface_physics = 2, bl_pbl_physics = 1 /\n")
+
+        def run(tc, text=one, allow=True):
+            nml = complete(f"&time_control {tc} /\n" + text) + ("&cppwrf allow_unverified = .true. /\n" if allow else "")
+            t = WrfTranslator(parse_namelist(nml), output_format="wrfout")
+            return t, t.translate()
+        h7 = "history_interval = 10, auxhist7_interval_s = 150, auxhist7_begin_s = 95, auxhist7_end = 7, io_form_auxhist7 = 2"
+        for tc, word in ((h7, "auxhist7 output"), ("history_interval = 10, history_begin = 1", "history_begin")):
+            t, _ = run(tc, allow=False)
+            self.assertTrue(any(word in e and "unverified" in e for e in t.errors), t.errors)
+        for tc, want in (
+                (h7, "7:150:95:420:1"),
+                ("history_interval = 10", None),
+                ("history_interval = 2, history_begin = 1, history_end = 7", "0:120:60:420:1"),
+                ("history_interval_s = 90", "0:90:0:-1:1"),                       # not a multiple of the step
+                ("history_interval = 10, auxhist8_begin_s = 125, io_form_auxhist8 = 2", "8:0:125:-1:1"),  # one frame
+                # _m wins over the bare minutes; a year only as a component greater than 0
+                ("history_interval = 10, auxhist24_interval = 2, auxhist24_interval_m = 1, auxhist24_end_y = 1, "
+                 "io_form_auxhist24 = 2", "24:60:0:0:1"),
+                # an alarm without files goes with the written ones (the restart file's attributes)
+                (h7 + ", auxhist9_interval = 5", "7:150:95:420:1,9:300:0:-1:0"),
+                ("history_interval = 10, auxhist9_interval = 5", None)):
+            t, sec = run(tc)
+            self.assertEqual(t.errors, [], tc)
+            self.assertEqual(sec["output"].get("stream_alarms"), want, tc)
+        for tc, word in ((h7.replace("io_form_auxhist7 = 2", "io_form_auxhist7 = 11"), "io_form_auxhist7 = 11"),
+                         (h7 + ", auxhist7_outname = 'wrfout_d<domain>_<date>'", "two streams in one file"),
+                         (h7 + ", auxhist7_interval_h = -1", "both signs")):
+            t, _ = run(tc)
+            self.assertTrue(any(word in e for e in t.errors), (tc, t.errors))
+        # nests: each domain's own entries (a missing one is the Registry default 0)
+        nest = self.NEST.replace("&time_control ", "&time_control history_interval = 2*60, auxhist7_interval_s = 0, 30, io_form_auxhist7 = 2, ")
+        t = WrfTranslator(parse_namelist(complete(nest) + "&cppwrf allow_unverified = .true. /\n"), output_format="wrfout")
+        sec = t.translate()
+        self.assertEqual((sec["output"].get("stream_alarms"), sec["d02"].get("stream_alarms")), ("none", "7:30:0:-1:1"), t.errors)
+
     def test_level_diagnostics(self):
         # p_lev_diags = 1 / z_lev_diags = 1 (pld / zld) on auxhist23 / auxhist22: [diags] with the levels and the
         # non-default options, [output] auxhistN and its interval (minutes); check_a_mundo's stop without the stream
@@ -3963,7 +4003,7 @@ class TestWrfNamelistSemantics(unittest.TestCase):
         t, _ = self.translate(rst, resuming=True)
         self.assertEqual(t.errors, [])
         # override_restart_timers / write_hist_at_0h_rst = .true. in the resumed run: WRF resets the file's alarms /
-        # writes a history frame at the restart time, CPPWRF does neither: refused, allowed (and passed on to the model,
+        # writes history frames at the restart time, ported without a WRF reference: refused, allowed (and passed on to the model,
         # which marks the files) with &cppwrf allow_unverified
         for key in ("override_restart_timers", "write_hist_at_0h_rst"):
             on = rst.replace("restart = .true., ", f"restart = .true., {key} = .true., ")

@@ -10,6 +10,7 @@
 
 #include "cases/model.hpp"
 #include "cases/time_series.hpp"
+#include "core/wrf_alarm.hpp"
 #include "core/wrf_time.hpp"
 #include "dyn/diagnostics.hpp"
 #include "io/config.hpp"
@@ -135,45 +136,50 @@ class DomainRunner {
 
   long diag_iv_ = 10;
   long out_iv_ = 1;
-  // WRF's HISTORY_ALARM: rings every hist_iv_ steps after step hist_ref_ (the start; a run resumed from a WRF
-  // restart file takes the interval and first ring from it, see load_restart_file); 0: never
-  long hist_iv_ = 1, hist_ref_ = 0;
-  bool hist_due(long n) const {
-    if (m_.adapt) return n > start_step && n - start_step < long(hist_ring_.size()) && hist_ring_[std::size_t(n - start_step)];
-    return hist_iv_ > 0 && n > hist_ref_ && (n - hist_ref_) % hist_iv_ == 0;
+  // the history streams (0: wrfout, N: auxhistN) with their WRF alarms (HISTORY_ALARM, AUXHISTN_ALARM), in WRF's order.
+  // Always the history; auxhist3 (phys.auxhist3_interval), auxhist22 / 23 of z_lev_diags / p_lev_diags; any stream of
+  // output.stream_alarms
+  struct HistStream {
+    int stream = 0;
+    bool write = false;  // writes files (io_form 2)
+    // the configuration's interval, begin and end (s): interval 0: none (WRF's forever interval), end < 0: none
+    std::int64_t iv_s = 0, begin_s = 0, end_s = -1;
+    wrf_time::Interval step_iv;  // the history's output.out_interval time steps, exactly (0: iv_s)
+    bool general = false;     // of output.stream_alarms
+    bool level_diag = false;  // the stream of z_lev_diags / p_lev_diags
+    wrf_time::AlarmSchedule alarm;
+  };
+  std::vector<HistStream> streams_;
+  void init_streams();                        // streams_ from the configuration
+  void init_alarms(const std::string& restart_file);  // their alarms at start_step, after load_restart_file
+  void advance_alarms(long n);                // ESMF_ClockAdvance at the end of step n
+  static double cfg_iv(const HistStream& h) {
+    return h.step_iv.S != 0 || h.step_iv.Sn != 0 ? wrf_time::real_time<double>(h.step_iv) : double(h.iv_s);
   }
-  // WRF's AUXHIST3_ALARM (auxhist3_interval, phys.auxhist3_interval minutes): as the history alarm, also after a
-  // restart from a WRF file (its seconds to the next ring become the interval; ringing at the start when the file
-  // says so); aux3_write_: io_form_auxhist3 = 2, the auxhist3 files (output.auxhist3)
-  long aux3_iv_ = 0, aux3_ref_ = 0;
-  long aux3_cfg_iv_ = 0;  // the configuration's auxhist3 interval (steps)
+  static bool due(const HistStream& h, long n) { return h.alarm.rings_at(n); }
+  bool hist_due(long n) const { return !streams_.empty() && due(streams_[0], n); }
+  // any auxiliary history frame at step n
+  bool aux_due(long n) const {
+    for (const HistStream& h : streams_)
+      if (h.stream != 0 && due(h, n)) return true;
+    return false;
+  }
+  bool level_diags() const {
+    for (const HistStream& h : streams_)
+      if (h.level_diag) return true;
+    return false;
+  }
+  void write_stream(const HistStream& h, long n);  // med_hist_out: a frame of the state at step n
+  void write_due_streams(long n);                  // the frames whose alarms ring at step n
+  void write_start_streams(bool restarted, bool at_0h_rst);  // the frames of the start (med_before_solve_io)
+  std::map<std::string, double> native_alarms_;  // the alarms of CPPWRF's own restart file (save_restart_file)
   // the step this run started at: 0, the restart step of a wrfrst resume, or (CPPWRF's own restart file) the start of
   // the run that wrote the file
   long run_start_step_ = 0;
   // CPPWRF's own restart file: the restart alarm's PrevRingTime and one-shot RingTime there (< 0: none)
   double native_rst_prev_ = -1.0, native_rst_ring_time_ = -1.0;
   bool native_rst_iv_same_ = true;  // CPPWRF's own file: of a run with this restart interval
-  int aux3_ring_at_start_ = -1;
-  bool aux3_write_ = false;
-  bool aux3_due(long n) const { return aux3_iv_ > 0 && n > aux3_ref_ && (n - aux3_ref_) % aux3_iv_ == 0; }
-  // the other auxiliary history streams (output.auxhistN, output.auxhistN_interval minutes from the start; N = 22:
-  // z_lev_diags, 23: p_lev_diags): written at n = 0 and every iv steps
-  struct AuxHist {
-    int stream;
-    long iv;  // steps
-    int ring_at_start;  // resumed from a WRF file whose AUXHISTN_ALARM rings at the restart time
-  };
-  std::vector<AuxHist> auxh_;
   std::map<std::string, std::vector<double>> plz_start_state_;  // keep_plz_start_state
-  bool auxh_due(const AuxHist& a, long n) const { return a.iv > 0 && n > 0 && n % a.iv == 0; }
-  // any auxiliary history frame at step n (auxhist3 or another stream)
-  bool aux_due(long n) const {
-    if (aux3_due(n)) return true;
-    for (const AuxHist& a : auxh_)
-      if (auxh_due(a, n)) return true;
-    return false;
-  }
-  void write_auxh(long n);  // the frames of the other streams due at step n (n = 0: every stream's first)
   double rst_iv_s_ = 0.0;  // restart interval (s), WRF's RESTART_ALARM
   double rst_prev_ = 0.0;  // the alarm's PrevRingTime (s)
   // a run resumed from a restart file: the alarm's one-shot RingTime (s), the restart time +
@@ -184,16 +190,15 @@ class DomainRunner {
   // WRF_ALARM_SECS_TIL_NEXT_RING_51 of a restart file at the end of step n (ring: the alarm rang there)
   long rst_secs_to_ring(long n, bool ring) const;
   long rst_secs_to_ring_adapt(long n, bool ring) const;
-  // adaptive time step: the exact time (since this run's start) at the end of step start_step + i, and the history and
-  // restart alarms of ESMF_ClockAdvance by time (PrevRingTime + interval <= current time; PrevRingTime += interval)
+  // adaptive time step: the exact time (since this run's start) at the end of step start_step + i, and the restart
+  // alarm of ESMF_ClockAdvance by time (PrevRingTime + interval <= current time; PrevRingTime += interval)
   std::vector<wrf_time::Interval> t_end_{wrf_time::Interval{}};
-  std::vector<char> hist_ring_{0}, rst_ring_{0};
-  wrf_time::Interval hist_iv_t_, hist_prev_t_, rst_iv_t_, rst_prev_t_;
-  bool hist_alarm_t_ = false;
-  // a run resumed from a WRF restart file: the one-shot RingTime of the history and restart alarms (the restart time +
-  // the file's WRF_ALARM_SECS_TIL_NEXT_RING_01 / _51, as the time since the restart), while set
-  wrf_time::Interval hist_ring_t_, rst_ring_t_;
-  bool hist_ring_set_ = false, rst_ring_set_ = false;
+  std::vector<char> rst_ring_{0};
+  wrf_time::Interval rst_iv_t_, rst_prev_t_;
+  // a run resumed from a WRF restart file: the one-shot RingTime of the restart alarm (the restart time + the file's
+  // WRF_ALARM_SECS_TIL_NEXT_RING_51, as the time since the restart), while set
+  wrf_time::Interval rst_ring_t_;
+  bool rst_ring_set_ = false;
   void adapt_before_step(long n);
   // the model time at the end of step n, seconds since the simulation start
   double time_s(long n) const {

@@ -561,16 +561,28 @@ void DomainRunner::save_restart_file(const std::string& path, long step, double 
   // the step the run started at (also without column physics: the history's START_DATE and alarm 55 count from it)
   meta.scalars.emplace_back("RUN_START_STEP", double(run_start_step_));
   meta.scalars.emplace_back("REAL_BYTES", double(sizeof(real)));  // check_native_restart
-  // the alarms as this run has them: history and auxhist3 (a run resumed from a wrfrst file has the file's) with the
-  // intervals of its configuration (output.out_interval, phys.auxhist3_interval), the restart alarm's PrevRingTime
+  // the alarms as this run has them: the history streams' (HA<N>_*, times in s since the simulation start; a run resumed
+  // from a wrfrst file has the file's) with the interval, begin and end of its configuration, the restart alarm's PrevRingTime
   // and pending one-shot RingTime, the auxinput4 / auxinput10 schedules and whether this step's record was read
   // before this file was written
-  meta.scalars.emplace_back("HIST_IV", double(hist_iv_));
-  meta.scalars.emplace_back("HIST_REF", double(hist_ref_));
-  meta.scalars.emplace_back("HIST_IV_CFG", double(out_iv_));
-  meta.scalars.emplace_back("AUX3_IV", double(aux3_iv_));
-  meta.scalars.emplace_back("AUX3_REF", double(aux3_ref_));
-  meta.scalars.emplace_back("AUX3_IV_CFG", double(aux3_cfg_iv_));
+  for (const HistStream& h : streams_) {
+    const wrf_time::Alarm& a = h.alarm.at(step);
+    const std::string k = "HA" + std::to_string(h.stream) + "_";
+    auto put = [&](const std::string& name, const wrf_time::Interval& t) {
+      meta.scalars.emplace_back(k + name + "_S", double(t.S));
+      meta.scalars.emplace_back(k + name + "_SN", double(t.Sn));
+      meta.scalars.emplace_back(k + name + "_SD", double(t.Sd));
+    };
+    meta.scalars.emplace_back(k + "CFG_IV", cfg_iv(h));
+    meta.scalars.emplace_back(k + "CFG_BEGIN", double(h.begin_s));
+    meta.scalars.emplace_back(k + "CFG_END", double(h.end_s));
+    put("IV", a.interval);
+    put("PREV", a.prev);
+    meta.scalars.emplace_back(k + "RING_SET", a.ring_time_set ? 1.0 : 0.0);
+    put("RING", a.ring_time);
+    meta.scalars.emplace_back(k + "STOP_SET", a.stop_set ? 1.0 : 0.0);
+    put("STOP", a.stop);
+  }
   meta.scalars.emplace_back("RST_PREV", rst_prev_);
   meta.scalars.emplace_back("RST_RING_TIME", rst_ring_time_);
   meta.scalars.emplace_back("RST_IV_CFG", rst_iv_s_);
@@ -674,7 +686,7 @@ void DomainRunner::save_restart_file(const std::string& path, long step, double 
     for (auto& [name, f] : m_.suite->carried2()) add_field2(name, *f);
     for (auto& [name, f] : m_.suite->carried3()) add_field3(name, *f);
     // P_HYD / P_HYD_W (Registry irh / r): start_em's pld / zld of a resumed run read them
-    if (!auxh_.empty()) {
+    if (level_diags()) {
       add_field3("sfc_p_hyd", m_.suite->prep.p_hyd);
       add_field3("sfc_p_hyd_w", m_.suite->prep.p_hyd_w);
     }
@@ -752,14 +764,15 @@ void DomainRunner::load_restart_file(const std::string& path) {
   if (m_.suite && m_.suite->options().sf_urban_physics != 0 && m_.suite->options().use_wudapt_lcz != 0)
     throw std::runtime_error("restart with sf_urban_physics = 1 and use_wudapt_lcz = 1 is not supported: " + path);
   // WRF's override_restart_timers = .true. resets the restart file's alarms from the namelist intervals
-  // (share/input_wrf.F:259-287) and write_hist_at_0h_rst = .true. writes a history frame at the restart time
-  // (share/mediation_integrate.F:94-109); CPPWRF keeps the file's alarms and writes no such frame (tools/wrf2cppwrf.py
-  // passes them on from a resumed drop-in namelist): unverified
+  // (share/input_wrf.F:259-287: init_alarms, the restart alarm below) and write_hist_at_0h_rst = .true. writes history
+  // frames at the restart time (share/mediation_integrate.F:94-133: write_start_streams); tools/wrf2cppwrf.py passes
+  // them on from a resumed drop-in namelist: ported, no WRF reference, unverified
   using KeyWhat = std::pair<const char*, const char*>;
   static const KeyWhat kRestartTimers[] = {
       {"restart.override_restart_timers",
-       "resets the restart file's alarms from the namelist intervals; CPPWRF keeps the file's"},
-      {"restart.write_hist_at_0h_rst", "writes a history frame at the restart time; CPPWRF does not"}};
+       "resets the restart file's history and restart alarms from the namelist intervals (ported, not compared with "
+       "WRF)"},
+      {"restart.write_hist_at_0h_rst", "writes history frames at the restart time (ported, not compared with WRF)"}};
   for (const KeyWhat& kw : kRestartTimers) {
     const char* const key = kw.first;
     const char* const what = kw.second;
@@ -902,7 +915,7 @@ void DomainRunner::load_restart_file(const std::string& path) {
   if (m_.suite) {
     for (auto& [name, f] : m_.suite->carried2()) reg_field2(name, *f);
     for (auto& [name, f] : m_.suite->carried3()) reg_field3(name, *f);
-    if (!auxh_.empty()) {  // start_em's pld / zld of this resumed run (save_restart_file)
+    if (level_diags()) {  // start_em's pld / zld of this resumed run (save_restart_file)
       reg_field3("sfc_p_hyd", m_.suite->prep.p_hyd);
       reg_field3("sfc_p_hyd_w", m_.suite->prep.p_hyd_w);
     }
@@ -992,28 +1005,8 @@ void DomainRunner::load_restart_file(const std::string& path) {
       m_.suite->set_convtrans_stepave_count(int(std::lround(meta.scalar("STEPAVE_COUNT", 0.0))));
     }
     native_run_start = std::lround(meta.scalar("RUN_START_STEP", double(meta.step)));
-    // the alarms of the run that wrote the file (save_restart_file). A history or auxhist3 interval changed in this
-    // run's configuration (output.out_interval, phys.auxhist3_interval are not among the recorded options): that
-    // alarm rings at the new interval from the start of the run that wrote the file, where CLWRF's curr_secs2
-    // (output_diagnostics) counts from
-    if (std::lround(meta.scalar("HIST_IV_CFG", -1.0)) == out_iv_) {
-      hist_iv_ = std::lround(meta.scalar("HIST_IV", double(hist_iv_)));
-      hist_ref_ = std::lround(meta.scalar("HIST_REF", double(hist_ref_)));
-    } else {
-      hist_ref_ = native_run_start;
-    }
-    if (std::lround(meta.scalar("AUX3_IV_CFG", -1.0)) == aux3_cfg_iv_) {
-      aux3_iv_ = std::lround(meta.scalar("AUX3_IV", double(aux3_iv_)));
-      aux3_ref_ = std::lround(meta.scalar("AUX3_REF", double(aux3_ref_)));
-    } else if (m_.suite && m_.suite->options().output_diagnostics == 1) {
-      // CLWRF's sums (or the means and deviations of an interval just finished) belong to the file's interval: a run
-      // with another one would add to them (clwrf_output_calc's reinit / finish steps follow the new interval)
-      throw std::runtime_error(path + ": phys.auxhist3_interval differs from that of the run that wrote the file, "
-                               "with output_diagnostics = 1 (the CLWRF statistics of its interval): keep the interval "
-                               "or resume from the run's wrfrst file");
-    } else {
-      aux3_ref_ = native_run_start;
-    }
+    for (const auto& [k, v] : meta.scalars)  // the history streams' alarms: init_alarms
+      if (k.rfind("HA", 0) == 0) native_alarms_[k] = v;
     // the restart alarm as the run that wrote the file has it (its PrevRingTime, a pending one-shot RingTime of a
     // wrfrst resume): the resumed run rings where the uninterrupted one rings
     // A restart interval changed in this run's configuration (restart.* are not among the recorded options): the
@@ -1049,7 +1042,10 @@ void DomainRunner::load_restart_file(const std::string& path) {
   // there, not from the multiples of the interval. CPPWRF's own restart file carries the same attribute.
   {
     // (another alarm inventory: no RingTime, the namelist's interval from the restart time)
-    const long rsecs = wrf_file && !wrf_alarms_match(path) ? -1 : wrf_alarm(path, 51).second;
+    long rsecs = wrf_file && !wrf_alarms_match(path) ? -1 : wrf_alarm(path, 51).second;
+    // input_wrf.F:259-267: the namelist's components, restart_interval and restart_interval_m both counted
+    if (wrf_file && rsecs >= 0 && cfg_.get_bool("restart.override_restart_timers", false))
+      rsecs = cfg_.get_int("restart.override_seconds", std::lround(rst_iv_s_));
     if (rsecs >= 0 && rsecs < 1700000000) {
       if (m_.adapt) {
         rst_ring_set_ = true;
@@ -1067,38 +1063,11 @@ void DomainRunner::load_restart_file(const std::string& path) {
                              ") is less than restart file step " + std::to_string(start_step));
   }
   if (wrf_file) {
-    // input_wrf (restart_only) sets the alarms from the file: an input alarm (auxinput4) keeps its interval and
-    // rings next after WRF_ALARM_SECS_TIL_NEXT_RING seconds (share/input_wrf.F:243-279); an output alarm (history)
-    // takes those seconds as its interval as well (RingInterval=interval, share/input_wrf.F:301-325); negative
-    // values are skipped
-    // Without them (another alarm inventory, a negative value) set_timekeeping's: the namelist's interval from the
-    // resumed run's start (its ringer is on at the start: med_before_solve_io turns it off there without a frame)
-    const long hsecs = wrf_alarms_match(path) ? wrf_alarm(path, 1).second : -1;
+    // input_wrf (restart_only) sets the alarms from the file: an input alarm (auxinput4) keeps its interval and rings
+    // next after WRF_ALARM_SECS_TIL_NEXT_RING seconds (share/input_wrf.F:243-279); the history streams': init_alarms
     if (!wrf_alarms_match(path) && tile::writer())
       std::fprintf(stderr, "cppwrf: %s: MAX_WRF_ALARMS differs from WRF 4.8.0's 55: the restart file's alarms are "
                    "disregarded, as in WRF\n", path.c_str());
-    if (!m_.adapt) hist_ref_ = start_step;
-    if (m_.adapt && hsecs >= 0) {  // the alarms by time from the restart time (adapt_before_step)
-      hist_alarm_t_ = hsecs < 1700000000;
-      if (hist_alarm_t_) hist_iv_t_ = wrf_time::make(hsecs);
-      if (hsecs == 0) throw std::runtime_error(path + ": WRF_ALARM_SECS_TIL_NEXT_RING_01 = 0");
-      // and RingTime = the restart time + those seconds: the first ring is at the first step at or past it, the later
-      // ones count from that step (ESMF_ClockAdvance)
-      hist_ring_set_ = hist_alarm_t_;
-      hist_ring_t_ = hist_iv_t_;
-    } else if (m_.adapt) {
-      // a negative value: input_wrf keeps set_timekeeping's history alarm (the namelist interval from the resumed
-      // start), as start() set it
-    } else if (hsecs >= 1700000000) {
-      hist_iv_ = 0;  // a forever interval: no history
-    } else if (hsecs >= 0) {
-      const double st = double(hsecs) / g.clock_dt();
-      if (hsecs == 0 || std::abs(st - std::round(st)) > 1e-9 * st)
-        throw std::runtime_error(path + ": WRF_ALARM_SECS_TIL_NEXT_RING_01 = " + std::to_string(hsecs) +
-                                 " s (the history interval after the restart) is not a multiple of the time step");
-      hist_iv_ = std::lround(st);
-      hist_ref_ = start_step;
-    }
     if (m_.adapt) {  // the adaptive time step's restart fields (Registry.EM_COMMON:366-374, 410-412, dtbc)
       AdaptTimeStep& a = *m_.adapt;
       a.last_dt_sec = int(wrf_scalar(path, "LAST_DT_SEC"));
@@ -1180,20 +1149,6 @@ void DomainRunner::load_restart_file(const std::string& path) {
     if (secs9 >= 0 && secs9 < 1700000000) aux9_first_s_ = double(start_step) * g.clock_dt() + double(secs9);
     aux9_ring_at_start_ = ring9 == 1 ? 1 : 0;
     if (alarms && secs9 >= 0) aux9_no_stop_ = true;
-    if (aux3_iv_ > 0) {  // AUXHIST3_ALARM: an output alarm as the history one (share/input_wrf.F:290-325)
-      const auto [ring3, secs3] = resumed_alarm(path, 4, double(aux3_cfg_iv_) * g.clock_dt());
-      if (secs3 >= 1700000000) {
-        aux3_iv_ = 0;
-      } else if (secs3 >= 0) {
-        const double st = double(secs3) / g.clock_dt();
-        if (secs3 == 0 || std::abs(st - std::round(st)) > 1e-9 * st)
-          throw std::runtime_error(path + ": WRF_ALARM_SECS_TIL_NEXT_RING_04 = " + std::to_string(secs3) +
-                                   " s (the auxhist3 interval after the restart) is not a multiple of the time step");
-        aux3_iv_ = std::lround(st);
-        aux3_ref_ = start_step;
-      }
-      aux3_ring_at_start_ = ring3 == 1 ? 1 : 0;
-    }
     if (m_.suite) m_.suite->nsteps = int(wrf_scalar(path, "NSTEPS"));  // grid%nsteps (clwrf_output_calc)
     // grid%ltngacttime (Registry r; lightning_init leaves it on a restart)
     if (m_.suite && m_.suite->options().lightning_option != 0)
@@ -1410,56 +1365,10 @@ bool DomainRunner::start() {
   out_iv_ = cfg_.get_int("output.out_interval", std::max(1L, m_.nsteps));
   if (diag_iv_ < 1) throw std::runtime_error("output.diag_interval must be >= 1 (got " + std::to_string(diag_iv_) + ")");
   if (out_iv_ < 1) throw std::runtime_error("output.out_interval must be >= 1 (got " + std::to_string(out_iv_) + ")");
-  hist_iv_ = out_iv_;  // load_restart_file may change it
-  hist_ref_ = 0;
-  {  // AUXHIST3_ALARM: auxhist3_interval (minutes); load_restart_file may change it
-    const long a3 = cfg_.get_int("phys.auxhist3_interval", 0);
-    const double st = double(a3) * 60.0 / g.clock_dt();
-    if (a3 < 0 || (a3 > 0 && st != std::floor(st)))
-      throw std::runtime_error("phys.auxhist3_interval must be >= 0 and a multiple of time.dt (minutes)");
-    aux3_iv_ = std::lround(st);
-    aux3_cfg_iv_ = aux3_iv_;
-    aux3_ref_ = 0;
-    aux3_write_ = cfg_.get_bool("output.auxhist3", false);
-    if (aux3_write_ && (!write_wrfout_ || aux3_iv_ <= 0))
-      throw std::runtime_error("output.auxhist3 (io_form_auxhist3 = 2) needs output.format = wrfout or both and "
-                               "phys.auxhist3_interval > 0");
-    if (aux3_iv_ > 0 && m_.adapt)
-      throw std::runtime_error("phys.auxhist3_interval with time.adaptive is not supported (the auxhist3 alarm by time "
-                               "is not ported)");
-  }
-  // the other auxiliary history streams: output.auxhistN (io_form_auxhistN = 2) every output.auxhistN_interval
-  // minutes from the start (22: z_lev_diags, 23: p_lev_diags; the streams of these diagnostics only)
-  struct AuxKey {
-    int stream;
-    const char *on, *interval;
-  };
-  for (const AuxKey& ak : {AuxKey{22, "output.auxhist22", "output.auxhist22_interval"},
-                           AuxKey{23, "output.auxhist23", "output.auxhist23_interval"}}) {
-    const int s = ak.stream;
-    const std::string k = ak.on;
-    if (!cfg_.get_bool(ak.on, false)) continue;
-    const long mins = cfg_.get_int(ak.interval, 0);
-    const double st = double(mins) * 60.0 / g.clock_dt();
-    if (mins <= 0 || st != std::floor(st))
-      throw std::runtime_error(k + "_interval must be > 0 and a multiple of time.dt (minutes)");
-    if (!write_wrfout_) throw std::runtime_error(k + " needs output.format = wrfout or both");
-    if (m_.adapt) throw std::runtime_error(k + " with time.adaptive is not supported");
-    const bool nested = domain_tag_ != "d01" || cfg_.get_int("domains.max_dom", 1) > 1;
-    if (nested && (cfg_.get_int("domains.num_moves", 0) != 0 || cfg_.get_bool("domains.vortex_following", false)))
-      throw std::runtime_error(k + " with moving nests is not supported");
-    // a parent's start_domain after the nest's initial feedback runs start_em's pld / zld again (t_2 of the fed-back
-    // state): its values reach a frame only when the stream writes the first step (an interval of one time step)
-    if (nested && std::lround(st) == 1)
-      throw std::runtime_error(k + "_interval of one time step in a nested run is not supported");
-    // a decomposed run: the workers' collective calls diverge in the stream's computation (not ported)
-    if (tile::tiled() || tile::count() > 1) throw std::runtime_error(k + " with run.tiles or run.ranks is not supported");
-    if (!m_.suite) throw std::runtime_error(k + " needs the column physics (phy_prep's p_hyd, p_hyd_w)");
-    auxh_.push_back({s, std::lround(st), 0});
-  }
-  if ((cfg_.get_int("diags.p_lev_diags", 0) == 1) != std::any_of(auxh_.begin(), auxh_.end(), [](const AuxHist& a) { return a.stream == 23; }))
+  init_streams();
+  if ((cfg_.get_int("diags.p_lev_diags", 0) == 1) != std::any_of(streams_.begin(), streams_.end(), [](const HistStream& h) { return h.level_diag && h.stream == 23; }))
     throw std::runtime_error("diags.p_lev_diags = 1 goes with output.auxhist23 (WRF: auxhist23_interval and io_form_auxhist23)");
-  if ((cfg_.get_int("diags.z_lev_diags", 0) == 1) != std::any_of(auxh_.begin(), auxh_.end(), [](const AuxHist& a) { return a.stream == 22; }))
+  if ((cfg_.get_int("diags.z_lev_diags", 0) == 1) != std::any_of(streams_.begin(), streams_.end(), [](const HistStream& h) { return h.level_diag && h.stream == 22; }))
     throw std::runtime_error("diags.z_lev_diags = 1 goes with output.auxhist22 (WRF: auxhist22_interval and io_form_auxhist22)");
 
   // SMS-3DTKE (dyn.km_opt = 5): proven against WRF (-r8, -r8d8, real*4) on single real-data domains, one patch, with
@@ -1501,11 +1410,6 @@ bool DomainRunner::start() {
   rst_end_ = m_.adapt ? 0 : std::lround(cfg_.get_double("restart.end", 0.0) / g.clock_dt());
   if (m_.adapt && cfg_.get_double("restart.end", 0.0) > 0)
     throw std::runtime_error("restart.end is not supported with time.adaptive");
-  if (m_.adapt) {  // the history alarm by time (set_timekeeping: history_interval), PrevRingTime = the start
-    const long hs = cfg_.get_int("time.history_interval_s", 0);
-    hist_alarm_t_ = hs > 0;
-    if (hist_alarm_t_) hist_iv_t_ = wrf_time::make(hs);
-  }
   stop_on_nonfinite_ = cfg_.get_bool("run.stop_on_nonfinite", true);
   write_native_restart_ = cfg_.get_bool("restart.native", true);
   wrf_timing_ = cfg_.get_bool("output.wrf_timing", false);
@@ -1565,10 +1469,11 @@ bool DomainRunner::start() {
   prepare_output();  // reads the output.* keys
 #ifdef CPPWRF_HAVE_NETCDF
   if (wrfout_) {  // grid%io_intervals (domain_alarm_create): the configuration's intervals, before a restart file's
-    wrfout_->set_io_interval(0, m_.adapt ? std::int64_t(cfg_.get_int("time.history_interval_s", 0))
-                                         : std::llround(double(out_iv_) * g.clock_dt()));
-    wrfout_->set_io_interval(3, std::llround(double(aux3_cfg_iv_) * g.clock_dt()));
-    for (const AuxHist& a : auxh_) wrfout_->set_io_interval(a.stream, std::llround(double(a.iv) * g.clock_dt()));
+    for (const HistStream& h : streams_) wrfout_->set_io_interval(h.stream, h.iv_s);
+    std::vector<int> written;
+    for (const HistStream& h : streams_)
+      if (h.write) written.push_back(h.stream);
+    wrfout_->set_streams(written);
   }
 #endif
   check_config_keys(cfg_);  // a key no code reads (misspelled, wrong section, not ported) is an error
@@ -1578,44 +1483,21 @@ bool DomainRunner::start() {
   native_rst_prev_ = -1.0;
   native_rst_iv_same_ = true;
 #ifdef CPPWRF_HAVE_NETCDF
-  if (!restart_file.empty() && !auxh_.empty() && (domain_tag_ != "d01" || cfg_.get_int("domains.max_dom", 1) > 1))
+  if (!restart_file.empty() && level_diags() && (domain_tag_ != "d01" || cfg_.get_int("domains.max_dom", 1) > 1))
     throw std::runtime_error("output.auxhist22 / auxhist23 (z_lev_diags, p_lev_diags) in a resumed nested run are not "
                              "supported");
-  if (!restart_file.empty()) {
-    load_restart_file(restart_file);
-    // z_lev_diags / p_lev_diags resumed at a time of their streams' frames (and of their computations: curr_secs2
-    // counts from the restart time): the restart step a multiple of each interval; a WRF file's alarm (AUXHISTN_ALARM
-    // = N + 1) must ring next one interval later (input_wrf makes its seconds to the next ring the interval)
-    for (AuxHist& a : auxh_) {
-      if (start_step % a.iv != 0)
-        throw std::runtime_error("output.auxhist" + std::to_string(a.stream) + " (z_lev_diags, p_lev_diags) resumed at "
-                                 "step " + std::to_string(start_step) + ", not a multiple of its interval (" +
-                                 std::to_string(a.iv) + " steps), is not supported");
-      if (is_wrfrst(restart_file)) {
-        const auto [ring, secs] = resumed_alarm(restart_file, a.stream + 1, double(a.iv) * g.clock_dt());
-        if (secs >= 0 && std::abs(double(secs) - double(a.iv) * g.dt) > 1e-6)
-          throw std::runtime_error(restart_file + ": WRF_ALARM_SECS_TIL_NEXT_RING_" + std::to_string(a.stream + 1) +
-                                   " = " + std::to_string(secs) + " s differs from output.auxhist" +
-                                   std::to_string(a.stream) + "_interval: not supported");
-        a.ring_at_start = ring == 1 ? 1 : 0;
-      }
-    }
-    if (wrfout_)
-      // the start of this run (a wrfrst resume), or of the run that wrote CPPWRF's own file (START_DATE, alarm 55,
-      // adjust_output_times): before the frames written at the restart time
-      wrfout_->set_restart_time(m_.adapt ? wrf_time::real_time<double>(m_.sim_offset) : double(run_start_step_) * g.clock_dt());
-    if (wrfout_ && !auxh_.empty()) wrfout_->plz_start(true);  // start_em's pld / zld of the restart's fields
-    if (wrfout_)
-      for (const AuxHist& a : auxh_)  // med_before_solve_io: the stream whose alarm the restart file left ringing
-        if (a.ring_at_start == 1) {
-          wrfout_->set_exact_time(elapsed(start_step), false);
-          wrfout_->write_auxhist(a.stream, start_step, time_s(start_step));
-        }
-    if (wrfout_ && is_wrfrst(restart_file)) wrfout_->phy_init_from_restart(restart_file);
-    // med_before_solve_io writes an auxiliary history stream whose alarm the restart file left ringing
-    if (aux3_write_ && wrfout_ && aux3_ring_at_start_ == 1) {
-      wrfout_->set_exact_time(elapsed(start_step), m_.adapt != nullptr);
-      wrfout_->write_auxhist3(start_step, time_s(start_step));
+  if (!restart_file.empty()) load_restart_file(restart_file);
+#endif
+  init_alarms(restart_file);
+#ifdef CPPWRF_HAVE_NETCDF
+  if (!restart_file.empty() && wrfout_) {
+    // the start of this run (a wrfrst resume), or of the run that wrote CPPWRF's own file (START_DATE, alarm 55,
+    // adjust_output_times): before the frames written at the restart time
+    wrfout_->set_restart_time(m_.adapt ? wrf_time::real_time<double>(m_.sim_offset) : double(run_start_step_) * g.clock_dt());
+    if (level_diags()) wrfout_->plz_start(true);  // start_em's pld / zld of the restart's fields
+    if (is_wrfrst(restart_file)) {
+      wrfout_->phy_init_from_restart(restart_file);
+      write_start_streams(true, cfg_.get_bool("restart.write_hist_at_0h_rst", false));
     }
   }
 #endif
@@ -1825,7 +1707,7 @@ void DomainRunner::keep_plz_start_state() {
 void DomainRunner::after_solve(long n) {
   sample_time_series(n);
 #ifdef CPPWRF_HAVE_NETCDF
-  if (write_wrfout_ && wrfout_ && !auxh_.empty()) wrfout_->plz_after_solve(n, start_step);  // diagnostics_driver
+  if (write_wrfout_ && wrfout_ && level_diags()) wrfout_->plz_after_solve(n, start_step);  // diagnostics_driver
 #endif
 #ifdef CPPWRF_HAVE_NETCDF
   if (write_wrfout_ && wrfout_ && (hist_due(n) || n == m_.nsteps || rst_due(n) || restart_files_due(n) || aux_due(n)))
@@ -1842,22 +1724,13 @@ void DomainRunner::adapt_before_step(long n) {
   m_.adapt_step(n);
   const wrf_time::Interval t = m_.step_end;
   t_end_.resize(std::size_t(n - start_step) + 1);
-  hist_ring_.resize(t_end_.size(), 0);
   rst_ring_.resize(t_end_.size(), 0);
   const std::size_t i = std::size_t(n - start_step);
   t_end_[i] = t;
-  hist_ring_[i] = 0;
   // ESMF_ClockAdvance: a one-shot RingTime (a resumed run) rings when RingTime <= t < RingTime + this step and sets
   // PrevRingTime = t; else the interval, PrevRingTime + interval <= t, adds the interval to PrevRingTime
   const wrf_time::Interval step = t - (i > 0 ? t_end_[i - 1] : wrf_time::Interval{});
-  if (hist_alarm_t_ && hist_ring_set_ && hist_ring_t_ <= t && t < hist_ring_t_ + step) {
-    hist_ring_[i] = 1;
-    hist_prev_t_ = t;
-    hist_ring_set_ = false;
-  } else if (hist_alarm_t_ && hist_prev_t_ + hist_iv_t_ <= t) {
-    hist_ring_[i] = 1;
-    hist_prev_t_ = hist_prev_t_ + hist_iv_t_;
-  }
+  advance_alarms(n);
   rst_ring_[i] = 0;
   if (rst_ring_set_ && rst_ring_t_ <= t && t < rst_ring_t_ + step) {  // also with restart.interval = 0 (below)
     rst_ring_[i] = 1;
@@ -2000,7 +1873,7 @@ bool DomainRunner::after_step(long n) {
   sample_time_series(n);
 #ifdef CPPWRF_HAVE_NETCDF
   // diagnostics_driver's pld / zld at the end of the solve (a nest run: after_solve, before the nests' feedback)
-  if (write_wrfout_ && wrfout_ && !auxh_.empty()) wrfout_->plz_after_solve(n, start_step);
+  if (write_wrfout_ && wrfout_ && level_diags()) wrfout_->plz_after_solve(n, start_step);
 #endif
   if (wrf_timing_) {  // integrate: "main: time <current time> on domain <I3>" after the solve
     char what[96];
@@ -2126,39 +1999,238 @@ bool DomainRunner::do_diag(long n) {
 void DomainRunner::last_solve_io(long n) {
 #ifdef CPPWRF_HAVE_NETCDF
   if (!defer_output_ || n == m_.nsteps || !wrfout_) return;
-  const bool hist = write_wrfout_ && hist_due(n), aux3 = aux3_write_ && aux3_due(n);
-  bool other = false;
-  for (const AuxHist& a : auxh_) other = other || auxh_due(a, n);
-  if (!hist && !aux3 && !other) return;
-  wrfout_->set_exact_time(elapsed(n), m_.adapt != nullptr);
-  if (hist) {
-    const auto t = std::chrono::steady_clock::now();
-    wrfout_->write(n, time_s(n));
-    if (wrf_timing_) wrf_timing_line(writing(wrfout_->last_path(), domain_tag_), t);
-  }
-  if (aux3) {
-    const auto t = std::chrono::steady_clock::now();
-    wrfout_->write_auxhist3(n, time_s(n));
-    if (wrf_timing_) wrf_timing_line(writing(wrfout_->last_path(), domain_tag_), t);
-  }
-  write_auxh(n);
+  write_due_streams(n);
 #else
   (void)n;
 #endif
 }
 
-void DomainRunner::write_auxh(long n) {
-#ifdef CPPWRF_HAVE_NETCDF
-  if (!wrfout_) return;
-  for (const AuxHist& a : auxh_) {  // med_hist_out: the streams in order after the history and auxhist3
-    if (!(n == 0 || auxh_due(a, n))) continue;
-    const auto t = std::chrono::steady_clock::now();
-    wrfout_->write_auxhist(a.stream, n, time_s(n));
-    if (wrf_timing_) wrf_timing_line(writing(wrfout_->last_path(), domain_tag_), t);
+void DomainRunner::init_streams() {
+  const Grid& g = m_.g;
+  streams_.clear();
+  // whole seconds from a namelist; a CPPWRF configuration's out_interval counts time steps, of any length
+  HistStream h0;
+  h0.write = write_wrfout_;
+  if (m_.adapt) {
+    h0.iv_s = cfg_.get_int("time.history_interval_s", 0);
+  } else {
+    const wrf_time::Interval never = wrf_time::make(wrf_time::kForever);
+    h0.step_iv = double(out_iv_) * g.clock_dt() < double(wrf_time::kForever) ? m_.dt_clock * int(out_iv_) : never;
+    h0.iv_s = std::max<std::int64_t>(1, std::llround(wrf_time::real_time<double>(h0.step_iv)));
   }
+  streams_.push_back(h0);
+  {  // AUXHIST3_ALARM: phys.auxhist3_interval (minutes); output.auxhist3: io_form_auxhist3 = 2
+    const long a3 = cfg_.get_int("phys.auxhist3_interval", 0);
+    const double st = double(a3) * 60.0 / g.clock_dt();
+    if (a3 < 0 || (a3 > 0 && st != std::floor(st)))
+      throw std::runtime_error("phys.auxhist3_interval must be >= 0 and a multiple of time.dt (minutes)");
+    HistStream h;
+    h.stream = 3;
+    h.write = cfg_.get_bool("output.auxhist3", false);
+    h.iv_s = std::int64_t(a3) * 60;
+    if (h.write && (!write_wrfout_ || a3 <= 0))
+      throw std::runtime_error("output.auxhist3 (io_form_auxhist3 = 2) needs output.format = wrfout or both and "
+                               "phys.auxhist3_interval > 0");
+    if (a3 > 0 && m_.adapt)
+      throw std::runtime_error("phys.auxhist3_interval with time.adaptive is not supported (the CLWRF statistics of an "
+                               "adaptive clock are not ported)");
+    if (a3 > 0) streams_.push_back(h);
+  }
+  const bool nested = domain_tag_ != "d01" || cfg_.get_int("domains.max_dom", 1) > 1;
+  const bool moving = nested && (cfg_.get_int("domains.num_moves", 0) != 0 || cfg_.get_bool("domains.vortex_following", false));
+  // output.auxhistN (io_form_auxhistN = 2) every output.auxhistN_interval minutes from the start: the streams of
+  // z_lev_diags (22) and p_lev_diags (23)
+  struct AuxKey {
+    int stream;
+    const char *on, *interval;
+  };
+  for (const AuxKey& ak : {AuxKey{22, "output.auxhist22", "output.auxhist22_interval"},
+                           AuxKey{23, "output.auxhist23", "output.auxhist23_interval"}}) {
+    const std::string k = ak.on;
+    if (!cfg_.get_bool(ak.on, false)) continue;
+    const long mins = cfg_.get_int(ak.interval, 0);
+    const double st = double(mins) * 60.0 / g.clock_dt();
+    if (mins <= 0 || st != std::floor(st))
+      throw std::runtime_error(k + "_interval must be > 0 and a multiple of time.dt (minutes)");
+    if (!write_wrfout_) throw std::runtime_error(k + " needs output.format = wrfout or both");
+    if (m_.adapt) throw std::runtime_error(k + " with time.adaptive is not supported");
+    if (moving) throw std::runtime_error(k + " with moving nests is not supported");
+    // a parent's start_domain after the nest's initial feedback runs start_em's pld / zld again (t_2 of the fed-back
+    // state): its values reach a frame only when the stream writes the first step (an interval of one time step)
+    if (nested && std::lround(st) == 1)
+      throw std::runtime_error(k + "_interval of one time step in a nested run is not supported");
+    // a decomposed run: the workers' collective calls diverge in the stream's computation (not ported)
+    if (tile::tiled() || tile::count() > 1) throw std::runtime_error(k + " with run.tiles or run.ranks is not supported");
+    if (!m_.suite) throw std::runtime_error(k + " needs the column physics (phy_prep's p_hyd, p_hyd_w)");
+    HistStream h;
+    h.stream = ak.stream;
+    h.write = h.level_diag = true;
+    h.iv_s = std::int64_t(mins) * 60;
+    streams_.push_back(h);
+  }
+  // output.stream_alarms: "N:interval:begin:end:write,...": the history (0) or auxhistN as WRF's alarms have them, in
+  // whole seconds (interval 0: none, end -1: none; write 1: io_form 2, 0: the alarm only)
+  const std::string spec = cfg_.get_string("output.stream_alarms", "none");
+  if (spec == "none") return;
+  if (!write_wrfout_) throw std::runtime_error("output.stream_alarms needs output.format = wrfout or both");
+  if (moving) throw std::runtime_error("output.stream_alarms with moving nests is not supported");
+  std::istringstream in(spec);
+  std::vector<int> given;
+  for (std::string item; std::getline(in, item, ',');) {
+    HistStream h;
+    long long iv = 0, b = 0, e = 0;
+    int wr = 0;
+    char tail = 0;
+    if (std::sscanf(item.c_str(), " %d:%lld:%lld:%lld:%d %c", &h.stream, &iv, &b, &e, &wr, &tail) != 5 || h.stream < 0 ||
+        h.stream > 24 || iv < 0 || iv >= wrf_time::kForever || b < 0 || e < -1 || (wr != 0 && wr != 1) ||
+        std::find(given.begin(), given.end(), h.stream) != given.end())
+      throw std::runtime_error("output.stream_alarms: '" + item + "' is not <stream 0-24>:<interval>:<begin>:<end or -1>:"
+                               "<0 or 1> (whole seconds, each stream once)");
+    given.push_back(h.stream);
+    h.iv_s = iv;
+    h.begin_s = b;
+    h.end_s = e;
+    h.write = wr == 1;
+    h.general = true;
+    if (h.stream == 0) {
+      if (!h.write) throw std::runtime_error("output.stream_alarms: the history (0) without files is not supported");
+      if (m_.adapt && iv != cfg_.get_int("time.history_interval_s", 0))
+        throw std::runtime_error("output.stream_alarms: the history's interval differs from time.history_interval_s");
+      streams_[0] = h;
+      continue;
+    }
+    for (const HistStream& o : streams_)
+      if (o.stream == h.stream)
+        throw std::runtime_error("output.stream_alarms: auxhist" + std::to_string(h.stream) + " is the stream of "
+                                 "output_diagnostics, z_lev_diags or p_lev_diags in this run");
+    streams_.push_back(h);
+  }
+  std::sort(streams_.begin(), streams_.end(), [](const HistStream& a, const HistStream& b) { return a.stream < b.stream; });
+}
+
+void DomainRunner::init_alarms(const std::string& restart_file) {
+  using wrf_time::Alarm;
+  bool wrf_file = false, match = false;
+#ifdef CPPWRF_HAVE_NETCDF
+  wrf_file = !restart_file.empty() && is_wrfrst(restart_file);
+  match = wrf_file && wrf_alarms_match(restart_file);
+#endif
+  const bool native = !restart_file.empty() && !wrf_file;
+  const bool override_timers = wrf_file && cfg_.get_bool("restart.override_restart_timers", false);
+  const wrf_time::Interval now = elapsed(start_step);
+  for (HistStream& h : streams_) {
+    auto create = [&](const wrf_time::Interval& start) {  // set_timekeeping
+      Alarm x = Alarm::create(start, h.iv_s, h.begin_s, h.end_s);
+      if (h.step_iv.S != 0 || h.step_iv.Sn != 0) x.interval = h.step_iv;
+      return x;
+    };
+    Alarm a = create(now);
+    if (h.level_diag && start_step % std::max(1L, std::lround(double(h.iv_s) / m_.g.clock_dt())) != 0)
+      // resumed at a time of the stream's frames and of the diagnostics' computations (curr_secs2 counts from the
+      // restart time)
+      throw std::runtime_error("output.auxhist" + std::to_string(h.stream) + " (z_lev_diags, p_lev_diags) resumed at "
+                               "step " + std::to_string(start_step) + ", not a multiple of its interval, is not supported");
+#ifdef CPPWRF_HAVE_NETCDF
+    const std::string nn = std::to_string(h.stream + 1), id = nn.size() < 2 ? "0" + nn : nn;
+    if (match && !override_timers) {
+      const auto [ring, secs] = wrf_alarm(restart_file, h.stream + 1);
+      const double iv = double(h.iv_s);
+      if (h.level_diag && secs >= 0 && std::abs(double(secs) - iv) > 1e-6)
+        throw std::runtime_error(restart_file + ": WRF_ALARM_SECS_TIL_NEXT_RING_" + id + " = " + std::to_string(secs) +
+                                 " s differs from output.auxhist" + std::to_string(h.stream) + "_interval: not supported");
+      // the first ring and the later interval of a stream outside output.stream_alarms: multiples of the time step
+      const double st = double(secs) / m_.g.clock_dt();
+      if (!h.general && secs >= 0 && secs < wrf_time::kForever &&
+          (secs == 0 || (!m_.adapt && std::abs(st - std::round(st)) > 1e-9 * st)))
+        throw std::runtime_error(restart_file + ": WRF_ALARM_SECS_TIL_NEXT_RING_" + id + " = " + std::to_string(secs) +
+                                 " s (the stream's interval after the restart) is not a multiple of the time step");
+      a.restore_output(now, secs, ring == 1);
+    }
+#endif
+    bool past = false;  // CPPWRF's own file: the alarm goes on from the start of the run that wrote it
+    if (native) {
+      const std::string k = "HA" + std::to_string(h.stream) + "_";
+      auto num = [&](const std::string& name) {
+        const auto it = native_alarms_.find(k + name);
+        return it == native_alarms_.end() ? -99.0 : it->second;
+      };
+      auto get = [&](const std::string& name) {
+        wrf_time::Interval t;
+        t.S = std::llround(num(name + "_S"));
+        t.Sn = std::llround(num(name + "_SN"));
+        t.Sd = std::llround(num(name + "_SD"));
+        return t;
+      };
+      if (num("CFG_IV") == cfg_iv(h) && num("CFG_BEGIN") == double(h.begin_s) && num("CFG_END") == double(h.end_s)) {
+        a.interval = get("IV");
+        a.prev = get("PREV");
+        a.ring_time_set = num("RING_SET") == 1.0;
+        a.ring_time = get("RING");
+        a.stop_set = num("STOP_SET") == 1.0;
+        a.stop = get("STOP");
+      } else if (h.stream == 3 && m_.suite && m_.suite->options().output_diagnostics == 1) {
+        // CLWRF's sums (or the means and deviations of an interval just finished) belong to the file's interval: a run
+        // with another one would add to them (clwrf_output_calc's reinit / finish steps follow the new interval)
+        throw std::runtime_error(restart_file + ": phys.auxhist3_interval differs from that of the run that wrote the "
+                                 "file, with output_diagnostics = 1 (the CLWRF statistics of its interval): keep the "
+                                 "interval or resume from the run's wrfrst file");
+      } else {
+        past = true;
+      }
+    }
+    if (past) {
+      a = create(elapsed(run_start_step_));
+      for (long n = run_start_step_ + 1; n <= start_step; ++n) a.advance(elapsed(n), m_.dt_clock);
+    }
+    if (native) a.ringing = false;  // the run that wrote the file wrote the frames of that time
+    h.alarm = wrf_time::AlarmSchedule(a);
+  }
+  if (!m_.adapt)  // else adapt_before_step, with each step's length
+    for (long n = start_step + 1; n <= m_.nsteps; ++n) advance_alarms(n);
+}
+
+void DomainRunner::advance_alarms(long n) {
+  const wrf_time::Interval now = elapsed(n), dt = m_.adapt ? now - elapsed(n - 1) : m_.dt_clock;
+  for (HistStream& h : streams_) h.alarm.advance(n, now, dt);
+}
+
+void DomainRunner::write_stream(const HistStream& h, long n) {
+#ifdef CPPWRF_HAVE_NETCDF
+  if (!wrfout_ || !h.write) return;
+  const auto t = std::chrono::steady_clock::now();
+  if (h.stream == 0) wrfout_->write(n, time_s(n));
+  else wrfout_->write_auxhist(h.stream, n, time_s(n), h.general);
+  if (wrf_timing_) wrf_timing_line(writing(wrfout_->last_path(), domain_tag_), t);
 #else
+  (void)h;
   (void)n;
 #endif
+}
+
+void DomainRunner::write_due_streams(long n) {
+  for (const HistStream& h : streams_)
+    if (due(h, n)) write_stream(h, n);
+}
+
+// med_before_solve_io at the run's first step (share/mediation_integrate.F:91-170). A cold start writes the streams
+// whose ringer is on. A run resumed from a WRF restart file writes the history only with write_hist_at_0h_rst, which,
+// when the history alarm is not ringing, also writes every auxiliary stream; then the streams the file left ringing
+// (once more after such a write), but not auxhist5 and auxhist6
+void DomainRunner::write_start_streams(bool restarted, bool at_0h_rst) {
+#ifdef CPPWRF_HAVE_NETCDF
+  if (wrfout_) wrfout_->set_exact_time(elapsed(start_step));
+#endif
+  if (restarted && at_0h_rst) {
+    write_stream(streams_[0], start_step);
+    if (!streams_[0].alarm.ringing_at_start())
+      for (const HistStream& h : streams_)
+        if (h.stream != 0) write_stream(h, start_step);
+  }
+  for (const HistStream& h : streams_) {
+    if (!h.alarm.ringing_at_start()) continue;
+    if (restarted && (h.stream == 0 || h.stream == 5 || h.stream == 6)) continue;
+    write_stream(h, start_step);
+  }
 }
 
 void DomainRunner::do_snap(long n) {
@@ -2174,18 +2246,9 @@ void DomainRunner::do_snap(long n) {
 #ifdef CPPWRF_HAVE_NETCDF
   // WRF writes history only when the history alarm rings (med_last_solve_io): no extra frame at the last
   // step of a run that is not a multiple of history_interval (the native snapshot above keeps it)
-  if (wrfout_) wrfout_->set_exact_time(elapsed(n), m_.adapt != nullptr);  // XTIME and Times of the clock
-  if (write_wrfout_ && wrfout_ && (n == 0 || hist_due(n))) {
-    const auto t = std::chrono::steady_clock::now();
-    wrfout_->write(n, time_s(n));
-    if (wrf_timing_) wrf_timing_line(writing(wrfout_->last_path(), domain_tag_), t);
-  }
-  if (aux3_write_ && wrfout_ && (n == 0 || aux3_due(n))) {
-    const auto t = std::chrono::steady_clock::now();
-    wrfout_->write_auxhist3(n, time_s(n));
-    if (wrf_timing_) wrf_timing_line(writing(wrfout_->last_path(), domain_tag_), t);
-  }
-  write_auxh(n);
+  if (wrfout_) wrfout_->set_exact_time(elapsed(n));  // XTIME and Times of the clock
+  if (n == start_step) write_start_streams(false, false);
+  else write_due_streams(n);
 #endif
 }
 
@@ -2260,24 +2323,22 @@ void DomainRunner::do_restart(long n, bool ring, bool wrfrst) {
   if (!write_wrfout_) wrfrst = false;
   // WRF_ALARM_ISRINGING_51: this domain's own alarm (a nest's files are written at domain 1's ring)
   if (wrfout_) wrfout_->set_restart_ringing(ring ? 1 : 0);
+  if (wrfout_ && wrfrst)
+    // the history streams' alarms: domain 1's med_before_solve_io (med_hist_out) turned a ringer off before
+    // med_restart_out, except at the last step (med_last_solve_io comes later); a nest's files are written by its
+    // parent's med_restart_out, before the nest's own med_before_solve_io
+    for (const HistStream& h : streams_)
+      wrfout_->set_alarm(h.stream + 1, (n == m_.nsteps || domain_tag_ != "d01") && due(h, n) ? 1 : 0,
+                         long(h.alarm.at(n).secs_til_next(elapsed(n))));
   if (wrfout_ && wrfrst && m_.adapt) {
-    // output_wrf.F:413-435: interval - (current time - PrevRingTime) in whole seconds; the history alarm rang at this
-    // step only when it is the last one (med_restart_out of a later step runs after med_hist_out turned it off); a
-    // nest's files are written by its parent's med_restart_out before the nest's next med_before_solve_io turns the
-    // alarm off: still ringing at a history time (as the fixed time step's nests, WrfHistory's alarm attributes)
+    // output_wrf.F:413-435: interval - (current time - PrevRingTime) in whole seconds
     const wrf_time::Interval t = t_end_[std::size_t(n - start_step)];
     wrfout_->set_exact_time(elapsed(n));
-    const bool hring = (n == m_.nsteps || m_.adapt->nested()) && hist_due(n);
-    const long hsecs = hist_alarm_t_ ? long(hist_iv_t_.S - (t - hist_prev_t_).S) : 1700000000L;
-    wrfout_->set_history_alarm(hring ? 1 : 0, hsecs);
-    wrfout_->write_restart(n, time_s(n), 0.0, 0.0,
+    wrfout_->write_restart(n, time_s(n),
                            rst_iv_s_ > 0 ? double(rst_iv_t_.S - (t - rst_prev_t_).S) : 1700000000.0, aux4_first_s_);
   } else if (wrfout_ && wrfrst) {
-    wrfout_->set_exact_time(elapsed(n), false);
-    wrfout_->set_auxhist3_alarm(double(aux3_iv_) * m_.g.clock_dt(), double(aux3_ref_) * m_.g.clock_dt());
-    for (const AuxHist& a : auxh_) wrfout_->set_auxhist_alarm(a.stream, double(a.iv) * m_.g.clock_dt(), 0.0);
-    wrfout_->write_restart(n, n * m_.g.clock_dt(), double(hist_iv_) * m_.g.clock_dt(), double(hist_ref_) * m_.g.clock_dt(),
-                           double(rst_secs_to_ring(n, true)), aux4_first_s_);
+    wrfout_->set_exact_time(elapsed(n));
+    wrfout_->write_restart(n, n * m_.g.clock_dt(), double(rst_secs_to_ring(n, true)), aux4_first_s_);
   }
   if (wrf_timing_ && wrfout_ && wrfrst) wrf_timing_line(writing("restart", domain_tag_), t_rst);
 }

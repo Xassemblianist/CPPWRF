@@ -947,6 +947,7 @@ class WrfTranslator:
         self.errors: List[str] = []
         self.notices: List[str] = []
         self.used_keys: Set[Tuple[str, str]] = set()
+        self.general_history: Set[int] = set()  # domain indices whose history goes to output.stream_alarms
         self._max_dom: int = 1
         self._real_nml: Optional[str] = None  # real.dir's namelist.input (real cases)
 
@@ -1670,16 +1671,100 @@ class WrfTranslator:
         sec = v("history_interval_d") * 86400 + v("history_interval_h") * 3600 + m * 60 + v("history_interval_s")
         wrf_files = self.output_format in ("wrfout", "both")
         tag = f"Domain d{d + 1:02d}: " if d > 0 else ""
+        steps = sec / dt
+        if wrf_files and self.streams_allowed() and (sec <= 0 or abs(steps - round(steps)) > 1e-9 * steps or
+                                                     self.stream_window(0, d) != (0, -1)):
+            self.general_history.add(d)  # output.stream_alarms: WRF's alarm itself
+            return max(1, round(steps)) if sec > 0 else fallback
         if sec <= 0:
             if wrf_files:
                 self.error(f"{tag}WRF writes no history without a history interval (history_interval, "
                            "history_interval_d/h/m/s); not supported by CPPWRF.")
             return fallback
-        steps = sec / dt
         if wrf_files and abs(steps - round(steps)) > 1e-9 * steps:
             self.error(f"{tag}WRF history interval {sec} s is not a multiple of the time step {dt:g} s (WRF's alarm then "
                        "rings at the first step past each interval): not supported by CPPWRF.")
         return max(1, round(steps))
+
+    # ---- output.stream_alarms: the history windows and auxiliary history streams (WRF's alarms, src/core/wrf_alarm.hpp)
+
+    def streams_allowed(self) -> bool:
+        """The general streams are ported without a WRF reference: only with &cppwrf allow_unverified = .true."""
+        return self.get_opt("cppwrf", "allow_unverified", False) is True
+
+    def stream_seconds(self, stream: int, what: str, d: int) -> Tuple[bool, int]:
+        """(a component is positive, seconds) of <stream>_<what> (interval, begin, end) of domain index d as the generated
+        set_timekeeping_alarms.inc has it: the bare minutes where _m is 0; the seconds count only when a component is
+        positive; years count in that test for begin and end and never in the seconds."""
+        name = f"auxhist{stream}" if stream else "history"
+
+        def v(unit):
+            return self.get_dom_opt("time_control", f"{name}_{what}{unit}", d, 0, fallback_d0=False) or 0
+        m = v("_m") or v("")
+        parts = [v("_d"), v("_h"), m, v("_s")]
+        years = v("_y") if what != "interval" or stream else 0
+        on = max(parts + ([years] if what != "interval" else [])) > 0
+        return on, (parts[0] * 86400 + parts[1] * 3600 + parts[2] * 60 + parts[3]) if on else 0
+
+    def stream_window(self, stream: int, d: int) -> Tuple[int, int]:
+        """(begin, end) in seconds from the start of the run; no end: -1."""
+        begin = self.stream_seconds(stream, "begin", d)[1]
+        on, end = self.stream_seconds(stream, "end", d)
+        return begin, end if on else -1
+
+    def diagnostic_streams(self) -> set:
+        """The auxiliary history streams with a translation of their own (output_diagnostics, z_lev_diags, p_lev_diags)."""
+        return {n for n, on in ((3, self.get_opt("time_control", "output_diagnostics", 0) == 1),
+                                (22, self.get_opt("diags", "z_lev_diags", 0) == 1),
+                                (23, self.get_opt("diags", "p_lev_diags", 0) == 1)) if on}
+
+    def translate_streams(self, sections: Dict[str, Dict[str, Any]]):
+        """[output] stream_alarms (a nest: [d0N] stream_alarms) = "N:interval:begin:end:write,...", in seconds: the
+        history (0) where its schedule is not every k steps from the start, and the auxiliary history streams."""
+        if self.output_format not in ("wrfout", "both") or not self.streams_allowed():
+            return
+        own, nd, specs, names = self.diagnostic_streams(), max(1, self._max_dom), [], {}
+        forms = {n: self.get_opt("time_control", f"io_form_auxhist{n}", 0) for n in range(1, 25)}
+        for d in range(nd):
+            items = []
+            for n in range(25):
+                if n in own or (n == 0 and d not in self.general_history):
+                    continue
+                on, iv = self.stream_seconds(n, "interval", d)
+                begin, end = self.stream_window(n, d)
+                if not on and begin == 0 and n:
+                    continue  # the forever interval from the start: never rings
+                what = f"auxhist{n}" if n else "history"
+                if (on and iv <= 0) or begin < 0 or end < -1:
+                    self.error(f"Domain d{d + 1:02d}: WRF {what}_interval / _begin / _end with components of both signs "
+                               "is not supported by CPPWRF.")
+                    continue
+                items.append((n, iv, begin, end, 1 if n == 0 or forms[n] else 0))
+            specs.append(items)
+        if not any(it[4] for items in specs for it in items):
+            return  # alarms without files: nothing to write
+        written = sorted({it[0] for items in specs for it in items if it[4]} | {0})
+        for n in written:
+            what, default = (f"auxhist{n}", f"auxhist{n}_d<domain>_<date>") if n else ("history", "wrfout_d<domain>_<date>")
+            if n and forms[n] != 2:
+                self.error(f"WRF io_form_{what} = {forms[n]} is not supported; CPPWRF writes NetCDF (2).")
+            self.check_outname(f"{what}_outname", default)
+            name = str(self.get_opt("time_control", f"{what}_outname", default)).strip()
+            if name in names:
+                self.error(f"WRF {what}_outname = '{name}' is also the name of {names[name]}: two streams in one file are "
+                           "not supported by CPPWRF.")
+            names[name] = what
+            self.get_opt_list("time_control", f"frames_per_{what}" if n else "frames_per_outfile")  # read by the model
+        if nd > 1 and (self.vortex_following or (self.get_opt("domains", "num_moves", 0) or 0) > 0):
+            self.error("WRF history windows and auxiliary history streams with moving nests are not supported by CPPWRF.")
+        for d, items in enumerate(specs):
+            text = ",".join(":".join(str(x) for x in it) for it in items) or "none"
+            if d == 0:
+                sections["output"]["stream_alarms"] = text
+            else:
+                sections[f"d{d + 1:02d}"]["stream_alarms"] = text
+        self.warn("WRF history windows (history_begin / _end) and auxiliary history streams: ported from WRF's alarms, not "
+                  "compared with a WRF run (unverified); runs because &cppwrf allow_unverified = .true.")
 
     def check_history_stream(self):
         """History and auxiliary history stream options CPPWRF does not port (registry.io_boilerplate); the output
@@ -1688,11 +1773,14 @@ class WrfTranslator:
         # nwp_diagnostics: translate_nwp_diagnostics
         if self.output_format not in ("wrfout", "both"):
             return
+        allowed = self.streams_allowed()  # translate_streams
         for key in ("history_begin", "history_begin_y", "history_begin_d", "history_begin_h", "history_begin_m",
                     "history_begin_s", "history_end", "history_end_y", "history_end_d", "history_end_h", "history_end_m",
                     "history_end_s"):
-            if any(x not in (0, None) for x in self.get_opt_list("time_control", key)[:max(1, self._max_dom)]):
-                self.error(f"WRF {key} is not supported (CPPWRF writes the history from the start to the end).")
+            if any(x not in (0, None) for x in self.get_opt_list("time_control", key)[:max(1, self._max_dom)]) and \
+                    not allowed:
+                self.error(f"WRF {key} is unverified in CPPWRF (a history window; no WRF reference); set &cppwrf "
+                           "allow_unverified = .true. to run it.")
         self.check_outname("history_outname", "wrfout_d<domain>_<date>")
         io_form = self.get_opt("time_control", "io_form_history", 2)
         if io_form != 2:
@@ -1706,8 +1794,10 @@ class WrfTranslator:
                 continue  # the streams of z_lev_diags / p_lev_diags (translate_level_diags)
             iv = [x for k in ("", "_d", "_h", "_m", "_s")
                   for x in self.get_opt_list("time_control", f"auxhist{n}_interval{k}")[:max(1, self._max_dom)]]
-            if any(x not in (0, None) for x in iv) and self.get_opt("time_control", f"io_form_auxhist{n}", 0) != 0:
-                self.error(f"WRF auxhist{n} output (auxhist{n}_interval, io_form_auxhist{n}) is not supported by CPPWRF.")
+            if any(x not in (0, None) for x in iv) and self.get_opt("time_control", f"io_form_auxhist{n}", 0) != 0 and \
+                    not allowed:
+                self.error(f"WRF auxhist{n} output (auxhist{n}_interval, io_form_auxhist{n}) is unverified in CPPWRF (no WRF "
+                           "reference); set &cppwrf allow_unverified = .true. to run it.")
 
     def auxhist3_minutes(self, d: int, dt: float) -> int:
         """output_diagnostics = 1 (clwrf_output_calc, module_diag_cl.F): domain index d's auxhist3_interval in minutes,
@@ -4582,10 +4672,16 @@ class WrfTranslator:
         if restart_on and self.resuming:
             allow = self.get_opt("cppwrf", "allow_unverified", False) is True
             for key, what in (("override_restart_timers", "resets the restart file's alarms from the namelist "
-                                                          "intervals; CPPWRF keeps the file's alarms"),
-                              ("write_hist_at_0h_rst", "writes a history frame at the restart time; CPPWRF does not")):
+                                                          "intervals (ported, no WRF reference)"),
+                              ("write_hist_at_0h_rst", "writes history frames at the restart time (ported, no WRF "
+                                                       "reference)")):
                 if self.get_opt("time_control", key, False) is True:
                     sections.setdefault("restart", {})[key] = True
+                    both = self.get_opt("time_control", "restart_interval", 0) and \
+                        self.get_opt("time_control", "restart_interval_m", 0)
+                    if key == "override_restart_timers" and both:  # input_wrf.F:259-267 adds the two
+                        sections["restart"]["override_seconds"] = int(
+                            restart_s + 60 * self.get_opt("time_control", "restart_interval", 0))
                     if allow:
                         self.warn(f"WRF {key} = .true. in a resumed run: WRF {what} (unverified); runs because "
                                   "&cppwrf allow_unverified = .true.")
@@ -5073,6 +5169,12 @@ class WrfTranslator:
                         sections["output"][key] = v
                 if self.get_opt("domains", "tslist_unstagger_winds", False):
                     sections["output"]["tslist_unstagger_winds"] = True
+
+        if sections["time"].get("adaptive"):
+            for d in range(max(1, self._max_dom)):
+                if self.streams_allowed() and self.stream_window(0, d) != (0, -1):
+                    self.general_history.add(d)
+        self.translate_streams(sections)
 
         # 15. Check for unused / ignored options
         wrf_groups = {g for g, _ in WRF_NAMELIST_OPTIONS}  # a group WRF does not read is not checked (WRF skips it)

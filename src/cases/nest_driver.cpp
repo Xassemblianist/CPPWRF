@@ -844,7 +844,8 @@ std::vector<NestDomainSpec> parse_nest_specs(const io::Config& root_cfg) {
       else if (sub == "dt" || sub == "time_step_sound")
         ov.push_back("time." + sub + "=" + val);
       else if (sub == "out_interval" || sub == "diag_interval" || sub == "format" || sub == "out_dir" ||
-               sub == "restart_interval" || sub == "auxhist22_interval" || sub == "auxhist23_interval")
+               sub == "restart_interval" || sub == "auxhist22_interval" || sub == "auxhist23_interval" ||
+               sub == "stream_alarms")
         // auxhist22 / 23_interval: this domain's z / p_lev_diags interval (tools/wrf2cppwrf.py writes it when it
         // differs from domain 1's)
         ov.push_back("output." + (sub == "out_dir" ? std::string("dir") : sub) + "=" + val);

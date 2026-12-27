@@ -91,7 +91,7 @@ def main():
     check("the writer's restart_000002.nc exists", os.path.isfile(rst), sorted(os.listdir(d)))
     check("no .partial file stays behind", not glob.glob(os.path.join(d, "*.partial")), glob.glob(os.path.join(d, "*")))
     with netCDF4.Dataset(rst) as nc:
-        check("CPPWRF_RESTART_VERSION 8", int(nc.getncattr("CPPWRF_RESTART_VERSION")) == 8)
+        check("CPPWRF_RESTART_VERSION 9", int(nc.getncattr("CPPWRF_RESTART_VERSION")) == 9)
         halo = nc["HALO_mu_2"]
         check("HALO_mu_2 is of rank 1", len(halo.dimensions) == 1, halo.dimensions)
         hdim = halo.dimensions[0]

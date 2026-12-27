@@ -569,7 +569,9 @@ bool WrfHistory::heights_out() {
   if (heights_out_ < 0) {
     const Grid& g = m_.g;
     heights_out_ = 0;
-    for (const auto& [word, bit] : {std::pair{0, 0}, {0, 3}, {0, 22}, {0, 23}, {1, 21}})  // h:0, h:3, h:22, h:23, r
+    std::vector<std::pair<int, int>> masks = {{1, 21}};  // r
+    for (const int h : streams_) masks.push_back({h / 31, h % 31});  // h:N
+    for (const auto& [word, bit] : masks)
       for (const wrf_io::OutVar& v : schema_->stream_vars(*wc_, g.nx + 1, g.ny + 1, g.nz + 1, int(sizeof(real)), word, bit,
                                                           word == 1))
         if (v.name == "Z" || v.name == "Z_AT_W") heights_out_ = 1;
@@ -937,9 +939,9 @@ bool WrfHistory::value(const std::string& name, const std::string& varname, cons
     return true;
   }
   if (name == "XTIME") {  // the clock: minutesSinceSimulationStart of the exact time
-    out.assign(1, !has_exact_        ? time_sec_ / 60.0
-                  : exact_adaptive_ ? double(wrf_time::minutes<real>(exact_))
-                                    : wrf_time::minutes<double>(exact_));
+    // in WRF's REAL (domain_clock_get, frame/module_domain.F:2177-2191): in real*4 not the rounded double at every time
+    // (a nest's step of 20 / 3 s, whole seconds after the first day)
+    out.assign(1, !has_exact_ ? time_sec_ / 60.0 : double(wrf_time::minutes<real>(exact_)));
     return true;
   }
   for (int q = 0; q < s.n_scalars(); ++q) {  // moist species and scalars under WRF's names
@@ -1711,8 +1713,7 @@ std::string WrfHistory::stream_date(int stream, double time_sec) const {
                                                                                it == io_interval_.end() ? 0 : it->second)));
 }
 
-void WrfHistory::write_restart(long step, double time_sec, double history_interval_s, double history_ref_s,
-                               double restart_secs_to_ring, double auxinput4_ref_s) {
+void WrfHistory::write_restart(long step, double time_sec, double restart_secs_to_ring, double auxinput4_ref_s) {
   // a decomposed run: the writer's code; the other workers answer its requests for the fields (tile::Service)
   const tile::Service svc;
   if (svc.served()) return;
@@ -1745,21 +1746,11 @@ void WrfHistory::write_restart(long step, double time_sec, double history_interv
     std::snprintf(n1, sizeof n1, "WRF_ALARM_ISRINGING_%02d", a);
     std::snprintf(n2, sizeof n2, "WRF_ALARM_SECS_TIL_NEXT_RING_%02d", a);
     int ring = 0, secs = 1700000000;
-    if (a == 1 && hist_alarm_ring_ >= 0) {  // the adaptive time step: the history alarm by time (DomainRunner)
-      ring = hist_alarm_ring_;
-      secs = int(hist_alarm_secs_);
-    } else if (a == 1 && history_interval_s > 0) {
-      const long iv = std::lround(history_interval_s), since = el - std::lround(history_ref_s);
-      secs = int(iv - since % iv);  // interval - (time - PrevRingTime)
-      // the last step: med_restart_out runs before med_last_solve_io writes that frame
-      // nests: med_restart_out of the parent runs before the nest's next med_before_solve_io turns it off
-      if ((step == m_.nsteps || d.grid_id > 1) && since % iv == 0) ring = 1;
-    } else if (a >= 2 && a <= 25 && aux_.count(a - 1) && aux_.at(a - 1).iv_s > 0) {
-      // AUXHISTN_ALARM (N = a - 1): med_before_solve_io handles it as the history alarm
-      const AuxStream& ax = aux_.at(a - 1);
-      const long iv = std::lround(ax.iv_s), since = el - std::lround(ax.ref_s);
-      secs = int(iv - since % iv);
-      if ((step == m_.nsteps || d.grid_id > 1) && since % iv == 0) ring = 1;
+    if (a <= 25) {  // the history streams' (DomainRunner)
+      if (const auto it = alarms_.find(a); it != alarms_.end()) {
+        ring = it->second.first;
+        secs = int(it->second.second);
+      }
     } else if (a == 30 && auxinput4_interval_s_ > 0) {
       const long iv = std::lround(auxinput4_interval_s_), since = el - std::lround(auxinput4_ref_s);
       // a resumed run before its first ring: ESMF_ClockAddAlarm set PrevRingTime to the alarm's first RingTime,
@@ -1842,15 +1833,14 @@ void WrfHistory::write(long step, double time_sec) {
   file_->write(date, [&](const wrf_io::OutVar& v, std::vector<double>& out) {
     return out_value(v, out);
   });
+  drop_snapshots(step);
+}
+
+void WrfHistory::drop_snapshots(long step) {
   t_snap_.erase(t_snap_.begin(), t_snap_.lower_bound(step));
   z_snap_.erase(z_snap_.begin(), z_snap_.lower_bound(step));
   zw_snap_.erase(zw_snap_.begin(), zw_snap_.lower_bound(step));
   p_hyd_snap_.erase(p_hyd_snap_.begin(), p_hyd_snap_.lower_bound(step));
-}
-
-void WrfHistory::set_auxhist_alarm(int stream, double interval_s, double ref_s) {
-  aux_[stream].iv_s = interval_s;
-  aux_[stream].ref_s = ref_s;
 }
 
 // p_lev_diags / z_lev_diags: the values of WRF's P_PL ... / Z_ZL ... fields, which only pld / zld set: start_em's
@@ -1963,7 +1953,7 @@ void WrfHistory::plz_compute(bool start, bool resumed, bool do_p, bool do_z) {
 
 // output_wrf treats the auxiliary history streams as the history (global attributes of history_only) except
 // adjust_output_times, which adjusts their file names (open_hist_w) and not Times; the variables are those of stream h:N (Registry hN, iofields_filename)
-void WrfHistory::write_auxhist(int stream, long step, double time_sec) {
+void WrfHistory::write_auxhist(int stream, long step, double time_sec, bool general) {
   // a decomposed run: the writer's code; the other workers answer its requests for the fields (tile::Service)
   const tile::Service svc;
   if (svc.served()) return;
@@ -1984,6 +1974,9 @@ void WrfHistory::write_auxhist(int stream, long step, double time_sec) {
     const Grid& g = m_.g;
     std::vector<wrf_io::OutVar> vars = schema_->stream_vars(*wc_, g.nx + 1, g.ny * jrep_ + 1, g.nz + 1, int(sizeof(real)),
                                                             stream / 31, stream % 31);
+    if (vars.empty())
+      throw std::runtime_error("auxhist" + sn + ": the stream has no variable in this configuration (WRF's Registry and "
+                               "iofields_filename): not supported");
     for (wrf_io::OutVar& v : vars)
       if (v.name == "XTIME") {
         std::string sd = start_date_.substr(0, 19);
@@ -1997,8 +1990,15 @@ void WrfHistory::write_auxhist(int stream, long step, double time_sec) {
   }
   last_path_ = ax.path;
   ax.file->write(date, [&](const wrf_io::OutVar& v, std::vector<double>& out) {
-    return out_value(v, out);
+    if (out_value(v, out)) return true;
+    // the history and restart streams' variables without a value are WRF's zeros (the suite compares both streams)
+    const std::uint32_t s1 = v.member ? v.member->s1 : v.var ? v.var->s1 : 0, s2 = v.member ? v.member->s2 : v.var ? v.var->s2 : 0;
+    if (general && !(s1 & 1u) && !(s2 & (1u << 21)))
+      throw std::runtime_error("auxhist" + sn + ": CPPWRF has no value for " + v.name + " in this configuration: take it "
+                               "off the stream with iofields_filename (-:h:" + sn + ":" + v.name + ")");
+    return false;
   });
+  drop_snapshots(step);
 }
 
 // ---------------------------------------------------------------- moving nests (cases/nest_move.hpp)

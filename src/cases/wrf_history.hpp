@@ -38,16 +38,21 @@ class WrfHistory {
   void write(long step, double time_sec);
   // one frame of the auxiliary history stream N (med_hist_out(AUXHISTN_ALARM): auxhistN_outname, frames_per_auxhistN;
   // the variables of stream h:N, Registry and iofields_filename)
-  void write_auxhist(int stream, long step, double time_sec);
-  void write_auxhist3(long step, double time_sec) { write_auxhist(3, step, time_sec); }
+  // general (a stream of output.stream_alarms): a variable the model has no value for is refused, not written as zeros
+  void write_auxhist(int stream, long step, double time_sec, bool general = false);
+  // the history streams this run writes (0: history, N: auxhistN)
+  void set_streams(const std::vector<int>& streams) {
+    streams_ = streams;
+    heights_out_ = -1;
+  }
   // a CPPWRF_UNVERIFIED_OPTIONS entry known only after the writer was built (a resumed run's restart file): the files
   // written from now on carry it too
   void add_unverified(const std::string& entry) {
     if (unverified_.find(entry) == std::string::npos) unverified_ = io::join_attributes(unverified_, entry);
   }
-  // AUXHISTN_ALARM for the restart files (alarm N + 1): its interval and a time it rang, in seconds (interval 0: none)
-  void set_auxhist_alarm(int stream, double interval_s, double ref_s);
-  void set_auxhist3_alarm(double interval_s, double ref_s) { set_auxhist_alarm(3, interval_s, ref_s); }
+  // HISTORY_ALARM (1), AUXHISTN_ALARM (N + 1) of the next write_restart: ringing, WRF_ALARM_SECS_TIL_NEXT_RING (an alarm
+  // never set: the forever interval)
+  void set_alarm(int alarm, int ring, long secs) { alarms_[alarm] = {ring, secs}; }
   // grid_fdda: AUXINPUT10_ALARM for the restart files (alarm 36): its interval, a time it rang and its StopTime, in
   // seconds since the simulation start (interval 0: none; stop < 0: none)
   void set_auxinput10_alarm(double interval_s, double ref_s, double stop_s) {
@@ -61,11 +66,9 @@ class WrfHistory {
     aux9_ref_s_ = ref_s;
     aux9_stop_s_ = stop_s;
   }
-  // wrfrst_d0N_<date>: the restart stream at model time time_sec when the restart alarm rings (alarms from the
-  // history alarm's interval and a time it rang, in seconds; the restart alarm's seconds to its next ring; a time the
-  // sst_update alarm rang)
-  void write_restart(long step, double time_sec, double history_interval_s, double history_ref_s,
-                     double restart_secs_to_ring, double auxinput4_ref_s);
+  // wrfrst_d0N_<date>: the restart stream at model time time_sec when the restart alarm rings (the history streams'
+  // alarms: set_alarm; the restart alarm's seconds to its next ring; a time the sst_update alarm rang)
+  void write_restart(long step, double time_sec, double restart_secs_to_ring, double auxinput4_ref_s);
   // before step n of a frame that will be written: runs without column physics evaluate phy_prep as
   // first_rk_step_part1 does every step (P_HYD of the frame)
   void before_step(long n);
@@ -120,18 +123,14 @@ class WrfHistory {
   // a run resumed from a restart file at time_sec: START_DATE is the restart time
   void set_restart_time(double time_sec) { restart_sec_ = time_sec; }
   // the clock's exact time since the simulation start of the next write (Times = its whole seconds, XTIME =
-  // minutesSinceSimulationStart; adaptive: the adaptive time step's clock, XTIME in real, else n fixed clock steps,
-  // XTIME in double as before in the FP32 build), and the history alarm of the next write_restart (adaptive time step:
-  // ringing, seconds to the next ring)
-  void set_exact_time(const wrf_time::Interval& t, bool adaptive = true) {
+  // minutesSinceSimulationStart, in WRF's REAL)
+  void set_exact_time(const wrf_time::Interval& t) {
     exact_ = t;
     has_exact_ = true;
-    exact_adaptive_ = adaptive;
   }
   // grid%io_intervals of a history stream (0: history, N: auxhistN) in seconds: the namelist's interval, which a WRF
   // restart file's alarms do not change (adjust_output_times)
   void set_io_interval(int stream, std::int64_t seconds) { io_interval_[stream] = seconds; }
-  void set_history_alarm(int ring, long secs) { hist_alarm_ring_ = ring; hist_alarm_secs_ = secs; }
   // WRF_ALARM_ISRINGING_51 of the next write_restart: the domain's own restart alarm rang at that step (a nest's files
   // are written when domain 1's alarm rings, its own may not)
   void set_restart_ringing(int ring) { rst_ringing_ = ring; }
@@ -226,12 +225,13 @@ class WrfHistory {
   std::unique_ptr<wrf_io::WrfConfig> wc_;
   std::unique_ptr<wrf_io::StreamFile> file_;
   int frames_per_outfile_ = 10;
-  struct AuxStream {  // an auxiliary history stream: its open file, name, frames per file and alarm
+  struct AuxStream {  // an auxiliary history stream: its open file and name
     std::unique_ptr<wrf_io::StreamFile> file;
     std::string path;
-    double iv_s = 0, ref_s = 0;
   };
   std::map<int, AuxStream> aux_;
+  std::map<int, std::pair<int, long>> alarms_;  // set_alarm
+  std::vector<int> streams_{0};                 // set_streams
   // p_lev_diags / z_lev_diags (cases/plz_diags.hpp): the fields as last computed (plz_start, plz_after_solve)
   PlzOptions plz_;
   bool plz_started_ = false;
@@ -254,6 +254,7 @@ class WrfHistory {
   std::map<long, std::vector<double>> z_snap_, zw_snap_;  // Z, Z_AT_W of the solve's moist_physics_prep_em, by step
   int heights_out_ = -1;  // whether an output stream has Z or Z_AT_W (iofields_filename); -1: not asked yet
   bool heights_out();
+  void drop_snapshots(long step);  // the snapshots of the steps before a written frame
   bool solve_heights(std::vector<double>& z, std::vector<double>& zw);
   bool same_m_ = false, same_u_ = false, same_v_ = false;
   bool model_only_ = false;
@@ -279,10 +280,7 @@ class WrfHistory {
   double restart_sec_ = 0;
   double time_sec_ = 0;
   bool has_exact_ = false;
-  bool exact_adaptive_ = true;
   wrf_time::Interval exact_;
-  int hist_alarm_ring_ = -1;
-  long hist_alarm_secs_ = 0;
   std::string date_of(double time_sec) const;  // Times of a write
   // adjust_output_times: the date of the last whole interval of a history stream (0: history, N: auxhistN) since the
   // start of this run (a resumed run's restart time); without the option date_of

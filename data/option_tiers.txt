@@ -33,3 +33,6 @@ dyn.tke_upper_bound   dynamics.tke_upper_bound   -1e30:999.9999999,1000.0000001:
 phys.rdmaxalb   physics.rdmaxalb   false   unverified   Noah's snow albedo from the table's MAXALB instead of the input's SNOALB (no case runs rdmaxalb = .false.)
 phys.tice2tsk_if2cold   physics.tice2tsk_if2cold   true   unverified   the sea-ice skin temperature limited to the ice temperature (no case runs tice2tsk_if2cold = .true.)
 fdda.obs_nudgezrampmin   fdda.obs_nudgezrampmin   -1e30:49.9999999,50.0000001:1e30   unverified   observation nudging's minimum ramp depth at another value than WRF's default 50 m (no case sets it)
+# WRF's general history alarms: ported from the WRF source, the alarm arithmetic checked against WRF's compiled time
+# library (tests/unit/test_wrf_alarm.cpp); no whole-model run
+output.stream_alarms   -   *   unverified   history windows (history_begin / history_end) and auxiliary history streams 1-24 other than those of output_diagnostics, z_lev_diags and p_lev_diags (no case runs them)

@@ -569,6 +569,12 @@ if(TARGET cppwrf)
            $<TARGET_FILE:cppwrf> ${CMAKE_BINARY_DIR}/restart_alarm WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
   set_tests_properties(restart_alarm PROPERTIES LABELS unit SKIP_RETURN_CODE 77
                        ENVIRONMENT "OMP_NUM_THREADS=2;OMP_WAIT_POLICY=passive")
+  # history windows and auxiliary history streams (output.stream_alarms): the records of every stream, uninterrupted and
+  # resumed, by hand from the WRF source (tests/verify/stream_alarms_test.py; a tiny em_quarter_ss, skipped as above)
+  add_test(NAME stream_alarms COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/verify/stream_alarms_test.py
+           $<TARGET_FILE:cppwrf> ${CMAKE_BINARY_DIR}/stream_alarms WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+  set_tests_properties(stream_alarms PROPERTIES LABELS unit SKIP_RETURN_CODE 77
+                       ENVIRONMENT "OMP_NUM_THREADS=2;OMP_WAIT_POLICY=passive")
   # auxinput4_interval / gfdda_interval_m that are not multiples of the time step: refused as WRF stops
   # (tests/verify/input_interval_test.py; one step of SU1, skipped without ${CPPWRF_WRF_RUNS}/run_SU1_r8/steps)
   add_test(NAME input_interval COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/verify/input_interval_test.py

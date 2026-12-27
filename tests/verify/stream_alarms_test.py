@@ -1,0 +1,140 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""History windows and auxiliary history streams (output.stream_alarms) in a whole run: which records each stream's
+files hold, uninterrupted and resumed, the alarms' attributes in the wrfrst files, and the records themselves against
+the same variables of a plain every-step history. The expected times are worked out by hand from the WRF 4.8.0 source
+(set_timekeeping_alarms.inc, ESMF_ClockAdvance, med_before_solve_io, input_wrf restart_only); NO WRF run is compared.
+
+em_quarter_ss, 11 x 11 cells, dt 12 s, 240 s, restart files every 120 s:
+  history  every 40 s from 20 s to 180 s         24 72 108 144
+  stream 7  every 45 s from 25 s to 180 s         36 84 132 180   (two records per file)
+  stream 8  begin 65 s, no interval               72
+  stream 24 every 60 s                            0 60 120 180 240
+  stream 9  every 300 s, io_form 0                no file, its alarm in the wrfrst files
+
+  stream_alarms_test.py CPPWRF_BINARY WORK_DIR   (from the repository root; exit 77 without
+                                                  ${CPPWRF_WRF_REF}/run_qss/input_sounding or without NetCDF)
+"""
+import glob
+import os
+import shutil
+import subprocess
+import sys
+
+SPEC = "0:40:20:180:1,7:45:25:180:1,8:0:65:-1:1,9:300:0:-1:0,24:60:0:-1:1"
+FOREVER = 1700000000
+
+
+def main():
+    binary, work = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2])
+    if not os.path.isfile(os.path.join(os.environ.get("CPPWRF_WRF_REF", ""), "run_qss", "input_sounding")):
+        print("skip: no ${CPPWRF_WRF_REF}/run_qss/input_sounding")
+        return 77
+    import netCDF4
+    fails = 0
+
+    def check(what, got, want):
+        nonlocal fails
+        print(f"{'ok  ' if got == want else 'FAIL'} {what}: {got}" + ("" if got == want else f", want {want}"))
+        fails += got != want
+
+    os.makedirs(work, exist_ok=True)
+    nl = open("tests/verify/refs/fp32par1_qss_namelist.input").read()
+    nl = nl.replace("&time_control", "&time_control\n iofields_filename = 'fields.txt',\n frames_per_auxhist7 = 2,\n"
+                    " auxhist7_outname = 'seven_d<domain>_<date>',", 1)
+    open(os.path.join(work, "namelist.input"), "w").write(nl)
+    open(os.path.join(work, "fields.txt"), "w").write("+:h:7:U,W,MU,XTIME\n+:h:8:QVAPOR\n-:h:24:C1H\n+:h:24:U\n")
+    base = [binary, "configs/wrf_quarter_ss.ini"]
+    for s in ("domain.nx=11", "domain.ny=11", "run.run_time=240", "restart.interval=120", "output.format=wrfout",
+              "output.diag_interval=1000", f"output.wrf_namelist={work}/namelist.input"):
+        base += ["--set", s]
+
+    def run(name, *sets, allow=True):
+        d = os.path.join(work, name)
+        shutil.rmtree(d, ignore_errors=True)
+        cmd = base + ["--set", f"output.dir={d}"] + [x for s in sets for x in ("--set", s)]
+        if allow:
+            cmd += ["--set", "cppwrf.allow_unverified=true"]
+        r = subprocess.run(cmd, capture_output=True, text=True)
+        text = r.stdout + r.stderr
+        if "require NetCDF" in text:
+            print("skip: no NetCDF in this build")
+            sys.exit(77)
+        if allow and r.returncode != 0:
+            print(f"FAIL {name}: exit {r.returncode}: {text.strip().splitlines()[-2:]}")
+            sys.exit(1)
+        return d if allow else (r.returncode, text)
+
+    def seconds(x):
+        return int(x[-8:-6]) * 3600 + int(x[-5:-3]) * 60 + int(x[-2:])
+
+    def files(d, pre):
+        """[(seconds of the file name, [seconds of its records])]"""
+        out = []
+        for f in sorted(glob.glob(os.path.join(d, pre + "_d01_*"))):
+            with netCDF4.Dataset(f) as nc:
+                out.append((seconds(f), [seconds(b"".join(t.tolist()).decode()) for t in nc["Times"][:]]))
+        return out
+
+    def times(d):
+        return {n: [t for _, r in files(d, pre) for t in r]
+                for n, pre in ((0, "wrfout"), (7, "seven"), (8, "auxhist8"), (9, "auxhist9"), (24, "auxhist24"))}
+
+    def alarms(d, at):
+        with netCDF4.Dataset(glob.glob(os.path.join(d, f"wrfrst_d01_*_00:0{at // 60}:00"))[0]) as nc:
+            return {n: (int(nc.getncattr(f"WRF_ALARM_SECS_TIL_NEXT_RING_{n + 1:02d}")),
+                        int(nc.getncattr(f"WRF_ALARM_ISRINGING_{n + 1:02d}"))) for n in (0, 7, 8, 9, 24)}
+
+    def records(d, pre, names):
+        out = {}
+        for f in sorted(glob.glob(os.path.join(d, pre + "_d01_*"))):
+            with netCDF4.Dataset(f) as nc:
+                nc.set_auto_maskandscale(False)
+                for i, t in enumerate(nc["Times"][:]):
+                    for v in names:
+                        out[seconds(b"".join(t.tolist()).decode()), v] = nc[v][i].tobytes()
+        return out
+
+    rc, text = run("refused", f"output.stream_alarms={SPEC}", allow=False)
+    check("refused without cppwrf.allow_unverified", (rc != 0, "output.stream_alarms" in text), (True, True))
+    every = run("every_step", "output.out_interval=1")
+    a = run("straight", f"output.stream_alarms={SPEC}")
+    check("uninterrupted run", times(a), {0: [24, 72, 108, 144], 7: [36, 84, 132, 180], 8: [72], 9: [],
+                                          24: [0, 60, 120, 180, 240]})
+    check("stream 7's files", files(a, "seven"), [(36, [36, 84]), (132, [132, 180])])
+    with netCDF4.Dataset(glob.glob(os.path.join(a, "seven_d01_*"))[0]) as nc:
+        check("the mark of the files", "output.stream_alarms" in str(getattr(nc, "CPPWRF_UNVERIFIED_OPTIONS", "")), True)
+    for pre, names in (("wrfout", ("U", "W", "MU", "QVAPOR", "XTIME")), ("seven", ("U", "W", "MU", "XTIME")),
+                       ("auxhist8", ("QVAPOR",)), ("auxhist24", ("U",))):
+        got, ref = records(a, pre, names), records(every, "wrfout", names)
+        check(f"{pre}: records that are not the every-step history's", [k for k in got if got[k] != ref.get(k)], [])
+    # at 120 s: 40 - (120 - 104), 45 - (120 - 81); past the window negative; the ringers are off but at the last step
+    check("alarms at 120 s", alarms(a, 120), {0: (24, 0), 7: (6, 0), 8: (FOREVER, 0), 9: (180, 0), 24: (60, 0)})
+    check("alarms at 240 s", alarms(a, 240), {0: (-56, 0), 7: (-24, 0), 8: (FOREVER, 0), 9: (60, 0), 24: (60, 1)})
+
+    rst = glob.glob(os.path.join(a, "wrfrst_d01_*_00:02:00"))[0]
+    again = (f"output.stream_alarms={SPEC}", f"run.restart_file={rst}")
+    # the seconds left are the new interval, no end of the window; a one-shot stream is over
+    b = run("resumed", *again)
+    late = {0: [144, 168, 192, 216, 240], 7: [132] + list(range(144, 241, 12)), 8: [], 9: [], 24: [180, 240]}
+    check("resumed from the wrfrst file", times(b), late)
+    # the namelist's alarms from the restart time (ringers on at the start, but for the history's)
+    o = run("override", *again, "restart.override_restart_timers=true")
+    check("resumed, override_restart_timers", times(o), {0: [144, 192, 228], 7: [156, 204], 8: [192], 9: [],
+                                                         24: [120, 180, 240]})
+    w = run("at_0h", *again, "restart.write_hist_at_0h_rst=true")
+    check("resumed, write_hist_at_0h_rst", times(w), {n: ([120] if n != 9 else []) + t for n, t in late.items()})
+    # a restart after the window's end: the negative seconds leave the namelist's alarm, its window from the restart time
+    late_rst = glob.glob(os.path.join(a, "wrfrst_d01_*_00:04:00"))[0]
+    e = run("after_window", again[0], f"run.restart_file={late_rst}", "run.run_time=360")
+    check("resumed at 240 s, past the windows", (times(e)[0], times(e)[7]), ([264, 312, 348], [276, 324]))
+    # CPPWRF's own restart file continues the run
+    n = run("native", again[0], f"run.restart_file={a}/restart_000010.nc")
+    check("resumed from CPPWRF's restart file", times(n), {k: [t for t in v if t > 120] for k, v in times(a).items()})
+    check("its alarms at 240 s", alarms(n, 240), alarms(a, 240))
+    print("FAILED" if fails else "PASSED (no WRF run compared)")
+    return 1 if fails else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
