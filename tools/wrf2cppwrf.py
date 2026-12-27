@@ -1696,10 +1696,13 @@ class WrfTranslator:
         """(a component is positive, seconds) of <stream>_<what> (interval, begin, end) of domain index d as the generated
         set_timekeeping_alarms.inc has it: the bare minutes where _m is 0; the seconds count only when a component is
         positive; years count in that test for begin and end and never in the seconds."""
-        name = f"auxhist{stream}" if stream else "history"
+        name, group = f"auxhist{stream}" if stream else "history", "time_control"
+        if stream > 25:  # auxiliary input stream - 25 (registry.io_boilerplate; 9 and 10: Registry.EM_COMMON's own names)
+            name = {34: "sgfdda", 35: "gfdda"}.get(stream, f"auxinput{stream - 25}")
+            group = "fdda" if stream in (34, 35) else group
 
         def v(unit):
-            return self.get_dom_opt("time_control", f"{name}_{what}{unit}", d, 0, fallback_d0=False) or 0
+            return self.get_dom_opt(group, f"{name}_{what}{unit}", d, 0, fallback_d0=False) or 0
         m = v("_m") or v("")
         parts = [v("_d"), v("_h"), m, v("_s")]
         years = v("_y") if what != "interval" or stream else 0
@@ -1718,6 +1721,24 @@ class WrfTranslator:
                                 (22, self.get_opt("diags", "z_lev_diags", 0) == 1),
                                 (23, self.get_opt("diags", "p_lev_diags", 0) == 1)) if on}
 
+    def idle_input_streams(self) -> List[int]:
+        """The auxiliary input streams (as 25 + N) this run has no reader for: WRF creates their alarms all the same. 1 is
+        real.exe's, 2 fine_input_stream's; 5 to 8, 12 to 24 have no reader in CPPWRF, 11 only obs_nudge_opt's."""
+        nd = max(1, self._max_dom)
+
+        def on(group, *keys):
+            return any(x not in (0, None) for k in keys for x in self.get_opt_list(group, k)[:nd])
+        used = {1, 2}
+        if on("physics", "sst_update"):
+            used.add(4)
+        if on("fdda", "grid_sfdda", "pxlsm_soil_nudge"):
+            used.add(9)
+        if on("fdda", "grid_fdda"):
+            used.add(10)
+        if on("fdda", "obs_nudge_opt"):
+            used.add(11)
+        return [25 + n for n in range(1, 25) if n not in used]
+
     def translate_streams(self, sections: Dict[str, Dict[str, Any]]):
         """[output] stream_alarms (a nest: [d0N] stream_alarms) = "N:interval:begin:end:write,...", in seconds: the
         history (0) where its schedule is not every k steps from the start, and the auxiliary history streams. Without
@@ -1727,6 +1748,7 @@ class WrfTranslator:
             return
         allowed = self.streams_allowed()
         own, nd, specs, names = self.diagnostic_streams(), max(1, self._max_dom), [], {}
+        inputs = self.idle_input_streams()
         forms = {n: self.get_opt("time_control", f"io_form_auxhist{n}", 0) for n in range(1, 25)}
         for d in range(nd):
             items = []
@@ -1750,6 +1772,18 @@ class WrfTranslator:
                                "is not supported by CPPWRF.")
                     continue
                 items.append((n, iv, begin, end, 1 if n == 0 or forms[n] else 0))
+            for n in inputs:  # their alarms alone (the restart files' attributes); the model stops if one rings: WRF reads
+                begin, end = self.stream_window(n, d)
+                on, iv = self.stream_seconds(n, "interval", d)
+                if n in (29, 34, 35):  # check_a_mundo: no interval (nor end of 9 and 10) without the option that reads them
+                    on, iv, end = False, 0, end if n == 29 else -1
+                if not on and begin == 0:
+                    continue
+                if (on and iv <= 0) or begin < 0 or end < -1:
+                    self.error(f"Domain d{d + 1:02d}: WRF auxiliary input stream {n - 25}: an interval, begin or end with "
+                               "components of both signs is not supported by CPPWRF.")
+                    continue
+                items.append((n, iv, begin, end, 0))
             specs.append(items)
         if not any(specs):
             return  # (alarms without files are in the restart files' attributes)

@@ -67,6 +67,34 @@ def _alarm_cases(fl, key, tag):
     ]
 
 
+def _more_cases(fl, key, tag):
+    """tests/verify/refs/p03x_prep.sh (its header: what each run is). Not in CASES until its data tars are staged."""
+    b = f"{WR}/base_P03X{fl}"
+    two = ("d01", "d02")
+
+    def case(name, first, end, doms=("d01",), streams="0", seed=None):  # seed: the first run and its restart time
+        src = f"{b}/run_{seed[0] if seed else name}"
+        sets = ([f"suite.dropin_namelist={b}/run_{name}"]
+                + [f"suite.dropin_link={src}/wrfrst_{d}_{seed[1]}" for d in doms] if seed else [])
+        var = _T if len(doms) == 1 else {f"{d}.{v}": 0.0 for d in doms for v in _T}
+        ref = {d: f"{b}/run_{name}/wrfout_{d}_{first}" for d in doms}
+        return (f"dropin_{name.lower()}_{tag}", key, f"dropin:{src}", sets + ["suite.wrfrst", f"suite.streams={streams}"],
+                ref["d01"] if len(doms) == 1 else ref, end, var)
+    out = [
+        case("P03X", f"{_D}_00:00:00", 180, streams="0,7"),
+        case("P03XR", f"{_D}_00:07:00", 840, seed=("P03XB", f"{_D}_00:05:00")),
+        case("P03XW", f"{_D}_00:01:00", 120, _DOMS, "0,7,8", ("P03XE", f"{_D}_00:01:00")),
+        case("P03XA", f"{_D}_00:00:00", 480, two, "0,7"),
+        case("P03XG", f"{_D}_00:00:00", 180),
+        case("P03XV", f"{_D}_00:00:00", 4200),
+    ]
+    if fl == "r4":
+        out += [case("P03XD", f"{_D}_00:03:00", 720, streams="0,1,3,7"),
+                case("P03XLR", "2026-10-13_09:05:00", 120000, seed=("P03XL", "2026-10-13_09:00:00")),
+                case("P03XTR", f"{_D}_05:05:00", 19200, two, seed=("P03XT", f"{_D}_05:00:00"))]
+    return out
+
+
 CASES = _cases("r8", "cpu_dp", "r8_fp64_cpu")
 DATA = {c[0]: "p03_data.tar" for c in CASES}
 # the same runs of WRF real*4 (P03D: real*8 only): XTIME of d03's 20 / 9 s steps in WRF's REAL (P03E, P03ER) among them

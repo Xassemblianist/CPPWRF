@@ -3022,6 +3022,11 @@ class TestWrfNamelistSemantics(unittest.TestCase):
         t, sec = run("history_interval = 10, auxhist9_interval = 5", allow=False)
         self.assertEqual((t.errors, sec["output"].get("alarm_only_streams"), sec["output"].get("stream_alarms")),
                          ([], "9:300:0:-1:0", None))
+        # auxiliary input streams without a reader (25 + N): their alarms, (s)gfdda_begin without nudging too, whose
+        # interval and end check_a_mundo zeroes
+        t, sec = run("history_interval = 10, auxinput8_interval = 10, auxinput8_begin = 60 /\n&fdda gfdda_begin_m = 3, "
+                     "gfdda_interval_m = 5, sgfdda_begin_h = 1", allow=False)
+        self.assertEqual((t.errors, sec["output"].get("alarm_only_streams")), ([], "33:600:3600:-1:0,34:0:3600:-1:0,35:0:180:-1:0"))
         t, _ = run("history_interval = 10, auxhist8_begin_s = 125, io_form_auxhist8 = 2", allow=False)
         self.assertTrue(any("auxhist8_begin" in e and "unverified" in e for e in t.errors), t.errors)
         # native output: a history interval between two steps is refused, not rounded (the radar diagnostic's flag)

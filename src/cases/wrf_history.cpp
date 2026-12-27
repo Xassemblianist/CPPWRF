@@ -192,12 +192,12 @@ WrfHistory::WrfHistory(const io::Config& cfg, const Model& m, std::string out_di
   c.set("use_theta_m", m_.st->P_QV >= 0 ? "1" : "0");
   c.set("mp_physics", std::to_string(m_.rk && m_.rk->physics() ? m_.rk->physics()->params().mp_physics : 0));
   c.set("do_radar_ref", std::to_string(cfg.get_int("phys.do_radar_ref", 0)));  // REFL_10CM, REFD_MAX
-  // interval_seconds without a namelist entry: the configuration's, else the wrfbdy interval (as the model has it;
-  // WE_JUST_D01_LBC, DTBC, the boundary alarm), not the Registry default 10800
-  if (cfg.has("time.interval_seconds"))
+  // interval_seconds here times the boundary updates alone (WE_JUST_D01_LBC, DTBC, the boundary alarm): the wrfbdy
+  // file's interval whatever the namelist says, as med_latbound_in goes by the file's this / next_bdy_time
+  if (m_.bdy_interval_s > 0)
+    wc_->set("interval_seconds", std::to_string(std::lround(m_.bdy_interval_s)));
+  else if (cfg.has("time.interval_seconds"))
     c.set("interval_seconds", std::to_string(cfg.get_int("time.interval_seconds", 0)));
-  else if (m_.bdy_interval_s > 0)
-    c.set("interval_seconds", std::to_string(std::lround(m_.bdy_interval_s)));
   // check_a_mundo: num_soil_layers = 5 without a land surface model, whatever the namelist says (the history
   // soil fields are then 5 layers of zeros); Noah / Noah-MP set it below
   if (!m_.suite) wc_->set("num_soil_layers", "5");
@@ -1476,6 +1476,24 @@ void WrfHistory::phy_init_from_restart(const std::string& wrfrst_path) {
   // start_em's lbc_fcx_gcx (FCX, GCX: start_em.F:365)
   static const std::set<std::string> recomputed = {"STEPRA", "STEPBL", "STEPCU", "STEPFG", "LANDUSE_ISICE", "FCX",
                                                    "GCX"};
+  // P_HYD (Registry irh) of a frame at the restart time is the file's: start_em sets p + pb in a first start alone. With
+  // column physics the suite's field holds it (DomainRunner::load_restart_file)
+  if (int vid; !m_.suite && nc_inq_varid(id, "P_HYD", &vid) == NC_NOERR) {
+    std::vector<double> f(std::size_t(m_.g.nz) * std::size_t(m_.g.ny * jrep_) * std::size_t(m_.g.nx));
+    std::size_t have = 1;
+    int nd, dims[NC_MAX_VAR_DIMS];
+    if (nc_inq_varndims(id, vid, &nd) != NC_NOERR || nc_inq_vardimid(id, vid, dims) != NC_NOERR) nd = 0;
+    for (int d = 0; d < nd; ++d) {
+      std::size_t len = 0;
+      nc_inq_dimlen(id, dims[d], &len);
+      have *= len;
+    }
+    if (nd > 0 && have == f.size() && jrep_ == 1) {
+      if (nc_get_var_double(id, vid, f.data()) != NC_NOERR)
+        throw std::runtime_error(wrfrst_path + ": cannot read P_HYD");
+      p_hyd0_ = std::move(f);
+    }
+  }
   for (auto& [name, v] : phy_init_) {
     if (recomputed.count(name)) continue;
     int vid, nd, dims[NC_MAX_VAR_DIMS];
@@ -1752,11 +1770,9 @@ void WrfHistory::write_restart(long step, double time_sec, double restart_secs_t
     std::snprintf(n1, sizeof n1, "WRF_ALARM_ISRINGING_%02d", a);
     std::snprintf(n2, sizeof n2, "WRF_ALARM_SECS_TIL_NEXT_RING_%02d", a);
     int ring = 0, secs = 1700000000;
-    if (a <= 25) {  // the history streams' (DomainRunner)
-      if (const auto it = alarms_.find(a); it != alarms_.end()) {
-        ring = it->second.first;
-        secs = int(it->second.second);
-      }
+    if (const auto it = alarms_.find(a); it != alarms_.end()) {  // the streams' (DomainRunner)
+      ring = it->second.first;
+      secs = int(it->second.second);
     } else if (a == 30 && auxinput4_interval_s_ > 0) {
       const long iv = std::lround(auxinput4_interval_s_), since = el - std::lround(auxinput4_ref_s);
       // a resumed run before its first ring: ESMF_ClockAddAlarm set PrevRingTime to the alarm's first RingTime,

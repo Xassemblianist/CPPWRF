@@ -156,6 +156,8 @@ class DomainRunner {
   void init_streams();                        // streams_ from the configuration
   void init_alarms(const std::string& restart_file);  // their alarms at start_step, after load_restart_file
   void advance_alarms(long n);                // ESMF_ClockAdvance at the end of step n
+  bool input_stream_on(int n) const;          // auxiliary input stream n has a reader in this run
+  [[noreturn]] void input_stream_rings(int n, long step) const;  // ... has none, and WRF reads it at this step
   static double cfg_iv(const HistStream& h) {
     return h.step_iv.S != 0 || h.step_iv.Sn != 0 ? wrf_time::real_time<double>(h.step_iv) : double(h.iv_s);
   }

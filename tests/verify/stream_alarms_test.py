@@ -43,7 +43,7 @@ def main():
     nl = nl.replace("&time_control", "&time_control\n iofields_filename = 'fields.txt',\n frames_per_auxhist7 = 2,\n"
                     " auxhist7_outname = 'seven_d<domain>_<date>',", 1)
     open(os.path.join(work, "namelist.input"), "w").write(nl)
-    open(os.path.join(work, "fields.txt"), "w").write("+:h:7:U,W,MU,XTIME,LU_MASK,BN2\n+:h:8:QVAPOR\n-:h:24:C1H\n+:h:24:U\n")
+    open(os.path.join(work, "fields.txt"), "w").write("+:h:7:U,W,MU,XTIME,LU_MASK,BN2,P_HYD,P,PB\n+:h:8:QVAPOR\n-:h:24:C1H\n+:h:24:U\n")
     base = [binary, "configs/wrf_quarter_ss.ini"]
     for s in ("domain.nx=11", "domain.ny=11", "run.run_time=240", "restart.interval=120", "output.format=wrfout",
               "output.diag_interval=1000", f"output.wrf_namelist={work}/namelist.input"):
@@ -131,6 +131,21 @@ def main():
     rc, text = run("only_plain", "output.alarm_only_streams=9:300:0:-1:0", allow=False)  # (stops on the case's physics)
     check("a stream without files is no unverified option", "alarm_only_streams" in text, False)
     check("its alarm at 120 and 240 s", (alarms(only, 120)[9], alarms(only, 240)[9]), ((180, 0), (60, 0)))
+    # auxiliary inputs 8 and 10 (25 + N) that never read: 600 - (120 - 3600), no interval; ringing at the last step
+    def inputs(d, at):
+        with netCDF4.Dataset(glob.glob(os.path.join(d, f"wrfrst_d01_*_00:0{at // 60}:00"))[0]) as nc:
+            return [(int(nc.getncattr(f"WRF_ALARM_SECS_TIL_NEXT_RING_{n}")), int(nc.getncattr(f"WRF_ALARM_ISRINGING_{n}")))
+                    for n in (34, 36)]
+    spec = "output.alarm_only_streams=33:600:3600:-1:0,35:0:240:-1:0"
+    i = run("inputs", spec)
+    check("auxiliary input alarms at 120 and 240 s", (inputs(i, 120), inputs(i, 240)),
+          ([(4080, 0), (FOREVER, 0)], [(3960, 0), (FOREVER, 1)]))
+    # resumed: the file's time left is the first ring; PrevRingTime is the new run's begin, 120 + 3600
+    i = run("inputs_resumed", spec.replace(",35:0:240:-1:0", ""), "run.restart_file="
+            + glob.glob(os.path.join(i, "wrfrst_d01_*_00:02:00"))[0])
+    check("auxiliary input alarms of a resumed run at 240 s", inputs(i, 240), [(4080, 0), (FOREVER, 0)])
+    rc, text = run("inputs_read", "output.alarm_only_streams=33:60:0:-1:0", "cppwrf.allow_unverified=true", allow=False)
+    check("an auxiliary input that WRF would read is refused", (rc != 0, "WRF reads its file" in text), (True, True))
     rc, text = run("native_override", f"run.restart_file={a}/restart_000010.nc", "restart.override_restart_timers=true",
                    "cppwrf.allow_unverified=true", again[0], allow=False)
     check("override_restart_timers with CPPWRF's own restart file is refused", (rc != 0, "no effect" in text), (True, True))
@@ -144,6 +159,12 @@ def main():
         nc.set_auto_maskandscale(False)
         check("BN2 of the frame at the restart time is the restart file's",
               (records(w, "seven", ("BN2",))[120, "BN2"] == nc["BN2"][0].tobytes(), bool(nc["BN2"][0].any())), (True, True))
+    # without column physics too P_HYD is the file's (phy_prep of the step before), not start_em's P + PB of a first start
+    with netCDF4.Dataset(rst) as nc:
+        nc.set_auto_maskandscale(False)
+        check("P_HYD of the frame at the restart time is the restart file's, which is not P + PB",
+              (records(w, "seven", ("P_HYD",))[120, "P_HYD"] == nc["P_HYD"][0].tobytes(),
+               bool((nc["P_HYD"][0] != nc["P"][0] + nc["PB"][0]).any())), (True, True))
     # a history without begin: its ringer is on at the resumed start too, and med_before_solve_io turns it off unwritten
     p = run("override_plain", "output.stream_alarms=24:60:0:-1:1", "output.out_interval=5", again[1],
             "restart.override_restart_timers=true")

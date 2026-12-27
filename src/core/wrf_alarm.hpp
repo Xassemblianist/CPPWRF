@@ -53,6 +53,14 @@ struct Alarm {
     ringing = ring;
   }
 
+  // input_wrf (share/input_wrf.F:236-279) for an auxiliary input stream: the time left is the first ring alone, the
+  // interval stays the namelist's
+  void restore_input(const Interval& now, std::int64_t secs, bool ring) {
+    const Interval own = interval;
+    restore_output(now, secs, ring);
+    interval = own;
+  }
+
   // ESMF_ClockAdvance for a step of dt that ends at `now`: true when the alarm rings. A first ring sets PrevRingTime to
   // the time it was noticed; a later one adds one interval, however many the step passed. The ringer stays on until it
   // is turned off. Is_alarm_tstep (frame/module_domain.F:2484), asked before the step, has the same conditions
