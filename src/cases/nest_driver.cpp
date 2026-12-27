@@ -2398,7 +2398,10 @@ int run_nested(const io::Config& root_cfg, const std::string& out_dir) {
     for (int c_idx : d.children) {
       // start_em's pld / zld of a nest that has not taken a step read its state before this force's couple /
       // uncouple round trip (its t = 0 frame is written after it)
-      if (!doms[c_idx].started) doms[c_idx].runner->keep_plz_start_state();
+      if (!doms[c_idx].started) {
+        doms[c_idx].runner->keep_plz_start_state();
+        if (doms[c_idx].model.suite) doms[c_idx].model.suite->keep_start_t1(*doms[c_idx].model.st);
+      }
       {
         StepScope graph(&doms[c_idx].force_graph);  // CUDA: as graphs, like a time step's launches
         med_nest_force(d.model, doms[c_idx].model, doms[c_idx].spec);

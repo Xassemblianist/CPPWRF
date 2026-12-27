@@ -697,6 +697,14 @@ class PhysicsSuite : public dyn::ColumnPhysics {
   // native: CPPWRF's own restart file, which also continues state WRF's restart stream leaves out (topo_shading's
   // SHADOWMASK between two radiation calls), so that a resumed run is the uninterrupted one
   std::vector<std::pair<std::string, IntField2*>> carried_int(bool native = false);
+  // a nest that has not taken a step, before its parent's first med_nest_force: grid%t_1 of its first
+  // first_rk_step_part2 is what start_domain left (t_1 = t_2). The force's couple / uncouple round trip then changes
+  // t_2 in the last bit, and the dycore's t_1 = t_2 at the step's start comes earlier here than WRF's small_step_prep
+  void keep_start_t1(const dyn::State& s) {
+    if (!wrf_t1_lag || t1_lag_set_ || o_.use_theta_m != 1) return;
+    t1_lag_.copy_from(s.t_1);
+    t1_lag_set_ = true;
+  }
   // a run resumed at step `step`. From WRF's restart file (wrf_file) the run starts there as wrf.exe's resumed run
   // (solve_em's curr_secs2 counts from it; NOAHMP_INIT's CROPCAT); from CPPWRF's own file it goes on as the run that
   // wrote it, which started at run_start (its curr_secs2, CROPCAT as that run has it)
