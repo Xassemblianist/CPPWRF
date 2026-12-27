@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Output streams of WRF 4.8.0 r8 runs (tests/verify/refs/p03_prep.sh): history windows and auxiliary history streams on
+"""Output streams of WRF 4.8.0 r8 and r4 runs (tests/verify/refs/p03_prep.sh): history windows and auxiliary history streams on
 WRF's alarms (P03B: P4 with windows on the history, streams 7, 8 and 24; P03E: N3T20's three domains with fractional
 steps; P03D: A09's output_diagnostics next to streams 1 and 7) and their restarts (P03BR, P03BO with
 override_restart_timers, P03BW with write_hist_at_0h_rst, P03ER).
@@ -43,6 +43,11 @@ def _cases(fl, key, tag):
 
 CASES = _cases("r8", "cpu_dp", "r8_fp64_cpu")
 DATA = {c[0]: "p03_data.tar" for c in CASES}
+# the same runs of WRF real*4 (P03D: real*8 only): XTIME of d03's 20 / 9 s steps in WRF's REAL (P03E, P03ER) among them
+_SP = _cases("r4", "cpu_sp", "fp32_cpu")
+CASES += _SP
+DATA.update({c[0]: "p03r4_data.tar" for c in _SP})
 # the suite case of each drop-in case's physics and domains (tools/verified_combos.py)
 DROPIN_LIKE = {c[0]: "real_a09_r8_fp64_cpu_1h" if "_p03d_" in c[0] else
-               "real_n3t20_r8_fp64_cpu" if "_p03e" in c[0] else "real_p4_r8_fp64_cpu" for c in CASES}
+               ("real_n3t20_" if "_p03e" in c[0] else "real_p4_") + ("fp32_cpu" if c[1] == "cpu_sp" else "r8_fp64_cpu")
+               for c in CASES}

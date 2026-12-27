@@ -384,3 +384,5 @@ realbit186_data.tar
 
 # WRF runs of history windows and auxiliary history streams (tests/verify/cases/79_streams.py; data-v3)
 p03_data.tar
+# their real*4 runs (the _fp32_cpu cases)
+p03r4_data.tar

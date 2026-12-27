@@ -43,7 +43,7 @@ def main():
     nl = nl.replace("&time_control", "&time_control\n iofields_filename = 'fields.txt',\n frames_per_auxhist7 = 2,\n"
                     " auxhist7_outname = 'seven_d<domain>_<date>',", 1)
     open(os.path.join(work, "namelist.input"), "w").write(nl)
-    open(os.path.join(work, "fields.txt"), "w").write("+:h:7:U,W,MU,XTIME\n+:h:8:QVAPOR\n-:h:24:C1H\n+:h:24:U\n")
+    open(os.path.join(work, "fields.txt"), "w").write("+:h:7:U,W,MU,XTIME,LU_MASK\n+:h:8:QVAPOR\n-:h:24:C1H\n+:h:24:U\n")
     base = [binary, "configs/wrf_quarter_ss.ini"]
     for s in ("domain.nx=11", "domain.ny=11", "run.run_time=240", "restart.interval=120", "output.format=wrfout",
               "output.diag_interval=1000", f"output.wrf_namelist={work}/namelist.input"):
@@ -108,6 +108,8 @@ def main():
                        ("auxhist8", ("QVAPOR",)), ("auxhist24", ("U",))):
         got, ref = records(a, pre, names), records(every, "wrfout", names)
         check(f"{pre}: records that are not the every-step history's", [k for k in got if got[k] != ref.get(k)], [])
+    with netCDF4.Dataset(glob.glob(os.path.join(a, "seven_d01_*"))[0]) as nc:  # a stream field no code of WRF sets
+        check("LU_MASK of stream 7", (nc["LU_MASK"].shape, float(abs(nc["LU_MASK"][:]).max())), ((2, 11, 11), 0.0))
     # at 120 s: 40 - (120 - 104), 45 - (120 - 81); past the window negative; the ringers are off but at the last step
     check("alarms at 120 s", alarms(a, 120), {0: (24, 0), 7: (6, 0), 8: (FOREVER, 0), 9: (180, 0), 24: (60, 0)})
     check("alarms at 240 s", alarms(a, 240), {0: (-56, 0), 7: (-24, 0), 8: (FOREVER, 0), 9: (60, 0), 24: (60, 1)})

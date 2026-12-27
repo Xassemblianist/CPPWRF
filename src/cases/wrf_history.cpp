@@ -712,6 +712,10 @@ bool WrfHistory::value(const std::string& name, const std::string& varname, cons
   std::size_t n = 1;
   for (std::size_t l : dims) n *= l;
   if (plz_value(name, n, out)) return true;
+  if (name == "LU_MASK") {  // Registry i3h1 alone: no code of WRF sets it and only auxiliary input 3 reads it: allocs' 0
+    out.assign(n, 0.0);
+    return true;
+  }
   if (m_.suite && m_.suite->stoch() && stoch_value(*m_.suite->stoch(), name, dims, out)) return true;
   auto mass3 = [&](auto f) {  // (k, j, i) over dims
     out.resize(n);
