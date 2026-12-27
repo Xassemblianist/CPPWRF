@@ -47,6 +47,28 @@ DATA = {c[0]: "p03_data.tar" for c in CASES}
 _SP = _cases("r4", "cpu_sp", "fp32_cpu")
 CASES += _SP
 DATA.update({c[0]: "p03r4_data.tar" for c in _SP})
+# THROWAWAY BRANCH: every case with its deliberate bug (CPPWRF_MUT): each must FAIL against WRF's files; _ctl_: none, must PASS
+_MUT = {"p03b": "begin", "p03br": "keepstop", "p03bo": "override", "p03bw": "auxloop", "p03e": "lastwrite", "p03er": "order",
+        "p03d": "drop1"}
+_BY = {c[0]: c for c in CASES}
+_X = []
+
+
+def _with(name, new, bug):
+    c = _BY[name]
+    _X.append((new, c[1], c[2], list(c[3]) + ([f"suite.env=CPPWRF_MUT={bug}"] if bug else [])) + tuple(c[4:]))
+    DATA[new] = DATA[name]
+
+
+for _n in list(_BY):
+    _t = _n.split("_")[1]
+    _with(_n, _n.replace(_t, _t + "m"), _MUT[_t])
+_with("dropin_p03d_r8_fp64_cpu", "dropin_p03dlu_r8_fp64_cpu", "lumask")
+_with("dropin_p03e_fp32_cpu", "dropin_p03ext_fp32_cpu", "xtime")
+_with("dropin_p03e_r8_fp64_cpu", "dropin_p03ectl_r8_fp64_cpu", "")
+_with("dropin_p03e_fp32_cpu", "dropin_p03ectl_fp32_cpu", "")
+CASES = _X
+DATA = {c[0]: DATA[c[0]] for c in CASES}
 # the suite case of each drop-in case's physics and domains (tools/verified_combos.py)
 DROPIN_LIKE = {c[0]: "real_a09_r8_fp64_cpu_1h" if "_p03d_" in c[0] else
                ("real_n3t20_" if "_p03e" in c[0] else "real_p4_") + ("fp32_cpu" if c[1] == "cpu_sp" else "r8_fp64_cpu")

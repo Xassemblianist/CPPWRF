@@ -715,7 +715,7 @@ bool WrfHistory::value(const std::string& name, const std::string& varname, cons
   for (std::size_t l : dims) n *= l;
   if (plz_value(name, n, out)) return true;
   if (name == "LU_MASK") {  // Registry i3h1 alone: no code of WRF sets it and only auxiliary input 3 reads it: allocs' 0
-    out.assign(n, 0.0);
+    out.assign(n, wrf_time::mut("lumask") ? 1.0 : 0.0);
     return true;
   }
   if (m_.suite && m_.suite->stoch() && stoch_value(*m_.suite->stoch(), name, dims, out)) return true;
@@ -947,7 +947,7 @@ bool WrfHistory::value(const std::string& name, const std::string& varname, cons
   if (name == "XTIME") {  // the clock: minutesSinceSimulationStart of the exact time
     // in WRF's REAL (domain_clock_get, frame/module_domain.F:2177-2191): in real*4 not the rounded double at every time
     // (a nest's step of 20 / 3 s, whole seconds after the first day)
-    out.assign(1, !has_exact_ ? time_sec_ / 60.0 : double(wrf_time::minutes<real>(exact_)));
+    out.assign(1, !has_exact_ ? time_sec_ / 60.0 : wrf_time::mut("xtime") ? double(real(wrf_time::minutes<double>(exact_))) : double(wrf_time::minutes<real>(exact_)));
     return true;
   }
   for (int q = 0; q < s.n_scalars(); ++q) {  // moist species and scalars under WRF's names

@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <iterator>
 #include <utility>
 #include <vector>
@@ -13,6 +14,12 @@
 #include "core/wrf_time.hpp"
 
 namespace cppwrf::wrf_time {
+
+// THROWAWAY BRANCH: one deliberate bug per run, chosen by CPPWRF_MUT
+inline bool mut(const char* n) {
+  const char* e = std::getenv("CPPWRF_MUT");
+  return e && std::strcmp(e, n) == 0;
+}
 
 constexpr std::int64_t kForever = 1700000000;  // set_timekeeping.F:67: the interval of an alarm without one
 
@@ -31,7 +38,7 @@ struct Alarm {
   static Alarm create(const Interval& start, std::int64_t iv_s, std::int64_t begin_s, std::int64_t end_s) {
     Alarm a;
     a.interval = make(iv_s > 0 ? iv_s : kForever);
-    a.ring_time = start + make(begin_s);
+    a.ring_time = start + make(mut("begin") ? 0 : begin_s);
     a.ring_time_set = true;
     a.prev = a.ring_time;
     a.stop_set = end_s >= 0;
@@ -48,7 +55,7 @@ struct Alarm {
       interval = make(secs);
       ring_time = now + interval;
       ring_time_set = true;
-      stop_set = false;
+      if (!mut("keepstop")) stop_set = false;
     }
     ringing = ring;
   }

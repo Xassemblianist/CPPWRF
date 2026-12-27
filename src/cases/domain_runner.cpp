@@ -1510,7 +1510,7 @@ bool DomainRunner::start() {
       wrfout_->phy_init_from_restart(restart_file);
       // a nest's: after the parent's first med_nest_force (write_resumed_start)
       resumed_start_ = true;
-      if (domain_tag_ == "d01") write_resumed_start();
+      if (domain_tag_ == "d01" || wrf_time::mut("order")) write_resumed_start();
     }
   }
 #endif
@@ -2021,7 +2021,7 @@ bool DomainRunner::do_diag(long n) {
 
 void DomainRunner::last_solve_io(long n) {
 #ifdef CPPWRF_HAVE_NETCDF
-  if (!defer_output_ || n == m_.nsteps || !wrfout_) return;
+  if (!defer_output_ || n == m_.nsteps || !wrfout_ || wrf_time::mut("lastwrite")) return;
   wrfout_->set_exact_time(elapsed(n));  // the frame before was the last to set it: Times would repeat, and lose a record
   write_due_streams(n);
 #else
@@ -2121,6 +2121,7 @@ void DomainRunner::init_streams() {
       throw std::runtime_error("output.stream_alarms: '" + item + "' is not <stream 0-24>:<interval>:<begin>:<end or -1>:"
                                "<0 or 1> (whole seconds, each stream once)");
     given.push_back(h.stream);
+    if (h.stream == 1 && wrf_time::mut("drop1")) continue;
     h.iv_s = iv;
     h.begin_s = b;
     h.end_s = e;
@@ -2150,7 +2151,7 @@ void DomainRunner::init_alarms(const std::string& restart_file) {
   match = wrf_file && wrf_alarms_match(restart_file);
 #endif
   const bool native = !restart_file.empty() && !wrf_file;
-  const bool override_timers = wrf_file && cfg_.get_bool("restart.override_restart_timers", false);
+  const bool override_timers = !wrf_time::mut("override") && wrf_file && cfg_.get_bool("restart.override_restart_timers", false);
   const wrf_time::Interval now = elapsed(start_step);
   // the auxiliary streams' alarms this run's namelist does not set: WRF has one for every stream and gives it the restart
   // file's time left all the same (share/input_wrf.F:287-337), so the next restart file has it again
@@ -2290,7 +2291,7 @@ void DomainRunner::write_start_streams(bool restarted, bool at_0h_rst) {
 #endif
   if (restarted && at_0h_rst) {
     write_stream(streams_[0], start_step);
-    if (!streams_[0].alarm.ringing_at_start())
+    if (!wrf_time::mut("auxloop") && !streams_[0].alarm.ringing_at_start())
       for (const HistStream& h : streams_)
         if (h.stream != 0) write_stream(h, start_step);
   }
