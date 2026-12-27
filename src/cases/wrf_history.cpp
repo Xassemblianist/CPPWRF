@@ -1468,7 +1468,7 @@ void WrfHistory::phy_init_after_feedback() {
   landuse_phy_init(lu, xice, snowc, albbck_in, snoalb_in);
 }
 
-void WrfHistory::phy_init_from_restart(const std::string& wrfrst_path) {
+void WrfHistory::phy_init_from_restart(const std::string& wrfrst_path, long step) {
   // a decomposed run: the writer's code; the other workers answer its requests for the fields (tile::Service)
   const tile::Service svc;
   if (svc.served()) return;
@@ -1519,6 +1519,48 @@ void WrfHistory::phy_init_from_restart(const std::string& wrfrst_path) {
     // med_nest_initial of a restart feeds nothing back (input_restart only): the file's value, not that of the
     // initial feedback (a two-way parent; TOPOSLPX, SLOPE, CTOPO, ...)
     fed_.erase(name);
+  }
+  if (jrep_ == 1) {
+    auto from_file = [&](const std::string& name, std::size_t want, std::vector<double>& f) {
+      int vid, nd, dims[NC_MAX_VAR_DIMS];
+      if (nc_inq_varid(id, name.c_str(), &vid) != NC_NOERR || nc_inq_varndims(id, vid, &nd) != NC_NOERR ||
+          nc_inq_vardimid(id, vid, dims) != NC_NOERR)
+        return false;
+      std::size_t n = 1;
+      for (int d = 0; d < nd; ++d) {
+        std::size_t len = 0;
+        nc_inq_dimlen(id, dims[d], &len);
+        n *= len;
+      }
+      if (n != want) return false;
+      f.resize(n);
+      if (nc_get_var_double(id, vid, f.data()) != NC_NOERR)
+        throw std::runtime_error(wrfrst_path + ": cannot read " + name);
+      return true;
+    };
+    // a frame at the restart time has the file's T (th_phy_m_t0, Registry irhd): the last solve's, which the feedback
+    // after it did not touch, not the dry temperature of the fed-back t_2
+    std::vector<double> t;
+    if (from_file("T", std::size_t(m_.g.nz) * std::size_t(m_.g.ny) * std::size_t(m_.g.nx), t)) t_snap_[step] = std::move(t);
+    // the fields only a nest's feedback changes and the model does not carry (SHDAVG, ...): the file's, neither the
+    // initial feedback's nor the input's (a run resumed without the nests that fed back)
+    FeedbackCache& fc = feedback_cache();
+    for (std::size_t iv = 0; iv < fc.vars.size(); ++iv) {
+      const wrf_io::OutVar& v = fc.vars[iv];
+      if (v.name == "HT_COARSE" || (move_build_ && v.name == "NEST_POS") || phy_init_.count(v.name) || !v.var ||
+          v.var->nest_up.empty() || v.dimlens.size() < 2)
+        continue;
+      if (fc.model[iv] < 0) {
+        std::vector<double> tmp;
+        model_only_ = true;
+        fc.model[iv] = value(v.name, v.var->varname, v.dimlens, tmp) ? 1 : 0;
+        model_only_ = false;
+      }
+      std::size_t n = 1;
+      for (const std::size_t l : v.dimlens) n *= l;
+      std::vector<double> f;
+      if (!fc.model[iv] && from_file(v.name, n, f)) fed_[v.name] = std::move(f);
+    }
   }
   // med_nest_initial of a restart: parent%ht_coarse = parent%ht, the file's HGT (mediation_integrate.F:908), not the
   // terrain the initial feedback left (which differs where the run that wrote the file fed back and this one does

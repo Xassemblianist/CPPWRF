@@ -1508,7 +1508,7 @@ bool DomainRunner::start() {
     wrfout_->set_restart_time(m_.adapt ? wrf_time::real_time<double>(m_.sim_offset) : double(run_start_step_) * g.clock_dt());
     if (level_diags()) wrfout_->plz_start(true);  // start_em's pld / zld of the restart's fields
     if (is_wrfrst(restart_file)) {
-      wrfout_->phy_init_from_restart(restart_file);
+      wrfout_->phy_init_from_restart(restart_file, start_step);
       // a nest's: after the parent's first med_nest_force (write_resumed_start)
       resumed_start_ = true;
       if (domain_tag_ == "d01") write_resumed_start();
