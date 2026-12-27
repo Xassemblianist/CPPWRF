@@ -1021,8 +1021,9 @@ Restart and input limits that remain (each refused with an error):
   acoustic steps in RK stages 2 and 3); a negative `bldt` with the adaptive time step (WRF integrates the PBL and
   surface over `bldt`*60 < 0 s); `damp_opt` = 3 with `zdamp` <= 0 (WRF divides by `zdamp`); `nwp_diagnostics` = 1 on a
   nest without its own `history_interval` entry (WRF's default 0 there: wrf.exe stops);
-- a wrfrst file whose `SNOWNC` / `GRAUPELNC` are not 0 resumed by a run whose microphysics does not carry them
-  (Kessler after an ice scheme: WRF keeps them), whose `QNCCN` has its maximum below 1 (WRF's start_domain then sets the
+- a wrfrst file whose `SNOWNCV` / `GRAUPELNCV` / `HAILNCV` are not 0 resumed by a run whose microphysics does not set
+  them (Kessler after an ice scheme) and whose land surface (RUC, Noah-MP, Pleim-Xiu) or `prec_acc_dt` reads them
+  (WRF goes on reading the file's values), whose `QNCCN` has its maximum below 1 (WRF's start_domain then sets the
   CCN to `ccn_conc`), whose GWDO statistics (`gwd_opt` = 1: CON, OA1-4, OL1-4, ELVMAX) or Pleim-Xiu inputs (LANDUSEF,
   SOILCBOT, IMPERV, CANFRA) differ from the wrfinput file's (WRF takes the restart file's, CPPWRF the input's),
   or whose next AUXINPUT4 / 9 / 10 input lies further ahead than the run's (shortened) interval;

@@ -107,11 +107,18 @@ int main() {
   check(r.empty(), "RE_CLOUD carried (use_mp_re 1) resumes", r);
   r = wrfrst_resume_refusal(make("nore", 60, -1.0), 0, 1, none);
   check(r.empty(), "no RE_CLOUD in the file resumes", r);
-  // AUD2: SNOWNC / GRAUPELNC not 0 without carrying them; QNCCN with its maximum below 1; static input fields
+  // the step's frozen precipitation not carried, read by the land surface or prec_acc_dt or not; QNCCN with its maximum below 1; static input fields
   r = wrfrst_resume_refusal(make2("snow", "SNOWNC", 0.5), 0, 1, none);
-  check(r.find("SNOWNC is not 0") != std::string::npos, "SNOWNC 0.5 not carried (Kessler) refused", r);
-  r = wrfrst_resume_refusal(make2("snow2", "SNOWNC", 0.5), 0, 1, std::vector<std::string>{"SNOWNC"});
-  check(r.empty(), "SNOWNC carried resumes", r);
+  check(r.empty(), "SNOWNC 0.5 not carried (Kessler) resumes: the file's values are kept", r);
+  for (const char* n : {"SNOWNCV", "GRAUPELNCV", "HAILNCV"}) {
+    const std::string f = make2(std::string("step_") + n, n, 0.5), what = n;
+    r = wrfrst_resume_refusal(f, 0, 1, none, -1.0, true);
+    check(r.find(what + " is not 0") != std::string::npos, what + " 0.5 not carried and read refused", r);
+    r = wrfrst_resume_refusal(f, 0, 1, none, -1.0, false);
+    check(r.empty(), what + " 0.5 not carried, read by nothing, resumes", r);
+    r = wrfrst_resume_refusal(f, 0, 1, std::vector<std::string>{what}, -1.0, true);
+    check(r.empty(), what + " carried resumes", r);
+  }
   r = wrfrst_resume_refusal(make2("qnn", "QNCCN", 0.5), 0, 1, none, 1.0e8);
   check(r.find("QNCCN has its maximum below 1") != std::string::npos, "QNCCN max 0.5 refused", r);
   r = wrfrst_resume_refusal(make2("qnn0", "QNCCN", 0.0), 0, 1, none, 0.0);

@@ -445,7 +445,7 @@ std::string writing(const std::string& path, const std::string& tag) {
 }  // namespace
 
 std::string wrfrst_resume_refusal(const std::string& path, int sf_urban_physics, int isfflx,
-                                  const std::vector<std::string>& carried, double qnn_fill) {
+                                  const std::vector<std::string>& carried, double qnn_fill, bool step_frozen_read) {
 #ifdef CPPWRF_HAVE_NETCDF
   // a file of time step 0 (write_restart_at_0h): the resumed run's first step is itimestep 1, where CPPWRF's
   // schemes take their cold start (MYNN's initflag 1 re-initialises QKE, the variances and the mixing length; WRF
@@ -472,13 +472,13 @@ std::string wrfrst_resume_refusal(const std::string& path, int sf_urban_physics,
     if (std::find(carried.begin(), carried.end(), re) == carried.end() && wrf_var_nonzero(path, re))
       return std::string(re) + " is not 0, but this run does not carry it (use_mp_re = 0 or a microphysics without "
              "it): resuming a file written with other effective-radius options is not supported";
-  // the grid-scale snow and graupel accumulations are in WRF's restart stream whatever the microphysics (Registry
-  // SNOWNC, GRAUPELNC r, no package) and zeroed only at the simulation start (module_physics_init.F:4662-4669): a run
-  // whose microphysics has no ice (Kessler) would drop the file's values
-  for (const char* acc : {"SNOWNC", "GRAUPELNC"})
-    if (std::find(carried.begin(), carried.end(), acc) == carried.end() && wrf_var_nonzero(path, acc))
-      return std::string(acc) + " is not 0, but this run's microphysics does not carry it: resuming a file written "
-             "with an ice microphysics is not supported";
+  // the step's frozen precipitation is zeroed only when not restarting (module_physics_init.F:1247-1439): RUC, Noah-MP,
+  // the Pleim-Xiu land surface and prec_acc_dt go on reading the file's values when the microphysics never sets them
+  if (step_frozen_read)
+    for (const char* n : {"SNOWNCV", "GRAUPELNCV", "HAILNCV"})
+      if (std::find(carried.begin(), carried.end(), n) == carried.end() && wrf_var_nonzero(path, n))
+        return std::string(n) + " is not 0, but this run's microphysics does not set it and its land surface or "
+               "prec_acc_dt reads it: resuming a file written with another microphysics is not supported here";
   // start_domain (start_em.F:1802-1813, a restart too): with QNN, NN = ccn_conc everywhere when its maximum is below 1
   // (NSSL: 0); qnn_fill < 0: the run has no QNN
   if (qnn_fill >= 0.0) {
@@ -961,9 +961,11 @@ void DomainRunner::load_restart_file(const std::string& path) {
         for (const std::string& wn : wrf_names(v.name)) carried.push_back(wn);
       const int urb = m_.suite ? m_.suite->options().sf_urban_physics : 0;
       const int isf = m_.suite ? m_.suite->options().isfflx : 1;
+      const int lsm = m_.suite ? m_.suite->options().sf_surface_physics : 0;
+      const bool frozen = lsm == 3 || lsm == 4 || lsm == 7 || (m_.suite && m_.suite->options().prec_acc_dt > 0);
       const int mp = rk && rk->physics() ? rk->physics()->params().mp_physics : 0;
       const double qnn_fill = st.P_QNN < 0 ? -1.0 : mp == 18 ? 0.0 : cfg_.get_wrf_real("phys.ccn_conc", 1.0e8);
-      if (const std::string why = wrfrst_resume_refusal(path, urb, isf, carried, qnn_fill); !why.empty())
+      if (const std::string why = wrfrst_resume_refusal(path, urb, isf, carried, qnn_fill, frozen); !why.empty())
         throw std::runtime_error(path + ": " + why);
       // the input fields the run keeps from wrfinput where wrf.exe reads the restart file's (Registry ...r): GWDO's
       // statistics (gwd_opt = 1; VAR is a restart field here) and the Pleim-Xiu inputs

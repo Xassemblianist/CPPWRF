@@ -1467,10 +1467,17 @@ void WrfHistory::phy_init_from_restart(const std::string& wrfrst_path) {
   int id;
   if (nc_open(wrfrst_path.c_str(), NC_NOWRITE, &id) != NC_NOERR)
     throw std::runtime_error("cannot open the restart file " + wrfrst_path);
-  // the grid-scale hail accumulation is in WRF's restart stream whatever the microphysics (Registry HAILNC, HAILNCV r, no
-  // package) and zeroed nowhere: a microphysics without hail keeps the file's values
-  if (!(m_.rk && m_.rk->physics() && m_.rk->physics()->hail()))
-    for (const char* n : {"HAILNC", "HAILNCV"}) phy_init_[n] = std::vector<double>(std::size_t(m_.g.nx) * m_.g.ny, 0.0);
+  // the grid-scale frozen precipitation is in WRF's restart stream whatever the microphysics (Registry r, no package) and
+  // zeroed only at the simulation start (module_physics_init.F:4662-4669; HAILNC nowhere): a microphysics without ice or
+  // without hail keeps the file's values
+  {
+    const dyn::PhysicsCoupling* mp = m_.rk ? m_.rk->physics() : nullptr;
+    const std::vector<double> zero(std::size_t(m_.g.nx) * m_.g.ny, 0.0);
+    if (!mp || !mp->hail())
+      for (const char* n : {"HAILNC", "HAILNCV"}) phy_init_[n] = zero;
+    if (!mp || !mp->ice_precip())
+      for (const char* n : {"SNOWNC", "SNOWNCV", "GRAUPELNC", "GRAUPELNCV"}) phy_init_[n] = zero;
+  }
   // what wrf.exe computes again on a restart whatever the file says: phy_init's STEPRA / STEPBL / STEPCU / STEPFG
   // (ra_init, bl_init, cu_init, fg_init: nint(*DT*60./DT)) and LANDUSE_ISICE (isice, module_physics_init.F:1190),
   // start_em's lbc_fcx_gcx (FCX, GCX: start_em.F:365)
