@@ -715,7 +715,7 @@ bool WrfHistory::value(const std::string& name, const std::string& varname, cons
   for (std::size_t l : dims) n *= l;
   if (plz_value(name, n, out)) return true;
   if (name == "LU_MASK") {  // Registry i3h1 alone: no code of WRF sets it and only auxiliary input 3 reads it: allocs' 0
-    out.assign(n, 0.0);
+    out.assign(n, wrf_time::mut("lumask") ? 1.0 : 0.0);
     return true;
   }
   if (m_.suite && m_.suite->stoch() && stoch_value(*m_.suite->stoch(), name, dims, out)) return true;
@@ -1767,7 +1767,7 @@ void WrfHistory::write_restart(long step, double time_sec, double restart_secs_t
   // interval, whose time left stays). A specified boundary's alarm loses it when med_latbound_in sets the next ring time
   // (ESMF_AlarmSet): it rings at the file's times alone; no other boundary turns the ringer off, and it goes on by the interval
   long bdy_secs = 1700000000;
-  if (d.grid_id == 1 && inputout_iv_s_ > 0) {
+  if (d.grid_id == 1 && inputout_iv_s_ > 0 && !wrf_time::mut("inputout")) {
     const double dt = g.clock_dt(), eps = 1e-6 * dt, iv = wc_->num("interval_seconds");
     double prev = restart_sec_;  // PrevRingTime: this run's start, then the time each ring was noticed
     if (specified) {
