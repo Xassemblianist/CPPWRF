@@ -159,7 +159,7 @@ def main():
     check("the intact wrfrst resume carries no restart_clock mark",
           any("restart_clock" in x for x in marks(r)), False)
     # AUDFIX2 R-2: override_restart_timers / write_hist_at_0h_rst = true in a resumed run (WRF resets the file's alarms
-    # / writes a history frame at the restart time; CPPWRF neither): refused, run with cppwrf.allow_unverified, marked
+    # / writes history frames at the restart time; ported without a WRF reference): refused, run with cppwrf.allow_unverified, marked
     for key in ("override_restart_timers", "write_hist_at_0h_rst"):
         rc, out = run(f"wrfrst_{key}", ["run.run_time=180", "restart.native=false", f"run.restart_file={wf}",
                                          f"restart.{key}=true"], fail=True)
