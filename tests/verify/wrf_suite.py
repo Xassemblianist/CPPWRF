@@ -136,8 +136,12 @@ def dropin_run(binary, cfg, sets, out):
     tool = "cppwrf-run" if met or "suite.dropin_run=1" in sets else "cppwrf-wrf"
     shutil.rmtree(out, ignore_errors=True)
     os.makedirs(out)
+    # WRF's stream files under names of their own (auxhistN_outname) are outputs too: a link to one would let the run
+    # write into the reference
+    named = tuple(aux_prefix(x, n, f"d{d:02d}") for x in {src, nl_dir} for n in checked_streams(sets) if n
+                  for d in range(1, 22))
     for f in sorted(os.listdir(src)):
-        if not DROPIN_OUTPUT.fullmatch(f) and not (met and REAL_OUTPUT.fullmatch(f)):
+        if not DROPIN_OUTPUT.fullmatch(f) and not (met and REAL_OUTPUT.fullmatch(f)) and not (named and f.startswith(named)):
             os.symlink(os.path.realpath(os.path.join(src, f)), os.path.join(out, f))
     if met:
         for f in sorted(os.listdir(met)):
@@ -594,6 +598,52 @@ def time_series_compare(refdir, outdir, dom):
             bad.append(f"{dom}.tslist.{n}: line {line + 1} differs ({len(a)} / {len(b)} lines; "
                        f"{a[line][:60] if line < len(a) else b''!r} vs {b[line][:60] if line < len(b) else b''!r})")
     return bad
+
+
+def checked_streams(sets):
+    """suite.streams=0,7,...: the history streams (0: the history) whose files a case compares one by one (streams_case)."""
+    return [int(n) for x in sets if x.startswith("suite.streams=") for n in x.split("=", 1)[1].split(",")]
+
+
+def streams_case(refs, out, streams):
+    """The files of history streams of a run against WRF's, file by file: the same set of file names per domain, in
+    each file the same records (Times, in order; a time written again into the next file counts in both) and every variable and attribute identical at
+    tolerance 0, none missing or added on either side. The schedule is WRF's own files', not a periodic one computed here:
+    (differences, summary)."""
+    import netCDF4
+    import exact
+    bad, nf, nr, stats = [], 0, 0, {}
+    for dom, w in refs.items():
+        d = dom or re.search(r"wrfout_(d\d\d)_", os.path.basename(w)).group(1)
+        for n in streams:
+            pre = aux_prefix(os.path.dirname(w), n, d) if n else f"wrfout_{d}_"
+            what = f"{d}.auxhist{n}" if n else f"{d}.history"
+            ref = {os.path.basename(f): f for f in glob.glob(os.path.join(os.path.dirname(w), pre + "*"))}
+            mine = {os.path.basename(f): f for f in glob.glob(os.path.join(out, pre + "*"))
+                    + glob.glob(os.path.join(out, d, pre + "*"))}
+            if not ref:
+                bad.append(f"{what}: no WRF reference files {pre}*")
+            if ref.keys() - mine.keys():
+                bad.append(f"{what}: files missing: {sorted(ref.keys() - mine.keys())}")
+            if mine.keys() - ref.keys():
+                bad.append(f"{what}: files WRF did not write: {sorted(mine.keys() - ref.keys())}")
+            for name in sorted(ref.keys() & mine.keys()):
+                times = []
+                with _NC:
+                    for f in (mine[name], ref[name]):
+                        with netCDF4.Dataset(f) as ds:
+                            times.append([exact.text(ds["Times"], i).decode() for i in range(len(ds.dimensions["Time"]))])
+                    if times[0] != times[1]:
+                        bad.append(f"{what}.{name}: records {times[0]}, WRF's {times[1]}")
+                        continue
+                    if not times[1]:
+                        bad.append(f"{what}.{name}: no records in the WRF reference")
+                        continue
+                    dif, _ = exact.compare_stream([mine[name]], [ref[name]], until=max(times[1]), stats=stats,
+                                                  wrf_reference=True)
+                bad += [f"{what}.{name}.{k}: {v}" for k, v in dif.items()]
+                nf, nr = nf + 1, nr + len(times[1])
+    return bad, f"{nf} stream files, {nr} records of streams {','.join(map(str, streams))} ({exact.summary(stats)})"
 
 
 def wrfrst_check(sets):
@@ -2001,6 +2051,9 @@ def main():
             if undeclared:
                 return False, f"FAIL  {name:22s} {'; '.join(undeclared)}"
             bad, what = exact_case(refs, out, t, sets, cfg=cfg)
+            if checked_streams(sets):
+                b2, w2 = streams_case(refs, out, checked_streams(sets))
+                bad, what = bad + b2, f"{what}, {w2}"
             if wrfrst_check(sets):
                 b2, w2 = wrfrst_case(refs, out, cfg, sets)
                 bad, what = bad + b2, f"{what}, {w2}"
@@ -2035,7 +2088,7 @@ def main():
         if req_vars and (mid or chain or lrst):
             return False, (f"FAIL  {name:22s} suite.require_vars is for straight runs (no restart, chain or "
                            "layout_restart)")
-        sets = [x for x in sets if not x.startswith("suite.")]
+        sets0, sets = sets, [x for x in sets if not x.startswith("suite.")]
         if lrst:  # the restart files of a decomposed run against those of one patch (layout_restart)
             bad, what = layout_restart(b, cfg, sets, refs, t, lrst[0], lrst[1], out)
             done(out, not bad)
@@ -2047,6 +2100,8 @@ def main():
             return not bad, (f"{'PASS' if not bad else 'FAIL'}  {name:22s} t={t:g}s exact: {what}"
                              + (f"  [{'; '.join(x[:300] for x in bad[:8])}{' ...' if len(bad) > 8 else ''}]" if bad else ""))
         exact = all(x == 0.0 for x in tol.values())
+        if checked_streams(sets0):
+            return False, f"FAIL  {name:22s} suite.streams is for drop-in cases"
         if exact:  # WRF history output; with the reference's namelist.input CPPWRF writes WRF's global attributes
             nl = os.path.join(os.path.dirname(next(iter(refs.values()))), "namelist.input")
             if os.path.exists(nl):  # the configuration is the WRF run's that made the reference

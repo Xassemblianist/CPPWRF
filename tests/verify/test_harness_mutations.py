@@ -1092,5 +1092,63 @@ class ReferenceClockAndAttributes(unittest.TestCase):
             self.assertTrue(any("SWDDIR" in e for e in bad), bad)
 
 
+class StreamsCase(unittest.TestCase):
+    """suite.streams: every history stream's files against WRF's, file by file (wrf_suite.streams_case)."""
+
+    def setUp(self):
+        SCRATCH.mkdir(parents=True, exist_ok=True)
+        self.tmp = tempfile.TemporaryDirectory(dir=SCRATCH)
+        self.addCleanup(self.tmp.cleanup)
+        self.ref, self.out = Path(self.tmp.name) / "ref", Path(self.tmp.name) / "out"
+        for d in (self.ref, self.out):
+            self.write(d, "wrfout_d01_", [60, 180])
+            self.write(d, "seven_d01_", [120, 300])
+            self.write(d, "seven_d01_", [300, 420])  # 300 s written twice, on both sides of a file change
+        (self.ref / "namelist.input").write_text("&time_control\n auxhist7_outname = 'seven_d<domain>_<date>',\n/\n")
+        self.refs = {"d01": str(self.ref / f"wrfout_d01_{wrf_suite.times_at(START, 60)}")}
+
+    @staticmethod
+    def write(d, pre, seconds, value=1.0, name=None):
+        d.mkdir(exist_ok=True)
+        with Dataset(d / (pre + wrf_suite.times_at(START, seconds[0] if name is None else name)), "w") as ds:
+            ds.createDimension("Time", None)
+            ds.createDimension("DateStrLen", 19)
+            ds.createDimension("x", 2)
+            t, u = ds.createVariable("Times", "S1", ("Time", "DateStrLen")), ds.createVariable("U", "f8", ("Time", "x"))
+            for i, sec in enumerate(seconds):
+                t[i] = np.array(list(wrf_suite.times_at(START, sec)), "S1")
+                u[i] = value + sec
+
+    def check(self, streams=(0, 7)):
+        return wrf_suite.streams_case(self.refs, str(self.out), list(streams))[0]
+
+    def test_identical(self):
+        bad, what = wrf_suite.streams_case(self.refs, str(self.out), [0, 7])
+        self.assertEqual(bad, [])
+        self.assertIn("3 stream files, 6 records", what)
+
+    def test_differences(self):
+        seven = self.out / f"seven_d01_{wrf_suite.times_at(START, 120)}"
+        keep = seven.read_bytes()
+        for what, seconds, value, word in (("a missing record", [120], 1.0, "records"), ("a value", [120, 300], 2.0, "U"),
+                                           ("a shifted record", [120, 270], 1.0, "records"),
+                                           ("an extra record", [120, 300, 330], 1.0, "records")):
+            self.write(self.out, "seven_d01_", seconds, value)
+            self.assertTrue(any(word in b for b in self.check()), what)
+            self.assertEqual(self.check([0]), [])
+        seven.unlink()
+        self.assertTrue(any("files missing" in b for b in self.check()))
+        seven.write_bytes(keep)
+        self.write(self.out, "seven_d01_", [540])
+        self.assertTrue(any("files WRF did not write" in b for b in self.check()))
+        self.assertTrue(any("no WRF reference files" in b for b in self.check([8])))
+
+    def test_dropin_links_no_stream_file(self):
+        (self.ref / "wrfinput_d01").write_text("")
+        with patch.object(wrf_suite.subprocess, "run", return_value=subprocess.CompletedProcess([], 1, "", "")):
+            wrf_suite.dropin_run("none", f"dropin:{self.ref}", ["suite.streams=0,7"], str(self.out))
+        self.assertEqual(sorted(os.listdir(self.out)), ["namelist.input", "wrfinput_d01"])
+
+
 if __name__ == "__main__":
     unittest.main()
