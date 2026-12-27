@@ -47,8 +47,7 @@ def _case(tag, build, kind, sets):
             {d: f"{run}/wrfout_{d}_{_D}" for d in ("d01", "d02")}, 180 if kind == "steps" else 3600, _T)
 
 
-# real*8 only: the real*4 references are made, not staged ("cpu_sp")
-CASES = [_case(t, b, k, s) for b in ("cpu_dp",) for t, s in _S.items() for k in ("steps", "1h", "rst")
+CASES = [_case(t, b, k, s) for b in ("cpu_dp", "cpu_sp") for t, s in _S.items() for k in ("steps", "1h", "rst")
          if k != "rst" or t in ("a", "c", "d", "h")]
 for _t in ("b", "c"):
     _r = f"{WR}/run_P01{_t.upper()}_r8/steps"
@@ -57,6 +56,6 @@ for _t in ("b", "c"):
 CASES += [(c[0].replace("_fp64_cpu", "_fp64_cuda"), "cuda_dp") + tuple(c[2:]) for c in list(CASES)
           if c[1] == "cpu_dp" and not c[0].endswith("_rst")]
 STATUS = []  # unverified: no row in the documents
-DATA = {c[0]: "parent_input_data.tar" for c in CASES}
+DATA = {c[0]: "parent_input_r4_data.tar" if c[1] == "cpu_sp" else "parent_input_data.tar" for c in CASES}
 # the suite case of each drop-in case's physics and domains (tools/verified_combos.py)
 DROPIN_LIKE = {c[0]: "real_" + c[0][len("dropin_"):] for c in CASES if c[0].startswith("dropin_")}

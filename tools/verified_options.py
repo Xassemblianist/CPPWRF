@@ -506,7 +506,7 @@ def scan_keys():
 _DOM_KEY = re.compile(r'(?:d(\d\d)\.|domains\.d(\d\d)_)(.+)')
 # [d0N] entries that are the nest's geometry, files and steps (parse_nest_specs map_key): no option of the rule
 _STRUCT = ("config", "parent_id", "i_parent_start", "j_parent_start", "parent_grid_ratio", "parent_time_step_ratio",
-           "fine_input_stream", "spec_bdy_width", "blend_width", "wrfinput", "wrfbdy", "dir", "bdy_interval", "nested",
+           "fine_input_stream", "input_from_file", "spec_bdy_width", "blend_width", "wrfinput", "wrfbdy", "dir", "bdy_interval", "nested",
            "e_we", "e_sn", "e_vert", "wrflowinp", "wrffdda", "wrfsfdda", "dt", "out_interval", "diag_interval",
            "format", "out_dir", "restart_interval", "auxhist22_interval", "auxhist23_interval", "nx", "ny", "nz", "dx",
            "dy")
@@ -515,6 +515,13 @@ _MOVE = ("corral_dist", "vortex_interval", "max_vortex_speed", "time_to_move")
 # the run-wide [domains] keys a nest's configuration carries (parse_nest_specs: one value for the run)
 _RUN_WIDE = ("domains.feedback", "domains.smooth_option", "domains.spec_bdy_width", "domains.blend_width",
              "domains.track_level")
+
+
+def held_by_tier(c):
+    """True when the run's cppwrf.allow_unverified is for a nest without an input file (input_from_file = false): the
+    model's option tiers refuse that in every build (nest structure, no option of this table), so the run's option
+    values are checked as any other run's."""
+    return any(k.endswith(".input_from_file") and canon(v) == 0.0 for k, v in c.items())
 
 
 def _gated_key(k):

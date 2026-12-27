@@ -384,3 +384,4 @@ realbit186_data.tar
 
 # WRF runs of a nest without an input file (tests/verify/cases/94_parent_input.py; data-v3)
 parent_input_data.tar
+parent_input_r4_data.tar
