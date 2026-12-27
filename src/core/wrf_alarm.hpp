@@ -52,8 +52,8 @@ struct Alarm {
   // PrevRingTime. A negative value leaves the alarm as set_timekeeping created it, but for the ringer
   void restore_output(const Interval& now, std::int64_t secs, bool ring) {
     if (secs >= 0) {
-      interval = make(secs);
-      ring_time = now + interval;
+      if (!mut("keepiv")) interval = make(secs);
+      ring_time = now + make(secs);
       ring_time_set = true;
       if (!mut("keepstop")) stop_set = false;
     }

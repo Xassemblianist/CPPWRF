@@ -48,7 +48,7 @@ _SP = _cases("r4", "cpu_sp", "fp32_cpu")
 CASES += _SP
 DATA.update({c[0]: "p03r4_data.tar" for c in _SP})
 # THROWAWAY BRANCH: every case with its deliberate bug (CPPWRF_MUT): each must FAIL against WRF's files; _ctl_: none, must PASS
-_MUT = {"p03b": "begin", "p03br": "keepstop", "p03bo": "override", "p03bw": "auxloop", "p03e": "lastwrite", "p03er": "order",
+_MUT = {"p03b": "begin", "p03br": "keepiv", "p03bo": "override", "p03bw": "auxloop", "p03e": "lastwrite", "p03er": "order",
         "p03d": "drop1"}
 _BY = {c[0]: c for c in CASES}
 _X = []
