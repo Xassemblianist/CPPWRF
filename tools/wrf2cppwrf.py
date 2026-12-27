@@ -2149,6 +2149,30 @@ class WrfTranslator:
                     self.error(f"Domain d{d + 1:02d}: iofields_filename {name}: input stream changes ({line.strip()}) are "
                                "not supported (CPPWRF reads wrfinput, wrflowinp and wrffdda whole).")
 
+    def parent_input_limits(self, d: int, max_dom: int) -> List[Tuple[bool, str]]:
+        """What a nest without an input file (domain index d) cannot run with (src/cases/nest_driver.cpp's list)."""
+        def phys(k: str, dom: int = d) -> Any:
+            return self.get_dom_opt("physics", k, dom, 0) or 0
+        def on(group: str, k: str) -> bool:
+            return any(v not in (0, None, False) for v in self.get_opt_list(group, k)[:max_dom])
+        return [(max_dom > 2, "more than two domains"),
+                (bool(self.get_opt("domains", "use_adaptive_time_step", False)), "use_adaptive_time_step"),
+                (phys("mp_physics") not in (0, 1, 2, 3, 4, 6), f"mp_physics = {phys('mp_physics')}"),
+                (phys("sf_sfclay_physics") not in (1, 91), f"sf_sfclay_physics = {phys('sf_sfclay_physics')}"),
+                (phys("sf_surface_physics") != 2, "sf_surface_physics other than 2 (Noah)"),
+                (phys("bl_pbl_physics", 0) != 1, "bl_pbl_physics other than 1 (YSU)"),
+                (phys("cu_physics", 0) not in (0, 1), "cu_physics other than 1 (Kain-Fritsch) or none"),
+                (self.get_dom_opt("dynamics", "km_opt", d, 1) in (2, 3), "km_opt = 2 / 3"),
+                (bool(self.get_opt("physics", "usemonalb", False)), "usemonalb = .true."),
+                (self.get_opt("physics", "rdmaxalb", True) is False, "rdmaxalb = .false."),
+                *((on(g, k), k) for g, k in (
+                    ("physics", "sf_urban_physics"), ("physics", "sf_lake_physics"), ("physics", "sf_ocean_physics"),
+                    ("physics", "sst_update"), ("physics", "sst_skin"), ("physics", "fractional_seaice"),
+                    ("physics", "tmn_update"), ("physics", "topo_wind"), ("physics", "slope_rad"),
+                    ("physics", "topo_shading"), ("physics", "lightning_option"), ("dynamics", "gwd_opt"),
+                    ("fdda", "grid_fdda"), ("fdda", "obs_nudge_opt"), ("fdda", "grid_sfdda"),
+                    ("dfi_control", "dfi_opt")))]
+
     def check_option_tiers(self, sections: Dict[str, Dict[str, Any]]):
         """Options below the verified tier (data/option_tiers.txt): a warning each; &cppwrf allow_unverified goes to
         [cppwrf] allow_unverified, without which the model stops on them."""
@@ -2172,6 +2196,17 @@ class WrfTranslator:
                     self.tier_hits.append(("domains", "vortex_following", "vortex following", row["tier"]))
                     self.warn(f"Vortex following (--vortex-following): verification tier {row['tier']} "
                               f"({row['note']}), not compared with a whole WRF run; {then}")
+                continue
+            if row["config_key"] == "real.input_from_file":
+                # only in a nested run: a missing entry is .false. too, so the namelist's values alone do not show it
+                doms = [d + 1 for d in range(self._max_dom if self._max_dom > 1 else 0)
+                        if not self.get_dom_opt("time_control", "input_from_file", d, False, fallback_d0=False)]
+                if doms:
+                    then = ("runs because &cppwrf allow_unverified = .true." if allow else
+                            "CPPWRF stops on it unless &cppwrf allow_unverified = .true.")
+                    self.tier_hits.append(("time_control", "input_from_file", ".false.", row["tier"]))
+                    self.warn(f"Option &time_control.input_from_file = .false. (or missing) for domain "
+                              f"{', '.join(map(str, doms))}: verification tier {row['tier']} ({row['note']}); {then}")
                 continue
             if not row["wrf_key"]:
                 continue
@@ -4703,9 +4738,18 @@ class WrfTranslator:
                 dom_id = d + 1
                 tag = f"d{dom_id:02d}"
                 # a missing entry is the Registry default .false. (the nest interpolated from its parent)
-                if d > 0 and not self.get_dom_opt("time_control", "input_from_file", d, False, fallback_d0=False):
-                    self.error(f"Domain {tag}: input_from_file = .false. (also the default of a missing entry) is "
-                               f"not supported; CPPWRF requires wrfinput_{tag}.")
+                from_file = bool(self.get_dom_opt("time_control", "input_from_file", d, False, fallback_d0=False))
+                if not from_file and d == 0:
+                    # wrf.exe reads wrfinput_d01 all the same, but start_em keeps its MUB and PHB (start_em.F:569-570)
+                    sections.setdefault("real", {})["input_from_file"] = False
+                elif not from_file:
+                    sections.setdefault(tag, {})["input_from_file"] = False
+                    # as the model refuses them (src/cases/nest_driver.cpp)
+                    for bad, why in self.parent_input_limits(d, max_dom):
+                        if bad:
+                            self.error(f"Domain {tag}: input_from_file = .false. (also the default of a missing entry: "
+                                       f"the nest interpolated from its parent, no wrfinput_{tag}) with {why} is not "
+                                       "supported by CPPWRF.")
 
                 # fine_input_stream (share/mediation_wrfmain.F, inc/fine_stream_input.inc): a nest's wrfinput read
                 # through input stream 0 (0) or auxiliary input stream 2 (2: only the Registry i2 fields, the rest
@@ -4722,7 +4766,7 @@ class WrfTranslator:
                                f"{self.get_opt('time_control', 'io_form_auxinput2', 0)} is not supported; CPPWRF "
                                "reads NetCDF (io_form_auxinput2 = 2).")
                 # proven with the P4 physics at a fixed time step (FIS3, FIS3R); a restart reads no input stream
-                if d > 0 and fis == 2 and not self.get_opt("time_control", "restart", False):
+                if d > 0 and fis == 2 and from_file and not self.get_opt("time_control", "restart", False):
                     for bad, why in ((self.get_opt("domains", "use_adaptive_time_step", False),
                                       "use_adaptive_time_step"),
                                      (5 in self.get_opt_list("physics", "mp_physics"),
@@ -4907,7 +4951,7 @@ class WrfTranslator:
                     sections[tag]["parent_time_step_ratio"] = ts_ratio
 
                 sections[tag]["wrfinput"] = f"wrfinput_{tag}"
-                if fis == 2:
+                if fis == 2 and from_file:  # without an input file WRF reads no stream (mediation_integrate.F:696-730)
                     sections[tag]["fine_input_stream"] = 2  # wrfinput_{tag} through input stream 2
                 for k in ("e_we", "e_sn", "e_vert"):  # checked against wrfinput_d0N as input_wrf.F does
                     sections[tag][k] = self.get_dom_opt("domains", k, d, REGISTRY_DEFAULTS[k][1],

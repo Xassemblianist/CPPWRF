@@ -7,12 +7,15 @@
 #include <cstdlib>
 #include <fstream>
 #include <cstring>
+#include <filesystem>
 #include <map>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <sstream>
 #include <stdexcept>
 
+#include "cases/nest_from_parent.hpp"
 #include "core/backend.hpp"
 #include "core/data_dir.hpp"
 #include "core/strings.hpp"
@@ -339,6 +342,7 @@ void check_window(const Grid& cg, const Grid& ng, int ratio, int ipos, int jpos,
 // ---------------------------------------------------------------- the move
 #ifndef CPPWRF_HAVE_NETCDF
 void move_nest(Domain&, Domain&, int, int) { throw std::runtime_error("moving nests need NetCDF support"); }
+void write_parent_input(Domain&, const ParentInputSpec&) { throw std::runtime_error("nests need NetCDF support"); }
 namespace {
 bool time_for_move2_vortex(Moves&, const Domain&, const Domain&, const wrf_time::Interval&, int&, int&) {
   throw std::runtime_error("moving nests need NetCDF support");
@@ -1017,6 +1021,371 @@ void move_nest(Domain& P, Domain& N, int dx, int dy) {
     for (const auto& [n, c] : names)
       std::fprintf(stderr, "cppwrf move: field %s%s%s\n", n.c_str(), c > 1 ? " x" : "", c > 1 ? std::to_string(c).c_str() : "");
   }
+}
+// ---------------------------------------------------------------- a nest without an input file
+namespace {
+struct NcFile {  // closes on every path
+  int id = -1;
+  ~NcFile() { if (id >= 0) nc_close(id); }
+};
+void nc_ok(int rc, const std::string& what) {
+  if (rc != NC_NOERR) throw std::runtime_error("input_from_file = .false.: " + what + ": " + nc_strerror(rc));
+}
+// Registry DataName -> the names of the variables with it (data/wrf_schema/wrf-4.8.0.tsv, VAR lines)
+std::map<std::string, std::vector<std::string>> registry_names() {
+  const std::string path = data_dir() + "/wrf_schema/wrf-4.8.0.tsv";
+  std::ifstream in(path);
+  if (!in) throw std::runtime_error("input_from_file = .false.: cannot read " + path);
+  std::map<std::string, std::vector<std::string>> r;
+  std::string line, tag, var, dname;
+  while (std::getline(in, line)) {
+    std::stringstream ss(line);
+    if (std::getline(ss, tag, '\t') && tag == "VAR" && std::getline(ss, var, '\t') && std::getline(ss, dname, '\t'))
+      r[dname].push_back(var);
+  }
+  return r;
+}
+}  // namespace
+
+// share/mediation_integrate.F:662-685 for a nest whose parent is domain 1, on one task:
+//  - init_domain_constants (dyn_em/nest_init_utils.F:4-133): the parent's constants and vertical coordinate,
+//    rdx = 1. / dx, rdy = 1. / dy;
+//  - med_interp_domain: every Registry "d" field in WRF's order (data/wrf_schema/nest_interpdown-4.8.0.tsv), every
+//    mask 1, from the parent as its own start_domain left it;
+//  - start_em.F:373-519: CEN_LAT, CEN_LON from the interpolated XLAT, XLONG;
+//  - an input variable WRF neither interpolates nor inherits stays at the allocation's 0 (LAI, CLDFRA, SR, ...).
+// The species with no variable in the parent's input are 0 on the parent at its start, so on the nest too.
+void write_parent_input(Domain& P, const ParentInputSpec& S) {
+  using namespace nest::move;
+  const Grid& pg = P.m->g;
+  if (pg.patched()) throw std::runtime_error("input_from_file = .false. in a decomposed run is not supported");
+  Grid g = pg;  // the nest's grid, for the layouts
+  g.nx = S.nx;
+  g.ny = S.ny;
+  check_window(pg, g, S.ratio, S.i_parent_start, S.j_parent_start, "a nest with input_from_file = .false.");
+  Geo G;
+  G.nide = g.nx + 1;
+  G.njde = g.ny + 1;
+  G.ipos = S.i_parent_start;
+  G.jpos = S.j_parent_start;
+  G.nri = G.nrj = S.ratio;
+  Masks M;
+  M.reset(g.nx, g.ny);
+  for (auto& v : M.m) std::fill(v.begin(), v.end(), 1);
+  const int iswater = input_att(P, "ISWATER", 16), isice = input_att(P, "ISICE", 24), islake = input_att(P, "ISLAKE", -1);
+  constexpr int shw = 2;  // the intermediate domain, as in move_nest
+  const int c_ids = G.ipos - shw, c_ide = c_ids + G.nide / S.ratio + 1 + 2 * shw, c_jds = G.jpos - shw,
+            c_jde = c_jds + G.njde / S.ratio + 1 + 2 * shw;
+  const int cits = c_ids - shw, cite = c_ide + shw, cjts = c_jds - shw, cjte = c_jde + shw;
+
+  const std::string ppath = P.cfg->get_string("real.dir") + "/" + P.cfg->get_string("real.wrfinput", "wrfinput_d01");
+  NcFile in, out;
+  nc_ok(nc_open(ppath.c_str(), NC_NOWRITE, &in.id), "open " + ppath);
+
+  // ---- the variables of the parent's input
+  struct Var {
+    std::string name;
+    int id = 0;
+    nc_type type = 0;
+    std::vector<int> dims;
+    std::vector<std::size_t> len;  // the parent's
+    bool grid = false, xstag = false, ystag = false;
+    std::vector<double> v;  // the nest's values
+  };
+  int ndims = 0, nvars = 0, natts = 0, unlim = -1;
+  nc_ok(nc_inq(in.id, &ndims, &nvars, &natts, &unlim), "inquire " + ppath);
+  std::vector<std::string> dname(static_cast<std::size_t>(ndims));
+  std::vector<std::size_t> dlen(static_cast<std::size_t>(ndims)), nlen;
+  char buf[NC_MAX_NAME + 1];
+  for (int d = 0; d < ndims; ++d) {
+    nc_ok(nc_inq_dim(in.id, d, buf, &dlen[std::size_t(d)]), "dimension");
+    dname[std::size_t(d)] = buf;
+  }
+  nlen = dlen;
+  for (int d = 0; d < ndims; ++d) {
+    const std::string& n = dname[std::size_t(d)];
+    if (n == "west_east") nlen[std::size_t(d)] = std::size_t(g.nx);
+    if (n == "west_east_stag") nlen[std::size_t(d)] = std::size_t(g.nx + 1);
+    if (n == "south_north") nlen[std::size_t(d)] = std::size_t(g.ny);
+    if (n == "south_north_stag") nlen[std::size_t(d)] = std::size_t(g.ny + 1);
+  }
+  std::vector<Var> vars(static_cast<std::size_t>(nvars));
+  std::map<std::string, Var*> by_name;
+  for (int i = 0; i < nvars; ++i) {
+    Var& v = vars[std::size_t(i)];
+    int nd = 0;
+    nc_ok(nc_inq_varndims(in.id, i, &nd), "variable");
+    v.id = i;
+    v.dims.resize(std::size_t(nd));
+    nc_ok(nc_inq_var(in.id, i, buf, &v.type, nullptr, v.dims.data(), nullptr), "variable");
+    v.name = buf;
+    std::size_t n = 1;
+    for (int d : v.dims) {
+      v.len.push_back(dlen[std::size_t(d)]);
+      n *= nlen[std::size_t(d)];
+    }
+    if (nd >= 2) {
+      const std::string &x = dname[std::size_t(v.dims[std::size_t(nd - 1)])], &y = dname[std::size_t(v.dims[std::size_t(nd - 2)])];
+      v.grid = x.rfind("west_east", 0) == 0 && y.rfind("south_north", 0) == 0;
+      v.xstag = x == "west_east_stag";
+      v.ystag = y == "south_north_stag";
+    }
+    if (v.type != NC_CHAR) v.v.assign(n, 0.0);
+    by_name[v.name] = &v;
+  }
+
+  // ---- arrays on the parent's and the nest's grid
+  auto make = [&](const Grid& q, const Var& v, int nk) {
+    Arr a;
+    a.L = Layout::make(q, v.xstag ? Stagger::U : v.ystag ? Stagger::V : Stagger::M, 2);
+    a.L.nz = nk;
+    a.L.total = std::size_t(a.L.sk) * std::size_t(nk);
+    a.esz = int(sizeof(real));
+    a.h.assign(a.L.total * sizeof(real), 0);
+    return a;
+  };
+  auto levels = [](const Var& v) {
+    std::size_t n = 1;
+    for (std::size_t d = 0; d + 2 < v.len.size(); ++d) n *= v.len[d];
+    return int(n);
+  };
+  auto from_file = [&](const Var& v) {
+    Arr a = make(pg, v, levels(v));
+    std::size_t n = 1;
+    for (std::size_t l : v.len) n *= l;
+    std::vector<double> x(n);
+    nc_ok(nc_get_var_double(in.id, v.id, x.data()), "read " + v.name + " of " + ppath);
+    real* p = reinterpret_cast<real*>(a.h.data());
+    const std::size_t ni = v.len.back(), nj = v.len[v.len.size() - 2];
+    if (int(ni) != a.L.nx || int(nj) != a.L.ny)
+      throw std::runtime_error("input_from_file = .false.: " + v.name + " of " + ppath + " is not on domain 1's grid");
+    for (std::size_t k = 0; k < std::size_t(a.L.nz); ++k)
+      for (std::size_t j = 0; j < nj; ++j)
+        for (std::size_t i = 0; i < ni; ++i) p[a.L.index(int(i), int(j), int(k))] = real(x[(k * nj + j) * ni + i]);
+    return a;
+  };
+  auto from_field = [](const auto& f) {
+    Arr a;
+    std::vector<real> h;
+    f.download(h);
+    a.L = f.layout();
+    a.esz = int(sizeof(real));
+    a.h.resize(h.size() * sizeof(real));
+    std::memcpy(a.h.data(), h.data(), a.h.size());
+    return a;
+  };
+  auto as_real = [](Arr& a) {  // an IntField2's values as REAL
+    if (!a.integer) return;
+    std::vector<unsigned char> r(a.L.total * sizeof(real));
+    const int* s = reinterpret_cast<const int*>(a.h.data());
+    for (std::size_t q = 0; q < a.L.total; ++q) reinterpret_cast<real*>(r.data())[q] = real(s[q]);
+    a.h = std::move(r);
+    a.esz = int(sizeof(real));
+    a.integer = false;
+  };
+  // the input fields the parent's own start_domain changes (start_em.F:569-737 and phy_init with Noah: landuse_init's
+  // XLAND, IVGTYP from LU_INDEX, LSMINIT's SNOWH, SH2O, CANWAT): the model's current values. Every other field is the
+  // input's; the model's copy, when it differs, must be one of a field it does not fill (below), or the run stops
+  static const std::set<std::string> started = {"phb", "mub", "pb", "alb", "t_init", "xland", "ivgtyp", "snowh", "sh2o",
+                                                "canwat"};
+  std::string differing;
+  auto parent_field = [&](const std::string& reg, const Var& v) {
+    Arr f = from_file(v);
+    if (reg == "th_phy_m_t0") return f;  // grid%th_phy_m_t0 is the input's T until the first solve
+    Arr m;
+    if (!parent_array(P, reg, 0, m)) return f;
+    as_real(m);
+    const bool same_shape = m.L.nx == f.L.nx && m.L.ny == f.L.ny && std::max(1, m.L.nz) == f.L.nz;
+    if (started.count(reg)) {
+      if (!same_shape) throw std::runtime_error("input_from_file = .false.: the model's " + reg + " and " + v.name + " differ in shape");
+      return m;
+    }
+    bool differ = !same_shape, zero = true;
+    const real *pm = reinterpret_cast<const real*>(m.data()), *pf = reinterpret_cast<const real*>(f.data());
+    for (int k = 0; same_shape && k < f.L.nz; ++k)
+      for (int j = 0; j < f.L.ny; ++j)
+        for (int i = 0; i < f.L.nx; ++i) {
+          const real a = pm[m.L.index(i, j, k)];
+          zero = zero && a == real(0);
+          differ = differ || a != pf[f.L.index(i, j, k)];
+        }
+    if (differ && !(same_shape && zero)) differing += (differing.empty() ? "" : ", ") + v.name;
+    if (differ && debug()) std::fprintf(stderr, "cppwrf parent input: %s: the model's copy differs%s\n", v.name.c_str(), zero ? " (all 0)" : "");
+    return f;
+  };
+  std::map<std::string, Arr> cx, nx;  // the arrays later rows read: LU_INDEX, XLAT, XLAT_U, XLAT_V
+  auto store = [&](Var& v, Arr& a) {
+    const real* p = reinterpret_cast<const real*>(a.data());
+    const std::size_t ni = std::size_t(a.L.nx), nj = std::size_t(a.L.ny);
+    if (v.v.size() != ni * nj * std::size_t(a.L.nz)) throw std::logic_error("write_parent_input: the size of " + v.name);
+    for (std::size_t k = 0; k < std::size_t(a.L.nz); ++k)
+      for (std::size_t j = 0; j < nj; ++j)
+        for (std::size_t i = 0; i < ni; ++i) v.v[(k * nj + j) * ni + i] = double(p[a.L.index(int(i), int(j), int(k))]);
+  };
+
+  // ---- med_interp_domain
+  std::set<std::string> done;
+  auto sint = [&](Var& v, Arr c) {
+    const int nk = levels(v);
+    if (c.L.nx != int(v.len.back()) || c.L.ny != int(v.len[v.len.size() - 2]) || std::max(1, c.L.nz) != nk)
+      throw std::runtime_error("input_from_file = .false.: the model's " + v.name + " and the input's differ in shape");
+    Arr n = make(g, v, nk);
+    interp_fcn_sint(c.view<real>(), n.view<real>(), nk, M, v.xstag ? Masks::XSTAG : v.ystag ? Masks::YSTAG : Masks::NOSTAG,
+                    v.xstag, v.ystag, G);
+    store(v, n);
+    done.insert(v.name);
+  };
+  auto need = [&](const char* n) -> Var& {
+    auto it = by_name.find(n);
+    if (it == by_name.end()) throw std::runtime_error("input_from_file = .false.: " + ppath + " lacks " + n);
+    return *it->second;
+  };
+  const dyn::State& st = *P.m->st;
+  sint(need("U"), from_field(st.u_2));
+  sint(need("V"), from_field(st.v_2));
+  sint(need("W"), from_field(st.w_2));
+  sint(need("PH"), from_field(st.ph_2));
+  sint(need("THM"), from_field(st.t_2));
+  sint(need("MU"), from_field(st.mu_2));
+  for (int q = 0; q < st.n_scalars(); ++q) {
+    const std::string n = wrfinput_scalar_name(st.q_names[std::size_t(q)]);
+    auto it = by_name.find(n);
+    if (!n.empty() && it != by_name.end()) sint(*it->second, from_field(st.q_2[std::size_t(q)]));
+  }
+  std::map<std::string, std::string> file_name;  // Registry name -> the input's variable
+  for (const auto& [dn, regs] : registry_names())
+    if (by_name.count(dn))
+      for (const std::string& r : regs) file_name.emplace(r, dn);
+  for (const InterpRow& row : interp_table()) {
+    auto fit = file_name.find(row.field);
+    if (fit == file_name.end()) continue;
+    Var& v = *by_name.at(fit->second);
+    if (!v.grid || done.count(v.name)) continue;
+    if (row.xstag != v.xstag || row.ystag != v.ystag)
+      throw std::runtime_error("input_from_file = .false.: the staggering of " + v.name);
+    Arr c = parent_field(row.field, v);
+    const int nk = levels(v), mw = mask_index(row.mask);
+    Arr n = make(g, v, nk);
+    auto extra = [&](std::map<std::string, Arr>& of, const std::string& name) {
+      auto it = of.find(name);
+      if (it == of.end())
+        throw std::runtime_error("input_from_file = .false.: the interpolation of " + v.name + " needs " + name);
+      return it->second.view<real>();
+    };
+    auto has_extra = [&](const char* e) { return std::find(row.extra.begin(), row.extra.end(), e) != row.extra.end(); };
+    const std::string& fn = row.fn;
+    if (fn == "interp_fcn") {
+      interp_fcn_sint(c.view<real>(), n.view<real>(), nk, M, mw, row.xstag, row.ystag, G);
+    } else if (fn == "interp_fcnm" || fn == "interp_fcni" || fn == "interp_fcnm_imask" || fn == "interp_fcnm_lu") {
+      interp_nearest(c.view<real>(), n.view<real>(), nk, M, mw, G, fn != "interp_fcnm");
+    } else if (fn == "interp_mask_field") {
+      interp_mask_field(c.view<real>(), n.view<real>(), nk, M, mw, extra(cx, "lu_index"), extra(nx, "lu_index"),
+                        has_extra("n.isice") ? isice : iswater, G);
+    } else if (fn == "interp_mask_soil") {
+      interp_mask_soil(c.view<real>(), n.view<real>(), nk, M, mw, extra(cx, "lu_index"), extra(nx, "lu_index"), iswater, G);
+    } else if (fn == "interp_mask_water_field") {
+      interp_mask_water_field(c.view<real>(), n.view<real>(), nk, extra(cx, "lu_index"), extra(nx, "lu_index"),
+                              has_extra("n.islake") ? islake : iswater, G, cits, cite, c_ide, cjts, cjte, c_jde);
+    } else if (fn == "interp_fcn_blint_ll") {
+      std::string lat = "xlat";
+      for (const std::string& e : row.extra)
+        if (e.compare(0, 6, "n.xlat") == 0) lat = e.substr(2);
+      interp_fcn_blint_ll(c.view<real>(), n.view<real>(), M, mw, row.xstag, row.ystag, extra(nx, lat), false, G);
+    } else {
+      throw std::runtime_error("input_from_file = .false.: the nest interpolation " + fn + " of " + v.name + " is not ported");
+    }
+    store(v, n);
+    done.insert(v.name);
+    if (row.field == "lu_index" || row.field == "xlat" || row.field == "xlat_u" || row.field == "xlat_v") {
+      cx[row.field] = std::move(c);
+      nx[row.field] = std::move(n);
+    }
+  }
+  if (!differing.empty())
+    throw std::runtime_error("input_from_file = .false.: domain 1's start changed input fields whose value for the nest "
+                             "is not established: " + differing);
+
+  // ---- init_domain_constants; every variable left keeps the allocation's 0
+  static const std::set<std::string> constants = {
+      "ZNU", "ZNW", "ZS", "DZS", "FNM", "FNP", "RDNW", "RDN", "DNW", "DN", "T_BASE", "U_BASE", "V_BASE", "QV_BASE",
+      "Z_BASE", "CFN", "CFN1", "CF1", "CF2", "CF3", "P_TOP", "DTSEPS", "RESM", "ZETATOP", "T00", "P00", "TLP", "TISO",
+      "TLP_STRAT", "P_STRAT", "SAVE_TOPO_FROM_REAL", "THIS_IS_AN_IDEAL_RUN", "LAKE_DEPTH_FLAG", "BATHYMETRY_FLAG",
+      "STEP_NUMBER", "C1H", "C2H", "C3H", "C4H", "C1F", "C2F", "C3F", "C4F"};
+  std::vector<char> times;
+  for (Var& v : vars) {
+    if (v.type == NC_CHAR) {
+      if (v.name != "Times") throw std::runtime_error("input_from_file = .false.: the character variable " + v.name);
+      std::size_t n = 1;
+      for (std::size_t l : v.len) n *= l;
+      times.resize(n);
+      nc_ok(nc_get_var_text(in.id, v.id, times.data()), "read Times");
+    } else if (constants.count(v.name)) {
+      nc_ok(nc_get_var_double(in.id, v.id, v.v.data()), "read " + v.name);
+    } else if (v.name == "RDX") {
+      v.v.assign(v.v.size(), double(real(1.) / S.dx));
+    } else if (v.name == "RDY") {
+      v.v.assign(v.v.size(), double(real(1.) / S.dy));
+    }
+  }
+
+  // ---- the file
+  std::filesystem::create_directories(std::filesystem::path(S.path).parent_path());
+  nc_ok(nc_create(S.path.c_str(), NC_CLOBBER | NC_64BIT_OFFSET, &out.id), "create " + S.path);
+  int old = 0;
+  nc_set_fill(out.id, NC_NOFILL, &old);
+  for (int d = 0; d < ndims; ++d) {
+    int id = 0;
+    nc_ok(nc_def_dim(out.id, dname[std::size_t(d)].c_str(), d == unlim ? NC_UNLIMITED : nlen[std::size_t(d)], &id), "define a dimension");
+  }
+  constexpr nc_type rtype = sizeof(real) == 8 ? NC_DOUBLE : NC_FLOAT;
+  for (const Var& v : vars) {
+    int id = 0, na = 0;
+    const nc_type t = v.type == NC_FLOAT || v.type == NC_DOUBLE ? rtype : v.type;
+    nc_ok(nc_def_var(out.id, v.name.c_str(), t, int(v.dims.size()), v.dims.data(), &id), "define " + v.name);
+    nc_ok(nc_inq_varnatts(in.id, v.id, &na), "attributes");
+    for (int a = 0; a < na; ++a) {
+      nc_ok(nc_inq_attname(in.id, v.id, a, buf), "attribute");
+      nc_ok(nc_copy_att(in.id, v.id, buf, out.id, id), "attribute");
+    }
+  }
+  for (int a = 0; a < natts; ++a) {
+    nc_ok(nc_inq_attname(in.id, NC_GLOBAL, a, buf), "attribute");
+    nc_ok(nc_copy_att(in.id, NC_GLOBAL, buf, out.id, NC_GLOBAL), "attribute");
+  }
+  auto att_i = [&](const char* n, int v) { nc_ok(nc_put_att_int(out.id, NC_GLOBAL, n, NC_INT, 1, &v), n); };
+  auto att_r = [&](const char* n, double v) { nc_ok(nc_put_att_double(out.id, NC_GLOBAL, n, rtype, 1, &v), n); };
+  att_i("WEST-EAST_GRID_DIMENSION", g.nx + 1);
+  att_i("SOUTH-NORTH_GRID_DIMENSION", g.ny + 1);
+  att_i("WEST-EAST_PATCH_END_UNSTAG", g.nx);
+  att_i("WEST-EAST_PATCH_END_STAG", g.nx + 1);
+  att_i("SOUTH-NORTH_PATCH_END_UNSTAG", g.ny);
+  att_i("SOUTH-NORTH_PATCH_END_STAG", g.ny + 1);
+  att_i("GRID_ID", S.id);
+  att_i("PARENT_ID", 1);
+  att_i("I_PARENT_START", S.i_parent_start);
+  att_i("J_PARENT_START", S.j_parent_start);
+  att_i("PARENT_GRID_RATIO", S.ratio);
+  att_r("DX", double(S.dx));
+  att_r("DY", double(S.dy));
+  att_r("DT", S.dt);
+  auto centre = [&](const char* n) {
+    const std::vector<double>& d = need(n).v;
+    return double(from_parent::centre(std::vector<real>(d.begin(), d.end()), g.nx, g.ny));
+  };
+  att_r("CEN_LAT", centre("XLAT"));
+  att_r("CEN_LON", centre("XLONG"));
+  nc_ok(nc_enddef(out.id), "write " + S.path);
+  for (const Var& v : vars) {
+    int id = 0;
+    nc_ok(nc_inq_varid(out.id, v.name.c_str(), &id), v.name);
+    std::vector<std::size_t> st0(v.dims.size(), 0), ct;
+    for (int d : v.dims) ct.push_back(nlen[std::size_t(d)]);
+    nc_ok(v.type == NC_CHAR ? nc_put_vara_text(out.id, id, st0.data(), ct.data(), times.data())
+                            : nc_put_vara_double(out.id, id, st0.data(), ct.data(), v.v.data()), "write " + v.name);
+  }
+  const int id = out.id;
+  out.id = -1;
+  nc_ok(nc_close(id), "close " + S.path);
 }
 #endif
 

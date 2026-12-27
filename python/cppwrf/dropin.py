@@ -462,7 +462,7 @@ def inputs_of(run_dir: str, met_dir: str) -> "tuple[bool, bool, str, str]":
     need = ([] if restart else ["wrfinput_d01"]) + (["wrfbdy_d01"] if specified else [])
     max_dom = int(nlm.get(nml, "domains", "max_dom", 1))
     for d in range(1, max_dom):
-        if entry("time_control", "input_from_file", d, True) and not restart:
+        if entry("time_control", "input_from_file", d, False) and not restart:  # WRF: a missing entry is .false.
             need.append(f"wrfinput_d{d + 1:02d}")
     if int(nlm.get(nml, "physics", "sst_update", 0)) == 1:
         pat = nlm.get(nml, "time_control", "auxinput4_inname", "wrflowinp_d<domain>")

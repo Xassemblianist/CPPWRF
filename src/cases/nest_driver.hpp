@@ -38,6 +38,8 @@ struct NestDomainSpec {
   // time_control fine_input_stream of the nest: 0 (every input field of wrfinput_d0N) or 2 (input stream 2: only
   // the Registry i2 fields; the rest stays med_interp_domain's, the parent's interpolated)
   int fine_input_stream = 0;
+  // time_control input_from_file of the nest: false = no wrfinput_d0N, the nest's fields interpolated from its parent
+  bool input_from_file = true;
   io::Config cfg;                  // domain-specific Config passed to Model::build & DomainRunner
 };
 

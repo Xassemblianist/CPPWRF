@@ -36,6 +36,7 @@ class Config {
   std::vector<std::string> unaccessed_keys() const;
   void mark_accessed(const std::string& key) const;
   const std::map<std::string, std::string>& entries() const { return data_; }  // every key = value (not marked read)
+  void set(const std::string& key, const std::string& value) { data_[key] = value; }  // one key, set by the program
   void erase_section(const std::string& section);  // removes every section.key (an ensemble's member: [ensemble])
 
  private:

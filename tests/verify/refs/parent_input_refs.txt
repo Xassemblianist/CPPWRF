@@ -1,0 +1,36 @@
+# WRF v4.8.0 reference runs of a nest without an input file (input_from_file = .false. or missing for the nest: WRF
+# interpolates it from its parent, share/mediation_integrate.F:771-786), for the cppwrf-data wrfref workflow with the
+# prep script tests/verify/refs/parent_input_prep.sh. NOT RUN YET. Cases: tests/verify/refs/parent_input_cases.py.
+# Data: suite_data.tar, n3_data.tar (run_N3h_r8), fp32id4_data.tar (run_N3_cpu_sp).
+# N3 (d01 60 s, two-way, the P4 physics) with a 12 x 12 nest: A .true.,.false.; B .true. alone; C no entry; D one-way;
+# E1-E3 the other parities of e_we / e_sn (start_em's centre point); E4 ratio 2; F an unused fine_input_stream;
+# H N3's own nest (120 x 90). Each: 1 h, history every 10 min, wrfrst at 30 min, and 3 steps (steps/).
+# <name>R: the same resumed by WRF from its wrfrst at 30 min (run.segment).
+P01A_r8 /w/wrf_runs/base_P01R8 r8 time_control.input_from_file=.true.,.false. domains.e_we=120,13 domains.e_sn=90,13 time_control.run_seconds=3600 time_control.history_interval_s=600,600 time_control.restart_interval=30
+P01B_r8 /w/wrf_runs/base_P01R8 r8 time_control.input_from_file=.true. domains.e_we=120,13 domains.e_sn=90,13 time_control.run_seconds=3600 time_control.history_interval_s=600,600 time_control.restart_interval=30
+P01C_r8 /w/wrf_runs/base_P01NR8 r8 domains.e_we=120,13 domains.e_sn=90,13 time_control.run_seconds=3600 time_control.history_interval_s=600,600 time_control.restart_interval=30
+P01D_r8 /w/wrf_runs/base_P01R8 r8 time_control.input_from_file=.true.,.false. domains.e_we=120,13 domains.e_sn=90,13 domains.feedback=0 time_control.run_seconds=3600 time_control.history_interval_s=600,600 time_control.restart_interval=30
+P01E1_r8 /w/wrf_runs/base_P01R8 r8 time_control.input_from_file=.true.,.false. domains.e_we=120,16 domains.e_sn=90,13 time_control.run_seconds=3600 time_control.history_interval_s=600,600 time_control.restart_interval=30
+P01E2_r8 /w/wrf_runs/base_P01R8 r8 time_control.input_from_file=.true.,.false. domains.e_we=120,13 domains.e_sn=90,16 time_control.run_seconds=3600 time_control.history_interval_s=600,600 time_control.restart_interval=30
+P01E3_r8 /w/wrf_runs/base_P01R8 r8 time_control.input_from_file=.true.,.false. domains.e_we=120,16 domains.e_sn=90,16 time_control.run_seconds=3600 time_control.history_interval_s=600,600 time_control.restart_interval=30
+P01E4_r8 /w/wrf_runs/base_P01R8 r8 time_control.input_from_file=.true.,.false. domains.e_we=120,13 domains.e_sn=90,13 domains.parent_grid_ratio=1,2 domains.parent_time_step_ratio=1,2 domains.dx=15000,7500 domains.dy=15000,7500 time_control.run_seconds=3600 time_control.history_interval_s=600,600 time_control.restart_interval=30
+P01F_r8 /w/wrf_runs/base_P01R8 r8 time_control.input_from_file=.true.,.false. domains.e_we=120,13 domains.e_sn=90,13 time_control.fine_input_stream=0,2 time_control.io_form_auxinput2=2 time_control.run_seconds=3600 time_control.history_interval_s=600,600 time_control.restart_interval=30
+P01H_r8 /w/wrf_runs/base_P01R8 r8 time_control.input_from_file=.true.,.false. time_control.run_seconds=3600 time_control.history_interval_s=600,600 time_control.restart_interval=30
+P01AR_r8 /w/wrf_runs/base_P01R8 r8 time_control.input_from_file=.true.,.false. domains.e_we=120,13 domains.e_sn=90,13 time_control.run_seconds=3600 time_control.history_interval_s=600,600 time_control.restart_interval=30 run.segment=1800 run.steps=0
+P01CR_r8 /w/wrf_runs/base_P01NR8 r8 domains.e_we=120,13 domains.e_sn=90,13 time_control.run_seconds=3600 time_control.history_interval_s=600,600 time_control.restart_interval=30 run.segment=1800 run.steps=0
+P01DR_r8 /w/wrf_runs/base_P01R8 r8 time_control.input_from_file=.true.,.false. domains.e_we=120,13 domains.e_sn=90,13 domains.feedback=0 time_control.run_seconds=3600 time_control.history_interval_s=600,600 time_control.restart_interval=30 run.segment=1800 run.steps=0
+P01HR_r8 /w/wrf_runs/base_P01R8 r8 time_control.input_from_file=.true.,.false. time_control.run_seconds=3600 time_control.history_interval_s=600,600 time_control.restart_interval=30 run.segment=1800 run.steps=0
+P01A_r4 /w/wrf_runs/base_P01R4 r4 time_control.input_from_file=.true.,.false. domains.e_we=120,13 domains.e_sn=90,13 time_control.run_seconds=3600 time_control.history_interval_s=600,600 time_control.restart_interval=30
+P01B_r4 /w/wrf_runs/base_P01R4 r4 time_control.input_from_file=.true. domains.e_we=120,13 domains.e_sn=90,13 time_control.run_seconds=3600 time_control.history_interval_s=600,600 time_control.restart_interval=30
+P01C_r4 /w/wrf_runs/base_P01NR4 r4 domains.e_we=120,13 domains.e_sn=90,13 time_control.run_seconds=3600 time_control.history_interval_s=600,600 time_control.restart_interval=30
+P01D_r4 /w/wrf_runs/base_P01R4 r4 time_control.input_from_file=.true.,.false. domains.e_we=120,13 domains.e_sn=90,13 domains.feedback=0 time_control.run_seconds=3600 time_control.history_interval_s=600,600 time_control.restart_interval=30
+P01E1_r4 /w/wrf_runs/base_P01R4 r4 time_control.input_from_file=.true.,.false. domains.e_we=120,16 domains.e_sn=90,13 time_control.run_seconds=3600 time_control.history_interval_s=600,600 time_control.restart_interval=30
+P01E2_r4 /w/wrf_runs/base_P01R4 r4 time_control.input_from_file=.true.,.false. domains.e_we=120,13 domains.e_sn=90,16 time_control.run_seconds=3600 time_control.history_interval_s=600,600 time_control.restart_interval=30
+P01E3_r4 /w/wrf_runs/base_P01R4 r4 time_control.input_from_file=.true.,.false. domains.e_we=120,16 domains.e_sn=90,16 time_control.run_seconds=3600 time_control.history_interval_s=600,600 time_control.restart_interval=30
+P01E4_r4 /w/wrf_runs/base_P01R4 r4 time_control.input_from_file=.true.,.false. domains.e_we=120,13 domains.e_sn=90,13 domains.parent_grid_ratio=1,2 domains.parent_time_step_ratio=1,2 domains.dx=15000,7500 domains.dy=15000,7500 time_control.run_seconds=3600 time_control.history_interval_s=600,600 time_control.restart_interval=30
+P01F_r4 /w/wrf_runs/base_P01R4 r4 time_control.input_from_file=.true.,.false. domains.e_we=120,13 domains.e_sn=90,13 time_control.fine_input_stream=0,2 time_control.io_form_auxinput2=2 time_control.run_seconds=3600 time_control.history_interval_s=600,600 time_control.restart_interval=30
+P01H_r4 /w/wrf_runs/base_P01R4 r4 time_control.input_from_file=.true.,.false. time_control.run_seconds=3600 time_control.history_interval_s=600,600 time_control.restart_interval=30
+P01AR_r4 /w/wrf_runs/base_P01R4 r4 time_control.input_from_file=.true.,.false. domains.e_we=120,13 domains.e_sn=90,13 time_control.run_seconds=3600 time_control.history_interval_s=600,600 time_control.restart_interval=30 run.segment=1800 run.steps=0
+P01CR_r4 /w/wrf_runs/base_P01NR4 r4 domains.e_we=120,13 domains.e_sn=90,13 time_control.run_seconds=3600 time_control.history_interval_s=600,600 time_control.restart_interval=30 run.segment=1800 run.steps=0
+P01DR_r4 /w/wrf_runs/base_P01R4 r4 time_control.input_from_file=.true.,.false. domains.e_we=120,13 domains.e_sn=90,13 domains.feedback=0 time_control.run_seconds=3600 time_control.history_interval_s=600,600 time_control.restart_interval=30 run.segment=1800 run.steps=0
+P01HR_r4 /w/wrf_runs/base_P01R4 r4 time_control.input_from_file=.true.,.false. time_control.run_seconds=3600 time_control.history_interval_s=600,600 time_control.restart_interval=30 run.segment=1800 run.steps=0

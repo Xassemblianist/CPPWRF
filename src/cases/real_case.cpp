@@ -15,6 +15,7 @@
 #include <stdexcept>
 #include <type_traits>
 
+#include "cases/nest_from_parent.hpp"
 #include "cases/model.hpp"
 #include "cases/verified_run.hpp"
 #include "core/constants.hpp"
@@ -275,7 +276,26 @@ void init_real_case(const io::Config& cfg, Model& m) {
   WArray pb = WArray::make(nx, ny, nz, win), alb = WArray::make(nx, ny, nz, win), t_init = WArray::make(nx, ny, nz, win);
   WArray phb = WArray::make(nx, ny, nz + 1, win);
   std::vector<double> mub(std::size_t(nx) * ny);
-  if constexpr (std::is_same_v<real, float>) {
+  if (!cfg.get_bool("real.input_from_file", true)) {
+    // input_from_file = .false. of a domain of a nested run: start_em skips the terrain block; MUB and PHB are the
+    // input's (a nest: its parent's interpolated), pb, t_init and alb follow from MUB (start_em.F:697-713)
+    const std::string wi = dir + "/" + cfg.get_string("real.wrfinput", "wrfinput_d01");
+    mub = read_var_if_present(wi, "MUB", mub.size());
+    phb = io_netcdf::read_window_var(wi, "PHB", win);
+    if (mub.empty() || phb.empty()) throw std::runtime_error("real: " + wi + " lacks MUB or PHB");
+    const from_parent::BaseProfile<real> q{real(bp.t00), real(bp.p00), real(bp.a), real(bp.tiso), real(bp.a_strat),
+                                           real(bp.p_strat), real(d.p_top)};
+    for (int j = iw.j0; j < iw.j1; ++j)
+      for (int i = iw.i0; i < iw.i1; ++i)
+        for (int k = 0; k < nz; ++k) {
+          const std::size_t n = (std::size_t(k) * ny + j) * nx + i;
+          real pbk, ti, al0;
+          from_parent::base_from_mub(q, real(mub[std::size_t(j) * nx + i]), real(d.c3h[k]), real(d.c4h[k]), pbk, ti, al0);
+          pb[n] = pbk;
+          t_init[n] = ti;
+          alb[n] = al0;
+        }
+  } else if constexpr (std::is_same_v<real, float>) {
     // WRF real*4: start_em's locals (p_surf, temp, pfu, pfd, phm) and the fields it stores (pb, t_init, alb, mub,
     // phb) are REAL, so every operation rounds to binary32 and each stored value feeds the next as stored.
     // The WArrays hold the binary32 values exactly.

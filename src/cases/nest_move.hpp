@@ -138,6 +138,18 @@ struct StartMoved {
 };
 StartMoved start_domain_moved(const io::Config& cfg, Model& m, const std::vector<unsigned char>& strip);
 
+// A nest without an input file (input_from_file = .false.): what WRF's init_domain_constants and med_interp_domain give
+// it from its started parent, written as the input file the nest's build and history read (spec.path, the names and
+// kinds of the parent's wrfinput, REAL variables in the build's kind). parent.reg must track the parent's fields.
+struct ParentInputSpec {
+  std::string path;            // the file to write
+  int nx = 0, ny = 0;          // the nest's mass points (e_we - 1, e_sn - 1)
+  int id = 2, i_parent_start = 1, j_parent_start = 1, ratio = 1;
+  real dx = 0, dy = 0;         // WRF's REAL grid%dx, grid%dy
+  double dt = 0;
+};
+void write_parent_input(Domain& parent, const ParentInputSpec& spec);
+
 // a nest's position that WRF's interpolation can serve: the intermediate domain's search box (interp_mask_water_field,
 // SINT's stencil) inside domain 1's mass points (cases/nest_move.cpp); throws otherwise
 void check_window(const Grid& parent, const Grid& nest, int ratio, int i_parent_start, int j_parent_start,

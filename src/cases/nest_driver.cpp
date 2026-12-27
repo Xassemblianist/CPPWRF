@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "cases/nest_from_parent.hpp"
 #include "cases/nest_driver.hpp"
 #include "cases/nest_move.hpp"
 
@@ -172,7 +173,28 @@ StartEmBase start_em_base(const io::Config& cfg, Model& m) {
   t_init.assign(pb.size(), 0.0);
   mub.assign(std::size_t(nx) * ny, 0.0);
   phb.assign(std::size_t(nx) * ny * (nz + 1), 0.0);
-  if constexpr (std::is_same_v<real, float>) {
+  if (!cfg.get_bool("real.input_from_file", true)) {
+    // start_em without its terrain block (569-654): MUB and PHB stay the domain's (interpolated, or fed back), then
+    // 697-713
+    std::vector<real> h_mub, h_phb;
+    const Layout Lmb = tile::local_whole(b.mub, h_mub), Lpb = tile::local_whole(b.phb, h_phb);
+    const from_parent::BaseProfile<real> q{real(bp.t00), real(bp.p00), real(bp.a), real(bp.tiso), real(bp.a_strat),
+                                           real(bp.p_strat), real(b.p_top)};
+    for (int j = 0; j < ny; ++j)
+      for (int i = 0; i < nx; ++i) {
+        const real mb = h_mub[Lmb.index(i, j, 0)];
+        mub[std::size_t(j) * nx + i] = mb;
+        for (int k = 0; k <= nz; ++k) phb[(std::size_t(k) * ny + j) * nx + i] = h_phb[Lpb.index(i, j, k)];
+        for (int k = 0; k < nz; ++k) {
+          const std::size_t n = (std::size_t(k) * ny + j) * nx + i;
+          real pbk, ti, al0;
+          from_parent::base_from_mub(q, mb, real(b.c3h[k]), real(b.c4h[k]), pbk, ti, al0);
+          pb[n] = pbk;
+          t_init[n] = ti;
+          alb[n] = al0;
+        }
+      }
+  } else if constexpr (std::is_same_v<real, float>) {
     // WRF real*4: start_em's locals and the base-state fields are REAL (every operation rounded to binary32, each
     // stored value read back as stored; the vectors hold the binary32 values exactly), as real_case.cpp's start.
     // With max_dom > 1 start_em recomputes pb, t_init and alb from MUB (rebalance = 0: phb is the first pass's);
@@ -717,6 +739,14 @@ std::vector<NestDomainSpec> parse_nest_specs(const io::Config& root_cfg) {
       if (sp.fine_input_stream != 0 && sp.fine_input_stream != 2)
         throw std::runtime_error(sp.tag + ": fine_input_stream = " + std::to_string(sp.fine_input_stream) +
                                  " is not supported (0 and 2 are ported)");
+      // (the CPPWRF configuration's default is a file; tools/wrf2cppwrf.py writes the namelist's value, WRF's default
+      // .false. included)
+      for (const std::string& k : {pfx + "input_from_file", dpfx + "input_from_file"})
+        if (root_cfg.has(k)) {
+          sp.input_from_file = root_cfg.get_bool(k);
+          break;
+        }
+      if (!sp.input_from_file) sp.fine_input_stream = 0;  // no input is read (mediation_integrate.F:696-730)
     }
 
     // Build per-domain io::Config
@@ -831,6 +861,11 @@ std::vector<NestDomainSpec> parse_nest_specs(const io::Config& root_cfg) {
           sub == "max_vortex_speed" || sub == "time_to_move") {
         return;  // corral_dist, vortex_interval, max_vortex_speed, time_to_move: moving nests (cases/nest_move.cpp)
       }
+      if (sub == "input_from_file") {
+        if (id == 1) throw std::runtime_error("d01.input_from_file: set real.input_from_file");
+        if (!sp.input_from_file) ov.push_back("real.input_from_file=false");
+        return;
+      }
       if (sub == "spec_bdy_width") ov.push_back("real.spec_bdy_width=" + val);
       else if (sub == "wrfinput" || sub == "wrfbdy" || sub == "dir" || sub == "bdy_interval" || sub == "nested" ||
                sub == "e_we" || sub == "e_sn" || sub == "e_vert" || sub == "wrflowinp" || sub == "wrffdda" ||
@@ -889,7 +924,7 @@ std::vector<NestDomainSpec> parse_nest_specs(const io::Config& root_cfg) {
         if (k.size() >= 4 && k[0] == 'd' && std::isdigit(k[1]) && std::isdigit(k[2]) && k[3] == '.') continue;
         if (id >= 2 && (k == "real.wrfbdy" || k == "real.bdy_interval" || k == "real.dx" || k == "real.dy" ||
                         k == "real.e_we" || k == "real.e_sn" || k == "real.e_vert" || k == "real.wrflowinp" ||
-                        k == "real.wrffdda" || k == "real.wrfsfdda"))
+                        k == "real.wrffdda" || k == "real.wrfsfdda" || k == "real.input_from_file"))
           continue;  // domain 1's (a nest's come from its [d0N] section)
         auto dot = k.find('.');
         if (dot != std::string::npos) {
@@ -938,6 +973,18 @@ void med_nest_initial(const io::Config& parent_cfg, Model& parent,
   (void)parent_cfg; (void)parent; (void)child_spec; (void)child;
   throw std::runtime_error("med_nest_initial requires NetCDF support");
 #else
+  if (!child_spec.input_from_file) {
+    // mediation_integrate.F:771-852 for a nest without an input file: no terrain blending, no adjust_tempqv and no
+    // press_adj change of mu (start_em.F:893-894 needs input_from_file); med_nest_feedback, then the starts. The
+    // nest's build was its start_domain on the interpolated fields; the feedback changes the parent only, so the start
+    // again gives the same values
+    if (child_spec.feedback != 0) med_nest_feedback(parent, child, child_spec);
+    recompute_start_domain(child_spec.cfg, child, nullptr);
+    const tile::Use use_parent(parent.g);
+    recompute_start_domain(parent_cfg, parent, nullptr);
+    dev_sync();
+    return;
+  }
   const Grid& cg = child.g;
   const int nx = cg.nx, ny = cg.ny, nz = cg.nz;
   const int ipos = child_spec.i_parent_start;
@@ -1626,6 +1673,46 @@ int run_nested(const io::Config& root_cfg, const std::string& out_dir) {
   }
   // moving nests with prescribed moves (WRF built with -DMOVE_NESTS, cases/nest_move.hpp)
   nestmove::Moves moves = nestmove::parse_moves(root_cfg, max_dom);
+  // a nest without an input file (input_from_file = .false.): two domains, one task, a fixed time step and the P4
+  // family's physics; the rest needs fields or an order of the start that write_parent_input does not give
+  bool from_parent_run = false;
+  for (NestDomainSpec& sp : specs) {
+    if (sp.input_from_file) continue;
+    from_parent_run = true;
+    const io::Config& c = sp.cfg;
+    auto on = [&](const char* k) { return c.get_int(k, 0) != 0 || specs[0].cfg.get_int(k, 0) != 0; };
+    const long mp = c.get_int("phys.mp_physics", 0), sfclay = c.get_int("phys.sf_sfclay_physics", 0);
+    const long lsm = c.get_int("phys.sf_surface_physics", 0), cu = specs[0].cfg.get_int("phys.cu_physics", 0);
+    const long pbl = specs[0].cfg.get_int("phys.bl_pbl_physics", 0);
+    std::string bad;
+    if (max_dom > 2) bad = "more than two domains (max_dom = " + std::to_string(max_dom) + ")";
+    else if (moves.any()) bad = "moving nests";
+    else if (adaptive) bad = "the adaptive time step (time.adaptive, use_adaptive_time_step)";
+    else if (tile::tiled() || tile::options(root_cfg.get_string("run.tiles", "1")).on())
+      bad = "a decomposed run (run.tiles, MPI ranks)";
+    else if (mp != 0 && mp != 1 && mp != 2 && mp != 3 && mp != 4 && mp != 6) bad = "mp_physics = " + std::to_string(mp);
+    else if (sfclay != 1 && sfclay != 91) bad = "sf_sfclay_physics = " + std::to_string(sfclay);
+    else if (lsm != 2) bad = "sf_surface_physics = " + std::to_string(lsm) + " (Noah, 2, only)";
+    else if (pbl != 1) bad = "bl_pbl_physics = " + std::to_string(pbl) + " (YSU, 1, only)";
+    else if (cu != 0 && cu != 1) bad = "cu_physics = " + std::to_string(cu) + " (Kain-Fritsch, 1, or none)";
+    else if (c.get_int("dyn.km_opt", 1) == 2 || c.get_int("dyn.km_opt", 1) == 3) bad = "km_opt = 2 / 3";
+    else if (c.get_bool("phys.usemonalb", false)) bad = "usemonalb = .true.";
+    else if (!c.get_bool("phys.rdmaxalb", true)) bad = "rdmaxalb = .false.";
+    for (const char* k : {"phys.sf_urban_physics", "phys.sf_lake_physics", "phys.sf_ocean_physics", "phys.sst_update",
+                          "phys.sst_skin", "phys.fractional_seaice", "phys.tmn_update", "phys.topo_wind",
+                          "phys.slope_rad", "phys.topo_shading", "phys.lightning_option", "dyn.gwd_opt",
+                          "fdda.grid_fdda", "fdda.obs_nudge_opt", "fdda.grid_sfdda", "dfi.opt"})
+      if (bad.empty() && on(k)) bad = k;
+    if (!bad.empty())
+      throw std::runtime_error(sp.tag + ": input_from_file = .false. (a nest without wrfinput_" + sp.tag + ") with " +
+                               bad + " is not supported");
+    for (const char* k : {"real.e_we", "real.e_sn"})
+      if (!c.has(k))
+        throw std::runtime_error(sp.tag + ": input_from_file = .false. needs [" + sp.tag + "] " + std::string(k).substr(5));
+    // the file write_parent_input makes, as a path from real.dir (every reader of the nest's input opens real.dir / it)
+    const std::filesystem::path f = std::filesystem::path(out_dir) / sp.tag / ("parent_input_" + sp.tag + ".nc");
+    sp.cfg.set("real.wrfinput", std::filesystem::relative(f, sp.cfg.get_string("real.dir")).string());
+  }
   // verification tiers (io/option_tiers.hpp) of every domain's options, before any domain is built
   if (root_cfg.has("cppwrf.allow_unverified")) root_cfg.mark_accessed("cppwrf.allow_unverified");
   for (const NestDomainSpec& sp : specs) io::check_option_tiers(sp.cfg, sp.tag + ": ");
@@ -1910,8 +1997,37 @@ int run_nested(const io::Config& root_cfg, const std::string& out_dir) {
 
   // 1. Build all domains; med_nest_initial of domain 1's children (WRF nests_to_open at the top of domain 1's
   // first step, before its t = 0 output). Deeper nests open at their parent's first step (open_children below).
+  if (from_parent_run) {  // the parent's fields by name, for write_parent_input
+    move_install = std::make_unique<nestmove::Install>();
+    for (int i = 0; i < max_dom; ++i) move_regs.push_back(std::make_unique<nestmove::FieldRegistry>());
+  }
   for (int i = 0; i < max_dom; ++i) {
     const auto scope = move_scope(i);
+    if (const NestDomainSpec& cs = doms[i].spec; !cs.input_from_file) {
+      // med_nest_initial without an input file: init_domain_constants and med_interp_domain from the started parent
+      // (domain 1, built above); the nest's build is then its start_domain on those fields
+      DomInstance& p = doms[cs.parent_id - 1];
+      nestmove::Domain P;
+      P.m = &p.model;
+      P.reg = move_regs[std::size_t(cs.parent_id - 1)].get();
+      P.cfg = &p.spec.cfg;
+      P.id = cs.parent_id;
+      nestmove::ParentInputSpec in;
+      in.path = (std::filesystem::path(out_dir) / cs.tag / ("parent_input_" + cs.tag + ".nc")).string();
+      in.nx = int(cs.cfg.get_int("real.e_we")) - 1;
+      in.ny = int(cs.cfg.get_int("real.e_sn")) - 1;
+      in.id = cs.dom_id;
+      in.i_parent_start = cs.i_parent_start;
+      in.j_parent_start = cs.j_parent_start;
+      in.ratio = cs.parent_grid_ratio;
+      // grid%dx = dx(1) / REAL(ratio) (check_a_mundo; the parent is domain 1)
+      in.dx = real(p.model.g.dx) / real(cs.parent_grid_ratio);
+      in.dy = real(p.model.g.dy) / real(cs.parent_grid_ratio);
+      in.dt = cs.cfg.get_double("time.dt");
+      nestmove::write_parent_input(P, in);
+      std::fprintf(stderr, " *** Initializing nest domain # %d by horizontally interpolating parent domain # %d. ***\n",
+                   cs.dom_id, cs.parent_id);
+    }
     // the adaptive time step: a nest's start_em adapts its step from its parent's (built before it)
     const NestDomainSpec& sp = doms[i].spec;
     const AdaptNestScope adapt_scope(sp.parent_id > 0 ? doms[sp.parent_id - 1].model.adapt.get() : nullptr);
@@ -2105,6 +2221,7 @@ int run_nested(const io::Config& root_cfg, const std::string& out_dir) {
     // feedback above carried the nest's first-pass values. (A resumed run reads the fields from its restart files.)
     if (!resumed) {
       for (int d : {c_idx, i}) {
+        if (d == c_idx && !doms[c_idx].spec.input_from_file) continue;  // its build was its only start_domain
         const bool fed = d == i && two_way;
         {
           const tile::Use use(doms[d].model.g);
