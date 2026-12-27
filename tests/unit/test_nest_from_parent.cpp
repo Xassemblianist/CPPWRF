@@ -2,11 +2,13 @@
 // The pointwise parts of the start of a nest without an input file (src/cases/nest_from_parent.hpp): the centre
 // coordinates of start_em.F:373-519 for the four parities of (ide, jde), and pb / t_init / alb of start_em.F:697-713.
 // No WRF run is compared here: the expected values are WRF's expressions written out.
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <vector>
 
 #include "cases/nest_from_parent.hpp"
+#include "nest/nest_move.hpp"
 
 namespace fp = cppwrf::cases::from_parent;
 
@@ -53,11 +55,58 @@ int run(const char* kind) {
   }
   for (int b = 0; b < 3; ++b)
     if (branch[b] == 0) { std::printf("FAIL %s: branch %d of the base temperature not reached\n", kind, b); ++bad; }
+  // max_dom = 1 keeps the input's T_INIT (start_em.F:686-696): 7 K here, not the profile's
+  check("alb of T_INIT", fp::base_alb(T(95000), T(7)),
+        (r_d / T(100000)) * (T(7) + T(300)) * cppwrf::libm::pow(T(95000) / T(100000), -cv / cp));
   return bad;
 }
 
+// interp_fcn_sint on staggered fields, ratios 2 to 11 (at 12 WRF itself leaves the last point uninterpolated). A parent field that does not change along the staggered
+// direction gives a nest field that does not either; with masks narrower than WRF's memory a ratio of 8 left the last
+// staggered point uninterpolated, and 9 read beyond them (share/interp_fcn.F:920-985)
+int edges() {
+  using namespace cppwrf;
+  int bad = 0;
+  for (int ratio = 2; ratio <= 11; ++ratio)
+    for (int dir = 0; dir < 2; ++dir) {
+      Grid cg, ng;
+      cg.nx = cg.ny = 20;
+      ng.nx = ng.ny = 4 * ratio;
+      cg.nz = ng.nz = 1;
+      nest::move::Geo G;
+      G.nide = ng.nx + 1;
+      G.njde = ng.ny + 1;
+      G.ipos = G.jpos = 8;
+      G.nri = G.nrj = ratio;
+      nest::move::Masks M;
+      M.reset(ng.nx, ng.ny);
+      for (auto& v : M.m) std::fill(v.begin(), v.end(), 1);
+      const Stagger sg = dir == 0 ? Stagger::U : Stagger::V;
+      const Layout Lc = Layout::make(cg, sg, 2), Ln = Layout::make(ng, sg, 2);
+      std::vector<real> c(Lc.total, real(0)), n(Ln.total, real(-999));
+      for (int j = 0; j < Lc.ny; ++j)
+        for (int i = 0; i < Lc.nx; ++i) {
+          const int q = dir == 0 ? j : i;
+          c[Lc.index(i, j, 0)] = real(8 * q + (q % 3));
+        }
+      nest::move::interp_fcn_sint<real>({c.data(), &Lc}, {n.data(), &Ln}, 1, M,
+                                        dir == 0 ? nest::move::Masks::XSTAG : nest::move::Masks::YSTAG, dir == 0, dir == 1, G);
+      for (int a = 0; a <= 4 * ratio; ++a)
+        for (int b = 0; b < 4 * ratio; ++b) {
+          const real got = dir == 0 ? n[Ln.index(a, b, 0)] : n[Ln.index(b, a, 0)];
+          const real want = dir == 0 ? n[Ln.index(ratio, b, 0)] : n[Ln.index(b, ratio, 0)];
+          if (!(got == want) || got == real(-999)) ++bad;
+        }
+      if (bad) {
+        std::printf("FAIL interp_fcn_sint ratio %d, %s: %d points\n", ratio, dir == 0 ? "x" : "y", bad);
+        return bad;
+      }
+    }
+  return 0;
+}
+
 int main() {
-  const int bad = run<double>("real*8") + run<float>("real*4");
+  const int bad = run<double>("real*8") + run<float>("real*4") + edges();
   std::printf(bad ? "%d failures\n" : "OK\n", bad);
   return bad != 0;
 }

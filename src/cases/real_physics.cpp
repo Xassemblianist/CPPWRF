@@ -730,9 +730,9 @@ void init_real_physics(const io::Config& cfg, Model& m) {
   o.gwd_diags = int(cfg.get_int("dyn.gwd_diags", 0));
   o.tofd_factor = cfg.get_wrf_real("phys.tofd_factor", 0.003);
   o.mminlu = in.att_str("MMINLU", o.mminlu);
-  o.iswater = int(in.att_num("ISWATER", o.iswater));
-  o.isice = int(in.att_num("ISICE", o.isice));
-  o.isurban = int(in.att_num("ISURBAN", o.isurban));
+  o.iswater = int(in.att_num("ISWATER", phys::driver::landuse_default(o.mminlu, "ISWATER")));
+  o.isice = int(in.att_num("ISICE", phys::driver::landuse_default(o.mminlu, "ISICE")));
+  o.isurban = int(in.att_num("ISURBAN", phys::driver::landuse_default(o.mminlu, "ISURBAN")));
   o.table_dir = cfg.get_string("phys.table_dir", dir);
   const bool rdmaxalb = cfg.get_bool("phys.rdmaxalb", true);
   {  // radiation (radiation_driver; RRTMG tables in phys.rrtmg_tables or data/rrtmg, ozone and CAMtr from phys.rrtmg_tables)

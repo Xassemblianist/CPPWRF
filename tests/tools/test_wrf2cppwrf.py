@@ -4087,10 +4087,21 @@ class TestWrfNamelistSemantics(unittest.TestCase):
         t, sec = run("input_from_file = .true., .false.,", " fine_input_stream = 0, 2, io_form_auxinput2 = 2")
         self.assertEqual(t.errors, [])
         self.assertNotIn("fine_input_stream", sec["d02"])
+        for fis, form in ((1, 2), (2, 1)):  # nor is its number or its form looked at
+            t, sec = run("input_from_file = .true., .false.,",
+                         f" fine_input_stream = 0, {fis}, io_form_auxinput2 = {form}")
+            self.assertEqual(t.errors, [])
+            self.assertNotIn("fine_input_stream", sec["d02"])
         t, _ = run("input_from_file = .true., .false.,", " fine_input_stream = 0, 2, io_form_auxinput2 = 0")
         self.assertTrue(any("io_form_auxinput2" in e for e in t.errors), t.errors)
         t, _ = run("input_from_file = .true.", p=phys.replace("sf_surface_physics = 2, 2", "sf_surface_physics = 4, 4"))
         self.assertTrue(any("no wrfinput_d02) with sf_surface_physics" in e for e in t.errors), t.errors)
+
+    def test_interp_method_type(self):
+        # 0 is NOT_DEFINED_YET, which WRF makes SINT (2); the others stay refused
+        for v, ok in ((0, True), (2, True), (1, False), (12, False)):
+            t, _ = self.translate(self.NEST.replace("&domains ", f"&domains interp_method_type = {v}, "))
+            self.assertEqual(not any("interp_method_type" in e for e in t.errors), ok, (v, t.errors))
 
     def test_moving_nest_registry_defaults_accepted(self):
         # Moving-nest options at WRF Registry defaults must not be rejected

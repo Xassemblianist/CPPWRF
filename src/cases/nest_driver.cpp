@@ -370,6 +370,9 @@ void recompute_start_domain(const io::Config& cfg, Model& m, const BaseField2* h
 
   s.al.fill_host([&](int i, int j, int k) { return al[idx3(i, j, k)]; });
   s.p.fill_host([&](int i, int j, int k) { return p[idx3(i, j, k)]; });
+  s.alt.fill_host([&](int i, int j, int k) {  // start_em.F:856, for the first history frame
+    return double(real(al[idx3(i, j, k)]) + real(alb[idx3(i, j, k)]));
+  });
 
   // start_em.F lines 988-996: IF (press_adj) mu_2(i,j) += al(i,1,j) / (alt(i,1,j) * alb(i,1,j)) * g * (ht - ht_fine)
   if (ht_fine_for_press_adj != nullptr) {
@@ -736,9 +739,6 @@ std::vector<NestDomainSpec> parse_nest_specs(const io::Config& root_cfg) {
       // med_initialdata_input (inc/fine_stream_input.inc): input_input for 0, input_auxinput<N> for N; check_a_mundo
       // requires io_form_auxinput2 /= 0 for N /= 0 (the translator checks it)
       sp.fine_input_stream = get_int_dom("fine_input_stream", 0);
-      if (sp.fine_input_stream != 0 && sp.fine_input_stream != 2)
-        throw std::runtime_error(sp.tag + ": fine_input_stream = " + std::to_string(sp.fine_input_stream) +
-                                 " is not supported (0 and 2 are ported)");
       // (the CPPWRF configuration's default is a file; tools/wrf2cppwrf.py writes the namelist's value, WRF's default
       // .false. included)
       for (const std::string& k : {pfx + "input_from_file", dpfx + "input_from_file"})
@@ -747,6 +747,9 @@ std::vector<NestDomainSpec> parse_nest_specs(const io::Config& root_cfg) {
           break;
         }
       if (!sp.input_from_file) sp.fine_input_stream = 0;  // no input is read (mediation_integrate.F:696-730)
+      if (sp.fine_input_stream != 0 && sp.fine_input_stream != 2)
+        throw std::runtime_error(sp.tag + ": fine_input_stream = " + std::to_string(sp.fine_input_stream) +
+                                 " is not supported (0 and 2 are ported)");
     }
 
     // Build per-domain io::Config
@@ -933,6 +936,12 @@ std::vector<NestDomainSpec> parse_nest_specs(const io::Config& root_cfg) {
       }
       sp.cfg = io::Config::from_string(base_ini.str(), ov);
     }
+    if (max_dom > 1) sp.cfg.set("real.several_domains", "true");  // start_em's max_dom test (real_case.cpp)
+    if (sp.cfg.has("real.several_domains")) sp.cfg.mark_accessed("real.several_domains");
+    // a domain's own configuration file cannot say it alone: the driver has to know before it builds the nest
+    if (id >= 2 && sp.cfg.get_bool("real.input_from_file", true) != sp.input_from_file)
+      throw std::runtime_error(sp.tag + ": real.input_from_file of its configuration file differs from [" + sp.tag +
+                               "] input_from_file: set the latter");
     if (sp.cfg.has("output.dir")) sp.cfg.mark_accessed("output.dir");
     // run.tiles: main reads it from the root configuration (every domain in the same tiles); a domain's copy is unread
     if (sp.cfg.has("run.tiles")) sp.cfg.mark_accessed("run.tiles");
@@ -2007,6 +2016,10 @@ int run_nested(const io::Config& root_cfg, const std::string& out_dir) {
       // med_nest_initial without an input file: init_domain_constants and med_interp_domain from the started parent
       // (domain 1, built above); the nest's build is then its start_domain on those fields
       DomInstance& p = doms[cs.parent_id - 1];
+      // module_integrate.F:318: a clock at its stop time opens no nest
+      if (p.model.nsteps == 0)
+        throw std::runtime_error(cs.tag + ": input_from_file = .false. in a run of zero time steps is not supported "
+                                 "(wrf.exe does not open the nest)");
       nestmove::Domain P;
       P.m = &p.model;
       P.reg = move_regs[std::size_t(cs.parent_id - 1)].get();

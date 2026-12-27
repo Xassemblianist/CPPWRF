@@ -4453,6 +4453,8 @@ class WrfTranslator:
                                           ("domains", "nest_interp_coord", 0, "isobaric nest interpolation"),
                                           ("time_control", "input_from_hires", False, "high-resolution nest terrain")):
             for val in self.get_opt_list(group, key):
+                if key == "interp_method_type" and val == 0:
+                    continue  # NOT_DEFINED_YET: SINT (share/interp_fcn.F:67-69, 2355-2357)
                 if val != default:
                     self.error(f"WRF {key} = {val} ({desc}) is not supported by CPPWRF.")
         # nests open at t = 0 and run to the end of domain 1 (no delayed or early-ending nests); a domain without an
@@ -4759,6 +4761,8 @@ class WrfTranslator:
                 if fis != 0 and self.get_opt("time_control", "io_form_auxinput2", 0) == 0:
                     self.error(f"Domain {tag}: fine_input_stream = {fis} needs io_form_auxinput2 /= 0 (wrf.exe stops: "
                                "\"If fine_input_stream /= 0, io_form_auxinput2 must be /= 0\", check_a_mundo).")
+                elif d > 0 and not from_file:
+                    pass  # no input stream is read (share/mediation_integrate.F:696, 771-786)
                 elif d > 0 and fis not in (0, 2):
                     self.error(f"Domain {tag}: fine_input_stream = {fis} is not supported by CPPWRF (0 or 2).")
                 elif d > 0 and fis == 2 and self.get_opt("time_control", "io_form_auxinput2", 0) != 2:

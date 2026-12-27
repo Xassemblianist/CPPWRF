@@ -120,6 +120,15 @@ struct FddaOptions {
   double guv_sfc = 0, gt_sfc = 0, gq_sfc = 0, rinblw = 0;
 };
 
+// share/input_wrf.F:825-880: ISWATER, ISICE and ISURBAN of an input file without the attribute, by its MMINLU
+inline int landuse_default(std::string mminlu, const std::string& att) {
+  while (!mminlu.empty() && (mminlu.back() == ' ' || mminlu.back() == '\0')) mminlu.pop_back();
+  const bool umd = mminlu == "UMD", modis = mminlu == "MODIFIED_IGBP_MODIS_NOAH";
+  if (att == "ISWATER") return umd ? 14 : modis ? 17 : 16;
+  if (att == "ISICE") return umd ? 14 : modis ? 15 : 24;
+  return umd || modis ? 13 : 1;  // ISURBAN
+}
+
 // Namelist options of the P1/P2 suite (WRF Registry defaults unless noted).
 struct SuiteOptions {
   int sf_sfclay_physics = 1;     // 1 = SFCLAYREVSCHEME, 2 = MYJSFCSCHEME, 4 = QNSESFCSCHEME, 5 = MYNNSFCSCHEME,
@@ -205,7 +214,7 @@ struct SuiteOptions {
   // land-use / soil classification (global attributes of the input)
   std::string mminlu = "MODIFIED_IGBP_MODIS_NOAH";
   std::string mminsl = "STAS";
-  int iswater = 17, isice = 15, isurban = 13;
+  int iswater = 17, isice = 15, isurban = 13;  // (a real run: the input's, else landuse_default's)
   std::string table_dir = ".";   // VEGPARM.TBL, SOILPARM.TBL, GENPARM.TBL, NoahmpTable.TBL
   // diagnostic_output_calc (module_diag_misc.F): the buckets of RAINC / RAINNC (bucket_mm) and of the radiation
   // accumulations (bucket_J; Registry -1: off) and the precipitation over prec_acc_dt minutes (0: off);

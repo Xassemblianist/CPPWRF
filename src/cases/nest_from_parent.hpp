@@ -17,14 +17,19 @@ struct BaseProfile {
   T t00, p00, a, tiso, a_strat, p_strat, p_top;
 };
 template <class T>
-inline void base_from_mub(const BaseProfile<T>& q, T mub, T c3h, T c4h, T& pb, T& t_init, T& alb) {
+inline T base_alb(T pb, T t_init) {
   constexpr T r_d = T(287), cp = T(7) * r_d / T(2), cv = cp - r_d, cvpm = -cv / cp, p1000mb = T(100000), t0 = T(300);
+  return (r_d / p1000mb) * (t_init + t0) * libm::pow(pb / p1000mb, cvpm);
+}
+template <class T>
+inline void base_from_mub(const BaseProfile<T>& q, T mub, T c3h, T c4h, T& pb, T& t_init, T& alb) {
+  constexpr T r_d = T(287), cp = T(7) * r_d / T(2), t0 = T(300);
   pb = c3h * mub + c4h + q.p_top;
   const T warm = q.t00 + q.a * libm::log(pb / q.p00);
   T temp = q.tiso > warm ? q.tiso : warm;
   if (pb < q.p_strat) temp = q.tiso + q.a_strat * libm::log(pb / q.p_strat);
   t_init = temp * libm::pow(q.p00 / pb, r_d / cp) - t0;
-  alb = (r_d / p1000mb) * (t_init + t0) * libm::pow(pb / p1000mb, cvpm);
+  alb = base_alb(pb, t_init);
 }
 
 // dyn_em/start_em.F:373-519: the centre latitude or longitude of a nest without an input file. a: XLAT or XLONG at the

@@ -473,6 +473,22 @@ int input_att(const Domain& d, const char* att, int def) {
   return v;
 }
 
+// ISWATER / ISICE of a domain's input; without the attribute WRF's value for its MMINLU (share/input_wrf.F:825-862)
+int landuse_att(const Domain& d, const char* att) {
+  const std::string path = d.cfg->get_string("real.dir") + "/" + d.cfg->get_string("real.wrfinput", "wrfinput_d01");
+  int nc = 0;
+  std::size_t n = 0;
+  std::string lu;
+  if (nc_open(path.c_str(), NC_NOWRITE, &nc) == NC_NOERR) {
+    if (nc_inq_attlen(nc, NC_GLOBAL, "MMINLU", &n) == NC_NOERR) {
+      lu.resize(n);
+      if (nc_get_att_text(nc, NC_GLOBAL, "MMINLU", lu.data()) != NC_NOERR) lu.clear();
+    }
+    nc_close(nc);
+  }
+  return input_att(d, att, phys::driver::landuse_default(lu, att));
+}
+
 // a 2-D variable of a domain's wrfinput (the first time) as an Arr of the domain's mass layout, the halo 0
 Arr input_mass2d(const Domain& d, const char* var) {
   const std::string path = d.cfg->get_string("real.dir") + "/" + d.cfg->get_string("real.wrfinput", "wrfinput_d01");
@@ -783,8 +799,8 @@ void move_nest(Domain& P, Domain& N, int dx, int dy) {
   G.ipos = N.i_parent_start;
   G.jpos = N.j_parent_start;
   G.nri = G.nrj = r;
-  const int iswater_n = input_att(N, "ISWATER", 16), isice_n = input_att(N, "ISICE", 24),
-            islake_n = input_att(N, "ISLAKE", -1), iswater_1 = input_att(P, "ISWATER", 16);  // P: domain 1
+  const int iswater_n = landuse_att(N, "ISWATER"), isice_n = landuse_att(N, "ISICE"),
+            islake_n = input_att(N, "ISLAKE", -1), iswater_1 = landuse_att(P, "ISWATER");  // P: domain 1
   // the intermediate domain (external/RSL_LITE/module_dm.F:480-483, 625-660; one task): c_ids = i_parent_start - shw,
   // c_ide = c_ids + e_we / ratio + 1 + 2 shw, patch c_ids - shw .. c_ide + shw (shw = 2)
   constexpr int shw = 2;
@@ -1059,6 +1075,10 @@ void write_parent_input(Domain& P, const ParentInputSpec& S) {
   using namespace nest::move;
   const Grid& pg = P.m->g;
   if (pg.patched()) throw std::runtime_error("input_from_file = .false. in a decomposed run is not supported");
+  // SINT's staggered points reach (ratio - 1) / 2 beyond the nest: up to 12 they lie in WRF's memory (nest::move::wrf_mem)
+  if (S.ratio > 12)
+    throw std::runtime_error("input_from_file = .false. with parent_grid_ratio = " + std::to_string(S.ratio) +
+                             " > 12 is not supported (WRF reads its masks outside their memory)");
   Grid g = pg;  // the nest's grid, for the layouts
   g.nx = S.nx;
   g.ny = S.ny;
@@ -1072,7 +1092,7 @@ void write_parent_input(Domain& P, const ParentInputSpec& S) {
   Masks M;
   M.reset(g.nx, g.ny);
   for (auto& v : M.m) std::fill(v.begin(), v.end(), 1);
-  const int iswater = input_att(P, "ISWATER", 16), isice = input_att(P, "ISICE", 24), islake = input_att(P, "ISLAKE", -1);
+  const int iswater = landuse_att(P, "ISWATER"), isice = landuse_att(P, "ISICE"), islake = input_att(P, "ISLAKE", -1);
   constexpr int shw = 2;  // the intermediate domain, as in move_nest
   const int c_ids = G.ipos - shw, c_ide = c_ids + G.nide / S.ratio + 1 + 2 * shw, c_jds = G.jpos - shw,
             c_jde = c_jds + G.njde / S.ratio + 1 + 2 * shw;
@@ -1244,7 +1264,7 @@ void write_parent_input(Domain& P, const ParentInputSpec& S) {
   const dyn::State& st = *P.m->st;
   sint(need("U"), from_field(st.u_2));
   sint(need("V"), from_field(st.v_2));
-  sint(need("W"), from_field(st.w_2));
+  if (by_name.count("W")) sint(need("W"), from_field(st.w_2));  // without it the nest's start sets W, as the parent's did
   sint(need("PH"), from_field(st.ph_2));
   sint(need("THM"), from_field(st.t_2));
   sint(need("MU"), from_field(st.mu_2));
@@ -1312,14 +1332,18 @@ void write_parent_input(Domain& P, const ParentInputSpec& S) {
       "Z_BASE", "CFN", "CFN1", "CF1", "CF2", "CF3", "P_TOP", "DTSEPS", "RESM", "ZETATOP", "T00", "P00", "TLP", "TISO",
       "TLP_STRAT", "P_STRAT", "SAVE_TOPO_FROM_REAL", "THIS_IS_AN_IDEAL_RUN", "LAKE_DEPTH_FLAG", "BATHYMETRY_FLAG",
       "STEP_NUMBER", "C1H", "C2H", "C3H", "C4H", "C1F", "C2F", "C3F", "C4F"};
-  std::vector<char> times;
+  std::map<std::string, std::vector<char>> text;  // Times, and variables WRF does not know: the parent's
   for (Var& v : vars) {
     if (v.type == NC_CHAR) {
-      if (v.name != "Times") throw std::runtime_error("input_from_file = .false.: the character variable " + v.name);
       std::size_t n = 1;
-      for (std::size_t l : v.len) n *= l;
-      times.resize(n);
-      nc_ok(nc_get_var_text(in.id, v.id, times.data()), "read Times");
+      for (int d : v.dims) {
+        if (nlen[std::size_t(d)] != dlen[std::size_t(d)])
+          throw std::runtime_error("input_from_file = .false.: the character variable " + v.name + " on the horizontal grid");
+        n *= dlen[std::size_t(d)];
+      }
+      std::vector<char>& t = text[v.name];
+      t.resize(n);
+      nc_ok(nc_get_var_text(in.id, v.id, t.data()), "read " + v.name);
     } else if (constants.count(v.name)) {
       nc_ok(nc_get_var_double(in.id, v.id, v.v.data()), "read " + v.name);
     } else if (v.name == "RDX") {
@@ -1381,7 +1405,7 @@ void write_parent_input(Domain& P, const ParentInputSpec& S) {
     nc_ok(nc_inq_varid(out.id, v.name.c_str(), &id), v.name);
     std::vector<std::size_t> st0(v.dims.size(), 0), ct;
     for (int d : v.dims) ct.push_back(nlen[std::size_t(d)]);
-    nc_ok(v.type == NC_CHAR ? nc_put_vara_text(out.id, id, st0.data(), ct.data(), times.data())
+    nc_ok(v.type == NC_CHAR ? nc_put_vara_text(out.id, id, st0.data(), ct.data(), text.at(v.name).data())
                             : nc_put_vara_double(out.id, id, st0.data(), ct.data(), v.v.data()), "write " + v.name);
   }
   const int id = out.id;

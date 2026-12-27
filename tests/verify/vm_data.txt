@@ -381,3 +381,6 @@ v05_mynn6_data.tar
 
 # WRF runs of the output, nest and restart rules (tests/verify/cases/93_realbit186.py; data-v3)
 realbit186_data.tar
+
+# WRF runs of a nest without an input file (tests/verify/cases/94_parent_input.py; data-v3)
+parent_input_data.tar

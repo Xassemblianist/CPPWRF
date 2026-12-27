@@ -222,11 +222,11 @@ void init_real_case(const io::Config& cfg, Model& m) {
   if (!cfg.has("dyn.hypsometric_opt") || !hypso_attr) note_input_option("dyn.hypsometric_opt", std::to_string(hypso));
   const BaseParams bp = read_base_params(dir + "/" + cfg.get_string("real.wrfinput", "wrfinput_d01"));
   // start_em / input_wrf: the namelist values must agree with the input file (wrf.exe stops otherwise)
-  if (cfg.has("real.p_top_requested") && cfg.get_wrf_real("real.p_top_requested") != d.p_top)
+  if (cfg.has("real.p_top_requested") && cfg.get_wrf_real("real.p_top_requested") != double(real(d.p_top)))  // read into REALs
     throw std::runtime_error("start_em: p_top from the namelist does not match p_top from the input file.");
   if (bp.t00 < 100. || bp.p00 < 10000.)
     throw std::runtime_error("start_em: did not find base state parameters in wrfinput.");
-  if (cfg.has("real.iso_temp") && cfg.get_wrf_real("real.iso_temp") != bp.tiso)
+  if (cfg.has("real.iso_temp") && cfg.get_wrf_real("real.iso_temp") != double(real(bp.tiso)))
     throw std::runtime_error("start_em: namelist iso_temp is not equal to iso_temp in wrfinput.");
   if (d.attrs_int.count("USE_THETA_M") && d.attrs_int.at("USE_THETA_M") != 1)
     throw std::runtime_error("use_theta_m values must be consistent: input file use_theta_m = " +
@@ -280,6 +280,12 @@ void init_real_case(const io::Config& cfg, Model& m) {
     // input_from_file = .false. of a domain of a nested run: start_em skips the terrain block; MUB and PHB are the
     // input's (a nest: its parent's interpolated), pb, t_init and alb follow from MUB (start_em.F:697-713)
     const std::string wi = dir + "/" + cfg.get_string("real.wrfinput", "wrfinput_d01");
+    // max_dom = 1 (start_em.F:686-696): T_INIT is the input's, pb and alb follow from MUB and it
+    const bool single = !cfg.get_bool("real.several_domains", false);
+    if (single) {
+      t_init = io_netcdf::read_window_var(wi, "T_INIT", win);
+      if (t_init.empty()) throw std::runtime_error("real: " + wi + " lacks T_INIT");
+    }
     mub = read_var_if_present(wi, "MUB", mub.size());
     phb = io_netcdf::read_window_var(wi, "PHB", win);
     if (mub.empty() || phb.empty()) throw std::runtime_error("real: " + wi + " lacks MUB or PHB");
@@ -292,7 +298,8 @@ void init_real_case(const io::Config& cfg, Model& m) {
           real pbk, ti, al0;
           from_parent::base_from_mub(q, real(mub[std::size_t(j) * nx + i]), real(d.c3h[k]), real(d.c4h[k]), pbk, ti, al0);
           pb[n] = pbk;
-          t_init[n] = ti;
+          if (single) al0 = from_parent::base_alb(pbk, real(t_init[n]));
+          else t_init[n] = ti;
           alb[n] = al0;
         }
   } else if constexpr (std::is_same_v<real, float>) {
@@ -410,6 +417,11 @@ void init_real_case(const io::Config& cfg, Model& m) {
   // t_2 = theta_m - t0: WRF reads it from wrfinput (Registry dataname THM)
   const WArray thm = io_netcdf::read_window_var(wi_path, "THM", win);
   if (thm.empty()) throw std::runtime_error("real: " + wi_path + " lacks THM (needs real.exe of WRF v4)");
+  // start_em.F:600-603, in the terrain block only (input_from_file): t_2(its,kte-1,jts) = 0 is an input of WRF 3
+  if (cfg.get_bool("real.input_from_file", true) && !tile::tiled() &&
+      real(thm[std::size_t(nz - 1) * std::size_t(ny) * std::size_t(nx)]) == real(0))
+    throw std::runtime_error("start_em: Cannot use moist theta option with old data (THM is 0 at the first point of the "
+                             "top level of " + wi_path + ")");
   auto idx3 = [&](int i, int j, int k, int ni, int nj) { return (std::size_t(k) * nj + j) * ni + i; };
   s.u_2.fill_host([&](int i, int j, int k) { return d.u[idx3(i, j, k, nxs, ny)]; });
   s.v_2.fill_host([&](int i, int j, int k) { return d.v[idx3(i, j, k, nx, nys)]; });
@@ -494,6 +506,11 @@ void init_real_case(const io::Config& cfg, Model& m) {
       }
   s.al.fill_host([&](int i, int j, int k) { return al[idx3(i, j, k, nx, ny)]; });
   s.p.fill_host([&](int i, int j, int k) { return p[idx3(i, j, k, nx, ny)]; });
+  // start_em.F:856: alt = al + alb (the history's first frame; the solver sets it again in every step)
+  s.alt.fill_host([&](int i, int j, int k) {
+    const std::size_t n = idx3(i, j, k, nx, ny);
+    return double(real(al[n]) + real(alb[n]));
+  });
   fill_halos({&s.u_2, &s.v_2, &s.w_2, &s.t_2, &s.ph_2, &s.al, &s.p, &s.q_2[s.P_QV]}, g);
   fill_halo(s.mu_2, g);
   s.u_1.copy_from(s.u_2); s.v_1.copy_from(s.v_2); s.t_1.copy_from(s.t_2); s.ph_1.copy_from(s.ph_2);

@@ -36,11 +36,15 @@ struct HView {
   T& operator()(int i, int k, int j) const { return p[L->index(i - 1, j - 1, k - 1)]; }
 };
 
-// The four interpolation masks over the nest's memory, 0-based i in [-halo, nx + 1 + halo), j likewise (WRF's
-// memory ims:ime, jms:jme hold at least the 3 points beyond ide / jde that the shift reads)
+// WRF's memory of an undecomposed domain beyond ids / ide: bdyzone (4, share/module_bc.F:33) + 1 points
+// (external/RSL_LITE/module_dm.F:1175-1176, 1200-1201). Wider than Grid::halo: the staggered interpolation of a ratio
+// of 8 or more tests the mask there (interp_fcn_sint)
+constexpr int wrf_mem = 5;
+
+// The four interpolation masks over the nest's memory, 0-based i in [-h, nx + 1 + h), j likewise
 struct Masks {
   enum Which { NOSTAG = 0, XSTAG = 1, YSTAG = 2, XYSTAG = 3 };
-  static constexpr int h = Grid::halo;
+  static constexpr int h = wrf_mem;
   int nx = 0, ny = 0;  // the nest's mass points
   std::vector<int> m[4];
   int ni() const { return nx + 1 + 2 * h; }
@@ -131,10 +135,10 @@ inline int compute_cgll(int ni, int ipos, int nri, int istag) {
 struct Geo {
   int nide = 0, njde = 0;  // nest ide / jde (1-based)
   int ipos = 1, jpos = 1, nri = 3, nrj = 3;
-  int nims() const { return 1 - Grid::halo; }
-  int nime() const { return nide + Grid::halo; }
-  int njms() const { return 1 - Grid::halo; }
-  int njme() const { return njde + Grid::halo; }
+  int nims() const { return 1 - wrf_mem; }
+  int nime() const { return nide + wrf_mem; }
+  int njms() const { return 1 - wrf_mem; }
+  int njme() const { return njde + wrf_mem; }
 };
 
 // share/interp_fcn.F:874 interp_fcn_sint (interp_method_type 2), nk levels. The SINT of a coarse cell depends only

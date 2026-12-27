@@ -1,6 +1,6 @@
 # WRF v4.8.0 reference runs of a nest without an input file (input_from_file = .false. or missing for the nest: WRF
 # interpolates it from its parent, share/mediation_integrate.F:771-786), for the cppwrf-data wrfref workflow with the
-# prep script tests/verify/refs/parent_input_prep.sh. NOT RUN YET. Cases: tests/verify/refs/parent_input_cases.py.
+# prep script tests/verify/refs/parent_input_prep.sh. Cases: tests/verify/cases/94_parent_input.py.
 # Data: suite_data.tar, n3_data.tar (run_N3h_r8), fp32id4_data.tar (run_N3_cpu_sp).
 # N3 (d01 60 s, two-way, the P4 physics) with a 12 x 12 nest: A .true.,.false.; B .true. alone; C no entry; D one-way;
 # E1-E3 the other parities of e_we / e_sn (start_em's centre point); E4 ratio 2; F an unused fine_input_stream;
