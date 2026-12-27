@@ -381,3 +381,6 @@ v05_mynn6_data.tar
 
 # WRF runs of the output, nest and restart rules (tests/verify/cases/93_realbit186.py; data-v3)
 realbit186_data.tar
+
+# WRF runs of history windows and auxiliary history streams (tests/verify/cases/79_streams.py; data-v3)
+p03_data.tar
