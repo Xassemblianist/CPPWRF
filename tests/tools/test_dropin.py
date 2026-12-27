@@ -103,6 +103,25 @@ def text(path):
         return f.read()
 
 
+class NestInputs(unittest.TestCase):
+    def test_a_missing_nest_entry_needs_no_file(self):
+        """input_from_file: a nest's missing entry is WRF's default .false., so no wrfinput_d02 is asked for."""
+        sys.path.insert(0, os.path.join(REPO, "python"))
+        from cppwrf import dropin
+        d = os.path.join(WORK, "nest_inputs")
+        shutil.rmtree(d, ignore_errors=True)
+        os.makedirs(d)
+        for f in ("wrfinput_d01", "wrfbdy_d01"):
+            open(os.path.join(d, f), "w").close()
+        for entry, ready in (("", True), ("input_from_file = .true.,", True), ("input_from_file = .true., .false.,", True),
+                             ("input_from_file = .true., .true.,", False)):
+            with open(os.path.join(d, "namelist.input"), "w") as f:
+                f.write(f"&time_control\n {entry}\n start_year = 2026, 2026,\n start_month = 10, 10,\n"
+                        " start_day = 12, 12,\n/\n&domains\n max_dom = 2,\n/\n&bdy_control\n specified = .true.,\n/\n")
+            got = dropin.inputs_of(d, d)
+            self.assertEqual((got[0], got[2]), (ready, "wrfinput_d01 and wrfbdy_d01" if ready else "wrfinput_d02"), entry)
+
+
 class Checker(unittest.TestCase):
     def test_supported(self):
         d = make_dir("check_ok")

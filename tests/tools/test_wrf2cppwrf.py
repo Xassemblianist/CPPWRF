@@ -4064,6 +4064,34 @@ class TestWrfNamelistSemantics(unittest.TestCase):
                         ("mp_physics = 28, 28", "mp_physics = 28 / 38")):
             self.assertIn(f"fine_input_stream = 2 with {why}", " ".join(fis(ph)), ph)
 
+    def test_nest_without_an_input_file(self):
+        """input_from_file per domain (Registry default .false., also for a missing entry): the nest from its parent."""
+        phys = ("&physics mp_physics = 6, 6, ra_lw_physics = 4, 4, ra_sw_physics = 4, 4, radt = 1, 1,"
+                " sf_sfclay_physics = 1, 1, sf_surface_physics = 2, 2, bl_pbl_physics = 1, 1, cu_physics = 1, 1,"
+                " num_soil_layers = 4 /\n&cppwrf allow_unverified = .true. /\n")
+
+        def run(entry, extra="", p=phys):
+            nest = self.NEST.replace("&time_control input_from_file = .true., .true.", "&time_control " + entry + extra)
+            return self.translate(nest + p)
+        for entry, d01, d02 in (("input_from_file = .true., .true.", None, None),
+                                ("input_from_file = .true., .false.", None, False),
+                                ("input_from_file = .true.", None, False), ("", False, False),
+                                ("input_from_file = .false., .true.", False, None)):
+            t, sec = run(entry)
+            self.assertEqual(t.errors, [], entry)
+            self.assertIs(sec["real"].get("input_from_file"), d01, entry)
+            self.assertIs(sec["d02"].get("input_from_file"), d02, entry)
+            self.assertEqual(any("input_from_file" in w and "unverified" in w for w in t.warnings),
+                             d01 is False or d02 is False, (entry, t.warnings))
+        # a stream that is not read; check_a_mundo's io_form_auxinput2 rule stands all the same
+        t, sec = run("input_from_file = .true., .false.,", " fine_input_stream = 0, 2, io_form_auxinput2 = 2")
+        self.assertEqual(t.errors, [])
+        self.assertNotIn("fine_input_stream", sec["d02"])
+        t, _ = run("input_from_file = .true., .false.,", " fine_input_stream = 0, 2, io_form_auxinput2 = 0")
+        self.assertTrue(any("io_form_auxinput2" in e for e in t.errors), t.errors)
+        t, _ = run("input_from_file = .true.", p=phys.replace("sf_surface_physics = 2, 2", "sf_surface_physics = 4, 4"))
+        self.assertTrue(any("no wrfinput_d02) with sf_surface_physics" in e for e in t.errors), t.errors)
+
     def test_moving_nest_registry_defaults_accepted(self):
         # Moving-nest options at WRF Registry defaults must not be rejected
         defaults = ("vortex_interval = 15, max_vortex_speed = 40, corral_dist = 8, track_level = 50000,"
