@@ -120,7 +120,7 @@ class WrfHistory {
   // a run resumed from WRF's restart file: phy_init leaves these fields to the restart stream (its landuse_init is
   // in the IF(.not.restart) part, module_physics_init.F:1247-1439), so the history's phy_init values are the file's
   // (a parent's fed-back THC, LU_STATE, ... of the run that wrote it) where the file has them
-  void phy_init_from_restart(const std::string& wrfrst_path);
+  void phy_init_from_restart(const std::string& wrfrst_path, long step);  // step: the restart time's
   // a run resumed from a restart file: the digital filter's DFI_Q* it read (Model::init_out)
   void take_dfi_moist();
   // a run resumed from a restart file at time_sec: START_DATE is the restart time
