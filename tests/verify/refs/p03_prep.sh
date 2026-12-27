@@ -20,17 +20,17 @@ PREP=${WRFREF_PREPARE_ONLY:+--prepare-only}
 [ -n "$PREP" ] || test -x "$X"
 rm -rf "$B"
 mkdir -p "$B/src_P4" "$B/src_N3" "$B/src_A09"
-links() {  # links DIR BASE: BASE's inputs and tables
+copies() {  # copies DIR BASE: BASE's inputs and tables, so that the references hold all they need
   for f in "$2"/*; do
-    case $(basename "$f") in wrfout*|wrfrst*|auxhist*|rsl.*|*.log|*.exe|steps) ;; *) ln -s "$(readlink -f "$f")" "$1"/ ;; esac
+    case $(basename "$f") in wrfout*|wrfrst*|auxhist*|rsl.*|*.log|*.exe|steps) ;; *) cp -L "$f" "$1"/ ;; esac
   done
 }
-links "$B/src_P4" "$D/$P4"
+copies "$B/src_P4" "$D/$P4"
 if [ "$FL" = r4 ]; then  # run_P4_cpu_sp is CPPWRF's own run: it has no RRTMG tables; WRF reads the real*4 build's
   for t in RRTMG_LW_DATA RRTMG_SW_DATA; do rm -f "$B/src_P4/$t"; cp -L "${X%/*}/WRF-4.8.0-r4/run/$t" "$B/src_P4/"; done
 fi
-links "$B/src_N3" "$D/wrf_runs/run_N3T20_$FL"
-[ "$FL" != r8 ] || links "$B/src_A09" "$D/wrf_runs/run_A09_r8"
+copies "$B/src_N3" "$D/wrf_runs/run_N3T20_$FL"
+[ "$FL" != r8 ] || copies "$B/src_A09" "$D/wrf_runs/run_A09_r8"
 printf '%s\n' '+:h:7:U,V,W,QVAPOR,QCLOUD,XTIME' '+:h:8:T2,PSFC' '-:h:24:C1H' '+:h:24:U,XTIME' > "$B/src_P4/p03_b.txt"
 for d in 1 2 3; do printf '%s\n' '+:h:7:U,V,W,PH,MU,QVAPOR,XTIME' '+:h:8:U,V,W,PH,MU,QVAPOR,XTIME' > "$B/src_N3/p03_e$d.txt"; done
 echo '+:h:8:QCLOUD' >> "$B/src_N3/p03_e3.txt"
@@ -77,4 +77,9 @@ if [ "$FL" = r8 ]; then
     $T.history_end_m=9 $T.io_form_auxhist1=2 $T.auxhist1_interval=2 $T.frames_per_auxhist1=2 $T.io_form_auxhist7=2 \
     $T.auxhist7_interval=3 $T.auxhist7_begin=3 $T.auxhist7_end=9 $T.restart_interval=6 "$T.iofields_filename='p03_d.txt'"
 fi
+# links relative to the references' own directory, none out of it
+rm -f "$B"/run_*/wrf.exe "$B/resumed"
+find "$B" -type l | while read -r f; do ln -sfnr "$(readlink -f "$f")" "$f"; done
+f=$(find "$B" -type l ! -lname '../*'; find "$B" -xtype l)
+[ -z "$f" ] || { echo "links out of $B: $f"; exit 1; }
 [ -n "$PREP" ] || (cd "$B" && ls -la run_P03*/ | grep -E 'run_|wrfout|wrfrst|auxhist|seven')
