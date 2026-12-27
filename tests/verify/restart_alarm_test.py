@@ -180,11 +180,11 @@ def main():
         _, got = run(f"resumed_native_iv{iv2}", ["--set", f"run.restart_file={native}", "--set", f"restart.interval={iv2}"])
         check(f"run resumed from {t0} s (CPPWRF's restart file) with restart.interval = {iv2}", got,
               wrf_rings(dt, iv2, t_end, t0, secs))
-    # (CPPWRF_UNVERIFIED_OPTIONS: the resumed run, a resumed Kessler run, is no suite case and carries the
-    # combination's mark, the uninterrupted run is verified and has none; checked apart, the rest compared. An FP32
-    # build's runs of em_quarter_ss also carry the option values no FP32 suite case runs (data/verified_options.txt:
-    # option=<build>:KEY=VALUE:unverified; at least the value set above) in both runs, and the resumed run the pair
-    # feature.restart=1,run.case=em_quarter_ss besides (no FP32 suite case resumes an ideal run); an FP64 build's none)
+    # (CPPWRF_UNVERIFIED_OPTIONS: in FP64 the resumed run, a resumed Kessler run, is no suite case and carries the
+    # combination's mark, the uninterrupted run is verified and has none; in FP32 dropin_p03xqw_fp32_* verifies the
+    # resumed one too. An FP32 build's runs of em_quarter_ss also carry the option values no FP32 suite case runs
+    # (data/verified_options.txt: option=<build>:KEY=VALUE:unverified; at least the value set above) in both runs, an
+    # FP64 build's none)
     mark = "CPPWRF_UNVERIFIED_OPTIONS"
     fp32 = "float32" in prec.split()
     for f in sorted(glob.glob(os.path.join(dn, "wrfrst_d01_*"))):
@@ -199,14 +199,11 @@ def main():
             if marks[1] is not None and re.fullmatch(r"combination=\w+:restart:1(\.0){9}:unverified", str(marks[1])):
                 marks[1] = "combination=<build>:restart:1.0.0.0.0.0.0.0.0.0:unverified"
             check(f"{os.path.basename(f)} {mark} (uninterrupted, native resume)", marks,
-                  [None, "combination=<build>:restart:1.0.0.0.0.0.0.0.0.0:unverified"])
-            # the resumed run's own entry: an FP32 build has no suite case of a resumed em_quarter_ss (the paired
-            # feature.restart / run.case row), so the native resume carries the uninterrupted run's entries plus
-            # exactly that pair; an FP64 build neither
-            resume_pair = [f"option={fp32_build}:feature.restart=1,run.case=em_quarter_ss:unverified"] if fp32 else []
-            check(f"{os.path.basename(f)} {mark} option entries: the uninterrupted run's in both runs, plus the "
-                  "resumed run's pair, present in FP32 builds only",
-                  (sorted(opts[0] + resume_pair) == sorted(opts[1]), bool(opts[0]),
+                  [None, None if fp32 else "combination=<build>:restart:1.0.0.0.0.0.0.0.0.0:unverified"])
+            # option entries: the same in both runs (a resumed em_quarter_ss is verified in FP32 by dropin_p03xqw_fp32_*)
+            check(f"{os.path.basename(f)} {mark} option entries: the uninterrupted run's in both runs, "
+                  "present in FP32 builds only",
+                  (sorted(opts[0]) == sorted(opts[1]), bool(opts[0]),
                    all(re.fullmatch(r"option=\w+:[\w.]+=.*:unverified", p) for p in opts[1]),
                    all(f"option={fp32_build}:{x}:unverified" in opts[0] for x in fp64_only)),
                   (True, fp32, True, True))

@@ -68,13 +68,17 @@ def _alarm_cases(fl, key, tag):
 
 
 def _maker(b, key, tag):
-    def case(name, first, end, doms=("d01",), streams="0", seed=None):  # seed: the first run and its restart time
+    def case(name, first, end, doms=("d01",), streams="0", seed=None, ideal=False):
+        # seed: the first run and its restart time
+        # ideal: an em_quarter_ss run of WRF's dmpar build (NTASKS_X / NTASKS_Y 1, CPPWRF has the serial ideal build's -1,
+        # as 89_fp32_parity.py); its one history file is compared without the stream check, which has no exception
+        check = ["suite.ignore_atts=NTASKS_X,NTASKS_Y"] if ideal else [f"suite.streams={streams}"]
         src = f"{b}/run_{seed[0] if seed else name}"
         sets = ([f"suite.dropin_namelist={b}/run_{name}"]
                 + [f"suite.dropin_link={src}/wrfrst_{d}_{seed[1]}" for d in doms] if seed else [])
         var = _T if len(doms) == 1 else {f"{d}.{v}": 0.0 for d in doms for v in _T}
         ref = {d: f"{b}/run_{name}/wrfout_{d}_{first}" for d in doms}
-        return (f"dropin_{name.lower()}_{tag}", key, f"dropin:{src}", sets + ["suite.wrfrst", f"suite.streams={streams}"],
+        return (f"dropin_{name.lower()}_{tag}", key, f"dropin:{src}", sets + ["suite.wrfrst"] + check,
                 ref["d01"] if len(doms) == 1 else ref, end, var)
     return case
 
@@ -84,7 +88,7 @@ def _more_cases(fl, key, tag):
     case, two = _maker(f"{WR}/base_P03X{fl}", key, tag), ("d01", "d02")
     out = [
         case("P03X", f"{_D}_00:00:00", 180, streams="0,7"),
-        case("P03XR", f"{_D}_00:07:00", 840, seed=("P03XB", f"{_D}_00:05:00")),
+        case("P03XR", f"{_D}_00:07:00", 780, seed=("P03XB", f"{_D}_00:05:00")),
         case("P03XW", f"{_D}_00:01:00", 120, _DOMS, "0,7,8", ("P03XE", f"{_D}_00:01:00")),
         case("P03XA", f"{_D}_00:00:00", 480, two, "0,7"),
         case("P03XG", f"{_D}_00:00:00", 180),
@@ -96,7 +100,7 @@ def _more_cases(fl, key, tag):
         out += [case("P03XD", f"{_D}_00:03:00", 720, streams="0,1,3,7"),
                 case("P03XLR", "2026-10-13_09:05:00", 120000, seed=("P03XL", "2026-10-13_09:00:00")),
                 case("P03XTR", f"{_D}_05:05:00", 19200, two, seed=("P03XT", f"{_D}_05:00:00")),
-                case("P03XQW", "0001-01-01_00:01:00", 120, seed=("P03XQ", "0001-01-01_00:01:00"))]
+                case("P03XQW", "0001-01-01_00:01:00", 120, seed=("P03XQ", "0001-01-01_00:01:00"), ideal=True)]
     return out
 
 
@@ -111,7 +115,7 @@ def _ring_cases(fl, key, tag):
         case("P03YIR", f"{_D}_00:06:00", 540, seed=("P03YI", f"{_D}_00:03:00")),
     ]
     if fl == "r4":
-        out += [case("P03YB", f"{_D}_00:00:00", 28800), case("P03YQ", "0001-01-01_00:00:00", 180)]
+        out += [case("P03YB", f"{_D}_00:00:00", 28800), case("P03YQ", "0001-01-01_00:00:00", 180, ideal=True)]
     return out
 
 

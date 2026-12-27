@@ -718,6 +718,11 @@ bool WrfHistory::value(const std::string& name, const std::string& varname, cons
     out.assign(n, wrf_time::mut("lumask") ? 1.0 : 0.0);
     return true;
   }
+  // pre_radiation_driver sets it in time step 1 (a digital filter initialisation's steps before the frame at step 0)
+  if (name == "MIN_PTCHSZ" && step_ == 0 && wc_->integer("dfi_opt") == 0) {
+    out.assign(n, 0.0);
+    return true;
+  }
   if (m_.suite && m_.suite->stoch() && stoch_value(*m_.suite->stoch(), name, dims, out)) return true;
   auto mass3 = [&](auto f) {  // (k, j, i) over dims
     out.resize(n);
