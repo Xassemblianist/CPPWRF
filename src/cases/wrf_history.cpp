@@ -2,6 +2,7 @@
 #ifdef CPPWRF_HAVE_NETCDF
 #include "cases/wrf_history.hpp"
 #include "core/tiles.hpp"
+#include "core/wrf_alarm.hpp"
 #include "core/strings.hpp"
 
 #include <netcdf.h>
