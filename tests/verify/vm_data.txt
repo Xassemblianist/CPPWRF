@@ -386,3 +386,6 @@ realbit186_data.tar
 p03_data.tar
 # their real*4 runs (the _fp32_cpu cases)
 p03r4_data.tar
+# WRF runs of the restart files' alarms and of a plain three-domain history (the same cases file): real*8, real*4
+p03s_data.tar
+p03sr4_data.tar

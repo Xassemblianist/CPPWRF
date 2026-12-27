@@ -148,6 +148,14 @@ def main():
     p = run("override_plain", "output.stream_alarms=24:60:0:-1:1", "output.out_interval=5", again[1],
             "restart.override_restart_timers=true")
     check("resumed, override_restart_timers, plain history", (times(p)[0], times(p)[24]), ([180, 240], [120, 180, 240]))
+    # a plain history (no switch) resumed where the time left is 0 (the window ended after its last ring at 60 s): a frame
+    # at every step; or no multiple of the step (rings at 60 and 108 s, 50 - 20 = 30 s left): 150 -> 156, 186 -> 192, 216
+    for what, spec, left, want in (("0", "0:60:0:60:1", 0, list(range(132, 241, 12))), ("30", "0:50:0:-1:1", 30, [156, 192, 216])):
+        d = run(f"left{what}_seed", f"output.stream_alarms={spec}")
+        check(f"history {spec}: its alarm at 120 s", alarms(d, 120)[0], (left, 0))
+        d = run(f"left{what}", "output.out_interval=5",
+                "run.restart_file=" + glob.glob(os.path.join(d, "wrfrst_d01_*_00:02:00"))[0])
+        check(f"plain history resumed with {what} s left", times(d)[0], want)
     # a restart after the window's end: the negative seconds leave the namelist's alarm, its window from the restart time
     late_rst = glob.glob(os.path.join(a, "wrfrst_d01_*_00:04:00"))[0]
     e = run("after_window", again[0], f"run.restart_file={late_rst}", "run.run_time=360")

@@ -9,7 +9,8 @@
 #   run_P03Z    8 min, history window 0-2 min every 3 min, wrfrst every 3 min: at 3 min the interval is the time since
 #               the last ring, WRF_ALARM_SECS_TIL_NEXT_RING_01 = 0;  run_P03ZR: resumed there, no window: WRF's own frames
 #   run_P03F    8 min, history every 100 s from 60 s, wrfrst every 2 min: 40 s left, no multiple of the step;
-#               run_P03FR: resumed at 2 min with an ordinary history_interval = 2
+#               run_P03FR: resumed at 2 min with an ordinary interval of 2 min
+# (wrf_ref_run.py drops history_interval from a namelist: history_interval_m here)
 set -euo pipefail
 case $FL in r8) P4=wrf_runs/run_P4_r8 ;; r4) P4=wrf_runs/run_P4_cpu_sp ;; *) echo "FL=$FL"; exit 1 ;; esac
 D=${WRFREF_DATA:-/w/data} X=${WRFREF_WRF:-/w/wrf}/wrf_$FL.exe W=${WRFREF_RUNS:-/w/wrf_runs}
@@ -39,16 +40,16 @@ resume() {  # resume NAME FIRST TIME section.key=value ...
   [ -z "$f" ] || { echo "$name FAILED: it changed $f"; exit 1; }
 }
 T=time_control
-leg P03S "$B/src_P4" $T.run_seconds=480 $T.history_interval=2 $T.auxhist9_interval=5 $T.restart_interval=2
+leg P03S "$B/src_P4" $T.run_seconds=480 $T.history_interval_m=2 $T.auxhist9_interval=5 $T.restart_interval=2
 resume P03SL P03S 2026-10-12_00:02:00 $T.start_minute=2 $T.run_seconds=360 $T.auxhist9_interval=0
 resume P03SO P03S 2026-10-12_00:02:00 $T.start_minute=2 $T.run_seconds=360 $T.restart_interval=3 \
   $T.override_restart_timers=.true. cppwrf.allow_unverified=.true.
-leg P03Z "$B/src_P4" $T.run_seconds=480 $T.history_interval=3 $T.history_end_m=2 $T.restart_interval=3 \
+leg P03Z "$B/src_P4" $T.run_seconds=480 $T.history_interval_m=3 $T.history_end_m=2 $T.restart_interval=3 \
   cppwrf.allow_unverified=.true.
 resume P03ZR P03Z 2026-10-12_00:03:00 $T.start_minute=3 $T.run_seconds=300 $T.history_end_m=0
-leg P03F "$B/src_P4" $T.run_seconds=480 $T.history_interval=0 $T.history_interval_s=100 $T.history_begin_s=60 \
+leg P03F "$B/src_P4" $T.run_seconds=480 $T.history_interval_s=100 $T.history_begin_s=60 \
   $T.restart_interval=2 cppwrf.allow_unverified=.true.
-resume P03FR P03F 2026-10-12_00:02:00 $T.start_minute=2 $T.run_seconds=360 $T.history_interval=2 \
+resume P03FR P03F 2026-10-12_00:02:00 $T.start_minute=2 $T.run_seconds=360 $T.history_interval_m=2 \
   $T.history_interval_s=0 $T.history_begin_s=0
 rm -f "$B"/run_*/wrf.exe "$B/resumed"
 find "$B" -type l | while read -r f; do ln -sfnr "$(readlink -f "$f")" "$f"; done
