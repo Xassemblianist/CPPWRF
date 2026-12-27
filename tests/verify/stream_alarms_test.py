@@ -124,6 +124,10 @@ def main():
                                                          24: [120, 180, 240]})
     w = run("at_0h", *again, "restart.write_hist_at_0h_rst=true")
     check("resumed, write_hist_at_0h_rst", times(w), {n: ([120] if n != 9 else []) + t for n, t in late.items()})
+    # a history without begin: its ringer is on at the resumed start too, and med_before_solve_io turns it off unwritten
+    p = run("override_plain", "output.stream_alarms=24:60:0:-1:1", "output.out_interval=5", again[1],
+            "restart.override_restart_timers=true")
+    check("resumed, override_restart_timers, plain history", (times(p)[0], times(p)[24]), ([180, 240], [120, 180, 240]))
     # a restart after the window's end: the negative seconds leave the namelist's alarm, its window from the restart time
     late_rst = glob.glob(os.path.join(a, "wrfrst_d01_*_00:04:00"))[0]
     e = run("after_window", again[0], f"run.restart_file={late_rst}", "run.run_time=360")
@@ -132,6 +136,18 @@ def main():
     n = run("native", again[0], f"run.restart_file={a}/restart_000010.nc")
     check("resumed from CPPWRF's restart file", times(n), {k: [t for t in v if t > 120] for k, v in times(a).items()})
     check("its alarms at 240 s", alarms(n, 240), alarms(a, 240))
+    # XTIME at the exact clock's fractional seconds: domain_clock_get's REAL arithmetic in the build's precision (in
+    # real*4 not the rounded double at every step of 60 / 11 s)
+    x = run("xtime", "output.out_interval=1", "restart.interval=0", f"time.dt={60 / 11!r}", "time.dt_den=11")
+    got, want = [], []
+    for f in sorted(glob.glob(os.path.join(x, "wrfout_d01_*"))):
+        with netCDF4.Dataset(f) as nc:
+            got += [float(v) for v in nc["XTIME"][:]]
+            real = nc["XTIME"].dtype.type
+    for k in range(len(got)):
+        whole, part = divmod(60 * k, 11)
+        want.append(float(real(whole) / real(60) + (real(part) / real(11)) / real(60)))
+    check("XTIME of 60 / 11 s steps, frames that differ", (len(got), [k for k in range(len(got)) if got[k] != want[k]]), (45, []))
     print("FAILED" if fails else "PASSED (no WRF run compared)")
     return 1 if fails else 0
 
