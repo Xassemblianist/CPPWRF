@@ -1055,7 +1055,7 @@ void DomainRunner::load_restart_file(const std::string& path) {
     // (another alarm inventory: no RingTime, the namelist's interval from the restart time)
     long rsecs = wrf_file && !wrf_alarms_match(path) ? -1 : wrf_alarm(path, 51).second;
     // input_wrf.F:259-267: the namelist's components, restart_interval and restart_interval_m both counted
-    if (wrf_file && rsecs >= 0 && cfg_.get_bool("restart.override_restart_timers", false))
+    if (wrf_file && rsecs >= 0 && cfg_.get_bool("restart.override_restart_timers", false) && !wrf_time::mut("rstoverride"))
       rsecs = cfg_.get_int("restart.override_seconds", std::lround(rst_iv_s_));
     if (rsecs >= 0 && rsecs < 1700000000) {
       if (m_.adapt) {
@@ -2022,7 +2022,7 @@ bool DomainRunner::do_diag(long n) {
 void DomainRunner::last_solve_io(long n) {
 #ifdef CPPWRF_HAVE_NETCDF
   if (!defer_output_ || n == m_.nsteps || !wrfout_ || wrf_time::mut("lastwrite")) return;
-  wrfout_->set_exact_time(elapsed(n));  // the frame before was the last to set it: Times would repeat, and lose a record
+  if (!wrf_time::mut("lasttime")) wrfout_->set_exact_time(elapsed(n));  // the frame before was the last to set it: Times would repeat, and lose a record
   write_due_streams(n);
 #else
   (void)n;
@@ -2097,7 +2097,7 @@ void DomainRunner::init_streams() {
   const std::string spec = cfg_.get_string("output.stream_alarms", "none");
   // output.alarm_only_streams: the same list for streams 1-24 without files (write 0), which leave only their alarm's
   // attributes in the restart files
-  const std::string only = cfg_.get_string("output.alarm_only_streams", "none");
+  const std::string only = wrf_time::mut("alarmonly") && !cfg_.get_string("output.alarm_only_streams", "none").empty() ? "none" : cfg_.get_string("output.alarm_only_streams", "none");
   if (spec == "none" && only == "none") return;
   if (!write_wrfout_)
     throw std::runtime_error("output.stream_alarms / alarm_only_streams need output.format = wrfout or both");
@@ -2159,7 +2159,7 @@ void DomainRunner::init_alarms(const std::string& restart_file) {
     if (std::any_of(streams_.begin(), streams_.end(), [&](const HistStream& h) { return h.stream == n; })) continue;
     bool saved = false;
 #ifdef CPPWRF_HAVE_NETCDF
-    if (match && !override_timers) {
+    if (match && !override_timers && !wrf_time::mut("lost")) {
       const auto [ring, secs] = wrf_alarm(restart_file, n + 1);
       saved = ring == 1 || (secs >= 0 && secs < wrf_time::kForever);
       if (saved && wrfout_ && wrfout_->aux_io_form(n) != 0)

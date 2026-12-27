@@ -41,7 +41,7 @@ struct Alarm {
     a.ring_time = start + make(mut("begin") ? 0 : begin_s);
     a.ring_time_set = true;
     a.prev = a.ring_time;
-    a.stop_set = end_s >= 0;
+    a.stop_set = end_s >= 0 && !mut("end");
     if (a.stop_set) a.stop = start + make(end_s);
     a.ringing = iv_s > 0 && iv_s != kForever && begin_s == 0;  // interval .NE. padding_interval
     return a;
@@ -51,7 +51,7 @@ struct Alarm {
   // WRF_ALARM_SECS_TIL_NEXT_RING_nn becomes the first ring and the interval. ESMF_AlarmSet drops the StopTime and leaves
   // PrevRingTime. A negative value leaves the alarm as set_timekeeping created it, but for the ringer
   void restore_output(const Interval& now, std::int64_t secs, bool ring) {
-    if (secs >= 0) {
+    if (mut("zero") ? secs > 0 : secs >= 0) {
       if (!mut("keepiv")) interval = make(secs);
       ring_time = now + make(secs);
       ring_time_set = true;
