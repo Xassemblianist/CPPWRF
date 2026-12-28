@@ -209,8 +209,11 @@ def suite_legs():
     more = dropin_sets(cases_mod)
     by_name = {c[0]: c for c in cases_mod.CASES}
     legs, missing = [], []
+    not_run = {cases_mod._id_name(n) for g in cases_mod.GROUPS for n in getattr(g, "GPU_NOT_RUN", ())}
     for c in cases_mod.CASES:
         name, key, cfg, sets = c[0], c[1], c[2], list(c[3])
+        if name in not_run:  # a case that has not run yet proves nothing
+            continue
         build = SUITE_BUILD[key]
         if cfg.startswith("dropin:"):
             twin = like.get(name)

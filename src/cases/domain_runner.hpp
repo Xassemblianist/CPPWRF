@@ -164,10 +164,10 @@ class DomainRunner {
   }
   static bool due(const HistStream& h, long n) { return h.alarm.rings_at(n); }
   bool hist_due(long n) const { return !streams_.empty() && due(streams_[0], n); }
-  // any auxiliary history frame at step n
+  // any auxiliary history frame at step n (not the rings of streams without files)
   bool aux_due(long n) const {
     for (const HistStream& h : streams_)
-      if (h.stream != 0 && due(h, n)) return true;
+      if (h.stream != 0 && h.write && due(h, n)) return true;
     return false;
   }
   bool level_diags() const {

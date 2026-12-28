@@ -199,11 +199,13 @@ def main():
             if marks[1] is not None and re.fullmatch(r"combination=\w+:restart:1(\.0){9}:unverified", str(marks[1])):
                 marks[1] = "combination=<build>:restart:1.0.0.0.0.0.0.0.0.0:unverified"
             check(f"{os.path.basename(f)} {mark} (uninterrupted, native resume)", marks,
-                  [None, None if fp32 else "combination=<build>:restart:1.0.0.0.0.0.0.0.0.0:unverified"])
-            # option entries: the same in both runs (a resumed em_quarter_ss is verified in FP32 by dropin_p03xqw_fp32_*)
+                  [None, None if fp32_build == "cpu_sp" else "combination=<build>:restart:1.0.0.0.0.0.0.0.0.0:unverified"])
+            # option entries: the same in both runs; a CUDA FP32 build's resumed run has the pair of a resumed
+            # em_quarter_ss besides (dropin_p03xqw_fp32_cpu verifies it on the CPU only)
+            pair = [f"option={fp32_build}:feature.restart=1,run.case=em_quarter_ss:unverified"] if fp32 and fp32_build != "cpu_sp" else []
             check(f"{os.path.basename(f)} {mark} option entries: the uninterrupted run's in both runs, "
                   "present in FP32 builds only",
-                  (sorted(opts[0]) == sorted(opts[1]), bool(opts[0]),
+                  (sorted(opts[0] + pair) == sorted(opts[1]), bool(opts[0]),
                    all(re.fullmatch(r"option=\w+:[\w.]+=.*:unverified", p) for p in opts[1]),
                    all(f"option={fp32_build}:{x}:unverified" in opts[0] for x in fp64_only)),
                   (True, fp32, True, True))

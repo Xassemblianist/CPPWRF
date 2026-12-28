@@ -767,13 +767,13 @@ void DomainRunner::load_restart_file(const std::string& path) {
   // WRF's override_restart_timers = .true. resets the restart file's alarms from the namelist intervals
   // (share/input_wrf.F:259-287: init_alarms, the restart alarm below) and write_hist_at_0h_rst = .true. writes history
   // frames at the restart time (share/mediation_integrate.F:94-133: write_start_streams); tools/wrf2cppwrf.py passes
-  // them on from a resumed drop-in namelist: ported, no WRF reference, unverified
+  // them on from a resumed drop-in namelist: compared with WRF for a few runs only (suite cases dropin_p03*), unverified
   using KeyWhat = std::pair<const char*, const char*>;
   static const KeyWhat kRestartTimers[] = {
       {"restart.override_restart_timers",
-       "resets the restart file's history and restart alarms from the namelist intervals (ported, not compared with "
-       "WRF)"},
-      {"restart.write_hist_at_0h_rst", "writes history frames at the restart time (ported, not compared with WRF)"}};
+       "resets the restart file's history and restart alarms from the namelist intervals (compared with WRF for a few "
+       "runs only)"},
+      {"restart.write_hist_at_0h_rst", "writes history frames at the restart time (compared with WRF for a few runs only)"}};
   for (const KeyWhat& kw : kRestartTimers) {
     const char* const key = kw.first;
     const char* const what = kw.second;
@@ -1763,6 +1763,9 @@ void DomainRunner::before_step(long n) {
   wrf_io::output_queue::check();  // an error of the output writer stops the run at the next step, with its message
 #endif
   const double dt_before = m_.g.dt;
+#ifdef CPPWRF_HAVE_NETCDF
+  if (m_.adapt && pending_ >= 0 && wrfout_) wrfout_->keep_adapt_state();  // for the deferred frame below
+#endif
   if (m_.adapt) adapt_before_step(n);
 #ifdef CPPWRF_HAVE_NETCDF
   if (write_wrfout_ && wrfout_ && (hist_due(n) || n == m_.nsteps || rst_due(n) || restart_files_due(n) || aux_due(n)))
@@ -1782,6 +1785,9 @@ void DomainRunner::before_step(long n) {
       if (wrfout_) wrfout_->set_file_dt(0);
 #endif
     }
+#ifdef CPPWRF_HAVE_NETCDF
+    if (wrfout_) wrfout_->release_adapt_state();
+#endif
   }
   step_start_ = std::chrono::steady_clock::now();
   // solve_em: restart_flag = Is_alarm_tstep(restart alarm) (PrevRingTime + interval <= CurrTime + dt), i.e. the
@@ -2039,8 +2045,10 @@ void DomainRunner::init_streams() {
   if (m_.adapt) {
     h0.iv_s = cfg_.get_int("time.history_interval_s", 0);
   } else {
+    // an interval past WRF's forever one (1.7e9 s) is one like any other: its first ringer is on; past an integer's
+    // seconds: never
     const wrf_time::Interval never = wrf_time::make(wrf_time::kForever);
-    h0.step_iv = double(out_iv_) * g.clock_dt() < double(wrf_time::kForever) ? m_.dt_clock * int(out_iv_) : never;
+    h0.step_iv = double(out_iv_) * g.clock_dt() < 2147483648.0 ? m_.dt_clock * int(out_iv_) : never;
     h0.iv_s = std::max<std::int64_t>(1, std::llround(wrf_time::real_time<double>(h0.step_iv)));
   }
   streams_.push_back(h0);
@@ -2100,6 +2108,13 @@ void DomainRunner::init_streams() {
   // attributes in the restart files, for auxiliary input N as 25 + N (io_form_auxinputN 0: a ring reads nothing) and for
   // inputout_interval as 52 (write_input off: a ring writes nothing)
   const std::string only = cfg_.get_string("output.alarm_only_streams", "none");
+  // native output of a namelist without a history interval: the snapshots have a schedule of their own, WRF's history
+  // alarm (the microphysics' diag_flag) never rings
+  if (cfg_.get_bool("output.no_history_alarm", false)) {
+    if (write_wrfout_ || m_.adapt) throw std::runtime_error("output.no_history_alarm is native output's, without time.adaptive");
+    streams_[0].step_iv = wrf_time::Interval{};
+    streams_[0].iv_s = 0;
+  }
   if (spec == "none" && only == "none") return;
   if (!write_wrfout_)
     throw std::runtime_error("output.stream_alarms / alarm_only_streams need output.format = wrfout or both");
@@ -2119,7 +2134,7 @@ void DomainRunner::init_streams() {
     char tail = 0;
     if (std::sscanf(item.c_str(), " %d:%lld:%lld:%lld:%d %c", &h.stream, &iv, &b, &e, &wr, &tail) != 5 || h.stream < 0 ||
         (h.stream > 24 && h.stream != kInputout && (h.stream < 26 || h.stream > 49 || input_stream_on(h.stream - 25))) ||
-        (h.stream > 24 && wr != 0) || iv < 0 || iv >= wrf_time::kForever || b < 0 || e < -1 || (wr != 0 && wr != 1) ||
+        (h.stream > 24 && wr != 0) || iv < 0 || iv > 2147483647LL || b > 2147483647LL || e > 2147483647LL || b < 0 || e < -1 || (wr != 0 && wr != 1) ||
         std::find(given.begin(), given.end(), h.stream) != given.end())
       throw std::runtime_error("output.stream_alarms: '" + item + "' is not <stream 0-24 (26-49: auxiliary input 1-24, 52: "
                                "inputout_interval)>:<interval>:<begin>:<end or -1>:<0 or 1> (whole seconds, each stream once)");
@@ -2140,6 +2155,13 @@ void DomainRunner::init_streams() {
       if (o.stream == h.stream)
         throw std::runtime_error("output.stream_alarms: auxhist" + std::to_string(h.stream) + " is the stream of "
                                  "output_diagnostics, z_lev_diags or p_lev_diags in this run");
+    // no WRF run of these has such a stream: the first frame after the filter, the collective reads of a decomposition
+    if (h.write && cfg_.get_int("dfi.opt", 0) != 0 && cfg_.get_string("run.restart_file", "").empty())
+      throw std::runtime_error("output.stream_alarms: auxhist" + std::to_string(h.stream) + " with files in a run started "
+                               "by the digital filter is not supported (needs a WRF run with dfi_opt and this stream)");
+    if (h.write && (tile::tiled() || tile::count() > 1))
+      throw std::runtime_error("output.stream_alarms: auxhist" + std::to_string(h.stream) + " with files with run.tiles or "
+                               "run.ranks is not supported (needs a decomposed run compared with WRF's stream files)");
     streams_.push_back(h);
   }
   std::sort(streams_.begin(), streams_.end(), [](const HistStream& a, const HistStream& b) { return a.stream < b.stream; });

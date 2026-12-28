@@ -5,6 +5,32 @@ a verified configuration, of a configuration key or of an output file is a new m
 restart files (`restart_<step>.nc`) are not a stable interface: they are bound to the commit that wrote them; a run
 resumes across versions from WRF's wrfrst files.
 
+## Unreleased
+
+### Added
+- History windows (`history_begin*`, `history_end*`), auxiliary history streams 1-24, `override_restart_timers` and
+  `write_hist_at_0h_rst` with WRF's alarms; compared with WRF for a few configurations only, so they stop unless
+  `cppwrf.allow_unverified` is set. Refused for such streams: a digital filter start, `run.tiles` / MPI ranks, moving nests.
+
+### Changed
+- **FP32 results change**: radiation and terrain shading get the clock (XTIME) of a fixed-step run as WRF's REAL, not a
+  rounded double. Runs change whose radiation or shading calls fall at a time where the two differ (steps with a fraction
+  of a second, some whole-second steps after the first day). Two WRF real\*4 runs confirm it on the CPU; the old value gave
+  up to 116 W/m2 difference in SWDOWN there. FP64 is not affected.
+- `interval_seconds` that differs from the interval of the wrfbdy file: DTBC and the boundary flags of the restart files
+  follow the file, as in WRF.
+- Native output with a history interval between two time steps is refused (it was rounded).
+- CPPWRF's own restart files have format version 9; those of 1.8.6 are refused (resume from the wrfrst file).
+- Without `obs_nudge_opt` a domain's `auxinput11_interval` and `_end` are dropped, as WRF does; nudging streams are looked at
+  domain by domain.
+- A history interval of 1.7e9 s or more is kept (it was cut to 1.7e9 s, which also suppressed the first frame); intervals
+  that do not fit a 4-byte integer are refused.
+- `BN2` put on the history with `iofields_filename` has its value also in a run without restart files (it was zero). A field
+  the Registry puts on neither the history nor the restart stream and the model has no value for is refused there.
+- Native output without a history interval no longer computes the radar reflectivity at the last step.
+- An adaptive-step run with history interval 0 writes no frame at the start; restart files keep the alarms of streams
+  without files, of auxiliary inputs and of `inputout_interval`.
+
 ## 1.8.6 (2026-12-22)
 
 Verification: the full CPU CI on GitLab of the release candidate <!-- fact:candidate -->8f84774d<!-- /fact --> (pipeline <!-- fact:cpu_ci_pipeline -->3231443557<!-- /fact -->): <!-- fact:suite_checks -->1,175<!-- /fact --> suite checks, <!-- fact:suite_wrf_checks -->1,173<!-- /fact --> of them against WRF at tolerance 0 and
