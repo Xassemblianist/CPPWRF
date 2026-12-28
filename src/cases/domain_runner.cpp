@@ -14,6 +14,7 @@
 
 #include "io_netcdf/nc_read.hpp"
 #include "io_netcdf/netcdf_common.hpp"
+#include "io_netcdf/wrf_readers.hpp"
 #endif
 
 #include <algorithm>
@@ -64,25 +65,17 @@ double wrf_scalar(const std::string& path, const char* name) {
   return v;
 }
 
-// every value of variable `name` of a NetCDF file (all records), present = false and {} without such a variable
+// every value of variable `name` of a restart file or, of the start's record, of wrfinput; present = false and {}
+// without such a variable
 std::vector<double> wrf_var_values(const std::string& path, const char* name, bool& present) {
   int id, vid;
   if (nc_open(path.c_str(), NC_NOWRITE, &id) != NC_NOERR) throw std::runtime_error("cannot open " + path);
   std::vector<double> v;
   present = nc_inq_varid(id, name, &vid) == NC_NOERR;
   if (present) {
-    int nd = 0;
-    nc_inq_varndims(id, vid, &nd);
-    std::vector<int> dims(static_cast<std::size_t>(nd));
-    nc_inq_vardimid(id, vid, dims.data());
-    std::size_t n = 1;
-    for (int d : dims) {
-      std::size_t l = 0;
-      nc_inq_dimlen(id, d, &l);
-      n *= l;
-    }
+    const std::size_t n = io_netcdf::start_record_size(id, vid);
     v.assign(n, 0.0);
-    if (n > 0 && nc_get_var_double(id, vid, v.data()) != NC_NOERR) {
+    if (n > 0 && io_netcdf::get_start_record(id, vid, v.data()) != NC_NOERR) {
       nc_close(id);
       throw std::runtime_error(path + ": cannot read " + name);
     }
@@ -474,11 +467,12 @@ std::string wrfrst_resume_refusal(const std::string& path, int sf_urban_physics,
              "it): resuming a file written with other effective-radius options is not supported";
   // the step's frozen precipitation is zeroed only when not restarting (module_physics_init.F:1247-1439): RUC, Noah-MP,
   // the Pleim-Xiu land surface and prec_acc_dt go on reading the file's values when the microphysics never sets them
+  // (load_restart_file takes them then; without microphysics there is no field to take them)
   if (step_frozen_read)
     for (const char* n : {"SNOWNCV", "GRAUPELNCV", "HAILNCV"})
       if (std::find(carried.begin(), carried.end(), n) == carried.end() && wrf_var_nonzero(path, n))
-        return std::string(n) + " is not 0, but this run's microphysics does not set it and its land surface or "
-               "prec_acc_dt reads it: resuming a file written with another microphysics is not supported here";
+        return std::string(n) + " is not 0, but this run has no microphysics and its land surface or prec_acc_dt "
+               "reads it: resuming a file written with a microphysics is not supported here";
   // start_domain (start_em.F:1802-1813, a restart too): with QNN, NN = ccn_conc everywhere when its maximum is below 1
   // (NSSL: 0); qnn_fill < 0: the run has no QNN
   if (qnn_fill >= 0.0) {
@@ -657,6 +651,7 @@ void DomainRunner::save_restart_file(const std::string& path, long step, double 
       add_field2("hailnc", rk->physics()->hailnc);
       add_field2("hailncv", rk->physics()->hailncv);
     }
+    for (Field2* f : rk->physics()->file_ncv()) add_field2(f->name(), *f);
     if (rk->physics()->params().mp_physics == 28) {  // Registry i01rhdu: in the restart stream
       add_field2("qnwfa2d", rk->physics()->qnwfa2d);
       add_field2("qnifa2d", rk->physics()->qnifa2d);
@@ -834,6 +829,8 @@ void DomainRunner::load_restart_file(const std::string& path) {
   reg_field3("p", st.p);
   reg_field3("al", st.al);
   const bool wrf_file = is_wrfrst(path);
+  const int lsm = m_.suite ? m_.suite->options().sf_surface_physics : 0;
+  const bool step_frozen_read = lsm == 3 || lsm == 4 || lsm == 7 || (m_.suite && m_.suite->options().prec_acc_dt > 0);
   // base-state fields of a WRF restart file (nest feedback changes the parent's)
   struct TargetB { BaseFieldT<3>* f3; BaseFieldT<2>* f2; size_t buf_idx; };
   std::vector<TargetB> targets_b;
@@ -884,6 +881,21 @@ void DomainRunner::load_restart_file(const std::string& path) {
       reg_field2("hailnc", rk->physics()->hailnc);
       reg_field2("hailncv", rk->physics()->hailncv);
     }
+    // the step's frozen precipitation the microphysics does not set, not 0 in the file and read by the land surface or
+    // prec_acc_dt: wrf.exe goes on with the file's values (zeroed only when not restarting, module_physics_init.F:1247)
+    if (step_frozen_read)
+      for (const auto& [f, name] : {std::pair{&dyn::PhysicsCoupling::snowncv, "SNOWNCV"},
+                                    std::pair{&dyn::PhysicsCoupling::graupelncv, "GRAUPELNCV"},
+                                    std::pair{&dyn::PhysicsCoupling::hailncv, "HAILNCV"}}) {
+        dyn::PhysicsCoupling& pc = *rk->physics();
+        std::string low = name;
+        for (char& c : low) c = char(std::tolower(static_cast<unsigned char>(c)));
+        if ((pc.*f).layout().total > 0 || !wrf_var_nonzero(path, wrf_file ? name : low.c_str())) continue;
+        pc.*f = Field2(g, Stagger::M, low);
+        reg_field2(low, pc.*f);
+        (f == &dyn::PhysicsCoupling::snowncv ? m_.suite->snowncv_mp_
+         : f == &dyn::PhysicsCoupling::graupelncv ? m_.suite->graupelncv_mp_ : m_.suite->hailncv_mp_) = &(pc.*f);
+      }
     if (dyn::PhysicsCoupling* pc = rk->physics(); pc->god()) {
       for (Field3* f : {&pc->re_cloud_gsfc, &pc->re_rain_gsfc, &pc->re_ice_gsfc, &pc->re_snow_gsfc,
                         &pc->re_graupel_gsfc, &pc->re_hail_gsfc, &pc->acphysc, &pc->acphyse, &pc->acphysd,
@@ -961,11 +973,9 @@ void DomainRunner::load_restart_file(const std::string& path) {
         for (const std::string& wn : wrf_names(v.name)) carried.push_back(wn);
       const int urb = m_.suite ? m_.suite->options().sf_urban_physics : 0;
       const int isf = m_.suite ? m_.suite->options().isfflx : 1;
-      const int lsm = m_.suite ? m_.suite->options().sf_surface_physics : 0;
-      const bool frozen = lsm == 3 || lsm == 4 || lsm == 7 || (m_.suite && m_.suite->options().prec_acc_dt > 0);
       const int mp = rk && rk->physics() ? rk->physics()->params().mp_physics : 0;
       const double qnn_fill = st.P_QNN < 0 ? -1.0 : mp == 18 ? 0.0 : cfg_.get_wrf_real("phys.ccn_conc", 1.0e8);
-      if (const std::string why = wrfrst_resume_refusal(path, urb, isf, carried, qnn_fill, frozen); !why.empty())
+      if (const std::string why = wrfrst_resume_refusal(path, urb, isf, carried, qnn_fill, step_frozen_read); !why.empty())
         throw std::runtime_error(path + ": " + why);
       // the input fields the run keeps from wrfinput where wrf.exe reads the restart file's (Registry ...r): GWDO's
       // statistics (gwd_opt = 1; VAR is a restart field here) and the Pleim-Xiu inputs
@@ -1972,7 +1982,7 @@ void DomainRunner::read_aux9(long s) {
 
 void DomainRunner::read_aux4(long s) {
   std::string lw = cfg_.get_string("real.wrfinput", "wrfinput_d01");
-  if (lw.rfind("wrfinput", 0) == 0) lw.replace(0, 8, "wrflowinp");
+  lw = lw.rfind("wrfinput", 0) == 0 ? "wrflowinp" + lw.substr(8) : "wrflowinp_" + domain_tag_;  // input_inname: d0N's
   read_wrflowinp(cfg_.get_string("real.dir") + "/" + cfg_.get_string("real.wrflowinp", lw),
                  wrf_io::add_seconds(start_date_, std::lround(double(s) * m_.g.clock_dt())), *m_.suite);
   aux4_read_step_ = s;

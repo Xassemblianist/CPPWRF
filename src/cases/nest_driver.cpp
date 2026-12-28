@@ -122,7 +122,7 @@ BaseParams read_base_params_nc(const std::string& path) {
   auto get = [&](const char* name) {
     int v = 0;
     double x = 0;
-    if (nc_inq_varid(nc, name, &v) != NC_NOERR || nc_get_var_double(nc, v, &x) != NC_NOERR) {
+    if (nc_inq_varid(nc, name, &v) != NC_NOERR || io_netcdf::get_start_record(nc, v, &x) != NC_NOERR) {
       nc_close(nc);
       throw std::runtime_error(std::string("nest_driver: wrfinput lacks base-state parameter ") + name);
     }
@@ -761,7 +761,8 @@ std::vector<NestDomainSpec> parse_nest_specs(const io::Config& root_cfg) {
       ov.push_back("real.j_parent_start=" + std::to_string(sp.j_parent_start));
       ov.push_back("real.spec_bdy_width=" + std::to_string(sp.spec_bdy_width));
       // obs nudging: the domain's id (OBS_DOMAIN<id>01, nudob's INEST), nest level (fddaobs_init's levidn), ratio to its
-      // parent and domain 1's obs_twindo (a nest's window when its own obs_twindo is 0); only for a nest that nudges
+      // parent and domain 1's obs_twindo (a nest's window when its own obs_twindo is 0); only for a nest that nudges. A
+      // namelist whose grid_id is not the domain's number: [d0N] fdda_obs_grid_id, fdda_obs_levidn below replace them
       const std::string obs_on = root_cfg.has(pfx + "fdda_obs_nudge_opt")    ? root_cfg.get_string(pfx + "fdda_obs_nudge_opt")
                                  : root_cfg.has(dpfx + "fdda_obs_nudge_opt") ? root_cfg.get_string(dpfx + "fdda_obs_nudge_opt")
                                  : root_cfg.has("fdda.obs_nudge_opt")         ? root_cfg.get_string("fdda.obs_nudge_opt")
@@ -1089,7 +1090,7 @@ void med_nest_initial(const io::Config& parent_cfg, Model& parent,
   {
     int nc = 0, v = 0;
     if (nc_open(wi.c_str(), NC_NOWRITE, &nc) == NC_NOERR) {
-      if (nc_inq_varid(nc, "SAVE_TOPO_FROM_REAL", &v) == NC_NOERR) nc_get_var_int(nc, v, &save_topo_from_real);
+      if (nc_inq_varid(nc, "SAVE_TOPO_FROM_REAL", &v) == NC_NOERR) io_netcdf::get_start_record(nc, v, &save_topo_from_real);
       nc_close(nc);
     }
   }
@@ -1191,7 +1192,7 @@ void med_nest_initial(const io::Config& parent_cfg, Model& parent,
         std::vector<double> v(std::size_t(nx) * ny, 0.0);
         int id = 0;
         nc_inq_varid(nc, name, &id);
-        nc_get_var_double(nc, id, v.data());
+        io_netcdf::get_start_record(nc, id, v.data());
         cf->fill_host([&v, nx](int i, int j, int) { return v[std::size_t(j) * nx + i]; });
         continue;
       }
@@ -1223,7 +1224,7 @@ void med_nest_initial(const io::Config& parent_cfg, Model& parent,
       bool has = false;
       if (nc_open(wi.c_str(), NC_NOWRITE, &nc) == NC_NOERR) {
         if (nc_get_att_int(nc, NC_GLOBAL, "ISLAKE", &islake) == NC_NOERR && nc_inq_varid(nc, "LU_INDEX", &v) == NC_NOERR)
-          has = nc_get_var_double(nc, v, lu.data()) == NC_NOERR;
+          has = io_netcdf::get_start_record(nc, v, lu.data()) == NC_NOERR;
         nc_close(nc);
       }
       if (!has)

@@ -102,6 +102,16 @@ class PhysicsCoupling {
   Field2 rainnc, rainncv;  // accumulated / last-step grid-scale precipitation [mm]
   Field2 snownc, snowncv, graupelnc, graupelncv, sr;  // ice_precip(): snow, graupel [mm]; sr = frozen fraction
   Field2 hailnc, hailncv;  // NSSL, Goddard: hail [mm] (WRF HAILNC / HAILNCV; GRAUPELNC is graupel only)
+  // snowncv, graupelncv, hailncv that this scheme does not set and a resumed run keeps from its restart file
+  // (DomainRunner::load_restart_file): constant
+  std::vector<Field2*> file_ncv() {
+    std::vector<Field2*> r;
+    if (!ice_precip())
+      for (Field2* f : {&snowncv, &graupelncv})
+        if (f->layout().total > 0) r.push_back(f);
+    if (!hail() && hailncv.layout().total > 0) r.push_back(&hailncv);
+    return r;
+  }
   Field3 re_cloud, re_ice, re_snow;  // microp_re: effective radii [m] (RE_QC_BG ... before the first call)
   Field2 qnwfa2d, qnifa2d;  // mp_physics = 28: surface emission of water- / ice-friendly aerosols [#/kg/s]
   bool nwfa_profile = false;  // the last init_aerosols found no initial CCN: nwfa profile, qnwfa2d its emission

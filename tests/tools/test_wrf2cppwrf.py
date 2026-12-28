@@ -310,6 +310,12 @@ class TestRealCasesReproduction(unittest.TestCase):
                 self.assertEqual(float(gen[sec][key]), float(nvals[0] if nvals else default), f"[{sec}].{key}")
                 if key not in ref.get(sec, {}):
                     ignore_keys.setdefault(sec, set()).add(key)
+            # ... and the start time, whose record of wrfinput_d01 wrf.exe reads (input_wrf.F:1105-1157)
+            tc = nml["time_control"]
+            at = [int(tc.get("start_" + k, [0])[0]) for k in ("year", "month", "day", "hour", "minute", "second")]
+            self.assertEqual(gen["real"]["start_date"], "%04d-%02d-%02d_%02d:%02d:%02d" % tuple(at))
+            if "start_date" not in ref.get("real", {}):
+                ignore_keys.setdefault("real", set()).add("start_date")
         # WRF writes wrfrst files every restart_interval minutes whatever restart is; a hand-written config of a run
         # that ends before the first restart time has no [restart]
         rst = nml.get("time_control", {}).get("restart_interval", [0])[0]
@@ -869,10 +875,12 @@ class TestValidationAndWarnings(unittest.TestCase):
             self.assertEqual((p["sf_sfclay_physics"], p["bl_pbl_physics"]), (sfc, 7))
         err, p = phys(7, 7, ", bldt = 3")
         self.assertEqual((err, p["bldt"]), ([], 3))
+        # Kessler: WRF runs ACM2 without qi (tests/verify/refs/main187_prep.sh, run_KX and run_KXR)
+        self.assertEqual(phys(7, 7, "", 1, 7)[0], [])
         for args, msg in (((2, 7), "needs sf_sfclay_physics = 1 or 7"), ((5, 7), "needs sf_sfclay_physics = 1 or 7"),
                           ((7, 1), "sf_sfclay_physics = 7 (Pleim-Xiu) is supported with"),
                           ((7, 0), "sf_sfclay_physics = 7 (Pleim-Xiu) is supported with"),
-                          ((7, 7, "", 1), "needs a microphysics with qc and qi"),
+                          ((7, 7, "", 3), "needs a microphysics with qc and qi"),
                           ((1, 7, "", 0), "needs a microphysics with qc and qi"),
                           ((7, 7, "", 6, 4), "sf_sfclay_physics = 7 (Pleim-Xiu) is supported with"),
                           ((7, 7, ", fractional_seaice = 1"), "fractional_seaice = 1"),
@@ -2975,8 +2983,19 @@ class TestWrfNamelistSemantics(unittest.TestCase):
 
     def test_obs_nudging_grid_id(self):
         # wrf_fddaobs_in.F: inest = grid%grid_id, the namelist's (Registry default 1 for a missing entry)
-        t, _ = self.translate(self.NEST + self.FDDA_PHYS + self.OBS.replace(" X", ""))
-        self.assertTrue(any("on domain 2 with grid_id = 1" in e for e in t.errors), t.errors)
+        # and levidn(inest): the file and nest level of domain grid_id
+        text = self.NEST + self.FDDA_PHYS + self.OBS.replace(" X", "")
+        t, sec = self.translate(text)
+        self.assertEqual([e for e in t.errors if "grid_id" in e], [])
+        self.assertTrue(any("OBS_DOMAIN101" in w for w in t.warnings), t.warnings)
+        self.assertEqual((sec["d02"]["fdda_obs_grid_id"], sec["d02"]["fdda_obs_levidn"]), (1, 0))
+        self.assertNotIn("obs_grid_id", sec["fdda"])
+        t, sec = self.translate(text.replace("&domains ", "&domains grid_id = 2, 1, "))
+        self.assertEqual((sec["fdda"]["obs_grid_id"], sec["fdda"]["obs_levidn"], sec["d02"]["fdda_obs_grid_id"]), (2, 1, 1))
+        t, sec = self.translate(text.replace("&domains ", "&domains grid_id = 1, 2, "))
+        self.assertFalse([k for k in list(sec["fdda"]) + list(sec["d02"]) if "obs_grid_id" in k or "levidn" in k])
+        t, _ = self.translate(text.replace("&domains ", "&domains grid_id = 1, 3, "))
+        self.assertTrue(any("on domain 2 with grid_id = 3" in e for e in t.errors), t.errors)
 
     IDEAL_187 = ("&time_control run_minutes = 10 /\n&domains time_step = 3, e_we = 202, e_sn = 3, e_vert = 81,"
                  " dx = 250, dy = 250, ztop = 20000 X /\n&bdy_control periodic_x = .true., periodic_y = .true. /\n"
@@ -3004,6 +3023,26 @@ class TestWrfNamelistSemantics(unittest.TestCase):
         t, _ = self.translate(self.IDEAL_187.replace(" X", "").replace("= N", "= 21").replace(
             "&time_control ", "&time_control input_inname = ' wrfinput_d<domain>', "))
         self.assertTrue(any("input_inname" in e for e in t.errors), t.errors)
+
+    def test_input_file_names(self):
+        # input_inname / bdy_inname through construct_filename2a; a leading blank is part of the name (Fortran's TRIM
+        # keeps it) and survives the INI file, whose values are trimmed, behind ./
+        nest = self.NEST.replace("input_from_file", "input_inname = ' in_d<domain>', bdy_inname = 'b_d<domain>', "
+                                 "input_from_file")
+        t, sec = self.translate(nest)
+        self.assertEqual([e for e in t.errors if "inname" in e], [])
+        self.assertEqual((sec["real"]["wrfinput"], sec["real"]["wrfbdy"], sec["d02"]["wrfinput"]),
+                         ("./ in_d01", "b_d01", "./ in_d02"))
+        t, sec = self.translate(self.NEST)
+        self.assertEqual((sec["real"]["wrfinput"], sec["real"]["wrfbdy"], sec["d02"]["wrfinput"]),
+                         ("wrfinput_d01", "wrfbdy_d01", "wrfinput_d02"))
+        t, sec = self.translate(self.FULL)  # WRF's names: the model's defaults
+        self.assertFalse({"wrfinput", "wrfbdy"} & set(sec["real"]))
+        for name, want in (("'in'", "names one file for every domain"), ("'in_d<domain>_<date>'", "only <domain>")):
+            t, _ = self.translate(self.NEST.replace("input_from_file", f"input_inname = {name}, input_from_file"))
+            self.assertTrue(any("input_inname" in e and want in e for e in t.errors), t.errors)
+        t, sec = self.translate(self.FULL.replace("&time_control", "&time_control bdy_inname = 'bdy'"))
+        self.assertEqual(([e for e in t.errors if "inname" in e], sec["real"]["wrfbdy"]), ([], "bdy"))
 
     def test_buckets_and_prec_acc(self):
         # diagnostic_output_calc: bucket_mm, bucket_J (one entry) and prec_acc_dt (every domain's entry; check_a_mundo's
@@ -3835,7 +3874,7 @@ class TestWrfNamelistSemantics(unittest.TestCase):
 
     def test_mynn_and_acm2_mp_whitelists(self):
         # MYNN accepts every ported MP carrying qc, qi and qs (4, 6, 8, 10, 14, 16, 17, 18);
-        # ACM2 accepts every ported MP carrying qc and qi (4, 6, 8, 10, 14, 16, 17, 18, 28, 50, 51)
+        # ACM2 accepts Kessler (WRF run_KX, run_KXR) and every ported MP carrying qc and qi (4, 6, 8, 10, 14, 16, 17, 18, 28, 50, 51)
         def tr(pbl, sfc, mp):
             text = (f"&time_control /\n&domains time_step = 60 /\n&physics mp_physics = {mp},"
                     f" sf_sfclay_physics = {sfc}, sf_surface_physics = 2, bl_pbl_physics = {pbl} /\n")
@@ -3846,10 +3885,10 @@ class TestWrfNamelistSemantics(unittest.TestCase):
         for mp in (0, 1, 3, 28, 50, 51):
             t, _ = tr(5, 5, mp)
             self.assertTrue(len(t.errors) > 0, ("MYNN", mp))
-        for mp in (4, 6, 8, 10, 14, 16, 17, 18, 28, 50, 51):
+        for mp in (1, 4, 6, 8, 10, 14, 16, 17, 18, 28, 50, 51):
             t, _ = tr(7, 1, mp)
             self.assertEqual(t.errors, [], ("ACM2", mp, t.errors))
-        for mp in (0, 1, 3):
+        for mp in (0, 3):
             t, _ = tr(7, 1, mp)
             self.assertTrue(any("needs a microphysics with qc and qi" in e for e in t.errors), ("ACM2", mp, t.errors))
 

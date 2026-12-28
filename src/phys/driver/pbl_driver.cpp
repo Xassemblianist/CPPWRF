@@ -606,14 +606,12 @@ void PhysicsSuite::pbl_driver(dyn::State& s, const dyn::BaseState& b) {
     // ACMPBLSCHEME (module_pbl_driver.F:1619-1645: XTIME=itimestep, DTPBL=dtbl, U3D=u_phytmp, V3D=v_phytmp,
     // TH3D=th_phy, T3D=t_phy, QV3D / QC3D / QI3D = qv_curr / qc_curr / qi_curr, RR3D=rho, EP1=ep_1, G=g, RD=r_d,
     // CPD=cp; PP3D, PSFC, TSK, GZ1OZ0, PSIM and MUT are passed but not read). WRF stops without qc_curr ('Lack
-    // arguments to call ACM2 pbl') and reads an absent qi_curr without ice.
+    // arguments to call ACM2 pbl'); without ice (Kessler) qi_curr is moist's unused first member, zero.
     using namespace wrfc;
-    if (!flag_qc || !flag_qi)
-      throw std::runtime_error("bl_pbl_physics=7 (ACM2): the microphysics must carry qc and qi (WRF passes qc_curr "
-                               "and qi_curr to ACMPBL)");
+    if (!flag_qc) throw std::runtime_error("bl_pbl_physics=7 (ACM2): the microphysics must carry qc (WRF stops without it)");
     acm::AcmKernel ka{};
     ka.us = u_phytmp.cview(); ka.vs = v_phytmp.cview(); ka.theta = prep.th_phy.cview(); ka.tt = prep.t_phy.cview();
-    ka.qvs = s.q_2[s.P_QV].cview(); ka.qcs = s.q_2[s.P_QC].cview(); ka.qis = s.q_2[s.P_QI].cview();
+    ka.qvs = s.q_2[s.P_QV].cview(); ka.qcs = s.q_2[s.P_QC].cview(); ka.qis = flag_qi ? s.q_2[s.P_QI].cview() : zero3_.cview();
     ka.dzf = prep.dz8w.cview(); ka.densx = prep.rho.cview();
     ka.ust = ust.cview(); ka.hfx = hfx.cview(); ka.qfx = qfx.cview(); ka.wspd = wspd.cview();
     ka.pbl = pblh.view(); ka.regime = regime.view(); ka.rmol = rmol.view(); ka.klpbl = kpbl.view();

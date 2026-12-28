@@ -31,7 +31,8 @@ int restart_file_kind(const std::string& path);
 // BEP / BEP+BEM (sf_urban_physics 2, 3) with isfflx = 0 (WRF's SF_BEP / VL_BEP are 0 then: 0/0 in the PBL scheme),
 // RE_CLOUD / RE_ICE / RE_SNOW not 0 that the run does not carry (carried: the WRF names it reads from the file;
 // WRF keeps the file's radii with use_mp_re = 0), SNOWNCV / GRAUPELNCV / HAILNCV not 0 that the run does not carry
-// (Kessler after an ice scheme) while something reads them (step_frozen_read: RUC, Noah-MP, Pleim-Xiu, prec_acc_dt), and QNCCN with its maximum below 1 not all equal to qnn_fill (start_domain's NN = ccn_conc, NSSL 0;
+// (no microphysics) while something reads them (step_frozen_read: RUC, Noah-MP, Pleim-Xiu, prec_acc_dt), and QNCCN
+// with its maximum below 1 not all equal to qnn_fill (start_domain's NN = ccn_conc, NSSL 0;
 // qnn_fill < 0: the run has no QNN). A build without NetCDF: empty.
 std::string wrfrst_resume_refusal(const std::string& path, int sf_urban_physics, int isfflx,
                                   const std::vector<std::string>& carried, double qnn_fill = -1.0,

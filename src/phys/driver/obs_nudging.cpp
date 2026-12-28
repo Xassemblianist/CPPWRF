@@ -17,8 +17,12 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <map>
+#include <memory>
+#include <mutex>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 #include "core/constants.hpp"
 #include "core/libm.hpp"
@@ -769,7 +773,20 @@ struct KNudob {
 
 // ---------------------------------------------------------------------------------------------------------------
 
-ObsNudging::ObsNudging(const Grid& g, const ObsNudgeOptions& o) : g_(g), o_(o) {
+namespace {
+// the unit of grid_id `inest` in this worker (each worker of a decomposed run reads the file itself)
+std::shared_ptr<ObsNudging::File> obs_unit(int inest) {
+  static std::mutex mutex;
+  static std::map<std::pair<int, int>, std::weak_ptr<ObsNudging::File>> units;
+  const std::lock_guard<std::mutex> lock(mutex);
+  std::weak_ptr<ObsNudging::File>& w = units[{tile::id(), inest}];
+  std::shared_ptr<ObsNudging::File> f = w.lock();
+  if (!f) w = f = std::make_shared<ObsNudging::File>();
+  return f;
+}
+}  // namespace
+
+ObsNudging::ObsNudging(const Grid& g, const ObsNudgeOptions& o) : g_(g), o_(o), unit(obs_unit(o.grid_id)) {
   if (g.nz > kMaxObsLevels) throw std::runtime_error("obs nudging: more than 128 levels are not supported");
   const std::size_t n = std::size_t(CPPWRF_STD_MAX(o.max_obs, 0));
   varobs.assign(n * kNdgv, real(0));
@@ -840,7 +857,7 @@ void ObsNudging::init(bool restart_in, long ktaur_in, const std::string& start_d
     obs_fatal("fddaobs_init: module_fddaobs_rtfdda STOP (obs_sfc_scheme_vert = " + std::to_string(o.sfc_scheme_vert) +
               ": 0 or 1)");
   window = real(o.twindo);
-  if (o.grid_id != 1 && real(o.twindo) == real(0.)) window = real(o.twindo_cg);
+  if (o.domain != 1 && real(o.twindo) == real(0.)) window = real(o.twindo_cg);
   if (real(o.dpsmx) > real(0.)) {
     dpsmx = real(o.dpsmx);
     dcon = real(1.0) / dpsmx;
@@ -990,6 +1007,9 @@ void ObsNudging::in4dob(long ktau, real xtime) {
   if (!(((ktau > krest && ktau % infreq == 0) || ktau == krest) && xtime <= real(o.fdda_end))) return;
   const int niobf = CPPWRF_STD_MAX(o.max_obs, 0);
   const int e_we = g_.nx + 1, e_sn = g_.ny + 1;
+  std::ifstream& file = unit->file;
+  bool& file_open = unit->open;
+  int& ieof = unit->ieof;
   const real rovg = real(cst::r_d) / real(cst::g);
   // 1-based accessors of the fdob arrays (WRF's indices)
   auto VAR = [&](int kn, int n) -> real& { return varobs[std::size_t(kn - 1) + std::size_t(kNdgv) * (n - 1)]; };
@@ -1055,9 +1075,9 @@ void ObsNudging::in4dob(long ktau, real xtime) {
   }
   if (ktau == 0 || ktau == ktaur) {
     rtlast = real(-999.);
-    ifon = 1;
     const std::string name = o.file;
     if (!file_open) {
+      file.clear();
       file.open(name);
       if (!file) {  // no observation file: no nudging from this domain's observations (WRF returns here)
         std::printf("obs nudging: no %s, there are no fdda obs files to open\n", name.c_str());

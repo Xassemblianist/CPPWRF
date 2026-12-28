@@ -71,6 +71,21 @@ using WindowFn = std::function<Window(int nx, int ny)>;
 // A (Time = 1) variable with horizontal dimensions as the last two, the window w of it; empty if absent
 WArray read_window_var(const std::string& path, const char* name, const Window& w);
 
+// The record of an input file the run starts from: wrf.exe steps through wrfinput's records to the one of the domain's
+// clock (input_wrf.F:1105-1157). Set once per file (init_real_case) before its variables are read; every reader of
+// wrfinput takes that record. 0 for a file that was not set.
+void set_start_record(const std::string& path, std::size_t rec);
+std::size_t start_record(int ncid);
+// Times of every record of a file ({} without the variable)
+std::vector<std::string> record_times(const std::string& path);
+// the values of a variable at start_record(ncid) (all its values when its first dimension is not Time); a NetCDF status
+int get_start_record(int ncid, int varid, double* out);
+int get_start_record(int ncid, int varid, float* out);
+int get_start_record(int ncid, int varid, int* out);
+std::size_t start_record_size(int ncid, int varid);  // the number of those values
+// a global text attribute of a file ("" without one)
+std::string global_text_att(const std::string& path, const char* name);
+
 /**
  * Data structure holding all required dycore initialization fields from wrfinput.
  *
@@ -122,7 +137,6 @@ struct WrfInputData {
   double moad_cen_lat = 0.0;
   double stand_lon = 0.0;
   std::string start_date;
-  std::vector<std::string> times;  // Times of every record
   std::string simulation_start_date;
   std::map<std::string, double> attrs_real;
   std::map<std::string, int> attrs_int;

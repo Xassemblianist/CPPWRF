@@ -27,6 +27,7 @@
 #include <netcdf.h>
 
 #include "cases/wrf_history.hpp"
+#include "io_netcdf/wrf_readers.hpp"
 #endif
 
 namespace cppwrf::cases::nestmove {
@@ -480,7 +481,7 @@ Arr input_mass2d(const Domain& d, const char* var) {
   std::vector<double> v(std::size_t(g.nx) * std::size_t(g.ny));
   int nc = 0, id = 0;
   if (nc_open(path.c_str(), NC_NOWRITE, &nc) != NC_NOERR) throw std::runtime_error("moving nests: cannot open " + path);
-  const std::size_t start[3] = {0, 0, 0}, count[3] = {1, std::size_t(g.ny), std::size_t(g.nx)};
+  const std::size_t start[3] = {io_netcdf::start_record(nc), 0, 0}, count[3] = {1, std::size_t(g.ny), std::size_t(g.nx)};
   const bool ok = nc_inq_varid(nc, var, &id) == NC_NOERR && nc_get_vara_double(nc, id, start, count, v.data()) == NC_NOERR;
   nc_close(nc);
   if (!ok) throw std::runtime_error(std::string("moving nests: cannot read ") + var + " of " + path);

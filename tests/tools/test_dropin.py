@@ -282,7 +282,7 @@ class DropIn(unittest.TestCase):
         # the same run resumed from its wrfrst file at minute 1... of a 1-minute run: WRF's restart = .true. with the
         # start date of the file and one more minute
         d2 = make_dir("resumed", restart=".true.")
-        # (a resumed Kessler run is no suite case: the verified-combination gate, data/verified_combos.txt, only warns)
+        # (allow_unverified: the FP32 builds' option rule, data/verified_options.txt, only warns)
         nl = text(os.path.join(d2, "namelist.input")).replace("start_minute = 00", "start_minute = 01") + ALLOW
         with open(os.path.join(d2, "namelist.input"), "w") as f:
             f.write(nl)
@@ -522,6 +522,22 @@ class OneCommandBuilds(unittest.TestCase):
         r = self.run_tool(d, "--dry-run")
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
         self.assertIn("--vortex-following", r.stderr)
+
+    def test_input_names(self):
+        # input_inname / bdy_inname name the files looked for; a leading blank is part of the name
+        sys.path.insert(0, os.path.join(REPO, "python"))
+        try:
+            from cppwrf.dropin import inputs_of
+        finally:
+            sys.path.pop(0)
+        nml = REAL_NAMELIST.format(mp=1).replace(
+            "io_form_input = 2,", "io_form_input = 2, input_inname = ' in_d<domain>', bdy_inname = 'b_d<domain>',")
+        d = self.case("b_names", nml, files=("in_d01", "wrfinput_d01", "wrfbdy_d01"))
+        self.assertEqual(inputs_of(d, d)[2], " in_d01 and b_d01")
+        for f in (" in_d01", "b_d01"):
+            self.assertFalse(inputs_of(d, d)[0])
+            open(os.path.join(d, f), "w").close()
+        self.assertTrue(inputs_of(d, d)[0])
 
     def test_restart_real_always(self):
         self.fake("cppwrf-cpu-fp64", "cpu", "float64")

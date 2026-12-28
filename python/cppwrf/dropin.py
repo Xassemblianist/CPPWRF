@@ -446,7 +446,6 @@ def inputs_of(run_dir: str, met_dir: str) -> "tuple[bool, bool, str, str]":
     name)."""
     nml = nlm.read(os.path.join(run_dir, "namelist.input"))
     start = nlm.start_date(nml)
-    wrfinput = os.path.join(run_dir, "wrfinput_d01")
     specified = bool(nlm.get(nml, "bdy_control", "specified", False))
     ideal_case = nlm.get(nml, "ideal", "ideal_case", None)
     if (ideal_case is not None and int(ideal_case) != 0) or (ideal_case is None and not specified):
@@ -459,11 +458,14 @@ def inputs_of(run_dir: str, met_dir: str) -> "tuple[bool, bool, str, str]":
     # (input_from_file), wrfbdy_d01 (specified), wrflowinp of every domain with sst_update = 1, wrffdda of each domain
     # with grid_fdda
     restart = bool(nlm.get(nml, "time_control", "restart", False))  # (a restart reads the wrfrst files instead)
-    need = ([] if restart else ["wrfinput_d01"]) + (["wrfbdy_d01"] if specified else [])
+    inp = nlm.get(nml, "time_control", "input_inname", "wrfinput_d<domain>")
+    bdy = nlm.get(nml, "time_control", "bdy_inname", "wrfbdy_d<domain>")
+    need = ([] if restart else [nlm.stream_filename(inp, 1, start)]) + (
+        [nlm.stream_filename(bdy, 1, start)] if specified else [])
     max_dom = int(nlm.get(nml, "domains", "max_dom", 1))
     for d in range(1, max_dom):
         if entry("time_control", "input_from_file", d, True) and not restart:
-            need.append(f"wrfinput_d{d + 1:02d}")
+            need.append(nlm.stream_filename(inp, d + 1, nlm.start_date(nml, d)))
     if int(nlm.get(nml, "physics", "sst_update", 0)) == 1:
         pat = nlm.get(nml, "time_control", "auxinput4_inname", "wrflowinp_d<domain>")
         need += [nlm.stream_filename(pat, d + 1, nlm.start_date(nml, d)) for d in range(max_dom)]

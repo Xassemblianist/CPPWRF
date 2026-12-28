@@ -19,6 +19,8 @@
 
 #ifdef CPPWRF_HAVE_NETCDF
 #include <netcdf.h>
+
+#include "io_netcdf/wrf_readers.hpp"
 #endif
 
 namespace cppwrf::cases {
@@ -197,7 +199,8 @@ void read_stoch_var(int id, const std::string& path, const char* name, void* out
     nc_close(id);
     throw std::runtime_error(path + ": " + name + " has " + std::to_string(len) + " values, not " + std::to_string(n));
   }
-  const int rc = ints ? nc_get_var_int(id, var, static_cast<int*>(out)) : nc_get_var_float(id, var, static_cast<float*>(out));
+  const int rc = ints ? io_netcdf::get_start_record(id, var, static_cast<int*>(out))
+                      : io_netcdf::get_start_record(id, var, static_cast<float*>(out));
   if (rc != NC_NOERR) {
     nc_close(id);
     throw std::runtime_error(path + ": cannot read " + name);

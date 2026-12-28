@@ -43,6 +43,7 @@
 #include <netcdf.h>
 
 #include "io_netcdf/nc_read.hpp"
+#include "io_netcdf/wrf_readers.hpp"
 #endif
 
 namespace cppwrf::cases {
@@ -182,7 +183,7 @@ class NcIn {
     }
     return total;
   }
-  // name's n values: the whole variable holds n values, or its first record does (a record dimension Time of more
+  // name's n values: the whole variable holds n values, or its record of the start does (a record dimension Time of more
   // records); any other size is an error before anything is read
   std::vector<double> var(const char* name, std::size_t n) const {
     int v = 0, nd = 0;
@@ -209,15 +210,16 @@ class NcIn {
         throw std::runtime_error(std::string("real physics: ") + path_ + ": " + name + " holds " +
                                  std::to_string(total) + " values, expected " + std::to_string(n));
       std::vector<std::size_t> st(std::size_t(nd), 0), ct(len.begin(), len.begin() + nd);
+      st[0] = io_netcdf::start_record(id_);
       ct[0] = 1;
       rc = nc_get_vara_double(id_, v, st.data(), ct.data(), out.data());
     }
     if (rc != NC_NOERR) throw std::runtime_error(std::string("real physics: ") + path_ + ": cannot read " + name);
     return out;
   }
-  // record 0 of name with exactly the dimensions dims (io_netcdf::read_record)
+  // the start's record of name with exactly the dimensions dims (io_netcdf::read_record)
   std::vector<double> rec(const char* name, const std::vector<io_netcdf::DimSpec>& dims) const {
-    return io_netcdf::read_record(id_, path_, name, dims);
+    return io_netcdf::read_record(id_, path_, name, dims, io_netcdf::start_record(id_));
   }
   const std::string& path() const { return path_; }
   std::string att_str(const char* name, const std::string& def) const {
@@ -667,6 +669,7 @@ void init_real_physics(const io::Config& cfg, Model& m) {
       ob.scl_neg_qv_innov = gi("fdda.obs_scl_neg_qv_innov", 0);
       ob.max_obs = gi("fdda.max_obs", 0);
       ob.grid_id = gi("fdda.obs_grid_id", 1);
+      ob.domain = int(cfg.get_int("real.grid_id", 1));
       ob.levidn = gi("fdda.obs_levidn", 0);
       ob.parent_grid_ratio = gi("fdda.obs_parent_grid_ratio", 1);
       ob.file = cfg.get_string("fdda.obs_file", dir + "/OBS_DOMAIN" + std::to_string(ob.grid_id) + "01");
@@ -696,6 +699,7 @@ void init_real_physics(const io::Config& cfg, Model& m) {
       if (ob.idynin == 1 && ob.dtramp == 0) bad("obs_idynin = 1 with obs_dtramp = 0 (WRF divides by 0)");
       if (ob.max_obs <= 0) bad("max_obs must be > 0 (WRF stops at the first observation: in4dob STOP 122)");
       if (cfg.get_bool("time.adaptive", false)) bad("the adaptive time step (use_adaptive_time_step) is not supported");
+      if (ob.grid_id < 1 || ob.levidn < 0) bad("obs_grid_id must be >= 1 and obs_levidn >= 0");
       if (ob.grid_id > 9) bad("more than 9 domains: OBS_DOMAIN<id>01 has one digit");
     }
   }

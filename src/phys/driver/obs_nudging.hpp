@@ -11,6 +11,7 @@
 // variable (nudob, which adds the observations of a column in WRF's order n = 1 ... nstat).
 #include <array>
 #include <fstream>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -43,8 +44,9 @@ struct ObsNudgeOptions {
   double nudgezfullmin = 50, nudgezrampmin = 50, nudgezmax = 3000;
   int scl_neg_qv_innov = 0;
   int max_obs = 0;                 // NIOBF
-  int grid_id = 1;                 // INEST
-  int levidn = 0;                  // the domain's nest level (0: domain 1; fddaobs_init's levidn(inest))
+  int grid_id = 1;                 // INEST: the namelist's grid_id (Registry default 1), not the domain's number
+  int domain = 1;                  // the domain's number (fddaobs_init's inest)
+  int levidn = 0;                  // the nest level of domain grid_id (0: domain 1; fddaobs_init's levidn(inest))
   int parent_grid_ratio = 1;       // grid%parent_grid_ratio (the domain's ratio to its parent)
   std::string file;                // OBS_DOMAIN<id>01 in the case directory
   bool diff_z = false;             // diff_opt 1 or 2: grid%z is compute_diff_metrics' at the driver call
@@ -100,7 +102,7 @@ struct ObsNudging {
   real tback_ = 0;       // in4dob's TBACK of the current call
   std::string sdate;
   real xtime_at_rest = 0, rtlast = 0, datend = 0, tfaci = 1, window = 0;
-  int ieodi = 0, ieof = 0, ifon = 0, nstat = 0, nstaw = 0, iwtsig = 0;
+  int ieodi = 0, nstat = 0, nstaw = 0, iwtsig = 0;
   real known_lat = 0, known_lon = 0, dcon = 0, dpsmx = 0, pfree = 0, rinfmn = 0, rinfmx = 0;
   std::array<real, 6> vif_uv{}, vif_t{}, vif_q{};
   real vif_max = 0, vif_fullmin = 0, vif_rampmin = 0;
@@ -108,8 +110,14 @@ struct ObsNudging {
   std::vector<real> base_state;
   // grid%fdob arrays (NIOBF = max_obs entries)
   std::vector<real> varobs, errf, timeob, nlevs_ob, lev_in_ob, plfo, elevob, rio, rjo, rko;
-  std::ifstream file;
-  bool file_open = false;
+  // in4dob's Fortran unit NVOLA + INEST - 1 and its ieof(INEST) (DATA: saved): one of each per grid_id, so that domains
+  // with the same grid_id read on in one file, each from where the other stopped
+  struct File {
+    std::ifstream file;
+    bool open = false;
+    int ieof = 0;
+  };
+  std::shared_ptr<File> unit;
   // device side
   ObsDevArrays d;
   int dcap = 0;

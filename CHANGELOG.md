@@ -14,10 +14,16 @@ resumes across versions from WRF's wrfrst files.
 - A run resumed from a wrfrst file keeps the file's HAILNC with a microphysics without hail, and SNOWNC / GRAUPELNC with
   one without ice (a refusal before); integer fields above 2\*\*24 are read exactly.
 - The real step in real\*4 rounds REAL namelist values (DX, DY, base_temp, eta_levels, the nests' DT) once, as WRF does.
+- A resumed run whose microphysics does not set SNOWNCV, GRAUPELNCV or HAILNCV (Kessler after an ice scheme) goes on
+  with the restart file's values where the land surface (RUC, Noah-MP, Pleim-Xiu) or `prec_acc_dt` reads them, as WRF does.
+- A real-data run reads the record of its start time from wrfinput files with several records (each nest too), as WRF
+  does, and stops when no record has that time. Before, the first record was read whatever its time.
+- Observation nudging takes the observation file and the nest level of the namelist's `grid_id` (WRF's default 1 for a
+  missing entry), not of the domain's number.
 
-### Changed
-- A resume is refused when the restart file's SNOWNCV, GRAUPELNCV or HAILNCV is not 0, the run's microphysics does not set
-  it, and RUC, Noah-MP, Pleim-Xiu or `prec_acc_dt` would read it (WRF goes on using the file's values).
+### Added
+- `input_inname` and `bdy_inname` with `<domain>`; a leading blank in an input file name is part of the name, as in WRF.
+- Kessler with the ACM2 PBL on real-data runs (refused before); WRF runs it with no ice in ACM2.
 
 ## 1.8.6 (2026-12-22)
 

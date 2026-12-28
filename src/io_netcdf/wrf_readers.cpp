@@ -2,8 +2,12 @@
 #include "io_netcdf/wrf_readers.hpp"
 
 #include <cstring>
+#include <filesystem>
 #include <iostream>
+#include <map>
+#include <mutex>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 #include "io_netcdf/netcdf_common.hpp"
@@ -79,6 +83,7 @@ bool read_window(int ncid, const char* name, const Window& w, WArray& out) {
   const size_t nk = nd == 3 ? len[static_cast<std::size_t>(ndims - 3)] : 1;
   out = WArray::make(nx, ny, nk, w);
   std::vector<size_t> start(static_cast<std::size_t>(ndims), 0), count(static_cast<std::size_t>(ndims), 1);
+  if (first) start[0] = start_record(ncid);
   if (nd == 3) count[static_cast<std::size_t>(ndims - 3)] = nk;
   start[static_cast<std::size_t>(ndims - 2)] = out.j0();
   count[static_cast<std::size_t>(ndims - 2)] = out.j1() - out.j0();
@@ -90,7 +95,100 @@ bool read_window(int ncid, const char* name, const Window& w, WArray& out) {
   }
   return true;
 }
+
+std::mutex& record_mutex() {
+  static std::mutex m;
+  return m;
+}
+std::map<std::string, std::size_t>& records() {
+  static std::map<std::string, std::size_t> r;
+  return r;
+}
+std::string file_key(const std::string& path) {
+  std::error_code ec;
+  const std::filesystem::path p = std::filesystem::weakly_canonical(path, ec);
+  return ec ? path : p.string();
+}
+
+int read_start(int ncid, int varid, double* out, const size_t* s, const size_t* c) {
+  return nc_get_vara_double(ncid, varid, s, c, out);
+}
+int read_start(int ncid, int varid, float* out, const size_t* s, const size_t* c) {
+  return nc_get_vara_float(ncid, varid, s, c, out);
+}
+int read_start(int ncid, int varid, int* out, const size_t* s, const size_t* c) {
+  return nc_get_vara_int(ncid, varid, s, c, out);
+}
+template <class T>
+int read_start_record(int ncid, int varid, T* out) {
+  int nd = 0;
+  if (const int rc = nc_inq_varndims(ncid, varid, &nd); rc != NC_NOERR) return rc;
+  std::vector<int> dims(static_cast<std::size_t>(nd) + 1);
+  if (const int rc = nc_inq_vardimid(ncid, varid, dims.data()); rc != NC_NOERR) return rc;
+  std::vector<size_t> start(static_cast<std::size_t>(nd) + 1, 0), count(static_cast<std::size_t>(nd) + 1, 1);
+  for (int d = 0; d < nd; ++d) {
+    char name[NC_MAX_NAME + 1] = {};
+    if (const int rc = nc_inq_dim(ncid, dims[std::size_t(d)], name, &count[std::size_t(d)]); rc != NC_NOERR) return rc;
+    if (d == 0 && std::string(name) == "Time") {
+      start[0] = start_record(ncid);
+      count[0] = 1;
+    }
+  }
+  return read_start(ncid, varid, out, start.data(), count.data());
+}
 }  // namespace
+
+void set_start_record(const std::string& path, std::size_t rec) {
+  const std::lock_guard<std::mutex> lk(record_mutex());
+  records()[file_key(path)] = rec;
+}
+
+std::size_t start_record(int ncid) {
+  std::size_t len = 0;
+  if (nc_inq_path(ncid, &len, nullptr) != NC_NOERR) return 0;
+  std::string path(len + 1, '\0');
+  if (nc_inq_path(ncid, nullptr, path.data()) != NC_NOERR) return 0;
+  path.resize(len);
+  const std::lock_guard<std::mutex> lk(record_mutex());
+  const auto it = records().find(file_key(path));
+  return it == records().end() ? 0 : it->second;
+}
+
+std::vector<std::string> record_times(const std::string& path) {
+  ScopedNcFile ncid;
+  if (nc_open(path.c_str(), NC_NOWRITE, ncid.ptr()) != NC_NOERR) throw std::runtime_error("cannot open " + path);
+  return read_time_strings(ncid, "Times");
+}
+
+std::size_t start_record_size(int ncid, int varid) {
+  int nd = 0;
+  if (nc_inq_varndims(ncid, varid, &nd) != NC_NOERR) return 0;
+  std::vector<int> dims(static_cast<std::size_t>(nd) + 1);
+  if (nc_inq_vardimid(ncid, varid, dims.data()) != NC_NOERR) return 0;
+  std::size_t n = 1;
+  for (int d = 0; d < nd; ++d) {
+    char name[NC_MAX_NAME + 1] = {};
+    std::size_t len = 0;
+    if (nc_inq_dim(ncid, dims[std::size_t(d)], name, &len) != NC_NOERR) return 0;
+    if (d > 0 || std::string(name) != "Time") n *= len;
+  }
+  return n;
+}
+
+std::string global_text_att(const std::string& path, const char* name) {
+  ScopedNcFile ncid;
+  if (nc_open(path.c_str(), NC_NOWRITE, ncid.ptr()) != NC_NOERR) throw std::runtime_error("cannot open " + path);
+  std::size_t len = 0;
+  nc_type t;
+  if (nc_inq_att(ncid, NC_GLOBAL, name, &t, &len) != NC_NOERR || t != NC_CHAR) return "";
+  std::string s(len, '\0');
+  if (len > 0 && nc_get_att_text(ncid, NC_GLOBAL, name, s.data()) != NC_NOERR) return "";
+  return s;
+}
+
+int get_start_record(int ncid, int varid, double* out) { return read_start_record(ncid, varid, out); }
+int get_start_record(int ncid, int varid, float* out) { return read_start_record(ncid, varid, out); }
+int get_start_record(int ncid, int varid, int* out) { return read_start_record(ncid, varid, out); }
 
 WArray read_window_var(const std::string& path, const char* name, const Window& w) {
   int ncid = 0;
@@ -159,38 +257,15 @@ WrfInputData read_wrfinput(const std::string& path, const WindowFn& window) {
   if (data.attrs_real.count("TRUELAT2")) data.truelat2 = data.attrs_real["TRUELAT2"];
   if (data.attrs_real.count("MOAD_CEN_LAT")) data.moad_cen_lat = data.attrs_real["MOAD_CEN_LAT"];
   if (data.attrs_real.count("STAND_LON")) data.stand_lon = data.attrs_real["STAND_LON"];
-  data.times = read_time_strings(ncid, "Times");
   if (data.attrs_str.count("START_DATE")) data.start_date = data.attrs_str["START_DATE"];
   if (data.attrs_str.count("SIMULATION_START_DATE")) data.simulation_start_date = data.attrs_str["SIMULATION_START_DATE"];
 
-  // Helper lambda to read a variable (Time frame 0)
+  // Helper lambda to read a variable (the start's record)
   auto read_var = [&](const char* name, std::vector<double>& out) -> bool {
     int varid = -1;
     if (nc_inq_varid(ncid, name, &varid) != NC_NOERR) return false;
-    int ndims = 0;
-    nc_inq_varndims(ncid, varid, &ndims);
-    std::vector<int> dimids(ndims);
-    nc_inq_vardimid(ncid, varid, dimids.data());
-    std::vector<size_t> start(ndims, 0);
-    std::vector<size_t> count(ndims, 1);
-    size_t total = 1;
-    for (int d = 0; d < ndims; ++d) {
-      size_t dlen = 0;
-      nc_inq_dimlen(ncid, dimids[d], &dlen);
-      if (d == 0) {
-        char dname[NC_MAX_NAME + 1];
-        nc_inq_dimname(ncid, dimids[d], dname);
-        if (std::string(dname) == "Time") {
-          start[d] = 0;
-          count[d] = 1;
-          continue;
-        }
-      }
-      count[d] = dlen;
-      total *= dlen;
-    }
-    out.resize(total);
-    if (nc_get_vara_double(ncid, varid, start.data(), count.data(), out.data()) != NC_NOERR) {
+    out.resize(start_record_size(ncid, varid));
+    if (get_start_record(ncid, varid, out.data()) != NC_NOERR) {
       out.clear();
       return false;
     }

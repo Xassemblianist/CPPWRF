@@ -52,7 +52,7 @@ BaseParams read_base_params(const std::string& path) {
   auto get = [&](const char* name) {
     int v = 0;
     double x = 0;
-    if (nc_inq_varid(nc, name, &v) != NC_NOERR || nc_get_var_double(nc, v, &x) != NC_NOERR) {
+    if (nc_inq_varid(nc, name, &v) != NC_NOERR || io_netcdf::get_start_record(nc, v, &x) != NC_NOERR) {
       nc_close(nc);
       throw std::runtime_error(std::string("real: wrfinput lacks base-state parameter ") + name);
     }
@@ -63,6 +63,34 @@ BaseParams read_base_params(const std::string& path) {
   return b;
 }
 
+// input_wrf.F:1105-1157: wrf.exe reads the first record of wrfinput whose Times is the domain's clock, the namelist's
+// start time (real.start_date), and stops without one. A resumed run (WRF reads no wrfinput) takes the fields CPPWRF
+// keeps from the file from the record the simulation started from, SIMULATION_START_DATE of its restart file; a
+// configuration without real.start_date takes the first record. Returns the start time (empty: not given, or resumed).
+std::string select_start_record(const io::Config& cfg, const std::string& path) {
+  const std::string rst = cfg.get_string("run.restart_file", "");
+  std::string start = cfg.get_string("real.start_date", "");
+  const std::vector<std::string> times = io_netcdf::record_times(path);
+  std::size_t rec = 0;
+  if (!rst.empty()) {
+    if (times.size() > 1) {
+      const std::string sim = io_netcdf::global_text_att(rst, "SIMULATION_START_DATE").substr(0, 19);
+      while (rec < times.size() && times[rec].substr(0, 19) != sim) ++rec;
+      if (rec == times.size())
+        throw std::runtime_error("real: " + path + " has " + std::to_string(times.size()) + " records, none at the "
+                                 "simulation start " + sim + " of " + rst);
+    }
+    start.clear();
+  } else if (!start.empty() && !times.empty()) {
+    while (rec < times.size() && times[rec].substr(0, 19) != start) ++rec;
+    if (rec == times.size())
+      throw std::runtime_error("input_wrf: could not find matching time in input file " + path + ": the namelist's "
+                               "start time " + start + " is not in it (first record " + times[0] + "): wrf.exe stops");
+  }
+  io_netcdf::set_start_record(path, rec);
+  return start;
+}
+
 // The worker's window of a file's 3-D variables (a decomposed run reads its patch and halo only)
 io_netcdf::Window input_window(int nx, int ny) {
   if (!tile::tiled()) return io_netcdf::Window{};
@@ -70,14 +98,18 @@ io_netcdf::Window input_window(int nx, int ny) {
   return io_netcdf::Window{w.i0, w.i1, w.j0, w.j1};
 }
 
-// A whole (Time = 1) variable of wrfinput as doubles; empty if absent.
+// A variable of wrfinput (the start's record) as doubles; empty if absent or not of n values.
 std::vector<double> read_var_if_present(const std::string& path, const char* name, std::size_t n) {
   int nc = 0, v = 0;
   std::vector<double> out;
   if (nc_open(path.c_str(), NC_NOWRITE, &nc) != NC_NOERR) throw std::runtime_error("real: cannot open " + path);
   if (nc_inq_varid(nc, name, &v) == NC_NOERR) {
+    if (io_netcdf::start_record_size(nc, v) != n) {
+      nc_close(nc);
+      return out;
+    }
     out.resize(n);
-    if (nc_get_var_double(nc, v, out.data()) != NC_NOERR) out.clear();
+    if (io_netcdf::get_start_record(nc, v, out.data()) != NC_NOERR) out.clear();
   }
   nc_close(nc);
   return out;
@@ -106,6 +138,7 @@ void init_real_aerosols(const io::Config&, Model&) { throw std::runtime_error("c
 #else
 void init_real_case(const io::Config& cfg, Model& m) {
   const std::string dir = cfg.get_string("real.dir");
+  const std::string start = select_start_record(cfg, dir + "/" + cfg.get_string("real.wrfinput", "wrfinput_d01"));
   const io_netcdf::WrfInputData d =
       io_netcdf::read_wrfinput(dir + "/" + cfg.get_string("real.wrfinput", "wrfinput_d01"), input_window);
   Grid& g = m.g;
@@ -138,17 +171,7 @@ void init_real_case(const io::Config& cfg, Model& m) {
   m.moad_cen_lat = d.moad_cen_lat;
   m.stand_lon = d.stand_lon;
   if (!d.start_date.empty()) m.start_date = d.start_date;
-  // input_wrf.F:1105-1157: wrf.exe reads the record of its start time and stops without one; the readers here take the
-  // first record (a resumed run starts from its restart file)
-  if (const std::string start = cfg.get_string("real.start_date", "");
-      !start.empty() && cfg.get_string("run.restart_file", "").empty() && !d.times.empty() &&
-      d.times[0].substr(0, 19) != start) {
-    const bool later = std::any_of(d.times.begin(), d.times.end(),
-                                   [&](const std::string& t) { return t.substr(0, 19) == start; });
-    throw std::runtime_error("input_wrf: the namelist's start time " + start + (later
-                                 ? " is not the first record of the input file (" + d.times[0] + "): not supported"
-                                 : " is not in the input file (" + d.times[0] + "): wrf.exe stops"));
-  }
+  if (!start.empty()) m.start_date = start;  // the clock is the namelist's, whatever the file's START_DATE
   const int nx = g.nx, ny = g.ny, nz = g.nz;
 
   // ---- base state and coefficients
@@ -533,11 +556,11 @@ void init_real_case(const io::Config& cfg, Model& m) {
     throw std::runtime_error("real: time.interval_seconds (WRF interval_seconds) differs from the wrfbdy interval");
   // record r is used for [start + r * interval, start + (r + 1) * interval): WRF selects records by their times
   // (mediation_integrate.F), so the file must start at the simulation start with a uniform interval
-  if (!d.start_date.empty())
+  if (!m.start_date.empty())
     for (std::size_t r = 0; r < bd->this_bdy_times.size(); ++r)
-      if (bd->this_bdy_times[r].substr(0, 19) != wrf_io::add_seconds(d.start_date, std::lround(double(r) * interval)).substr(0, 19))
+      if (bd->this_bdy_times[r].substr(0, 19) != wrf_io::add_seconds(m.start_date, std::lround(double(r) * interval)).substr(0, 19))
         throw std::runtime_error("real: wrfbdy record " + std::to_string(r) + " starts at " + bd->this_bdy_times[r] +
-                                 ", not at the simulation start " + d.start_date + " + " + std::to_string(r) +
+                                 ", not at the simulation start " + m.start_date + " + " + std::to_string(r) +
                                  " boundary intervals");
   dyn::LateralBC* bc = m.bc.get();
   const int p_qv = m.st->P_QV;

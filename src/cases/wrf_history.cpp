@@ -21,6 +21,7 @@
 #include "core/libm.hpp"
 #include "dyn/physics_coupling.hpp"
 #include "dyn/rk3.hpp"
+#include "io_netcdf/wrf_readers.hpp"
 #include "phys/driver/suite.hpp"
 #include "phys/driver/topo.hpp"
 #include "wrf_io/global_atts.hpp"
@@ -635,6 +636,7 @@ bool WrfHistory::from_wrfinput(const std::string& name, std::size_t n, std::vect
   nc_inq_vardimid(wrfinput_id_, id, dimids.data());
   std::size_t total = 1;
   std::vector<std::size_t> st(static_cast<std::size_t>(nd), 0), ct(static_cast<std::size_t>(nd), 1);
+  if (nd > 0) st[0] = io_netcdf::start_record(wrfinput_id_);
   for (int d = 1; d < nd; ++d) {
     nc_inq_dimlen(wrfinput_id_, dimids[std::size_t(d)], &ct[std::size_t(d)]);
     total *= ct[std::size_t(d)];

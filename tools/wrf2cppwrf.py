@@ -323,6 +323,13 @@ def _parse_scalar_value(s: str) -> Any:
     return s.rstrip(" ")
 
 
+def _ini_name(value: Any) -> str:
+    """A file name of the namelist for the INI file, whose values lose their leading blanks: Fortran's TRIM keeps them,
+    wrf.exe opens ' name' (./ in front keeps the blank)."""
+    name = str(value).strip("'\"")
+    return "./" + name if name.startswith(" ") else name
+
+
 _NULL = object()  # a null value of list-directed input (",," or "3*"): the element keeps its value
 
 
@@ -675,7 +682,7 @@ IGNORED_WRF_OPTIONS = {
     # &domains
     "time_step_fract_num": "Combined into time.dt if non-zero",
     "time_step_fract_den": "Combined into time.dt if non-zero",
-    "grid_id": "Domain grid hierarchy identifier",
+    "grid_id": "Domain grid hierarchy identifier; with obs_nudge_opt = 1 it selects the observation file and the nest level",
     "parent_id": "Domain nesting parent identifier",
     "i_parent_start": "Domain nesting starting index",
     "j_parent_start": "Domain nesting starting index",
@@ -1454,9 +1461,7 @@ class WrfTranslator:
             # the namelist says nothing of CPPWRF's run.tiles / run.ranks: the model refuses them with grid_sfdda
             self.warn("WRF grid_sfdda = 1: CPPWRF runs surface analysis nudging in one patch only (proven there); "
                       "run.tiles / run.ranks are refused.")
-            sname = str(self.get_opt("fdda", "sgfdda_inname", "sgfdda_d<domain>")).strip("'\"")
-            if sname.startswith(" "):  # Fortran's TRIM keeps leading blanks: another file
-                self.error(f"WRF sgfdda_inname = '{sname}': a leading blank in a file name is not supported.")
+            sname = _ini_name(self.get_opt("fdda", "sgfdda_inname", "sgfdda_d<domain>"))
             if any(t != "<domain>" for t in re.findall(r"<[^>]*>", sname)):
                 self.error(f"WRF sgfdda_inname = '{sname}': only <domain> is supported in the file name.")
             if "<domain>" not in sname and sum(1 for v in sf if v == 1) > 1:
@@ -1471,9 +1476,7 @@ class WrfTranslator:
                     else:
                         sections.setdefault(f"d{d + 1:02d}", {})["wrfsfdda"] = name
         # auxinput10_inname = gfdda_inname (default "gfdda_d<domain>"); real.exe writes wrffdda_d0N
-        inname = str(self.get_opt("fdda", "gfdda_inname", "gfdda_d<domain>")).strip("'\"")
-        if inname.startswith(" "):  # Fortran's TRIM keeps leading blanks: another file
-            self.error(f"WRF gfdda_inname = '{inname}': a leading blank in a file name is not supported.")
+        inname = _ini_name(self.get_opt("fdda", "gfdda_inname", "gfdda_d<domain>"))
         if any(t != "<domain>" for t in re.findall(r"<[^>]*>", inname)):
             # construct_filename2a expands <date>, <year>, ... (one file per time); the model reads one file
             self.error(f"WRF gfdda_inname = '{inname}': only <domain> is supported in the file name.")
@@ -1488,6 +1491,15 @@ class WrfTranslator:
                     sections.setdefault("real", {})["wrffdda"] = name
                 else:
                     sections.setdefault(f"d{d + 1:02d}", {})["wrffdda"] = name
+
+    def input_name(self, key: str, default: str, domains: int) -> str:
+        """&time_control input_inname / bdy_inname (construct_filename2a) with its <domain>, for the INI file."""
+        name = _ini_name(self.get_opt("time_control", key, default))
+        if any(t != "<domain>" for t in re.findall(r"<[^>]*>", name)):
+            self.error(f"WRF {key} = '{name}': only <domain> is supported in the file name.")
+        if "<domain>" not in name and domains > 1:
+            self.error(f"WRF {key} = '{name}' without <domain> names one file for every domain.")
+        return name
 
     def translate_stoch(self, sections: Dict[str, Dict[str, Any]], max_dom: int, has_physics_suite: bool,
                         case_name: str):
@@ -1589,6 +1601,7 @@ class WrfTranslator:
             zmax, fmin, rmin = (float(one[k]) for k in ("obs_nudgezmax", "obs_nudgezfullmin", "obs_nudgezrampmin"))
             if zmax <= 0 or fmin < 0 or rmin < 0 or zmax < fmin + rmin:
                 self.error("WRF obs_nudgezmax / obs_nudgezfullmin / obs_nudgezrampmin: wrf.exe stops (fddaobs_init).")
+        obs_ids: Dict[int, Dict[str, int]] = {}  # the domains whose grid_id is not their number
         for d in range(n):
             if on[d] != 1:
                 continue
@@ -1600,10 +1613,17 @@ class WrfTranslator:
             # in4dob and the nudging take the domain's file, unit and nest level by the namelist's grid_id (Registry
             # default 1 for a missing entry), not by the domain's number
             gid = self.get_dom_opt("domains", "grid_id", d, 1, fallback_d0=False)
-            if gid != d + 1:
-                self.error(f"WRF obs_nudge_opt = 1 on domain {d + 1} with grid_id = {gid} (WRF's default of a missing "
-                           f"entry is 1): wrf.exe takes domain {gid}'s observation file and nest level; not supported, "
-                           f"set grid_id = {d + 1}.")
+            if not 1 <= gid <= n:
+                self.error(f"WRF obs_nudge_opt = 1 on domain {d + 1} with grid_id = {gid}: wrf.exe reads the nest level "
+                           f"of domain {gid}, which this run does not have; set grid_id = {d + 1}.")
+            elif gid != d + 1:
+                level, p = 0, gid
+                while p > 1 and level < n:  # fddaobs_init's levidn
+                    p, level = self.get_dom_opt("domains", "parent_id", p - 1, 1, fallback_d0=False), level + 1
+                obs_ids[d] = {"obs_grid_id": gid, "obs_levidn": level}
+                self.warn(f"WRF obs_nudge_opt = 1 on domain {d + 1} with grid_id = {gid} (WRF's default of a missing "
+                          f"entry is 1): as wrf.exe, it takes the observation file OBS_DOMAIN{gid}01 and the nest level "
+                          f"of domain {gid}; grid_id = {d + 1} gives domain {d + 1} its own.")
             if dv["obs_nudge_pstr"] != 0:
                 self.error(f"WRF obs_nudge_pstr = {dv['obs_nudge_pstr']}: not used by WRF 4.8, not supported "
                            f"(domain {d + 1}).")
@@ -1624,6 +1644,9 @@ class WrfTranslator:
             for k, _ in OBS_DOM_OPTIONS:
                 if dom[d][k] != dom[0][k]:
                     sections.setdefault(tag, {})[f"fdda_{k}"] = dom[d][k]
+        for d, ids in obs_ids.items():
+            for k, v in ids.items():
+                (fd if d == 0 else sections.setdefault(f"d{d + 1:02d}", {}))[k if d == 0 else f"fdda_{k}"] = v
 
     def history_seconds(self, d: int) -> int:
         """History interval of domain index d in seconds (set_timekeeping_alarms.inc; 0: none)."""
@@ -2513,6 +2536,11 @@ class WrfTranslator:
             if self.explicit_files or has_physics_suite or max_dom > 1:
                 sections["real"]["wrfinput"] = "wrfinput_d01"
                 sections["real"]["wrfbdy"] = "wrfbdy_d01"
+            for key, default, name in (("input_inname", "wrfinput_d<domain>", "wrfinput"),
+                                       ("bdy_inname", "wrfbdy_d<domain>", "wrfbdy")):
+                pat = self.input_name(key, default, max_dom if name == "wrfinput" else 1)
+                if pat != default:
+                    sections["real"][name] = pat.replace("<domain>", "01")
 
         # 6. Domain Dimensions & Boundary Conditions [domain] (ideal cases)
         if case_name != "real":
@@ -3417,10 +3445,7 @@ class WrfTranslator:
                     sections["phys"]["sst_update"] = 1
                     sections["phys"]["auxinput4_interval"] = iv
                     # Registry default auxinput4_d<domain>_<date> (one file per time): the model reads one file
-                    inname = str(self.get_opt("time_control", "auxinput4_inname",
-                                              "auxinput4_d<domain>_<date>")).strip("'\"")
-                    if inname.startswith(" "):  # Fortran's TRIM keeps leading blanks: another file
-                        self.error(f"WRF auxinput4_inname = '{inname}': a leading blank in a file name is not supported.")
+                    inname = _ini_name(self.get_opt("time_control", "auxinput4_inname", "auxinput4_d<domain>_<date>"))
                     if any(t != "<domain>" for t in re.findall(r"<[^>]*>", inname)):
                         self.error(f"WRF auxinput4_inname = '{inname}': only <domain> is supported in the file name "
                                    "(set auxinput4_inname = 'wrflowinp_d<domain>' as real.exe's output).")
@@ -3589,7 +3614,8 @@ class WrfTranslator:
                     self.error("WRF bl_pbl_physics = 2 (MYJ) needs sf_sfclay_physics = 2 "
                                "(module_physics_init: use myjsfc scheme for this pbl option).")
                 # module_physics_init.F pbl_select: ACM2 needs isfc = 1 (sfclay) or 7 (pxsfc); module_pbl_driver passes
-                # qc_curr (fatal 'Lack arguments to call ACM2 pbl' without it) and qi_curr (read without ice)
+                # qc_curr (fatal 'Lack arguments to call ACM2 pbl' without it) and qi_curr (without ice moist's unused
+                # first member, zero: Kessler, reference run_KX / run_KXR of tests/verify/refs/main187_prep.sh)
                 if bl_pbl == 7 and sf_sfclay not in (1, 7):
                     self.error("WRF bl_pbl_physics = 7 (ACM2) needs sf_sfclay_physics = 1 or 7 "
                                "(module_physics_init: use sfclay or pxsfc scheme for this pbl option).")
@@ -3597,10 +3623,10 @@ class WrfTranslator:
                     mpn = {2: "Lin", 5: "Ferrier-Aligo", 7: "Goddard 4-ice"}[mp_physics]
                     self.error(f"WRF bl_pbl_physics = 7 (ACM2) with mp_physics = {mp_physics} ({mpn}) is not supported "
                                "by CPPWRF (not proven against WRF).")
-                elif bl_pbl == 7 and mp_physics not in (4, 6, 8, 10, 14, 16, 17, 18, 28, 50, 51):
-                    self.error("WRF bl_pbl_physics = 7 (ACM2) needs a microphysics with qc and qi (mp_physics 4, 6, 8, "
-                               "10, 14, 16, 17, 18, 28, 50 or 51): WRF stops without qc and reads an absent qi "
-                               "otherwise.")
+                elif bl_pbl == 7 and mp_physics not in (1, 4, 6, 8, 10, 14, 16, 17, 18, 28, 50, 51):
+                    self.error("WRF bl_pbl_physics = 7 (ACM2) needs a microphysics with qc and qi, or Kessler (mp_physics 1, "
+                               "4, 6, 8, 10, 14, 16, 17, 18, 28, 50 or 51): WRF stops without qc; other schemes "
+                               "without qi are not proven against WRF.")
                 # module_physics_init.F pbl_select: BouLac needs isfc = 1 (sfclay) or 2 (myjsfc)
                 if bl_pbl == 8 and sf_sfclay not in (1, 2):
                     self.error("WRF bl_pbl_physics = 8 (BouLac) needs sf_sfclay_physics = 1 or 2 "
@@ -4933,7 +4959,8 @@ class WrfTranslator:
                     sections[tag]["parent_grid_ratio"] = grid_ratio
                     sections[tag]["parent_time_step_ratio"] = ts_ratio
 
-                sections[tag]["wrfinput"] = f"wrfinput_{tag}"
+                sections[tag]["wrfinput"] = self.input_name("input_inname", "wrfinput_d<domain>", max_dom).replace(
+                    "<domain>", tag[1:])
                 if fis == 2:
                     sections[tag]["fine_input_stream"] = 2  # wrfinput_{tag} through input stream 2
                 for k in ("e_we", "e_sn", "e_vert"):  # checked against wrfinput_d0N as input_wrf.F does
