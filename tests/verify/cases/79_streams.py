@@ -136,6 +136,14 @@ for _make, _fl, _key, _t, _tar in ((_alarm_cases, "r8", "cpu_dp", "r8_fp64_cpu",
     DATA.update({c[0]: _tar for c in _C})
 # the nests' real*8 runs in a tar of their own
 DATA.update({f"dropin_{r}_r8_fp64_cpu": "p03xn_data.tar" for r in ("p03xw", "p03xa")})
+# THROWAWAY BRANCH: beside each case its deliberate bugs (CPPWRF_MUT), which must FAIL against WRF's files; the cases must PASS
+_MUT = {'p03x': ['novalue', 'alt0'], 'p03xr': ['keepstop'], 'p03xw': ['rstT'], 'p03xa': ['filedt', 'adapt', 'htcoarse'], 'p03xg': ['inalarm'], 'p03xn': ['inalarm'], 'p03xi': ['inputout'], 'p03xv': ['bdyiv'], 'p03xd': ['lumask'], 'p03xlr': ['xtime'], 'p03xtr': ['xtime'], 'p03xqw': ['phyd+rstfile'], 'p03ya': ['inalarm'], 'p03yar': ['inputiv'], 'p03yg': ['ringon'], 'p03yi': ['inputout'], 'p03yir': ['inputout'], 'p03yq': ['inputout']}
+for _c in list(CASES):
+    _t = _c[0].split("_")[1]
+    for _i, _b in enumerate(_MUT.get(_t, ())):
+        _n = _c[0].replace(_t + "_", f"{_t}m{_i}_")
+        CASES.append((_n, _c[1], _c[2], list(_c[3]) + [f"suite.env=CPPWRF_MUT={_b}"], *_c[4:]))
+        DATA[_n] = DATA[_c[0]]
 # the suite case of each drop-in case's physics and domains (tools/verified_combos.py), by the run's name; else P4
 _LIKE = {"p03e": "n3t20", "p03er": "n3t20", "p03h": "n3t20", "p03xw": "n3t20", "p03xa": "adn3",
          "p03xtr": "n3"}
@@ -143,6 +151,7 @@ _LIKE = {"p03e": "n3t20", "p03er": "n3t20", "p03h": "n3t20", "p03xw": "n3t20", "
 
 def _like(name, key):
     run, sp = name.split("_")[1], key == "cpu_sp"
+    run = run[:-2] if run[-2:-1] == "m" else run
     fixed = {"p03xqw": "ideal_quarter_ss_fp32_cpu", "p03yq": "ideal_quarter_ss_fp32_cpu", "p03d": "real_a09_r8_fp64_cpu_1h", "p03xd": "real_a09_r8_fp64_cpu_1h"}
     if run == "p03xa" and not sp:
         return "real_adn3b_r8_fp64_cpu_1h"

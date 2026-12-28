@@ -103,7 +103,7 @@ NO_GPU_TWIN = {
                       "with files switches on (cases/model.cpp) as restart files do; the physics of P4, A09 and N3T20 "
                       "has cuda_dp cases" for t in ("p03b", "p03br", "p03bo", "p03bw", "p03d", "p03e", "p03er", "p03s", "p03sl",
                                                          "p03so", "p03z", "p03zr", "p03f", "p03fr", "p03h", "p03x", "p03xr", "p03xw", "p03xa", "p03xg", "p03xn", "p03xi",
-                                                         "p03xv", "p03ya", "p03yar", "p03yg", "p03yi", "p03yir")},
+                                                         "p03xv", "p03ya", "p03yar", "p03yg", "p03yi", "p03yir", "p03xm0", "p03xm1", "p03xrm0", "p03xwm0", "p03xam0", "p03xam1", "p03xam2", "p03xgm0", "p03xnm0", "p03xim0", "p03xvm0", "p03xdm0", "p03xlrm0", "p03xtrm0", "p03xqwm0", "p03yam0", "p03yarm0", "p03ygm0", "p03yim0", "p03yirm0", "p03yqm0")},
     "q1": "QNSE PBL; the GPU suite runs QNSE in Q4",
     "q1m": "QNSE with mfshconv 1; the GPU suite runs it in Q4M",
 }
