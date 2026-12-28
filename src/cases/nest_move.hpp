@@ -144,7 +144,7 @@ StartMoved start_domain_moved(const io::Config& cfg, Model& m, const std::vector
 struct ParentInputSpec {
   std::string path;            // the file to write
   int nx = 0, ny = 0;          // the nest's mass points (e_we - 1, e_sn - 1)
-  int id = 2, i_parent_start = 1, j_parent_start = 1, ratio = 1;
+  int id = 2, parent_id = 1, i_parent_start = 1, j_parent_start = 1, ratio = 1;
   real dx = 0, dy = 0;         // WRF's REAL grid%dx, grid%dy
   double dt = 0;
 };

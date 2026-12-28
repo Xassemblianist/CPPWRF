@@ -203,7 +203,8 @@ def dropin_sets(cases_mod):
 def suite_legs():
     """Every model run of the suite that is compared with WRF (directly, or as the resumed / decomposed run of a
     compared one): (build, case, config, --set list without suite.*, features of the case beyond the configuration's).
-    A restarted case gives two legs: the first run and the resumed one (run.restart_file)."""
+    A restarted case gives two legs: the first run and the resumed one (run.restart_file). The GPU cases no GPU has run
+    yet (cases.GPU_OWED) give none."""
     cases_mod, restart_wrf = _cases()
     like = dropin_like(cases_mod)
     more = dropin_sets(cases_mod)
@@ -211,6 +212,8 @@ def suite_legs():
     legs, missing = [], []
     for c in cases_mod.CASES:
         name, key, cfg, sets = c[0], c[1], c[2], list(c[3])
+        if name in cases_mod.GPU_OWED:
+            continue
         build = SUITE_BUILD[key]
         if cfg.startswith("dropin:"):
             twin = like.get(name)

@@ -919,7 +919,8 @@ bool WrfHistory::value(const std::string& name, const std::string& varname, cons
     out = p_hyd0_;
     return out.size() == n;
   }
-  if (name == "P_HYD_W" && !(m_.suite && step_ > 0)) {  // start_em's until phy_prep sets it
+  // start_em's until phy_prep sets it: in every step, without column physics as well (prep_, below)
+  if (name == "P_HYD_W" && !(step_ > 0 && (m_.suite || prep_))) {
     if (p_hyd_w0_.empty()) {
       const std::size_t mx = std::size_t(m_.g.nx), my = std::size_t(m_.g.ny), mz = std::size_t(m_.g.nz);
       std::vector<double> pp, pb0, ht;
@@ -1545,7 +1546,7 @@ void WrfHistory::start_domain_ctopo() {
   for (const char* f : {"CTOPO", "CTOPO2"}) fed_.erase(f);  // phy_init_'s 1 (a resumed run: its restart file's)
 }
 
-void WrfHistory::keep_ht_coarse() {
+void WrfHistory::keep_ht_coarse(const std::vector<double>* ht) {
   // a decomposed run: the writer's code; the other workers answer its requests for the fields (tile::Service)
   const tile::Service svc;
   if (svc.served()) return;
@@ -1554,7 +1555,8 @@ void WrfHistory::keep_ht_coarse() {
   for (const wrf_io::OutVar& v : fb_schema_->restart_vars(*wc_, g.nx + 1, g.ny + 1, g.nz + 1, int(sizeof(real))))
     if (v.name == "HT_COARSE") {
       std::vector<double> h;
-      if (value("HGT", "ht", v.dimlens, h)) fed_[v.name] = std::move(h);
+      if (ht && ht->size() == std::size_t(g.nx) * std::size_t(g.ny)) fed_[v.name] = *ht;
+      else if (value("HGT", "ht", v.dimlens, h)) fed_[v.name] = std::move(h);
     }
 }
 
@@ -1691,7 +1693,8 @@ wrf_io::DomainAtts WrfHistory::domain_atts() {
     }
     // without an attribute: input_wrf's value for the file's MMINLU, as the physics takes it (real_physics.cpp)
     auto lu_def = [&](const char* a) { return phys::driver::landuse_default(d.mminlu, a); };
-    d.num_land_cat = gatt_i("NUM_LAND_CAT", phys::driver::num_land_cat_default(d.mminlu));
+    d.num_land_cat = gatt_i("NUM_LAND_CAT", 0);  // out of range as missing (input_wrf.F:639-661)
+    if (d.num_land_cat < 1 || d.num_land_cat > 1000) d.num_land_cat = phys::driver::num_land_cat_default(d.mminlu);
     d.iswater = gatt_i("ISWATER", lu_def("ISWATER")); d.islake = gatt_i("ISLAKE", -1);
     d.isice = gatt_i("ISICE", lu_def("ISICE")); d.isurban = gatt_i("ISURBAN", lu_def("ISURBAN"));
     d.isoilwater = gatt_i("ISOILWATER", 14);

@@ -361,7 +361,12 @@ class Table(unittest.TestCase):
     def test_every_row_is_needed(self):
         """Mutants of the table: without any one row, a suite run of the row's build is refused."""
         keys, rows = self.table
-        self.assertEqual(sum(r[0] == "cpu_sp" for r in rows), sum(r[0] == "cuda_sp_id" for r in rows))
+        # the CPU rows without a GPU one come from cases whose GPU run is owed (cases.GPU_OWED)
+        gpu = {r[1:3] for r in rows if r[0] == "cuda_sp_id"}
+        owed = vc._cases()[0].GPU_OWED
+        lone = [r for r in rows if r[0] == "cpu_sp" and r[1:3] not in gpu]
+        self.assertEqual([r for r in lone if r[3].replace("_cpu", "_cuda_id", 1) not in owed], [])
+        self.assertEqual(sum(r[0] == "cpu_sp" for r in rows), len(gpu) + len(lone))
         seen = 0
         for i, row in enumerate(rows):
             # (a row of the fast build that the identity build has too is not needed: the fast build reads both)
@@ -372,7 +377,7 @@ class Table(unittest.TestCase):
             refused = any(any(k == row[1] for k, _, _ in vo.option_misses(m, b, doms))
                           for b, _, doms in self.runs if b == row[0])
             self.assertTrue(refused, f"the table without {row} still accepts every {row[0]} run")
-        self.assertGreaterEqual(seen, 2 * sum(r[0] == "cpu_sp" for r in rows))
+        self.assertGreaterEqual(seen, sum(r[0] == "cpu_sp" for r in rows) + len(gpu))
 
     def test_rows_are_not_defaults(self):
         keys, rows = self.table
@@ -534,7 +539,10 @@ class Table(unittest.TestCase):
         un = vo.unproven()
         self.assertEqual(set(un), set(vo.BUILDS))
         ids = {(k, v) for k, v, _ in un["cuda_sp_id"]}
-        self.assertEqual(ids, {(k, v) for k, v, _ in un["cpu_sp"]})
+        # what only a CPU case runs whose GPU run is owed (cases.GPU_OWED)
+        owed = {("dyn.kvdif", "0")} if "dropin_qpb_fp32_cuda_id" in vc._cases()[0].GPU_OWED else set()
+        self.assertEqual(ids - owed, {(k, v) for k, v, _ in un["cpu_sp"]})
+        self.assertLessEqual(owed, ids)
         # the last FP64-only values have FP32 cases since FP32 parity 3; five not: their cases' data do not reach
         # them (a mutant without the value passes: DATA_ACTIVE / DATA_INERT)
         for kv in (("phys.ifsnow", "0"), ("phys.aer_opt", "3"), ("phys.opt_gla", "2"),

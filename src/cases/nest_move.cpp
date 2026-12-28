@@ -14,6 +14,7 @@
 #include <set>
 #include <sstream>
 #include <stdexcept>
+#include <type_traits>
 
 #include "cases/nest_from_parent.hpp"
 #include "core/backend.hpp"
@@ -456,6 +457,11 @@ Arr from_vec(std::vector<double>& v, const Grid& g) {
   return a;
 }
 
+// the file a domain was started from: domain 1's, a nest's wrfinput_d0N or the one interpolated from its parent
+std::string input_name(const Domain& d) {
+  return d.cfg->get_string("real.wrfinput", "wrfinput_d0" + std::to_string(std::max(1, d.id)));
+}
+
 // the wrfinput attribute of a domain (ISWATER, ISICE, ISLAKE), read at the first move (WRF reads them at the input)
 int input_att(const Domain& d, const char* att, int def) {
   if (d.m && d.m->bdy_landuse.on) {  // domain 1 after its first boundary input: wrfbdy_d01's
@@ -465,7 +471,7 @@ int input_att(const Domain& d, const char* att, int def) {
     if (a == "ISICE") return b.isice;
     if (a == "ISLAKE") return b.islake;
   }
-  const std::string path = d.cfg->get_string("real.dir") + "/" + d.cfg->get_string("real.wrfinput", "wrfinput_d01");
+  const std::string path = d.cfg->get_string("real.dir") + "/" + input_name(d);
   static std::mutex mu;
   static std::map<std::string, int> cache;
   const std::lock_guard<std::mutex> lk(mu);
@@ -482,7 +488,7 @@ int input_att(const Domain& d, const char* att, int def) {
 
 // ISWATER / ISICE of a domain's input; without the attribute WRF's value for its MMINLU (share/input_wrf.F:825-862)
 int landuse_att(const Domain& d, const char* att) {
-  const std::string path = d.cfg->get_string("real.dir") + "/" + d.cfg->get_string("real.wrfinput", "wrfinput_d01");
+  const std::string path = d.cfg->get_string("real.dir") + "/" + input_name(d);
   int nc = 0;
   std::size_t n = 0;
   std::string lu;
@@ -498,7 +504,7 @@ int landuse_att(const Domain& d, const char* att) {
 
 // a 2-D variable of a domain's wrfinput (the first time) as an Arr of the domain's mass layout, the halo 0
 Arr input_mass2d(const Domain& d, const char* var) {
-  const std::string path = d.cfg->get_string("real.dir") + "/" + d.cfg->get_string("real.wrfinput", "wrfinput_d01");
+  const std::string path = d.cfg->get_string("real.dir") + "/" + input_name(d);
   const Grid& g = d.m->g;
   Arr a;
   a.L = Layout::make(g, Stagger::M, 2);
@@ -1070,7 +1076,7 @@ std::map<std::string, std::vector<std::string>> registry_names() {
 }
 }  // namespace
 
-// share/mediation_integrate.F:662-685 for a nest whose parent is domain 1, on one task:
+// share/mediation_integrate.F:662-685 for a nest without an input file, on one task:
 //  - init_domain_constants (dyn_em/nest_init_utils.F:4-133): the parent's constants and vertical coordinate,
 //    rdx = 1. / dx, rdy = 1. / dy;
 //  - med_interp_domain: every Registry "d" field in WRF's order (data/wrf_schema/nest_interpdown-4.8.0.tsv), every
@@ -1082,17 +1088,23 @@ void write_parent_input(Domain& P, const ParentInputSpec& S) {
   using namespace nest::move;
   const Grid& pg = P.m->g;
   if (pg.patched()) throw std::runtime_error("input_from_file = .false. in a decomposed run is not supported");
-  // a hold: ratios 2 to 5, 8, 9, 11 and 12 are compared with WRF, nothing above 12
-  if (S.ratio > 12)
-    throw std::runtime_error("input_from_file = .false. with parent_grid_ratio = " + std::to_string(S.ratio) +
-                             " > 12 is not supported (no comparison with WRF)");
+  // the geometry before its first use (the driver checks it for every nest after the domains' build)
+  if (S.ratio < 2 || S.nx % S.ratio != 0 || S.ny % S.ratio != 0)
+    throw std::runtime_error("input_from_file = .false.: parent_grid_ratio (" + std::to_string(S.ratio) + ") must be >= 2 "
+                             "and divide e_we - s_we (" + std::to_string(S.nx) + ") and e_sn - s_sn (" + std::to_string(S.ny) + ")");
+  // a hold: ratios 2 to 13 and 15 are compared with WRF in real*8, 2 to 12 in real*4. The references that lift it: QR13 and
+  // QR15 of tests/verify/refs/restart_noinput_refs.txt with the r4 build (N3's real*4 files), the same run at another ratio
+  const bool f32 = std::is_same_v<real, float>;
+  if (S.ratio == 14 || S.ratio > 15 || (f32 && S.ratio > 12))
+    throw std::runtime_error("input_from_file = .false. with parent_grid_ratio = " + std::to_string(S.ratio) + " is not supported (" +
+                             (f32 ? "FP32: 2 to 12" : "2 to 13 and 15") + " are compared with WRF)");
   Grid g = pg;  // the nest's grid, for the layouts
   g.nx = S.nx;
   g.ny = S.ny;
-  // SINT reads 2 parent points beyond the nest's cells: they must be domain 1's mass points
+  // SINT reads 2 parent points beyond the nest's cells: they must be the parent's mass points
   if (S.i_parent_start < 3 || S.j_parent_start < 3 || S.i_parent_start + g.nx / S.ratio + 2 > pg.nx ||
       S.j_parent_start + g.ny / S.ratio + 2 > pg.ny)
-    throw std::runtime_error("input_from_file = .false.: the nest needs 2 parent cells between it and domain 1's edges "
+    throw std::runtime_error("input_from_file = .false.: the nest needs 2 parent cells between it and its parent's edges "
                              "(i_parent_start, j_parent_start >= 3)");
   Geo G;
   G.nide = g.nx + 1;
@@ -1107,12 +1119,12 @@ void write_parent_input(Domain& P, const ParentInputSpec& S) {
   constexpr int shw = 2;  // the intermediate domain, as in move_nest
   const int c_ids = G.ipos - shw, c_ide = c_ids + G.nide / S.ratio + 1 + 2 * shw, c_jds = G.jpos - shw,
             c_jde = c_jds + G.njde / S.ratio + 1 + 2 * shw;
-  // interp_mask_water_field's search (up to 5 cells) stops at domain 1's edge: beyond it the intermediate domain gets no
+  // interp_mask_water_field's search (up to 5 cells) stops at the parent's edge: beyond it the intermediate domain gets no
   // point of the parent, its land use is 0 there and never the flag
   const int cits = std::max(c_ids - shw, 1), cite = std::min(c_ide + shw, pg.nx), cjts = std::max(c_jds - shw, 1),
             cjte = std::min(c_jde + shw, pg.ny);
 
-  const std::string ppath = P.cfg->get_string("real.dir") + "/" + P.cfg->get_string("real.wrfinput", "wrfinput_d01");
+  const std::string ppath = P.cfg->get_string("real.dir") + "/" + input_name(P);
   NcFile in, out;
   nc_ok(nc_open(ppath.c_str(), NC_NOWRITE, &in.id), "open " + ppath);
 
@@ -1193,23 +1205,39 @@ void write_parent_input(Domain& P, const ParentInputSpec& S) {
     real* p = reinterpret_cast<real*>(a.h.data());
     const std::size_t ni = v.len.back(), nj = v.len[v.len.size() - 2];
     if (int(ni) != a.L.nx || int(nj) != a.L.ny)
-      throw std::runtime_error("input_from_file = .false.: " + v.name + " of " + ppath + " is not on domain 1's grid");
+      throw std::runtime_error("input_from_file = .false.: " + v.name + " of " + ppath + " is not on its domain's grid");
     for (std::size_t k = 0; k < std::size_t(a.L.nz); ++k)
       for (std::size_t j = 0; j < nj; ++j)
         for (std::size_t i = 0; i < ni; ++i) p[a.L.index(int(i), int(j), int(k))] = real(x[(k * nj + j) * ni + i]);
     return a;
   };
-  // a hold: no WRF run of a nest without an input file has sea ice. The reference that lifts it: QK of
-  // tests/verify/refs/parent_input2_refs.txt with SEAICE = 1 on a few water points under the nest, 20 min, XICEM, TSK,
-  // TSLB, ALBEDO and SEAICE of both domains, and its wrfrst files
-  if (const auto it = by_name.find("SEAICE"); it != by_name.end()) {
+  // a hold in real*4: sea ice under the nest is compared in real*8 (QI of tests/verify/refs/parent_input4_refs.txt); the
+  // same run with WRF's default real lifts it
+  if (const auto it = by_name.find("SEAICE"); std::is_same_v<real, float> && it != by_name.end()) {
     Arr ice = from_file(*it->second);
     const real* p = reinterpret_cast<const real*>(ice.data());
     for (int j = cjts; j <= cjte; ++j)
       for (int i = cits; i <= cite; ++i)
         if (p[ice.L.index(i - 1, j - 1, 0)] != real(0))
-          throw std::runtime_error("input_from_file = .false.: sea ice (SEAICE) of domain 1 under or next to the nest is not "
-                                   "supported (no comparison with WRF)");
+          throw std::runtime_error("input_from_file = .false.: sea ice (SEAICE) of the parent under or next to the nest is not "
+                                   "supported in the FP32 build (no comparison with WRF)");
+  }
+  // a hold: interp_fcn_blint_ll's branches for a parent across 180 degrees and beyond 85 degrees latitude have no WRF run.
+  // The references that lift it: QDL, QPO of tests/verify/refs/parent_input5_refs.txt
+  if (by_name.count("XLONG") && by_name.count("XLAT")) {
+    const Arr lon = from_file(*by_name.at("XLONG")), lat = from_file(*by_name.at("XLAT"));
+    const real *lo = reinterpret_cast<const real*>(lon.h.data()), *la = reinterpret_cast<const real*>(lat.h.data());
+    double lon0 = 1e30, lon1 = -1e30, lat1 = 0;
+    for (int j = cjts; j <= cjte; ++j)
+      for (int i = cits; i <= cite; ++i) {
+        const double x = double(lo[lon.L.index(i - 1, j - 1, 0)]);
+        lon0 = std::min(lon0, x);
+        lon1 = std::max(lon1, x);
+        lat1 = std::max(lat1, std::fabs(double(la[lat.L.index(i - 1, j - 1, 0)])));
+      }
+    if (lon1 - lon0 > 180 || lat1 >= 85)
+      throw std::runtime_error("input_from_file = .false.: a nest across 180 degrees longitude or beyond 85 degrees latitude is "
+                               "not supported (no comparison with WRF)");
   }
   auto from_field = [](const auto& f) {
     Arr a;
@@ -1231,16 +1259,17 @@ void write_parent_input(Domain& P, const ParentInputSpec& S) {
     a.integer = false;
   };
   // the input fields the parent's own start_domain changes (start_em.F:569-737 and phy_init with Noah: landuse_init's
-  // XLAND, IVGTYP from LU_INDEX, LSMINIT's SNOWH, SH2O, CANWAT): the model's current values. Every other field is the
+  // XLAND, IVGTYP from LU_INDEX, LSMINIT's SNOWH, SH2O, CANWAT) and, on a nest, blended (HT, blend_terrain): the model's current values. Every other field is the
   // input's; the model's copy, when it differs, must be one of a field it does not fill (below), or the run stops
   static const std::set<std::string> started = {"phb", "mub", "pb", "alb", "t_init", "xland", "ivgtyp", "snowh", "sh2o",
-                                                "canwat"};
+                                                "canwat", "ht"};
   // table rows without an input variable of their name that need none: the prognostic fields are interpolated by name
   // below (U .. MU), and the nest's own start_domain sets the others at every point, whatever the interpolation gave:
   // ctopo, ctopo2 = 1 (start_em.F:1620-1621; topo_wind is refused), xicem = XICE (landuse_init,
-  // module_physics_init.F:2105), W without a W in the input (set_w_surface, start_em.F:1512-1573)
+  // module_physics_init.F:2105), W without a W in the input (set_w_surface, start_em.F:1512-1573);
+  // o3rad: med_nest_force interpolates the whole field (Registry p2c) before each of the nest's steps, nothing reads it earlier
   static const std::set<std::string> nest_start_sets = {"u_2", "v_2", "w_2", "ph_2", "t_2", "mu_2",
-                                                        "ctopo", "ctopo2", "xicem"};
+                                                        "ctopo", "ctopo2", "xicem", "o3rad"};
   std::string differing;
   auto parent_field = [&](const std::string& reg, const Var& v) {
     Arr f = from_file(v);
@@ -1371,7 +1400,7 @@ void write_parent_input(Domain& P, const ParentInputSpec& S) {
     throw std::runtime_error("input_from_file = .false.: fields WRF interpolates from the started parent that the input "
                              "file does not have: " + not_in_file);
   if (!differing.empty())
-    throw std::runtime_error("input_from_file = .false.: domain 1's start changed input fields whose value for the nest "
+    throw std::runtime_error("input_from_file = .false.: the parent's start changed input fields whose value for the nest "
                              "is not established: " + differing);
 
   // ---- init_domain_constants; every variable left keeps the allocation's 0
@@ -1434,7 +1463,7 @@ void write_parent_input(Domain& P, const ParentInputSpec& S) {
   att_i("SOUTH-NORTH_PATCH_END_UNSTAG", g.ny);
   att_i("SOUTH-NORTH_PATCH_END_STAG", g.ny + 1);
   att_i("GRID_ID", S.id);
-  att_i("PARENT_ID", 1);
+  att_i("PARENT_ID", S.parent_id);
   att_i("I_PARENT_START", S.i_parent_start);
   att_i("J_PARENT_START", S.j_parent_start);
   att_i("PARENT_GRID_RATIO", S.ratio);

@@ -116,6 +116,18 @@ def dropin_spec(cfg, sets):
     return src, nl_dir, [x.split("=", 1)[1] for x in sets if x.startswith("suite.dropin_link=")]
 
 
+def dropin_after(sets):
+    """suite.after_restart: a resumed drop-in case whose WRF history files also hold the frames before the restart: the
+    time of the linked wrfrst files (suite.dropin_link); the frames after it are compared, every one."""
+    if "suite.after_restart" not in sets:
+        return None
+    times = {m.group(1) for x in sets if x.startswith("suite.dropin_link=")
+             if (m := re.search(r"/wrfrst_d\d\d_(\d{4}-\d\d-\d\d_\d\d:\d\d:\d\d)$", x))}
+    if len(times) != 1:
+        raise ValueError(f"suite.after_restart needs wrfrst files of one time in suite.dropin_link, not {sorted(times)}")
+    return times.pop()
+
+
 # real.exe's outputs: not linked into a cppwrf-run case that starts from met_em files (suite.dropin_met=DIR)
 REAL_OUTPUT = re.compile(r"(wrfinput|wrfbdy|wrflowinp|wrffdda)_d\d\d(_.*)?")
 
@@ -827,13 +839,33 @@ def env_wrfrst_case(b, cfg, sets, refs, t, out, tile_env, *, compared_vars=None)
         shutil.rmtree(base_out, ignore_errors=True)
 
 
-def wrfrst_pair(mine, ref, stats, noise, waive=()):
+def reference_part(mine, ref, start):
+    """Restart file `ref` of a WRF run made in parts, each resumed from the last one's wrfrst (suite.wrf_part=SECONDS: the
+    length of the part that wrote it, which began at `start`): WRF counts START_DATE and the alarms of the restart
+    stream and of the run's start from there, `mine` from the simulation's start. Their differences from exactly that ([]:
+    none; the caller then compares every other attribute)."""
+    import netCDF4
+    out = []
+    with _NC, netCDF4.Dataset(mine) as a, netCDF4.Dataset(ref) as b:
+        origin = a.SIMULATION_START_DATE
+        shift = round(seconds_between(origin, start))
+        for key, want_a, want_b in (("START_DATE", origin, start),
+                                    (RESTART_ALARM, None, int(getattr(a, RESTART_ALARM)) - shift),
+                                    (RUN_START_ALARM, None, int(getattr(a, RUN_START_ALARM)) + shift)):
+            if want_a is not None and getattr(a, key) != want_a:
+                out.append(f"{key} {getattr(a, key)!r}, expected {want_a!r}")
+            if getattr(b, key) != want_b:
+                out.append(f"WRF reference {key} {getattr(b, key)!r}, expected {want_b!r} for a part from {start}")
+    return out
+
+
+def wrfrst_pair(mine, ref, stats, noise, waive=(), ignore_atts=()):
     """One wrfrst file of CPPWRF's against WRF's at tolerance 0 (every variable, attribute and global attribute;
     the variables WRF leaves uninitialised, wrf_suite.uninitialised, and the case's suite.rst_waive ones not counted:
     added to `noise` when they differ): ([differences], number of frames); `stats`: exact.compare_stream's counts."""
     import exact
     with _NC:
-        dif, n = exact.compare_stream([mine], [ref], stats=stats, wrf_reference=True,
+        dif, n = exact.compare_stream([mine], [ref], stats=stats, wrf_reference=True, ignore_atts=ignore_atts,
                                       waive=lambda ds: uninitialised(ds) + list(waive), noise=noise)
     return [f"{k}: {v}" for k, v in dif.items()], n
 
@@ -955,7 +987,11 @@ def restarted_case(b, cfg, sets, refs, t, mid, out, native=False, rst_waive=(), 
             bad += errors + errors_c
             if errors or errors_c:
                 continue
-            b2, _ = wrfrst_pair(mine[split], ref[0], stats, noise, rst_waive)
+            part = next((float(x.split("=", 1)[1]) for x in sets if x.startswith("suite.wrf_part=")), None)
+            if part is not None:
+                bad += [f"{d}.wrfrst.{x}" for x in reference_part(mine[split], ref[0], times_at(origin, mid - part))]
+            b2, _ = wrfrst_pair(mine[split], ref[0], stats, noise, rst_waive,
+                                () if part is None else ("START_DATE", RESTART_ALARM, RUN_START_ALARM))
             bad += [f"{d}.wrfrst.{x}" for x in b2]
             seeds[d] = mine[split]
             os.symlink(seeds[d], os.path.join(rst, name))
@@ -2017,10 +2053,15 @@ def main():
             undeclared = dropin_sets_check(name, sets, out)
             if undeclared:
                 return False, f"FAIL  {name:22s} {'; '.join(undeclared)}"
-            bad, what = exact_case(refs, out, t, sets, cfg=cfg)
+            seen, want = set(), required_vars(sets)
+            bad, what = exact_case(refs, out, t, sets, dropin_after(sets), ignored_atts(sets), cfg=cfg, compared_vars=seen)
             if wrfrst_check(sets):
-                b2, w2 = wrfrst_case(refs, out, cfg, sets)
+                b2, w2 = wrfrst_case(refs, out, cfg, sets, compared_vars=seen)
                 bad, what = bad + b2, f"{what}, {w2}"
+            if want and (missing := missing_vars(want, refs, seen)):
+                bad = bad + [f"required variables not compared: {', '.join(missing)}"]
+            elif want:
+                what += f", {len(want)} required vars compared"
             done(out, not bad)
             tool = "cppwrf-run, met_em -> real -> model" if dropin_met(sets) else (
                 "cppwrf-run" if "suite.dropin_run=1" in sets else "cppwrf-wrf")

@@ -1,0 +1,21 @@
+# WRF v4.8.0 reference runs, fifth set of nests without an input file and of domain 1 with input_from_file = .false., for the
+# cppwrf-data wrfref workflow with parent_input2_prep.sh followed by parent_input5_prep.sh (one prep text).
+# Data: n3_data.tar, nest3_data.tar (r8); fp32id4_data.tar, fp32nb_data.tar (r4). 20 min, history every 10 min, and 3 steps.
+# QSB two nests of one parent, both without a file; QHC a chain d02, d03 without files, HT_COARSE in the history; QHG one nest
+# without a file, HT_COARSE in the history; QWH domain 1 .false., HGT 10 m above the terrain of its MUB / PHB, a nest with a file;
+# QMV the same with MV1's moving nest; QTL one domain, wrfbdy_d01 with other TRUELAT1 / STAND_LON / MOAD_CEN_LAT, a file per frame.
+# QDL, QPO the nest without a file across 180 degrees longitude / beyond 85 degrees latitude (XLONG, CLONG / XLAT, CLAT edited).
+QSB_r8 /w/wrf_runs/base_Q8C r8 time_control.input_from_file=.true.,.false.,.false. domains.parent_id=0,1,1 domains.i_parent_start=1,40,60 domains.j_parent_start=1,30,45 domains.e_we=120,31,31 domains.e_sn=90,31,31 domains.parent_grid_ratio=1,3,3 domains.parent_time_step_ratio=1,3,3 domains.dx=15000,5000,5000 domains.dy=15000,5000,5000 time_control.run_seconds=1200 time_control.history_interval_s=600,600,600 time_control.restart_interval=0
+QHC_r8 /w/wrf_runs/base_Q8C r8 time_control.input_from_file=.true.,.false.,.false. time_control.run_seconds=1200 time_control.history_interval_s=600,600,600 time_control.restart_interval=0
+QHG_r8 /w/wrf_runs/base_Q8G r8 time_control.input_from_file=.true.,.false. domains.e_we=120,31 domains.e_sn=90,31 time_control.run_seconds=1200 time_control.history_interval_s=600,600 time_control.restart_interval=0
+QWH_r8 /w/wrf_runs/base_Q8W r8 time_control.input_from_file=.false.,.true. time_control.run_seconds=1200 time_control.history_interval_s=600,600 time_control.restart_interval=0
+QSB_r4 /w/wrf_runs/base_Q4C r4 time_control.input_from_file=.true.,.false.,.false. domains.parent_id=0,1,1 domains.i_parent_start=1,40,60 domains.j_parent_start=1,30,45 domains.e_we=120,31,31 domains.e_sn=90,31,31 domains.parent_grid_ratio=1,3,3 domains.parent_time_step_ratio=1,3,3 domains.dx=15000,5000,5000 domains.dy=15000,5000,5000 time_control.run_seconds=1200 time_control.history_interval_s=600,600,600 time_control.restart_interval=0
+QHC_r4 /w/wrf_runs/base_Q4C r4 time_control.input_from_file=.true.,.false.,.false. time_control.run_seconds=1200 time_control.history_interval_s=600,600,600 time_control.restart_interval=0
+QHG_r4 /w/wrf_runs/base_Q4G r4 time_control.input_from_file=.true.,.false. domains.e_we=120,31 domains.e_sn=90,31 time_control.run_seconds=1200 time_control.history_interval_s=600,600 time_control.restart_interval=0
+QWH_r4 /w/wrf_runs/base_Q4W r4 time_control.input_from_file=.false.,.true. time_control.run_seconds=1200 time_control.history_interval_s=600,600 time_control.restart_interval=0
+QMV_r8 /w/wrf_runs/base_Q8W r8dmmove time_control.input_from_file=.false.,.true. domains.num_moves=3 domains.move_id=2,2,2 domains.move_interval=1,2,10 domains.move_cd_x=1,0,-1 domains.move_cd_y=0,1,-1 time_control.run_seconds=1200 time_control.history_interval_s=600,600 time_control.restart_interval=0
+QTL_r8 /w/wrf_runs/base_Q8L r8 domains.max_dom=1 time_control.input_from_file=.true. time_control.frames_per_outfile=1 time_control.run_seconds=1200 time_control.history_interval_s=600 time_control.restart_interval=0
+QDL_r8 /w/wrf_runs/base_Q8M r8 time_control.input_from_file=.true.,.false. domains.e_we=120,31 domains.e_sn=90,31 time_control.run_seconds=1200 time_control.history_interval_s=600,600 time_control.restart_interval=0
+QDL_r4 /w/wrf_runs/base_Q4M r4 time_control.input_from_file=.true.,.false. domains.e_we=120,31 domains.e_sn=90,31 time_control.run_seconds=1200 time_control.history_interval_s=600,600 time_control.restart_interval=0
+QPO_r8 /w/wrf_runs/base_Q8H r8 time_control.input_from_file=.true.,.false. domains.e_we=120,31 domains.e_sn=90,31 time_control.run_seconds=1200 time_control.history_interval_s=600,600 time_control.restart_interval=0
+QPO_r4 /w/wrf_runs/base_Q4H r4 time_control.input_from_file=.true.,.false. domains.e_we=120,31 domains.e_sn=90,31 time_control.run_seconds=1200 time_control.history_interval_s=600,600 time_control.restart_interval=0

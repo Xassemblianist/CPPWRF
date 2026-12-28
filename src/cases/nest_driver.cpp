@@ -314,9 +314,13 @@ void recompute_start_domain(const io::Config& cfg, Model& m, const BaseField2* h
   const Layout Lph = tile::local_whole(s.ph_2, h_ph);
   const Layout Lmu = tile::local_whole(s.mu_2, h_mu);
   const Layout Lm = tile::local_whole(s.t_2, h_thm);
-  if (!tile::tiled() &&
-      from_parent::old_thm(cfg.get_bool("real.input_from_file", true), !cfg.get_string("run.restart_file", "").empty(),
-                           h_thm[Lm.index(0, 0, nz - 1)]))
+  real corner = h_thm[Lm.index(0, 0, nz - 1)];
+  if (tile::tiled()) {  // the value of the patch with the domain's first point, on every worker
+    const tile::PatchBox o = tile::own_box(g);
+    tile::from_owner(o.i0 == 0 && o.j0 == 0, &corner, sizeof corner);
+  }
+  if (from_parent::old_thm(cfg.get_bool("real.input_from_file", true), !cfg.get_string("run.restart_file", "").empty(),
+                           corner))
     throw std::runtime_error(from_parent::old_thm_message);
 
   auto idx3 = [&](int i, int j, int k) { return (std::size_t(k) * ny + j) * nx + i; };
@@ -1688,8 +1692,12 @@ int run_nested(const io::Config& root_cfg, const std::string& out_dir) {
   }
   // moving nests with prescribed moves (WRF built with -DMOVE_NESTS, cases/nest_move.hpp)
   nestmove::Moves moves = nestmove::parse_moves(root_cfg, max_dom);
-  // a nest without an input file (input_from_file = .false.): two domains, one task, a fixed time step and the P4
-  // family's physics; the rest needs fields or an order of the start that write_parent_input does not give
+  // a hold: domain 1 with input_from_file = .false. and moving nests (the reference: QMV, parent_input5_refs.txt)
+  if (moves.any() && !root_cfg.get_bool("real.input_from_file", true))
+    throw std::runtime_error("domain 1 with input_from_file = .false. (also WRF's default of a missing entry) and moving nests is "
+                             "not supported (not compared with WRF): set input_from_file = .true. for domain 1");
+  // a nest without an input file (input_from_file = .false.): a chain of up to three domains, one task, a fixed time
+  // step, the P4 family's physics; the rest needs fields or an order of the start that write_parent_input does not give
   bool from_parent_run = false;
   for (NestDomainSpec& sp : specs) {
     if (sp.input_from_file) continue;
@@ -1703,7 +1711,12 @@ int run_nested(const io::Config& root_cfg, const std::string& out_dir) {
     const long cu = cu1 != 0 && cu1 != 1 ? cu1 : c.get_int("phys.cu_physics", 0);
     const long pbl = pbl1 != 1 ? pbl1 : c.get_int("phys.bl_pbl_physics", 0);  // the nest's: YSU or none
     std::string bad;
-    if (max_dom > 2) bad = "more than two domains (max_dom = " + std::to_string(max_dom) + ")";
+    int siblings = 0;
+    for (const NestDomainSpec& o : specs) siblings += o.parent_id == sp.parent_id;
+    // holds, no WRF run compared: two nests of one parent (WRF interpolates the second from the parent the first has
+    // changed; the reference: QSB, tests/verify/refs/parent_input5_refs.txt), more than three domains
+    if (siblings > 1) bad = "another nest of the same parent";
+    else if (max_dom > 3) bad = "more than three domains (max_dom = " + std::to_string(max_dom) + ")";
     else if (moves.any()) bad = "moving nests";
     else if (adaptive) bad = "the adaptive time step (time.adaptive, use_adaptive_time_step)";
     else if (tile::tiled() || tile::options(root_cfg.get_string("run.tiles", "1")).on())
@@ -1724,8 +1737,15 @@ int run_nested(const io::Config& root_cfg, const std::string& out_dir) {
       if (bad.empty() && on(k)) bad = k;
     if (!bad.empty())
       throw std::runtime_error(sp.tag + ": input_from_file = .false. (a nest without wrfinput_" + sp.tag + ") with " +
-                               bad + " is not supported");
-    if (mp != 6) {  // accepted, not compared with WRF: the tier row of data/option_tiers.txt
+                               bad + " is not supported (not compared with WRF); make wrfinput_" + sp.tag +
+                               " with real.exe and set input_from_file = .true. for it (a missing entry is .false.)");
+    // accepted, not compared with WRF on such a nest: the tier row of data/option_tiers.txt
+    const io::Config& c0 = specs[0].cfg;
+    if (mp != 6 || c.get_int("phys.ra_lw_physics", 0) != 4 || c.get_int("phys.ra_sw_physics", 0) != 4 ||
+        c.get_int("dyn.hypsometric_opt", 2) != 2 || (sp.feedback != 0 && sp.smooth_option != 2) ||
+        c.get_int("diags.p_lev_diags", 0) != 0 || c.get_int("diags.z_lev_diags", 0) != 0 ||
+        c0.get_int("diags.p_lev_diags", 0) != 0 || c0.get_int("diags.z_lev_diags", 0) != 0 ||
+        !c.get_string("output.tslist", "").empty() || !c0.get_string("output.tslist", "").empty()) {
       sp.cfg.set("real.parent_input_physics", "other");
       sp.cfg.mark_accessed("real.parent_input_physics");
     }
@@ -1736,6 +1756,7 @@ int run_nested(const io::Config& root_cfg, const std::string& out_dir) {
     const std::filesystem::path f = std::filesystem::path(out_dir) / sp.tag / ("parent_input_" + sp.tag + ".nc");
     sp.cfg.set("real.wrfinput", std::filesystem::relative(f, sp.cfg.get_string("real.dir")).string());
   }
+  for (NestDomainSpec& sp : specs) input_from_restart(sp.cfg, out_dir + "/" + sp.tag, sp.tag);
   // verification tiers (io/option_tiers.hpp) of every domain's options, before any domain is built
   if (root_cfg.has("cppwrf.allow_unverified")) root_cfg.mark_accessed("cppwrf.allow_unverified");
   for (const NestDomainSpec& sp : specs) io::check_option_tiers(sp.cfg, sp.tag + ": ");
@@ -2024,37 +2045,41 @@ int run_nested(const io::Config& root_cfg, const std::string& out_dir) {
     move_install = std::make_unique<nestmove::Install>();
     for (int i = 0; i < max_dom; ++i) move_regs.push_back(std::make_unique<nestmove::FieldRegistry>());
   }
+  auto interpolate_input = [&](int i) {
+    const NestDomainSpec& cs = doms[i].spec;
+    // med_nest_initial without an input file: init_domain_constants and med_interp_domain from the started parent
+    // (built above, or as it is when the nest opens); the nest's build is then its start_domain on those fields
+    DomInstance& p = doms[cs.parent_id - 1];
+    // module_integrate.F:318: a clock at its stop time opens no nest
+    if (p.model.nsteps == 0)
+      throw std::runtime_error(cs.tag + ": input_from_file = .false. in a run of zero time steps is not supported "
+                               "(wrf.exe does not open the nest)");
+    nestmove::Domain P;
+    P.m = &p.model;
+    P.reg = move_regs[std::size_t(cs.parent_id - 1)].get();
+    P.cfg = &p.spec.cfg;
+    P.id = cs.parent_id;
+    nestmove::ParentInputSpec in;
+    in.path = (std::filesystem::path(out_dir) / cs.tag / ("parent_input_" + cs.tag + ".nc")).string();
+    in.nx = int(cs.cfg.get_int("real.e_we")) - 1;
+    in.ny = int(cs.cfg.get_int("real.e_sn")) - 1;
+    in.id = cs.dom_id;
+    in.parent_id = cs.parent_id;
+    in.i_parent_start = cs.i_parent_start;
+    in.j_parent_start = cs.j_parent_start;
+    in.ratio = cs.parent_grid_ratio;
+    // grid%dx = the parent's dx / REAL(ratio) (check_a_mundo)
+    in.dx = real(p.model.g.dx) / real(cs.parent_grid_ratio);
+    in.dy = real(p.model.g.dy) / real(cs.parent_grid_ratio);
+    in.dt = cs.cfg.get_double("time.dt");
+    nestmove::write_parent_input(P, in);
+    std::fprintf(stderr, " *** Initializing nest domain # %d by horizontally interpolating parent domain # %d. ***\n",
+                 cs.dom_id, cs.parent_id);
+  };
   for (int i = 0; i < max_dom; ++i) {
     const auto scope = move_scope(i);
-    if (const NestDomainSpec& cs = doms[i].spec; !cs.input_from_file) {
-      // med_nest_initial without an input file: init_domain_constants and med_interp_domain from the started parent
-      // (domain 1, built above); the nest's build is then its start_domain on those fields
-      DomInstance& p = doms[cs.parent_id - 1];
-      // module_integrate.F:318: a clock at its stop time opens no nest
-      if (p.model.nsteps == 0)
-        throw std::runtime_error(cs.tag + ": input_from_file = .false. in a run of zero time steps is not supported "
-                                 "(wrf.exe does not open the nest)");
-      nestmove::Domain P;
-      P.m = &p.model;
-      P.reg = move_regs[std::size_t(cs.parent_id - 1)].get();
-      P.cfg = &p.spec.cfg;
-      P.id = cs.parent_id;
-      nestmove::ParentInputSpec in;
-      in.path = (std::filesystem::path(out_dir) / cs.tag / ("parent_input_" + cs.tag + ".nc")).string();
-      in.nx = int(cs.cfg.get_int("real.e_we")) - 1;
-      in.ny = int(cs.cfg.get_int("real.e_sn")) - 1;
-      in.id = cs.dom_id;
-      in.i_parent_start = cs.i_parent_start;
-      in.j_parent_start = cs.j_parent_start;
-      in.ratio = cs.parent_grid_ratio;
-      // grid%dx = dx(1) / REAL(ratio) (check_a_mundo; the parent is domain 1)
-      in.dx = real(p.model.g.dx) / real(cs.parent_grid_ratio);
-      in.dy = real(p.model.g.dy) / real(cs.parent_grid_ratio);
-      in.dt = cs.cfg.get_double("time.dt");
-      nestmove::write_parent_input(P, in);
-      std::fprintf(stderr, " *** Initializing nest domain # %d by horizontally interpolating parent domain # %d. ***\n",
-                   cs.dom_id, cs.parent_id);
-    }
+    // a resumed run reads the restart file (input_from_restart), as WRF
+    if (!doms[i].spec.input_from_file && root_cfg.get_string("run.restart_file", "").empty()) interpolate_input(i);
     // the adaptive time step: a nest's start_em adapts its step from its parent's (built before it)
     const NestDomainSpec& sp = doms[i].spec;
     const AdaptNestScope adapt_scope(sp.parent_id > 0 ? doms[sp.parent_id - 1].model.adapt.get() : nullptr);
@@ -2159,10 +2184,26 @@ int run_nested(const io::Config& root_cfg, const std::string& out_dir) {
       if (x.model.rk && x.model.rk->physics()) x.model.rk->physics()->set_fer_init_dt(doms[d].model.g.dt);
   };
   std::vector<bool> opened(max_dom, false);
+  // domain d's terrain as a whole (on the writer), before med_nest_initial's feedback changes it: parent%ht_coarse
+  // (share/mediation_integrate.F:789, mediation_feedback_domain.F:91); by nest
+  std::vector<std::vector<double>> ht_before(static_cast<std::size_t>(max_dom));
+  auto keep_terrain = [&](int d, int c_idx) {
+    const Grid& g = doms[d].model.g;
+    const tile::Use use(g);
+    std::vector<real> h;
+    const Layout L = tile::download_any(doms[d].model.base->ht, h);
+    std::vector<double>& v = ht_before[std::size_t(c_idx)];
+    v.clear();
+    if (h.empty()) return;
+    v.resize(std::size_t(g.nx) * std::size_t(g.ny));
+    for (int j = 0; j < g.ny; ++j)
+      for (int i = 0; i < g.nx; ++i) v[std::size_t(j) * std::size_t(g.nx) + std::size_t(i)] = double(h[L.index(i, j, 0)]);
+  };
   for (int i = 0; i < max_dom; ++i)
     if (i == 0 || resumed)
       for (int c_idx : doms[i].children) {
         const auto scope = move_scope(c_idx);
+        if (!resumed) keep_terrain(i, c_idx);
         med_nest_initial(doms[i].spec.cfg, doms[i].model, doms[c_idx].spec, doms[c_idx].model);
         fer_last_init(resumed ? c_idx : i);
         opened[c_idx] = true;
@@ -2175,7 +2216,7 @@ int run_nested(const io::Config& root_cfg, const std::string& out_dir) {
     io::set_combination_attribute(io::join_attributes(io::combination_attribute(), "moving_nest_restart:unverified"));
 
   // 2. Create DomainRunner per domain (out_dir/d01, out_dir/d02, ...)
-  for (int i = 0; i < max_dom; ++i) {
+  auto make_runner = [&](int i) {
     std::string dom_out = out_dir + "/" + doms[i].spec.tag;
     const tile::Use use(doms[i].model.g);
     const auto scope = move_scope(i);
@@ -2195,7 +2236,8 @@ int run_nested(const io::Config& root_cfg, const std::string& out_dir) {
     }
     // moving nests: the history fields the model does not carry move with the nest (WrfHistory's move arrays)
     if (moves.any()) doms[i].runner->set_need_history(true);
-  }
+  };
+  for (int i = 0; i < max_dom; ++i) make_runner(i);
 
 #ifdef CPPWRF_HAVE_NETCDF
   // med_nest_initial's feedback (feedback != 0) of the history fields the model does not carry; a nest's input
@@ -2229,7 +2271,7 @@ int run_nested(const io::Config& root_cfg, const std::string& out_dir) {
       const NestDomainSpec& cs = doms[c_idx].spec;
       ch->fine_input_stream2(*ph, cs.i_parent_start, cs.j_parent_start, cs.parent_grid_ratio);
     }
-    if (doms[i].runner->history()) doms[i].runner->history()->keep_ht_coarse();
+    if (doms[i].runner->history()) doms[i].runner->history()->keep_ht_coarse(resumed ? nullptr : &ht_before[std::size_t(c_idx)]);
 #endif
     const bool two_way = doms[c_idx].spec.feedback != 0;
 #ifdef CPPWRF_HAVE_NETCDF
@@ -2238,7 +2280,7 @@ int run_nested(const io::Config& root_cfg, const std::string& out_dir) {
       doms[i].runner->history()->feedback_physics(*doms[c_idx].runner->history(), cs.i_parent_start,
                                                   cs.j_parent_start, cs.parent_grid_ratio);
       doms[i].runner->history()->feedback_from(*doms[c_idx].runner->history(), cs.i_parent_start,
-                                               cs.j_parent_start, cs.parent_grid_ratio);
+                                               cs.j_parent_start, cs.parent_grid_ratio, !resumed);
     }
     // start_domain(nest), then start_domain(parent) (mediation_integrate.F:811, 852; both whatever feedback is:
     // med_nest_feedback tests it inside), each with itimestep = 0: phy_init again, on the nest's fields as its first
@@ -2275,12 +2317,53 @@ int run_nested(const io::Config& root_cfg, const std::string& out_dir) {
       if (opened[c_idx]) initial_history_feedback(i, c_idx);
   // nests_to_open(grid) at the top of grid's first step: after med_nest_force(parent, grid), before grid's t = 0
   // output and its first solve
+  // The LSM tables are module data in WRF: every domain steps with those of the domain whose start_domain came last
+  auto share_noah_tables = [&](int last) {
+    if (!doms[last].model.suite) return;
+    const std::string lu = doms[last].model.suite->options().mminlu;
+    for (auto& d : doms)
+      if (d.model.suite) d.model.suite->set_noah_tables(lu);
+  };
+  for (const auto& d : doms)
+    if (d.model.suite && doms[0].model.suite) {
+      const auto &a = doms[0].model.suite->options(), &b = d.model.suite->options();
+      // a hold: compared for Noah only (reference QUR of tests/verify/refs/parent_input4_refs.txt)
+      if (a.mminlu != b.mminlu && b.sf_surface_physics != 2 && b.sf_surface_physics != 0)
+        throw std::runtime_error("the domains' land-use data sets (MMINLU) differ (" + a.mminlu + ", " + b.mminlu + "), which "
+                                 "is supported with the Noah LSM (sf_surface_physics = 2) only (not compared with WRF)");
+    }
+  // a resumed run: the starts of idx's nests, at idx's first step, are the last ones
+  std::vector<char> resumed_tables(doms.size(), 0);
+  auto resume_tables = [&](int idx) {
+    if (resumed_tables[std::size_t(idx)]) return;
+    resumed_tables[std::size_t(idx)] = 1;
+    if (!doms[idx].children.empty()) share_noah_tables(doms[idx].children.back());
+  };
   auto open_children = [&](int idx) {
     for (int c_idx : doms[idx].children)
       if (!opened[c_idx]) {
         const auto scope = move_scope(c_idx);
+        // a nest of a nest without an input file: med_interp_domain takes the parent as it is now, after the parent's
+        // second start and its first med_nest_force (module_integrate.F:318-351), not as it was at the build above
+        if (!doms[c_idx].spec.input_from_file) {
+          DomInstance& c = doms[c_idx];
+          c.runner.reset();
+          interpolate_input(c_idx);
+          c.model = Model::build(c.spec.cfg);
+          if (c.model.suite && doms[0].model.suite) c.model.suite->share_convtrans_counter(*doms[0].model.suite);
+          make_runner(c_idx);
+#ifdef CPPWRF_HAVE_NETCDF
+          const tile::Use use(c.model.g);
+          if (c.spec.feedback != 0) c.runner->set_need_history(true);
+          for (int k : c.children)
+            if (doms[k].spec.feedback != 0) c.runner->set_need_history(true);
+          c.runner->prepare_output();
+#endif
+        }
+        keep_terrain(idx, c_idx);
         med_nest_initial(doms[idx].spec.cfg, doms[idx].model, doms[c_idx].spec, doms[c_idx].model);
         fer_last_init(idx);
+        share_noah_tables(idx);  // the parent's second start
         initial_history_feedback(idx, c_idx);
 #ifdef CPPWRF_HAVE_NETCDF
         for (int d : {c_idx, idx})
@@ -2314,6 +2397,8 @@ int run_nested(const io::Config& root_cfg, const std::string& out_dir) {
       doms[i].started = true;
       doms[i].step = doms[i].runner->start_step;
     }
+  if (resumed) resume_tables(0);
+  else share_noah_tables(0);  // domain 1's second start came after its nests' above
 
   auto feedback = [&](DomInstance& d, DomInstance& c) {
     if (c.spec.feedback == 0) return;
@@ -2436,6 +2521,7 @@ int run_nested(const io::Config& root_cfg, const std::string& out_dir) {
         c.started = true;
         c.step = c.runner->start_step;
       }
+      if (resumed) resume_tables(c_idx);
       if (c.model.adapt) {
         // integrate: the nest steps until its clock reaches the parent's (stop_subtime, domain_clockisstopsubtime);
         // its steps divide the parent's step evenly (adapt_timestep)

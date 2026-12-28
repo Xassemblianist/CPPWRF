@@ -135,15 +135,29 @@ static void read_bdy_landuse(Model& m, const io::Config& cfg, const io_netcdf::W
   auto trim = [](std::string t) { while (!t.empty() && t.back() == ' ') t.pop_back(); return t; };
   b.differs = physics || trim(lu) != trim(b.mminlu) || b.isice != att("ISICE", landuse_default(lu, "ISICE")) ||
               b.islake != att("ISLAKE", -1) || b.isoilwater != att("ISOILWATER", 14);
+  // a hold: input_wrf takes these from wrfbdy_d01 too (input_wrf.F:530-589), the files opened later carry them. The
+  // reference that lifts it: QTL, tests/verify/refs/parent_input5_refs.txt
+  std::string proj;
+  for (const auto& [a, v] : bd.projection) {
+    double x = 0;
+    if (nc_get_att_double(nc, NC_GLOBAL, a.c_str(), &x) == NC_NOERR && real(x) != real(v)) proj += " " + a;
+  }
   nc_close(nc);
+  if (!proj.empty())
+    throw std::runtime_error("real: the projection attributes" + proj + " of wrfbdy_d01 and " + input + " differ, which is not "
+                             "supported (not compared with WRF). Make both files with the same real.exe run");
   if (!b.differs) return;
-  // a hold: compared with WRF for the Noah LSM only, from a start (reference QU)
+  // a hold: compared with WRF from a start for the Noah LSM (QU) and, on one domain in real*8, for Noah-MP (QUN)
   const bool restart = !cfg.get_string("run.restart_file", "").empty();
-  if (restart || (physics && (cfg.get_int("phys.sf_surface_physics", 0) > 2 || cfg.get_int("phys.sf_urban_physics", 0) != 0 ||
+  // MMINLU is read in every step too (module_first_rk_step_part1.F:567): Noah-MP and the fog settling use it, Noah does not
+  const bool name_differs = trim(lu) != trim(b.mminlu);
+  const long lsm = cfg.get_int("phys.sf_surface_physics", 0);
+  if (restart || ((physics || name_differs) && cfg.get_int("phys.grav_settling", 0) > 0) ||
+      ((physics || name_differs) && ((lsm > 2 && !(lsm == 4 && std::is_same_v<real, double> && !cfg.get_bool("real.several_domains", false))) || cfg.get_int("phys.sf_urban_physics", 0) != 0 ||
                               cfg.get_int("phys.sf_lake_physics", 0) != 0 || cfg.get_int("dfi.opt", 0) != 0)))
     throw std::runtime_error("real: the land-use attributes (MMINLU, ISWATER, ISLAKE, ISICE, ISURBAN, ISOILWATER) of wrfbdy_d01 "
                              "and " + input + " differ; WRF then changes them at the first boundary input, which is not "
-                             "supported on a restart or with sf_surface_physics > 2, urban physics, the lake model or dfi_opt. "
+                             "supported on a restart or with sf_surface_physics > 2 (Noah-MP: on nested runs and in the FP32 build), urban physics, the lake model, grav_settling or dfi_opt. "
                              "Make both files with the same real.exe run");
 }
 
@@ -292,7 +306,7 @@ void init_real_case(const io::Config& cfg, Model& m) {
       long n = att("NUM_LAND_CAT", 0);
       if (n < 1 || n > 1000) {
         const auto m = d.attrs_str.find("MMINLU");
-        n = m != d.attrs_str.end() && m->second.rfind("MODIFIED_IGBP_MODIS_NOAH", 0) == 0 ? 20 : 24;
+        n = phys::driver::num_land_cat_default(m != d.attrs_str.end() ? m->second : std::string());
       }
       if (cfg.get_int("real.num_land_cat") != n) mismatch("num_land_cat", cfg.get_int("real.num_land_cat"), n);
     }
@@ -460,9 +474,20 @@ void init_real_case(const io::Config& cfg, Model& m) {
   const WArray thm = io_netcdf::read_window_var(wi_path, "THM", win);
   if (thm.empty()) throw std::runtime_error("real: " + wi_path + " lacks THM (needs real.exe of WRF v4)");
   // a nest from input stream 2 is checked on its interpolated t_2 (recompute_start_domain, nest_driver.cpp)
-  if (!tile::tiled() && !cfg.get_bool("real.thm_from_parent", false) &&
+  auto thm_corner = [&]() {  // THM(1, kte - 1, 1) of the file, also where a patch does not hold it
+    if (!tile::tiled()) return real(thm[std::size_t(nz - 1) * std::size_t(ny) * std::size_t(nx)]);
+    int nc = 0, id = 0;
+    double v = 0;
+    const std::size_t at[4] = {0, std::size_t(nz - 1), 0, 0};
+    if (nc_open(wi_path.c_str(), NC_NOWRITE, &nc) != NC_NOERR) throw std::runtime_error("real: cannot open " + wi_path);
+    const bool ok = nc_inq_varid(nc, "THM", &id) == NC_NOERR && nc_get_var1_double(nc, id, at, &v) == NC_NOERR;
+    nc_close(nc);
+    if (!ok) throw std::runtime_error("real: cannot read THM of " + wi_path);
+    return real(v);
+  };
+  if (!cfg.get_bool("real.thm_from_parent", false) &&
       from_parent::old_thm(cfg.get_bool("real.input_from_file", true), !cfg.get_string("run.restart_file", "").empty(),
-                           real(thm[std::size_t(nz - 1) * std::size_t(ny) * std::size_t(nx)])))
+                           thm_corner()))
     throw std::runtime_error(std::string(from_parent::old_thm_message) + ": " + wi_path);
   auto idx3 = [&](int i, int j, int k, int ni, int nj) { return (std::size_t(k) * nj + j) * ni + i; };
   s.u_2.fill_host([&](int i, int j, int k) { return d.u[idx3(i, j, k, nxs, ny)]; });

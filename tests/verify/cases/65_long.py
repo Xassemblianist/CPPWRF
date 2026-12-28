@@ -21,7 +21,8 @@ CASES = [
     *[(f"real_n3_r8_fp64_cpu_{h}h", "cpu_dp", "configs/real_n3.ini",
        [f"run.run_time={h * 3600}", "real.dir=" + f"{WR}/run_N3_{h}h_r8", "phys.table_dir=" + f"{WR}/run_N3_{h}h_r8",
         "output.out_interval=180", "output.diag_interval=180", "d02.out_interval=540",
-        f"suite.restart_at={h * 1800}"] + ["suite.slow"],
+        f"suite.restart_at={h * 1800}"] + ["suite.slow"] +
+       (["suite.wrf_part=43200"] if h == 72 else []),  # its reference: 12 h parts, each resumed from WRF's wrfrst
        {d: f"{WR}/run_N3_{h}h_r8/wrfout_{d}_2026-10-12_00:00:00" for d in ("d01", "d02")}, h * 3600,
        {f"{d}.{x}": 0.0 for d in ("d01", "d02") for x in ("U", "W", "THM", "QV", "QCLOUD", "QRAIN", "QICE", "QSNOW",
                                                          "QGRAUP")})

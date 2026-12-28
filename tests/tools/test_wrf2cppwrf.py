@@ -4098,6 +4098,13 @@ class TestWrfNamelistSemantics(unittest.TestCase):
         for entry, hit in (("input_from_file = .true.", True), ("input_from_file = .true., .true.", False)):
             t, _ = run(entry, p=phys.replace("mp_physics = 6, 6", "mp_physics = 4, 4"))
             self.assertEqual(any("input_from_file" in w and "unverified" in w for w in t.warnings), hit, (entry, t.warnings))
+        # nor radiation other than RRTMG, hypsometric_opt = 1, another smoother of a two-way nest
+        for old, new in (("ra_lw_physics = 4, 4, ra_sw_physics = 4, 4", "ra_lw_physics = 1, 1, ra_sw_physics = 1, 1"),
+                         ("&domains ", "&domains hypsometric_opt = 1, "), ("&domains ", "&domains smooth_option = 1, ")):
+            for entry, hit in (("input_from_file = .true.", True), ("input_from_file = .true., .true.", False)):
+                nest = self.NEST.replace("&time_control input_from_file = .true., .true.", "&time_control " + entry)
+                t, _ = self.translate((nest + phys).replace(old, new, 1))
+                self.assertEqual(any("input_from_file" in w and "unverified" in w for w in t.warnings), hit, (new, t.warnings))
         # a stream that is not read; check_a_mundo's io_form_auxinput2 rule stands all the same
         t, sec = run("input_from_file = .true., .false.,", " fine_input_stream = 0, 2, io_form_auxinput2 = 2")
         self.assertEqual(t.errors, [])
@@ -4127,8 +4134,24 @@ class TestWrfNamelistSemantics(unittest.TestCase):
             return [e for e in self.translate(nest + phys)[0].errors if "no wrfinput_d02) with" in e]
         for i, j, ok in ((3, 3, True), (2, 3, False), (3, 2, False), (77, 57, True), (78, 57, False), (77, 58, False)):
             self.assertEqual(not any("less than 2 parent cells" in e for e in moved(i, j)), ok, (i, j))
-        for ratio, ok in ((12, True), (13, False)):
-            self.assertEqual(not any("> 12" in e for e in moved(40, 30, ratio)), ok, ratio)
+        # the highest ratio compared with WRF; a nest of 2 x 2 parent cells, whose size the ratio divides
+        def ratio_errors(r):
+            nest = self.NEST.replace(", .true. /", ", .false. /", 1).replace("e_we = 120, 121, e_sn = 90, 91",
+                                                                            f"e_we = 120, {2 * r + 1}, e_sn = 90, {2 * r + 1}")
+            nest = nest.replace("ratio = 1, 3", f"ratio = 1, {r}")
+            return self.translate(nest + phys)[0].errors
+        self.assertEqual(ratio_errors(15), [])
+        for r in (14, 16):
+            self.assertTrue(any(f"parent_grid_ratio = {r} (compared" in e for e in ratio_errors(r)), r)
+        # the model refuses moves of such a nest: so does the translator
+        nest = self.NEST.replace(", .true. /", ", .false. /", 1).replace(
+            "&domains ", "&domains num_moves = 1, move_id = 2, move_interval = 1, move_cd_x = 1, move_cd_y = 0, ")
+        t = self.translate(nest + phys)[0]
+        self.assertTrue(any("no wrfinput_d02) with moving nests" in e for e in t.errors), t.errors)
+        # a hold: domain 1 .false. and moving nests (d02 from its file)
+        for first, hit in ((".false.", True), (".true.", False)):
+            t = self.translate(nest.replace("input_from_file = .true., .false.", f"input_from_file = {first}, .true.") + phys)[0]
+            self.assertEqual(any("Domain d01: input_from_file = .false." in e for e in t.errors), hit, (first, t.errors))
 
     def test_single_domain_input_from_file(self):
         """One domain: a missing entry is the Registry's .false. too, and start_em.F:569-570, 685-696 tests it."""

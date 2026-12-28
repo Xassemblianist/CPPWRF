@@ -98,7 +98,8 @@ class WrfHistory {
   void queue_feedback_from(WrfHistory& child, int i_parent_start, int j_parent_start, int ratio, bool coarse_kept);
   // med_nest_initial: parent%ht_coarse = parent%ht when a nest starts or restarts, with or without feedback
   // (share/mediation_integrate.F:789, 908)
-  void keep_ht_coarse();
+  // ht: that terrain (nx * ny) when the model's feedback has changed it already; else the current one
+  void keep_ht_coarse(const std::vector<double>* ht = nullptr);
   // start_domain of a domain whose nest opened during the run (med_nest_initial: start_domain(nest), then
   // start_domain(parent)): start_em's slope arrays and laplacian again from the blended / fed-back terrain
   void restart_slopes();

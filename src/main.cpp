@@ -238,6 +238,7 @@ static int run(int argc, char** argv, bool mpi) {
   const std::string out_dir = cfg.get_string("output.dir", "out/" + cname);
   // options below the verified tier stop here without cppwrf.allow_unverified (a nested run: per domain, run_nested)
   if (!cases::has_nests(cfg)) io::check_option_tiers(cfg);
+  if (!cases::has_nests(cfg)) cases::input_from_restart(cfg, out_dir, "d01");  // (a nested run: per domain, run_nested)
 
   const tile::Options tiles = tile::options(cfg.get_string("run.tiles", "1"));
   const std::string ranks = cfg.get_string("run.ranks", "");  // the layout of an MPI run (a known key in every run)

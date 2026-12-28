@@ -40,6 +40,9 @@ while [ $# -gt 0 ]; do
   esac
 done
 SHA=$(git -C "$REPO" rev-parse --verify "$COMMIT^{commit}")
+# a 72 h case runs longer than a suite job's limit and takes the job's other cases with it: only with --slow
+LONG=$(tr ',' '\n' <<< "$CASES" | grep -E '_72h$' | paste -sd, -) || true
+[ -z "$LONG" ] || [ "$SLOW" = 1 ] || { echo "[ci_submit] --cases names 72 h cases ($LONG): leave them out, or pass --slow"; exit 2; }
 if [ -n "$AFFECTED" ]; then  # development feedback: the cases BASE..COMMIT affects
   [ -z "$CASES" ] || { echo "[ci_submit] --affected and --cases exclude each other"; exit 2; }
   sel=(python3 "$REPO/tools/ci/affected_cases.py" "$AFFECTED" "$SHA")

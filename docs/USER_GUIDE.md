@@ -1086,8 +1086,8 @@ either domain, the UCM, the lake model, land surface models other than Noah, cum
 (cu_physics 1), the MYJ / QNSE surface layers (sf_sfclay_physics 2, 4), the MYNN PBL (bl_pbl_physics 5, 6), km_opt
 2 / 3, a microphysics with number concentrations (Thompson, Morrison, WDM, NSSL, P3, ...), Ferrier-Aligo (mp_physics
 5), the ocean mixed layer (sf_ocean_physics 1) or the adaptive time step, which the model and the translator refuse). With
-`input_from_file = .false.` for the nest, or no entry (WRF's default), a run of two domains starts the nest from its parent
-without a `wrfinput_d02`, for the physics and ratios listed in [NESTING.md](NESTING.md) ("A nest without an input file"). The parent
+`input_from_file = .false.` for the nest, or no entry (WRF's default), the nest starts from its parent
+without a `wrfinput_d0N`, for the physics and ratios listed in [NESTING.md](NESTING.md) ("A nest without an input file"). The parent
 forces the nest boundary as WRF's `med_nest_force` does (`bdy_interp1`, SINT), and two-way nests feed back with
 `copy_fcn` and the sm121 / smdsm smoothers, `blend_terrain` and `adjust_tempqv`. `cu_physics`, `cudt`, `radt`, `bldt`,
 `cu_rad_feedback`, `bmj_rad_feedback` and `prec_acc_dt` may differ between domains, and a nest's `bl_pbl_physics` may be 0 under

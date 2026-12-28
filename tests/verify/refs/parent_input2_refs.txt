@@ -1,4 +1,4 @@
-# WRF v4.8.0 reference runs, second set of tests/verify/cases/94_parent_input.py and of the first step of an intermediate
+# WRF v4.8.0 reference runs, second set of tests/verify/cases/95_parent_input2.py and of the first step of an intermediate
 # nest, for the cppwrf-data wrfref workflow with tests/verify/refs/parent_input2_prep.sh. Data: suite_data.tar,
 # n3_data.tar, nest3_data.tar (r8); fp32id4_data.tar, fp32nb_data.tar (r4).
 # Each: 20 min, history every 10 min, wrfrst at 10 and 20 min, and 3 steps with a frame every d01 step (steps/).

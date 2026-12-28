@@ -19,8 +19,12 @@
 #include <algorithm>
 #include <cctype>
 #include <map>
+#include <mutex>
+#include <set>
 #include <type_traits>
 #include <utility>
+
+#include <unistd.h>
 
 #include "cases/config_keys.hpp"
 #include "io/verified_combos.hpp"
@@ -507,6 +511,121 @@ int restart_file_kind(const std::string& path) {
 #else
   (void)path;
   return -1;
+#endif
+}
+
+#ifdef CPPWRF_HAVE_NETCDF
+// the map and land-use attributes input_wrf takes from the file it reads (input_wrf.F:512-900), a restart's from the
+// restart file: false when `input` does not give each one that `rst` has with the same value
+static bool same_input_atts(const std::string& input, const std::string& rst) {
+  int a = -1, b = -1;
+  if (nc_open(input.c_str(), NC_NOWRITE, &a) != NC_NOERR) return true;  // left to the reader's own error
+  if (nc_open(rst.c_str(), NC_NOWRITE, &b) != NC_NOERR) { nc_close(a); return true; }
+  bool same = true;
+  for (const char* n : {"CEN_LAT", "CEN_LON", "TRUELAT1", "TRUELAT2", "MOAD_CEN_LAT", "STAND_LON", "POLE_LAT", "POLE_LON",
+                        "MAP_PROJ", "ISWATER", "ISLAKE", "ISICE", "ISURBAN", "ISOILWATER"}) {
+    double x = 0, y = 0;
+    if (nc_get_att_double(b, NC_GLOBAL, n, &y) != NC_NOERR) continue;
+    same = same && nc_get_att_double(a, NC_GLOBAL, n, &x) == NC_NOERR && float(x) == float(y);
+  }
+  nc_close(a);
+  nc_close(b);
+  auto trimmed = [](std::string s) { s = s.substr(0, s.find('\0')); return s.substr(0, s.find_last_not_of(' ') + 1); };
+  return same && trimmed(global_text(input, "MMINLU")) == trimmed(global_text(rst, "MMINLU"));
+}
+#endif
+
+void input_from_restart(io::Config& cfg, const std::string& dir, const std::string& tag) {
+#ifdef CPPWRF_HAVE_NETCDF
+  namespace fs = std::filesystem;
+  const std::string rf = cfg.get_string("run.restart_file", "");
+  if (rf.empty() || !cfg.has("real.dir")) return;
+  const fs::path rdir = cfg.get_string("real.dir");
+  if (!is_wrfrst(rf)) return;
+  const fs::path in = rdir / cfg.get_string("real.wrfinput", "wrfinput_" + tag);
+  if ((cfg.get_bool("real.input_from_file", true) || tag == "d01") && fs::exists(in) && same_input_atts(in.string(), rf))
+    return;
+  const fs::path to = fs::path(dir) / ("restart_input_" + tag + ".nc");
+  static std::mutex mu;  // the workers of a decomposed run come here together; one file per process and domain
+  static std::set<std::string> made;
+  const std::lock_guard<std::mutex> lock(mu);
+  if (made.insert(to.string()).second) {
+    fs::create_directories(dir);
+    const std::string tmp = to.string() + "." + std::to_string(long(::getpid()));
+    int in_id = -1, id = -1, nd = 0, nv = 0, na = 0, rec = -1;
+    auto ok = [&](int rc, const std::string& what) {
+      if (rc == NC_NOERR) return;
+      if (id >= 0) nc_close(id);
+      if (in_id >= 0) nc_close(in_id);
+      std::error_code ec;
+      fs::remove(tmp, ec);
+      throw std::runtime_error("the start from " + rf + " without wrfinput_" + tag + ": " + what + ": " + nc_strerror(rc));
+    };
+    const std::string start = global_text(rf, "SIMULATION_START_DATE");
+    if (start.size() != 19) ok(NC_EINVAL, "SIMULATION_START_DATE");
+    ok(nc_open(rf.c_str(), NC_NOWRITE, &in_id), "open");
+    // written anew, variable by variable: nc_rename_var damages netCDF-4 files
+    ok(nc_create(tmp.c_str(), NC_CLOBBER | NC_64BIT_DATA, &id), "create " + tmp);
+    ok(nc_set_fill(id, NC_NOFILL, nullptr), "no fill");
+    ok(nc_inq(in_id, &nd, &nv, &na, &rec), "inquire");
+    char name[NC_MAX_NAME + 1];
+    std::vector<std::size_t> len(std::size_t(nd), 0);
+    for (int d = 0, x = 0; d < nd; ++d) {
+      ok(nc_inq_dim(in_id, d, name, &len[std::size_t(d)]), "dimension");
+      ok(nc_def_dim(id, name, d == rec ? NC_UNLIMITED : len[std::size_t(d)], &x), name);
+    }
+    auto copy_atts = [&](int from, int n, int v) {
+      for (int a = 0; a < n; ++a) {
+        ok(nc_inq_attname(in_id, from, a, name), "attribute");
+        ok(nc_copy_att(in_id, from, name, id, v), name);
+      }
+    };
+    copy_atts(NC_GLOBAL, na, NC_GLOBAL);
+    struct V { int in, out; nc_type t; std::vector<int> dims; std::string name; };
+    std::vector<V> vars;
+    for (int v = 0; v < nv; ++v) {
+      V x{v, -1, NC_NAT, {}, ""};
+      int n = 0, atts = 0, there = -1;
+      ok(nc_inq_varndims(in_id, v, &n), "variable");
+      x.dims.resize(std::size_t(n));
+      ok(nc_inq_var(in_id, v, name, &x.t, nullptr, x.dims.data(), &atts), "variable");
+      x.name = name;
+      const std::size_t l = x.name.size();
+      if (l > 2 && (x.name.compare(l - 2, 2, "_1") == 0 || x.name.compare(l - 2, 2, "_2") == 0)) {
+        const std::string base = x.name.substr(0, l - 2);
+        static const std::set<std::string> two = {"U", "V", "W", "PH", "THM", "MU", "TKE", "PC"};
+        if (two.count(base) && nc_inq_varid(in_id, base.c_str(), &there) != NC_NOERR) {
+          if (x.name[l - 1] == '1') continue;
+          x.name = base;
+        }
+      }
+      ok(nc_def_var(id, x.name.c_str(), x.t, n, x.dims.data(), &x.out), x.name);
+      copy_atts(v, atts, x.out);
+      vars.push_back(std::move(x));
+    }
+    ok(nc_enddef(id), "end of definitions");
+    std::vector<char> buf;
+    for (const V& x : vars) {
+      std::size_t n = 0;
+      ok(nc_inq_type(in_id, x.t, nullptr, &n), "type");
+      std::vector<std::size_t> at(x.dims.size() + 1, 0), ct(x.dims.size() + 1, 1);
+      for (std::size_t d = 0; d < x.dims.size(); ++d) n *= ct[d] = len[std::size_t(x.dims[d])];
+      if (n == 0) continue;
+      buf.resize(n);
+      ok(nc_get_vara(in_id, x.in, at.data(), ct.data(), buf.data()), "read " + x.name);
+      if (x.name == "Times" && n >= 19) std::copy(start.begin(), start.end(), buf.begin());
+      ok(nc_put_vara(id, x.out, at.data(), ct.data(), buf.data()), "write " + x.name);
+    }
+    const int rc = nc_close(id);
+    id = -1;
+    ok(rc, "close");
+    nc_close(in_id);
+    in_id = -1;
+    fs::rename(tmp, to);
+  }
+  cfg.set("real.wrfinput", fs::relative(to, rdir).string());
+#else
+  (void)cfg; (void)dir; (void)tag;
 #endif
 }
 

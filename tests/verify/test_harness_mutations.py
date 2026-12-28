@@ -1061,6 +1061,85 @@ class ReferenceClockAndAttributes(unittest.TestCase):
             self.assertIn("d01.ONLY1", seen)
             self.assertEqual(wrf_suite.missing_vars(("ONLY1",), refs, seen), ["d02.ONLY1"])
 
+    def test_reference_made_in_parts(self):
+        # suite.wrf_part: the clock attributes of a part's restart file, each exactly
+        with tempfile.TemporaryDirectory(dir=SCRATCH) as tmp:
+            def file(name, **atts):
+                with Dataset(Path(tmp) / name, "w") as ds:
+                    ds.setncatts({"SIMULATION_START_DATE": "2026-10-12_00:00:00", **atts})
+                return str(Path(tmp) / name)
+            A, B = wrf_suite.RESTART_ALARM, wrf_suite.RUN_START_ALARM
+            mine = file("a", START_DATE="2026-10-12_00:00:00", **{A: 129600, B: -129600})
+            good = {"START_DATE": "2026-10-13_00:00:00", A: 43200, B: -43200}
+            start = "2026-10-13_00:00:00"
+            self.assertEqual(wrf_suite.reference_part(mine, file("b", **good), start), [])
+            for i, wrong in enumerate(({"START_DATE": "2026-10-12_00:00:00"}, {A: 129600}, {B: -129600})):
+                self.assertEqual(len(wrf_suite.reference_part(mine, file(f"c{i}", **{**good, **wrong}), start)), 1, wrong)
+
+    def test_restart_time_of_a_resumed_dropin_case(self):
+        link = "suite.dropin_link=/r/wrfrst_d0{}_2026-10-12_00:{}:00"
+        two = [link.format(1, 10), link.format(2, 10)]
+        self.assertIsNone(wrf_suite.dropin_after(two))
+        self.assertEqual(wrf_suite.dropin_after(two + ["suite.after_restart"]), "2026-10-12_00:10:00")
+        for links in ([], [link.format(1, 10), link.format(2, 20)]):
+            with self.assertRaises(ValueError):
+                wrf_suite.dropin_after(links + ["suite.after_restart"])
+
+    def test_ignored_attributes_of_a_dropin_case(self):
+        # through main's own dispatcher: another START_DATE fails the case unless suite.ignore_atts names it, and only it
+        with tempfile.TemporaryDirectory(dir=SCRATCH) as tmp:
+            root = Path(tmp)
+            ref = fixture(root / "ref", (0, 180), domain="d01")
+            (root / "ref" / "namelist.input").write_text("&time_control /\n")
+            (root / "exe").write_text("")
+            def ran(binary, cfg, sets, out):
+                with Dataset(fixture(Path(out), (0, 180), domain="d01"), "a") as ds:
+                    ds.START_DATE = "2026-10-12_00:10:00"
+                return 0, ""
+            for sets, code in (([], 1), (["suite.ignore_atts=MMINLU"], 1), (["suite.ignore_atts=MMINLU,START_DATE"], 0)):
+                c = ("dropin_zz_r8_fp64_cpu", "cpu_dp", f"dropin:{root / 'ref'}", sets, {"d01": str(ref)}, 180, {"d01.T": 0.0})
+                text = io.StringIO()
+                with patch.object(wrf_suite, "CASES", [c]), patch.object(wrf_suite, "dropin_run", ran), \
+                        patch.object(wrf_suite, "dropin_sets_check", lambda *a: []), \
+                        patch.object(wrf_suite, "reference_domain_errors", lambda *a: []), \
+                        patch.object(sys, "argv", ["wrf_suite.py", "--cpu-dp", str(root / "exe"), "--only", c[0], "--exact",
+                                                        "--out", str(root / "out")]), redirect_stdout(text):
+                    try:
+                        wrf_suite.main()
+                        got = 0
+                    except SystemExit as e:
+                        got = int(bool(e.code))
+                self.assertEqual(got, code, text.getvalue())
+                self.assertEqual("'START_DATE': 'values differ'" in text.getvalue(), bool(code), text.getvalue())
+
+    def test_required_variables_of_a_dropin_case(self):
+        # through main's own dispatcher: a variable neither side writes fails the case, one that is compared does not
+        with tempfile.TemporaryDirectory(dir=SCRATCH) as tmp:
+            root = Path(tmp)
+            ref = fixture(root / "ref", (0, 180), domain="d01")
+            (root / "exe").write_text("")
+            def ran(binary, cfg, sets, out):
+                fixture(Path(out), (0, 180), domain="d01")
+                return 0, ""
+            with Dataset(ref) as ds:
+                there = next(v for v in ds.variables if v not in ("Times", "XTIME"))
+            for want, code in ((there, 0), (there + ",ABSENT", 1)):
+                c = ("dropin_zz_r8_fp64_cpu", "cpu_dp", f"dropin:{root / 'ref'}", [f"suite.require_vars={want}"],
+                     {"d01": str(ref)}, 180, {f"d01.{there}": 0.0})
+                text = io.StringIO()
+                with patch.object(wrf_suite, "CASES", [c]), patch.object(wrf_suite, "dropin_run", ran), \
+                        patch.object(wrf_suite, "dropin_sets_check", lambda *a: []), \
+                        patch.object(wrf_suite, "reference_domain_errors", lambda *a: []), \
+                        patch.object(sys, "argv", ["wrf_suite.py", "--cpu-dp", str(root / "exe"), "--only", c[0], "--exact",
+                                                        "--out", str(root / "out")]), redirect_stdout(text):
+                    try:
+                        wrf_suite.main()
+                        got = 0
+                    except SystemExit as e:
+                        got = int(bool(e.code))
+                self.assertEqual(got, code, text.getvalue())
+                self.assertEqual("required variables not compared: d01.ABSENT" in text.getvalue(), bool(code), text.getvalue())
+
     def test_require_vars_and_env_wrfrst_compare_surface_sw_outputs(self):
         self.assertEqual(
             wrf_suite.required_vars(["suite.require_vars=SWDDIR,SWDDIF", "suite.require_vars=SWDDIF,DIFFUSE_FRAC"]),

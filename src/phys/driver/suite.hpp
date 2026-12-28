@@ -130,7 +130,8 @@ inline int landuse_default(std::string mminlu, const std::string& att) {
 }
 // share/input_wrf.F:642-650: NUM_LAND_CAT of an input file without the attribute
 inline int num_land_cat_default(const std::string& mminlu) {
-  return mminlu.rfind("MODIFIED_IGBP_MODIS_NOAH", 0) == 0 ? 20 : 24;
+  const std::string t = mminlu.substr(0, mminlu.find('\0'));  // Fortran's comparison: trailing blanks do not count
+  return t.substr(0, t.find_last_not_of(' ') + 1) == "MODIFIED_IGBP_MODIS_NOAH" ? 20 : 24;
 }
 
 // Namelist options of the P1/P2 suite (WRF Registry defaults unless noted).
@@ -679,6 +680,8 @@ class PhysicsSuite : public dyn::ColumnPhysics {
   bool t1_lag_set_ = false;
 
   const SuiteOptions& options() const { return o_; }
+  // Noah's tables of another domain's MMINLU: WRF keeps one set for all domains, read again in each LSMINIT
+  void set_noah_tables(const std::string& mminlu);
   // iswater, isurban as first_rk_step_part1 reads them each step (nl_get_iswater, nl_get_isurban), once wrfbdy's
   // attributes replaced the input's; isice stays the start's (grid%landuse_isice)
   void set_landuse_indices(int iswater, int isurban) {
@@ -757,6 +760,7 @@ class PhysicsSuite : public dyn::ColumnPhysics {
   Grid g_, gs_;
   SuiteOptions o_;
   noah::NoahTables noah_tables_;
+  std::string noah_tables_of_;  // the MMINLU they were read for
   noah::NoahTables* d_noah_tables_ = nullptr;                     // device copy, uploaded once
   noahmp::NoahmpTables noahmp_tables_;
   noahmp::NoahmpTables* d_noahmp_tables_ = nullptr;              // device copy, uploaded once

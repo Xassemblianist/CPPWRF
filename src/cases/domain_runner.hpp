@@ -26,6 +26,13 @@ namespace cppwrf::cases {
 // (CPPWRF's own restart file has no Times), -1 not readable (absent, not NetCDF, or a build without NetCDF)
 int restart_file_kind(const std::string& path);
 
+// A run resumed from WRF's restart file without the domain's input file, with one whose map or land-use attributes are
+// not the restart file's, or a nest without one (input_from_file = .false.): WRF reads the restart file alone (med_initialdata_input's restart branch), the model builds its domains
+// from an input file. The restart file with the time level 2 fields under the input's names, dated at the simulation
+// start, is written in `dir` and becomes real.wrfinput. No change with a
+// matching input file or for a restart file that is not WRF's.
+void input_from_restart(io::Config& cfg, const std::string& dir, const std::string& tag);
+
 // The WRF restart files (wrfrst) a run cannot resume from as wrf.exe does; the reason, empty when there is none:
 // a file of time step 0 (ITIMESTEP = 0: the schemes' cold start at the resumed itimestep 1, e.g. MYNN's initflag),
 // BEP / BEP+BEM (sf_urban_physics 2, 3) with isfflx = 0 (WRF's SF_BEP / VL_BEP are 0 then: 0/0 in the PBL scheme),

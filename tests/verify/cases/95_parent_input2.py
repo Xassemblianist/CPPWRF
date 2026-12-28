@@ -26,11 +26,15 @@ def _case(tag, fl, steps):
     return (f"dropin_{tag}_{fp}" + ("" if steps else "_20m"), build, f"dropin:{run}",
             ["suite.require_vars=" + req] +
             (["output.auxhist23=true"] if tag == "qtp" else []),
-            {f"d{d:02d}": f"{run}/wrfout_d{d:02d}_{_D}" for d in range(1, n + 1)}, 180 if steps else 1200,
+            {f"d{d:02d}": f"{run}/wrfout_d{d:02d}_{_D}" for d in range(1, n + 1)},
+            # (real*4 of qt0 and qtp: 3 steps of 20 s, as real_n3t20)
+            (60 if fl == "r4" and tag in ("qt0", "qtp") else 180) if steps else 1200,
             {f"d{d:02d}.{v}": 0.0 for d in range(1, n + 1) for v in req.split(",")})
 
 
 CASES = [_case(t, f, s) for f in ("r8", "r4") for t in _Q if f == "r8" or t not in _ONLY_R8 for s in (True, False)]
+CASES += [(c[0].replace("_fp64_cpu", "_fp64_cuda"), "cuda_dp") + tuple(c[2:]) for c in list(CASES)
+          if c[1] == "cpu_dp" and not c[0].endswith("_20m")]
 STATUS = []
 DATA = {c[0]: "parent_input2_r4_data.tar" if c[1] == "cpu_sp" else "parent_input2_data.tar" for c in CASES}
 
@@ -45,5 +49,5 @@ def _like(tag, fl):
 DROPIN_LIKE = {c[0]: _like(c[0].split("_")[1], "r4" if c[1] == "cpu_sp" else "r8") for c in CASES}
 _SETS = {"qs": ["real.input_from_file=false"], "qw": ["real.input_from_file=false"], "qcu": ["d02.phys_cu_physics=0"],
          "qpb": ["d02.phys_bl_pbl_physics=0"], "qt0": ["domains.feedback=0"],
-         "qtp": ["diags.p_lev_diags=1", "diags.num_press_levels=3", "diags.press_levels=85000,70000,50000"]}
+         "qtp": ["diags.p_lev_diags=1", "diags.press_levels=85000,70000,50000"]}
 DROPIN_SETS = {c[0]: _SETS[t] for c in CASES if (t := c[0].split("_")[1]) in _SETS}

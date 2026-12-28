@@ -645,7 +645,7 @@ IGNORED_WRF_OPTIONS = {
     # &time_control
     "frames_per_outfile": "Frame count per NetCDF file handled by output format",
     "debug_level": "WRF internal logging verbosity",
-    "input_from_file": "read for real cases, per domain, .false. when missing (this one does change a run: domain 1 then keeps the base state of wrfinput_d01, a nest is interpolated from its parent: compared with WRF for two domains with WSM6, sf_sfclay_physics 1, Noah and YSU, the unverified tier with mp_physics 0 to 4, other physics refused)",
+    "input_from_file": "read for real cases, per domain, .false. when missing (this one does change a run: domain 1 then keeps the base state of wrfinput_d01, a nest is interpolated from its parent: compared with WRF for up to three domains with WSM6, sf_sfclay_physics 1, Noah and YSU, the unverified tier with mp_physics 0 to 4, other physics refused)",
     "iofields_filename": "Custom NetCDF field selection (handled by WrfHistory via output.wrf_namelist)",
     "use_netcdf_classic": "NetCDF classic format of the wrfout / wrfrst files (read by the model from the WRF namelist)",
     "io_form_restart": "No restart files (restart_interval = 0)",
@@ -2160,13 +2160,17 @@ class WrfTranslator:
             v = self.get_dom_opt("domains", k, dom, dflt, fallback_d0=False)
             return v if isinstance(v, int) else dflt
         ratio = max(1, geo("parent_grid_ratio", d, 1))
-        inside = all(geo(p, d, 1) >= 3 and geo(p, d, 1) + (geo(e, d, 32) - 1) // ratio + 2 <= geo(e, 0, 32) - 1
+        inside = all(geo(p, d, 1) >= 3 and geo(p, d, 1) + (geo(e, d, 32) - 1) // ratio + 2 <= geo(e, max(1, geo("parent_id", d, d)) - 1, 32) - 1
                      for p, e in (("i_parent_start", "e_we"), ("j_parent_start", "e_sn")))
-        return [(max_dom > 2, "more than two domains"),
-                (ratio > 12, f"parent_grid_ratio = {ratio} > 12"),
-                (max_dom == 2 and not inside,
-                 "less than 2 parent cells between the nest and domain 1's edges (i_parent_start, j_parent_start >= 3 and "
-                 "i_parent_start + (e_we - 1) / parent_grid_ratio + 2 <= e_we - 1 of domain 1, and in y)"),
+        parents = [geo("parent_id", x, x) for x in range(1, max_dom)]
+        moves = geo("num_moves", 0, 0) > 0 or self.vortex_following
+        return [(parents.count(parents[d - 1]) > 1, "another nest of the same parent"),
+                (max_dom > 3, "more than three domains"),
+                (moves, "moving nests"),
+                (ratio == 14 or ratio > 15, f"parent_grid_ratio = {ratio} (compared: 2 to 13, 15; FP32: 2 to 12)"),
+                (not inside,
+                 "less than 2 parent cells between the nest and its parent's edges (i_parent_start, j_parent_start >= 3 and "
+                 "i_parent_start + (e_we - 1) / parent_grid_ratio + 2 <= e_we - 1 of the parent, and in y)"),
                 (bool(self.get_opt("domains", "use_adaptive_time_step", False)), "use_adaptive_time_step"),
                 (phys("mp_physics") not in (0, 1, 2, 3, 4, 6), f"mp_physics = {phys('mp_physics')}"),
                 (phys("sf_sfclay_physics") != 1, f"sf_sfclay_physics = {phys('sf_sfclay_physics')}"),
@@ -2185,6 +2189,15 @@ class WrfTranslator:
                     ("physics", "topo_shading"), ("physics", "lightning_option"), ("dynamics", "gwd_opt"),
                     ("fdda", "grid_fdda"), ("fdda", "obs_nudge_opt"), ("fdda", "grid_sfdda"),
                     ("dfi_control", "dfi_opt")))]
+
+    def parent_input_other(self, d: int) -> bool:
+        """Settings no WRF run of a nest without an input file covers (src/cases/nest_driver.cpp: the tier's condition)."""
+        dirs = [x for x in (os.path.dirname(self.namelist_path) if self.namelist_path else None, self.real_dir) if x]
+        return (any((self.get_dom_opt("physics", k, d, 0) or 0) != 4 for k in ("ra_lw_physics", "ra_sw_physics"))
+                or self.get_opt("domains", "hypsometric_opt", 2) != 2
+                or (self.get_opt("domains", "feedback", 1) != 0 and self.get_opt("domains", "smooth_option", 2) != 2)
+                or any(self.get_opt("diags", k, 0) not in (0, None) for k in ("p_lev_diags", "z_lev_diags"))
+                or any(os.path.isfile(os.path.join(x, "tslist")) for x in dirs))
 
     def check_option_tiers(self, sections: Dict[str, Dict[str, Any]]):
         """Options below the verified tier (data/option_tiers.txt): a warning each; &cppwrf allow_unverified goes to
@@ -2214,7 +2227,7 @@ class WrfTranslator:
                 # set by the model (src/cases/nest_driver.cpp) for a nest without an input file, a missing entry too
                 doms = [d + 1 for d in range(1, self._max_dom)
                         if not self.get_dom_opt("time_control", "input_from_file", d, False, fallback_d0=False)
-                        and (self.get_dom_opt("physics", "mp_physics", d, 0) or 0) != 6]
+                        and ((self.get_dom_opt("physics", "mp_physics", d, 0) or 0) != 6 or self.parent_input_other(d))]
                 if doms:
                     then = ("runs because &cppwrf allow_unverified = .true." if allow else
                             "CPPWRF stops on it unless &cppwrf allow_unverified = .true.")
@@ -4630,6 +4643,7 @@ class WrfTranslator:
         # alarms from the namelist intervals (share/input_wrf.F:259-287) and write_hist_at_0h_rst = .true. writes a history
         # frame at the restart time (share/mediation_integrate.F:94-109); CPPWRF keeps the file's alarms and writes no
         # such frame: unverified, the model stops on them unless &cppwrf allow_unverified = .true.
+        self.get_opt("time_control", "rst_inname", None)  # read on a restart only: by cppwrf-wrf (dropin.py)
         if restart_on and self.resuming:
             allow = self.get_opt("cppwrf", "allow_unverified", False) is True
             for key, what in (("override_restart_timers", "resets the restart file's alarms from the namelist "
@@ -4764,6 +4778,9 @@ class WrfTranslator:
                 if not from_file and d == 0:
                     # wrf.exe reads wrfinput_d01 all the same, but start_em keeps its MUB and PHB (start_em.F:569-570)
                     sections.setdefault("real", {})["input_from_file"] = False
+                    if (self.get_opt("domains", "num_moves", 0) or 0) > 0 or self.vortex_following:
+                        self.error("Domain d01: input_from_file = .false. (also the default of a missing entry) with moving "
+                                   "nests is not supported by CPPWRF (not compared with WRF): set it to .true. for domain 1.")
                 elif not from_file:
                     sections.setdefault(tag, {})["input_from_file"] = False
                     # as the model refuses them (src/cases/nest_driver.cpp)
@@ -4771,7 +4788,8 @@ class WrfTranslator:
                         if bad:
                             self.error(f"Domain {tag}: input_from_file = .false. (also the default of a missing entry: "
                                        f"the nest interpolated from its parent, no wrfinput_{tag}) with {why} is not "
-                                       "supported by CPPWRF.")
+                                       f"supported by CPPWRF (not compared with WRF). Make wrfinput_{tag} with real.exe "
+                                       "and set input_from_file = .true. for it.")
 
                 # fine_input_stream (share/mediation_wrfmain.F, inc/fine_stream_input.inc): a nest's wrfinput read
                 # through input stream 0 (0) or auxiliary input stream 2 (2: only the Registry i2 fields, the rest

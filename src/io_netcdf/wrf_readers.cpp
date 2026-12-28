@@ -400,6 +400,10 @@ WrfBdyData read_wrfbdy(const std::string& path) {
   };
   lu_att("ISWATER", data.iswater); lu_att("ISLAKE", data.islake); lu_att("ISICE", data.isice);
   lu_att("ISURBAN", data.isurban); lu_att("ISOILWATER", data.isoilwater);
+  for (const char* a : {"TRUELAT1", "TRUELAT2", "MOAD_CEN_LAT", "STAND_LON", "POLE_LAT", "POLE_LON", "MAP_PROJ"}) {
+    double x = 0;
+    if (nc_get_att_double(ncid, NC_GLOBAL, a, &x) == NC_NOERR) data.projection[a] = x;
+  }
 
   auto read_bdy_var = [&](const char* name, std::vector<double>& out) -> bool {
     int varid = -1;

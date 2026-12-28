@@ -807,6 +807,7 @@ PhysicsSuite::PhysicsSuite(const Grid& g, const SuiteOptions& o)
       throw std::runtime_error("PhysicsSuite: cannot read the Noah tables from " + o.table_dir);
     d_noah_tables_ = static_cast<noah::NoahTables*>(dev_alloc(sizeof(noah_tables_)));
     copy_to_dev(d_noah_tables_, &noah_tables_, sizeof(noah_tables_));
+    noah_tables_of_ = o.mminlu;
     if (o.sf_urban_physics == 1) {  // phy_init: urban_param_init (slucm_distributed_drag = .false.)
       const std::string path = o.table_dir + (o.use_wudapt_lcz == 1 ? "/URBPARM_LCZ.TBL" : "/URBPARM.TBL");
       urban::UrbanTableOptions uo;
@@ -1750,6 +1751,15 @@ void PhysicsSuite::init_noahmp(bool fndsnowh) {
   k.wsurfxy = wsurfxy.view();
   k.sf_urban_physics = o_.noahmp.sf_urban_physics;
   noahmp::run_noahmp_init(k, g_.columns());
+}
+
+void PhysicsSuite::set_noah_tables(const std::string& mminlu) {
+  if (!d_noah_tables_ || mminlu == noah_tables_of_) return;
+  if (!noah::read_noah_tables(o_.table_dir, mminlu, o_.mminsl, noah_tables_))
+    throw std::runtime_error("PhysicsSuite: cannot read the Noah tables from " + o_.table_dir);
+  dev_sync();
+  copy_to_dev(d_noah_tables_, &noah_tables_, sizeof(noah_tables_));
+  noah_tables_of_ = mminlu;
 }
 
 PhysicsSuite::~PhysicsSuite() {
