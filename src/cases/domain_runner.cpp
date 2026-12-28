@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "core/mut.hpp"
 #include "cases/domain_runner.hpp"
 #include "core/tiles.hpp"
 
@@ -613,7 +614,7 @@ void input_from_restart(io::Config& cfg, const std::string& dir, const std::stri
       if (n == 0) continue;
       buf.resize(n);
       ok(nc_get_vara(in_id, x.in, at.data(), ct.data(), buf.data()), "read " + x.name);
-      if (x.name == "Times" && n >= 19) std::copy(start.begin(), start.end(), buf.begin());
+      if (x.name == "Times" && n >= 19 && !mut("rst")) std::copy(start.begin(), start.end(), buf.begin());
       ok(nc_put_vara(id, x.out, at.data(), ct.data(), buf.data()), "write " + x.name);
     }
     const int rc = nc_close(id);
@@ -2016,7 +2017,7 @@ void DomainRunner::before_step(long n) {
     m_.rk->physics()->diag_full = hist_due(n);
   }
   if (m_.before_step) m_.before_step(n);
-  if (m_.bdy_landuse.differs && !m_.bdy_landuse.on) {  // the first boundary input of the run
+  if (m_.bdy_landuse.differs && !m_.bdy_landuse.on && !mut("bdylu")) {  // the first boundary input of the run
     m_.bdy_landuse.on = true;
     if (m_.suite) m_.suite->set_landuse_indices(m_.bdy_landuse.iswater, m_.bdy_landuse.isurban);
   }

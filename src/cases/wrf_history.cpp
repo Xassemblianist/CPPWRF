@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #ifdef CPPWRF_HAVE_NETCDF
+#include "core/mut.hpp"
 #include "cases/wrf_history.hpp"
 #include "core/tiles.hpp"
 #include "core/strings.hpp"
@@ -920,7 +921,7 @@ bool WrfHistory::value(const std::string& name, const std::string& varname, cons
     return out.size() == n;
   }
   // start_em's until phy_prep sets it: in every step, without column physics as well (prep_, below)
-  if (name == "P_HYD_W" && !(step_ > 0 && (m_.suite || prep_))) {
+  if (name == "P_HYD_W" && !(step_ > 0 && (m_.suite || (prep_ && !mut("phydw"))))) {
     if (p_hyd_w0_.empty()) {
       const std::size_t mx = std::size_t(m_.g.nx), my = std::size_t(m_.g.ny), mz = std::size_t(m_.g.nz);
       std::vector<double> pp, pb0, ht;

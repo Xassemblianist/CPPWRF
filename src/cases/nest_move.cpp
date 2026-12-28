@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "core/mut.hpp"
 #include "cases/nest_move.hpp"
 
 #include <algorithm>
@@ -1358,7 +1359,8 @@ void write_parent_input(Domain& P, const ParentInputSpec& S) {
     if (!v.grid || done.count(v.name)) continue;
     if (row.xstag != v.xstag || row.ystag != v.ystag)
       throw std::runtime_error("input_from_file = .false.: the staggering of " + v.name);
-    Arr c = parent_field(row.field, v);
+    Arr c = mut("frozen") && v.name == "SH2O" ? parent_field("smois", *by_name.at("SMOIS")) : parent_field(row.field, v);
+    if (mut("ice") && v.name == "SEAICE") std::fill(c.h.begin(), c.h.end(), 0);
     const int nk = levels(v), mw = mask_index(row.mask);
     Arr n = make(g, v, nk);
     auto extra = [&](std::map<std::string, Arr>& of, const std::string& name) {

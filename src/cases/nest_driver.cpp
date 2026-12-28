@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "core/mut.hpp"
 #include "cases/nest_from_parent.hpp"
 #include "cases/nest_driver.hpp"
 #include "cases/nest_move.hpp"
@@ -173,7 +174,7 @@ StartEmBase start_em_base(const io::Config& cfg, Model& m) {
   t_init.assign(pb.size(), 0.0);
   mub.assign(std::size_t(nx) * ny, 0.0);
   phb.assign(std::size_t(nx) * ny * (nz + 1), 0.0);
-  if (!cfg.get_bool("real.input_from_file", true)) {
+  if (!cfg.get_bool("real.input_from_file", true) && !(mut("d01file") && cfg.get_string("real.wrfinput", "wrfinput_d01") == "wrfinput_d01")) {
     // start_em without its terrain block (569-654): MUB and PHB stay the domain's (interpolated, or fed back), then
     // 697-713
     std::vector<real> h_mub, h_phb;
@@ -946,7 +947,7 @@ std::vector<NestDomainSpec> parse_nest_specs(const io::Config& root_cfg) {
     }
     if (max_dom > 1) sp.cfg.set("real.several_domains", "true");  // start_em's max_dom test (real_case.cpp)
     if (sp.cfg.has("real.several_domains")) sp.cfg.mark_accessed("real.several_domains");
-    if (sp.fine_input_stream == 2) sp.cfg.set("real.thm_from_parent", "true");  // start_em's test of t_2 (real_case.cpp)
+    if (sp.fine_input_stream == 2 && !mut("thm")) sp.cfg.set("real.thm_from_parent", "true");  // start_em's test of t_2 (real_case.cpp)
     if (sp.cfg.has("real.thm_from_parent")) sp.cfg.mark_accessed("real.thm_from_parent");
     // a domain's own configuration file cannot say it alone: the driver has to know before it builds the nest
     if (id >= 2 && sp.cfg.get_bool("real.input_from_file", true) != sp.input_from_file)
@@ -1702,6 +1703,8 @@ int run_nested(const io::Config& root_cfg, const std::string& out_dir) {
   for (NestDomainSpec& sp : specs) {
     if (sp.input_from_file) continue;
     from_parent_run = true;
+    if (mut("nestpbl")) sp.cfg.set("phys.bl_pbl_physics", "1");
+    if (mut("nestcu")) sp.cfg.set("phys.cu_physics", "1");
     const io::Config& c = sp.cfg;
     auto on = [&](const char* k) { return c.get_int(k, 0) != 0 || specs[0].cfg.get_int(k, 0) != 0; };
     const long mp = c.get_int("phys.mp_physics", 0), sfclay = c.get_int("phys.sf_sfclay_physics", 0);
@@ -2335,7 +2338,7 @@ int run_nested(const io::Config& root_cfg, const std::string& out_dir) {
   // a resumed run: the starts of idx's nests, at idx's first step, are the last ones
   std::vector<char> resumed_tables(doms.size(), 0);
   auto resume_tables = [&](int idx) {
-    if (resumed_tables[std::size_t(idx)]) return;
+    if (resumed_tables[std::size_t(idx)] || mut("tables")) return;
     resumed_tables[std::size_t(idx)] = 1;
     if (!doms[idx].children.empty()) share_noah_tables(doms[idx].children.back());
   };
@@ -2345,7 +2348,7 @@ int run_nested(const io::Config& root_cfg, const std::string& out_dir) {
         const auto scope = move_scope(c_idx);
         // a nest of a nest without an input file: med_interp_domain takes the parent as it is now, after the parent's
         // second start and its first med_nest_force (module_integrate.F:318-351), not as it was at the build above
-        if (!doms[c_idx].spec.input_from_file) {
+        if (!doms[c_idx].spec.input_from_file && !mut("late")) {
           DomInstance& c = doms[c_idx];
           c.runner.reset();
           interpolate_input(c_idx);
@@ -2371,8 +2374,8 @@ int run_nested(const io::Config& root_cfg, const std::string& out_dir) {
 #endif
         // idx's last start_domain is the one above, after its parent's first force: the state kept before that force
         // is not what its first step and its pld / zld read
-        doms[idx].runner->keep_plz_start_state();
-        if (doms[idx].model.suite) doms[idx].model.suite->keep_start_t1(*doms[idx].model.st, true);
+        if (!mut("plz")) doms[idx].runner->keep_plz_start_state();
+        if (doms[idx].model.suite && !mut("again")) doms[idx].model.suite->keep_start_t1(*doms[idx].model.st, true);
         opened[c_idx] = true;
       }
   };
