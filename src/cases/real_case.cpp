@@ -15,6 +15,7 @@
 #include <stdexcept>
 #include <type_traits>
 
+#include "core/mut.hpp"
 #include "cases/nest_from_parent.hpp"
 #include "cases/model.hpp"
 #include "cases/verified_run.hpp"
@@ -332,7 +333,7 @@ void init_real_case(const io::Config& cfg, Model& m) {
   WArray pb = WArray::make(nx, ny, nz, win), alb = WArray::make(nx, ny, nz, win), t_init = WArray::make(nx, ny, nz, win);
   WArray phb = WArray::make(nx, ny, nz + 1, win);
   std::vector<double> mub(std::size_t(nx) * ny);
-  if (!cfg.get_bool("real.input_from_file", true)) {
+  if (!cfg.get_bool("real.input_from_file", true) && !(mut("d01file") && cfg.get_string("real.wrfinput", "wrfinput_d01") == "wrfinput_d01")) {
     // input_from_file = .false. of a domain of a nested run: start_em skips the terrain block; MUB and PHB are the
     // input's (a nest: its parent's interpolated), pb, t_init and alb follow from MUB (start_em.F:697-713)
     const std::string wi = dir + "/" + cfg.get_string("real.wrfinput", "wrfinput_d01");

@@ -29,6 +29,7 @@
 #include <tuple>
 #include <vector>
 
+#include "core/mut.hpp"
 #include "cases/model.hpp"
 #include "cases/verified_run.hpp"
 #include "core/tiles.hpp"
@@ -431,6 +432,7 @@ void init_real_physics(const io::Config& cfg, Model& m) {
   // check_a_mundo: mp_physics = 28 has its own fog settling, grav_settling is reset to 0
   if (cfg.get_int("phys.mp_physics", 0) == 28) o.grav_settling = 0;
   o.cu_physics = int(cfg.get_int("phys.cu_physics", 0));
+  if (mut("nestcu") && !cfg.get_bool("real.input_from_file", true)) o.cu_physics = 6;
   // set_physics_rconfigs (module_check_a_mundo.F:3586-3603) sets num_soil_layers from domain 1's land surface model
   // whatever the namelist says: 5 without one and for the slab (real.exe writes 5-layer TSLB / SMOIS), 4 for Noah and
   // Noah-MP, 6 or 9 for RUC (another value: 6). The translator writes that value; another one in the configuration
@@ -1003,7 +1005,7 @@ void init_real_physics(const io::Config& cfg, Model& m) {
             real s = std::min(fk, real(smois[q]));
             real free_w = 0;
             phys::noah::NoahKernel::frh2o(free_w, t, real(smois[q]), s, smcmax, bx, psisat);
-            sh2o[q] = free_w;
+            sh2o[q] = mut("frozen") && !cfg.get_bool("real.input_from_file", true) ? smois[q] : free_w;
           } else {
             sh2o[q] = smois[q];
           }

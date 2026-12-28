@@ -59,3 +59,16 @@ STATUS = []
 DATA = {c[0]: "parent_input_r4_data.tar" if c[1] == "cpu_sp" else "parent_input_data.tar" for c in CASES}
 # the suite case of each drop-in case's physics and domains (tools/verified_combos.py)
 DROPIN_LIKE = {c[0]: "real_" + c[0][len("dropin_"):] for c in CASES if c[0].startswith("dropin_")}
+
+# THROWAWAY BRANCH: every case with its deliberate bug (CPPWRF_MUT): each must FAIL against WRF's files
+def _bug(name):
+    tag = name.split("_")[1]
+    if name.startswith("real_p01") and name.endswith("_rst"):
+        return "lag"
+    return {"qr12": "round", "qu": "bdylu", "qz": "thm", "qt0": "lag", "qtp": "again" if name.endswith("_20m") else "plz",
+            "qk": "frozen", "qpb": "nestpbl", "qcu": "nestcu", "qe": "edge", "qj": "edge", "qh": "d01file", "q3a": "again",
+            "q3b": "late", "q3c": "late", "rni": "rst", "qur": "tables", "qi": "ice", "qun": "bdylu", "qssw": "phydw", "qsswo": "phydw"}.get(
+                tag, "ratio" if tag.startswith("qr") else "base")
+
+
+CASES = [tuple(c[:3]) + (list(c[3]) + [f"suite.env=CPPWRF_MUT={_bug(c[0])}"],) + tuple(c[4:]) for c in CASES]

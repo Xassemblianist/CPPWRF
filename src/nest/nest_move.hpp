@@ -23,6 +23,7 @@
 #include <string>
 #include <vector>
 
+#include "core/mut.hpp"
 #include "core/field.hpp"
 #include "nest/nest_interp.hpp"
 
@@ -138,7 +139,7 @@ struct Geo {
   int nide = 0, njde = 0;  // nest ide / jde (1-based)
   int ipos = 1, jpos = 1, nri = 3, nrj = 3;
   int nims() const { return 1 - wrf_mem; }
-  static int round_up(int n, int r) { return (n + r - 1) / r * r; }
+  static int round_up(int n, int r) { return mut("round") ? n : (n + r - 1) / r * r; }
   int nime() const { return round_up(nide + wrf_mem, nri); }
   int njms() const { return 1 - wrf_mem; }
   int njme() const { return round_up(njde + wrf_mem, nrj); }
@@ -182,9 +183,9 @@ inline void interp_fcn_sint(const HView<T>& c, const HView<T>& n, int nk, const 
         T v;
         if (icmask(ci, cj)) {
           T ax, ay, patch[5][5];
-          compute_sint_subgrid_offsets(nri, xstag, ystag, ip, jp, ax, ay);
+          compute_sint_subgrid_offsets(mut("ratio") ? (nri > 12 ? nri - 2 : 3) : nri, xstag, ystag, ip, jp, ax, ay);
           for (int dj = -2; dj <= 2; ++dj)
-            for (int di = -2; di <= 2; ++di) patch[dj + 2][di + 2] = T(c(ci + di, k, cj + dj));
+            for (int di = -2; di <= 2; ++di) patch[dj + 2][di + 2] = T(c(mut("edge") ? std::min(ci + di, ipos + nite / nri) : ci + di, k, cj + dj));
           v = T(sint_point_2d(patch, ax, ay));
         } else {
           v = c(ci, k, cj);
