@@ -96,10 +96,11 @@ def put(k, v):
 put("e_we", [n[i][0] for i in (1, 2, 3)]); put("e_sn", [n[i][1] for i in (1, 2, 3)])
 put("i_parent_start", [1, ij2[0], ij[0]]); put("j_parent_start", [1, ij2[1], ij[1]])
 open(dst + "/namelist.input", "w").write(nl)
+open(dst + "/precision", "w").write("double\n" if "M187r8" in dst else "float\n")
 print(n, ij2, ij)
 PY
   (cd "$r" && for t in "$WX/WRF-4.8.0-$fl"/run/*.TBL; do ln -sf "$t" .; done
-   OMP_NUM_THREADS=1 "$WX/WRF-4.8.0-$fl/main/real.exe" > wrf.log 2>&1; cat rsl.error.0000 >> wrf.log 2>/dev/null
+   OMP_NUM_THREADS=1 "$WX/WRF-4.8.0-$fl/main/real.exe" > wrf.log 2>&1; cat rsl.error.0000 >> wrf.log 2>/dev/null || true
    grep -q 'SUCCESS COMPLETE REAL_EM' wrf.log && echo 'SUCCESS COMPLETE WRF (real.exe)' >> wrf.log
    find . -type l -delete; rm -f rsl.*; tail -3 wrf.log)
 }
