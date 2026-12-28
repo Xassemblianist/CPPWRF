@@ -8,6 +8,7 @@ import os
 import re
 import sys
 import unittest
+import unittest.mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -69,6 +70,23 @@ class CaseLengths(unittest.TestCase):
             c = list(cases[name])
             c[5] = t
             self.assertTrue(wrong_ends([c], table), name)
+
+    def test_a_drop_in_case_gets_its_environment(self):
+        import tempfile
+        import wrf_suite
+        with tempfile.TemporaryDirectory(dir=os.environ.get("CPPWRF_MUTATION_SCRATCH")) as d:
+            src = os.path.join(d, "src")
+            os.mkdir(src)
+            open(os.path.join(src, "namelist.input"), "w").close()
+            seen = {}
+
+            def stub(cmd, env=None, **kw):
+                seen.update(env)
+                return wrf_suite.subprocess.CompletedProcess(cmd, 0, "", "")
+
+            with unittest.mock.patch.object(wrf_suite.subprocess, "run", stub):
+                wrf_suite.dropin_run("stub", f"dropin:{src}", ["suite.env=CPPWRF_X=1"], os.path.join(d, "out"))
+            self.assertEqual(seen.get("CPPWRF_X"), "1")
 
     def test_nest_tests_do_not_run_side_by_side(self):
         with open(os.path.join(HERE, "..", "..", "CMakeLists.txt")) as f:
