@@ -134,6 +134,8 @@ for _make, _fl, _key, _t, _tar in ((_alarm_cases, "r8", "cpu_dp", "r8_fp64_cpu",
     _C = _make(_fl, _key, _t)
     CASES += _C
     DATA.update({c[0]: _tar for c in _C})
+# the nests' real*8 runs in a tar of their own
+DATA.update({f"dropin_{r}_r8_fp64_cpu": "p03xn_data.tar" for r in ("p03xw", "p03xa")})
 # the suite case of each drop-in case's physics and domains (tools/verified_combos.py), by the run's name; else P4
 _LIKE = {"p03e": "n3t20", "p03er": "n3t20", "p03h": "n3t20", "p03xw": "n3t20", "p03xa": "adn3",
          "p03xtr": "n3"}
