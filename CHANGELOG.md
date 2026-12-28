@@ -5,6 +5,20 @@ a verified configuration, of a configuration key or of an output file is a new m
 restart files (`restart_<step>.nc`) are not a stable interface: they are bound to the commit that wrote them; a run
 resumes across versions from WRF's wrfrst files.
 
+## Unreleased
+
+### Fixed
+- A run resumed from WRF's wrfrst files with the MYJ or QNSE surface layer writes U10E = V10E = 0 until the surface
+  layer's next call, as WRF 4.8.0 does (seen in WRF real\*4 runs resumed with bldt = 5 min). This takes back the entry on
+  U10E / V10E of an earlier release below, which described WRF wrongly.
+- A run resumed from a wrfrst file keeps the file's HAILNC with a microphysics without hail, and SNOWNC / GRAUPELNC with
+  one without ice (a refusal before); integer fields above 2\*\*24 are read exactly.
+- The real step in real\*4 rounds REAL namelist values (DX, DY, base_temp, eta_levels, the nests' DT) once, as WRF does.
+
+### Changed
+- A resume is refused when the restart file's SNOWNCV, GRAUPELNCV or HAILNCV is not 0, the run's microphysics does not set
+  it, and RUC, Noah-MP, Pleim-Xiu or `prec_acc_dt` would read it (WRF goes on using the file's values).
+
 ## 1.8.6 (2026-12-22)
 
 Verification: the full CPU CI on GitLab of the release candidate <!-- fact:candidate -->8f84774d<!-- /fact --> (pipeline <!-- fact:cpu_ci_pipeline -->3231443557<!-- /fact -->): <!-- fact:suite_checks -->1,175<!-- /fact --> suite checks, <!-- fact:suite_wrf_checks -->1,173<!-- /fact --> of them against WRF at tolerance 0 and
