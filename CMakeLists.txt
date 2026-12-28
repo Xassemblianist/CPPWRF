@@ -582,12 +582,15 @@ if(TARGET cppwrf)
            $<TARGET_FILE:cppwrf> ${CMAKE_BINARY_DIR}/restart_guard WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
   set_tests_properties(restart_guard PROPERTIES LABELS unit SKIP_RETURN_CODE 77
                        ENVIRONMENT "OMP_NUM_THREADS=2;OMP_WAIT_POLICY=passive")
+  # RESOURCE_LOCK large_run: tests whose FP64 runs take 3 - 6 GB each (nests, an ensemble); ctest -j runs one of them at a
+  # time: three at once were killed (exit -9) under the 13 GB limit of the CI's containers
   # nest combinations refused instead of differing from WRF: moving nests with observation nudging or passive tracers,
   # the adaptive time step's and input stream 2's unproven combinations; nests of nests off WRF real*4's time step pass
   # the time step checks (tests/verify/nest_guard_test.py; N3s, skipped without ${CPPWRF_WRF_RUNS}/run_N3s_r8)
   add_test(NAME nest_guard COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/verify/nest_guard_test.py
            $<TARGET_FILE:cppwrf> ${CMAKE_BINARY_DIR}/nest_guard WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
   set_tests_properties(nest_guard PROPERTIES LABELS unit SKIP_RETURN_CODE 77
+                       RESOURCE_LOCK large_run
                        ENVIRONMENT "OMP_NUM_THREADS=2;OMP_WAIT_POLICY=passive")
   # Z, Z_AT_W, LOWLYR and P_LEV_MISSING in the files, SST of a resumed Pleim-Xiu run, DFI_Q* in CPPWRF's own restart
   # file, a species missing from a nest's input, HT_COARSE of three domains (tests/verify/output_state_test.py; N3s,
@@ -595,12 +598,14 @@ if(TARGET cppwrf)
   add_test(NAME output_state COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/verify/output_state_test.py
            $<TARGET_FILE:cppwrf> ${CMAKE_BINARY_DIR}/output_state WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
   set_tests_properties(output_state PROPERTIES LABELS unit SKIP_RETURN_CODE 77
+                       RESOURCE_LOCK large_run
                        ENVIRONMENT "OMP_NUM_THREADS=2;OMP_WAIT_POLICY=passive")
   # UTYPE_URB fed back by a two-way nest, also in a run resumed with feedback 0 -> 1 (tests/verify/nest_urban_feedback_test.py;
   # N3s with the UCM, skipped without ${CPPWRF_WRF_RUNS}/run_N3s_r8)
   add_test(NAME nest_urban_feedback COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/verify/nest_urban_feedback_test.py
            $<TARGET_FILE:cppwrf> ${CMAKE_BINARY_DIR}/nest_urban_feedback WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
   set_tests_properties(nest_urban_feedback PROPERTIES LABELS unit SKIP_RETURN_CODE 77
+                       RESOURCE_LOCK large_run
                        ENVIRONMENT "OMP_NUM_THREADS=2;OMP_WAIT_POLICY=passive")
   # the tiles of a nested run started many times, several at once: every run ends without a crash or a hang
   # (tests/verify/tile_nest_stress_test.py; N3s 2 x 2 tiles, skipped without ${CPPWRF_WRF_RUNS}/run_N3s_r8). It starts
@@ -634,6 +639,7 @@ if(TARGET cppwrf)
   add_test(NAME combo_guard COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/verify/combo_guard_test.py
            $<TARGET_FILE:cppwrf> ${CMAKE_BINARY_DIR}/combo_guard WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
   set_tests_properties(combo_guard PROPERTIES LABELS unit SKIP_RETURN_CODE 77
+                       RESOURCE_LOCK large_run
                        ENVIRONMENT "OMP_NUM_THREADS=2;OMP_WAIT_POLICY=passive")
   # the FP32 builds' gate of option values (data/verified_options.txt) in whole runs: a value no FP32 case runs stops
   # the run at start-up, cppwrf.allow_unverified runs it with every file marked, defaults and proven values pass, an
@@ -717,6 +723,7 @@ if(TARGET cppwrf)
            $<TARGET_FILE:cppwrf> ${CMAKE_BINARY_DIR}/ensemble_cumulus --netcdf ${_ens_nc} --cumulus
            WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
   set_tests_properties(ensemble_cumulus PROPERTIES LABELS unit SKIP_RETURN_CODE 77
+                       RESOURCE_LOCK large_run
                        ENVIRONMENT "OMP_NUM_THREADS=2;OMP_WAIT_POLICY=passive")
 endif()
 

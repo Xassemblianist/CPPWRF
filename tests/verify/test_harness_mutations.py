@@ -1023,6 +1023,13 @@ class ReferenceClockAndAttributes(unittest.TestCase):
                          ("NTASKS_X", "NTASKS_Y"))
         self.assertEqual(wrf_suite.ignored_atts(["run.run_time=36"]), ())
 
+    def test_dropin_cases_compare_with_their_ignored_atts(self):
+        # a drop-in case's suite.ignore_atts reaches the comparison (dropin_m187qs_fp32_cpu: a dmpar reference)
+        src = open(wrf_suite.__file__, encoding="utf-8").read()
+        part = src[src.index('if cfg.startswith("dropin:"):  # cppwrf-wrf in a WRF run directory'):]
+        call = part[part.index("exact_case("):].split("\n", 1)[0]
+        self.assertIn("ignore_atts=ignored_atts(sets)", call)
+
     def test_namelist_waive_reads_the_set_list(self):
         self.assertEqual(wrf_suite.namelist_waived(["phys.ifsnow=1", "suite.namelist_waive=phys.ifsnow"]),
                          ("phys.ifsnow",))

@@ -2000,7 +2000,7 @@ def main():
             undeclared = dropin_sets_check(name, sets, out)
             if undeclared:
                 return False, f"FAIL  {name:22s} {'; '.join(undeclared)}"
-            bad, what = exact_case(refs, out, t, sets, cfg=cfg)
+            bad, what = exact_case(refs, out, t, sets, ignore_atts=ignored_atts(sets), cfg=cfg)
             if wrfrst_check(sets):
                 b2, w2 = wrfrst_case(refs, out, cfg, sets)
                 bad, what = bad + b2, f"{what}, {w2}"

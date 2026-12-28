@@ -59,10 +59,10 @@ def fp64_only_option(build):
     raise AssertionError(f"every candidate of FP64_ONLY_CANDIDATES has an FP32 case of {build}: add another")
 
 
-def make(name, allow=False, restart=".false."):
+def make(name, allow=False, restart=".false.", mp=1):
     """td.make_dir; an FP32 build: with an option value no suite case of the build runs (fp64_only_option), so that
     the FP32 option rule has a value to stop on or mark"""
-    d = td.make_dir(name, restart=restart)
+    d = td.make_dir(name, restart=restart, mp=mp)
     p = os.path.join(d, "namelist.input")
     nl = td.text(p)
     if td.FP32_BUILD:
@@ -85,6 +85,20 @@ def global_att(path, name):
     import netCDF4
     with netCDF4.Dataset(path) as nc:
         return nc.getncattr(name) if name in nc.ncattrs() else None
+
+
+def thompson_tables(d):
+    """Thompson's three table files with zeros (sparse) in `d`, so that the model does not compute the tables (about 13
+    minutes on one core): the tests that use them look at the combination's check and marks, not at the fields."""
+    racg, racs, qrfz, qcfz = 37**4, 37 * 9 * 37 * 37, 37 * 37 * 45 * 55, 37 * 100 * 45 * 55
+    for name, sizes in (("qr_acr_qg_V4.dat", [racg] * 5), ("qr_acr_qsV2.dat", [racs] * 12),
+                        ("freezeH2O.dat", [qrfz] * 4 + [qcfz] * 2)):
+        with open(os.path.join(d, name), "wb") as f:
+            for n in sizes:
+                mark = (8 * n).to_bytes(4, sys.byteorder)
+                f.write(mark)
+                f.seek(8 * n, os.SEEK_CUR)
+                f.write(mark)
 
 
 def split_marks(att):
@@ -253,25 +267,30 @@ class Model(unittest.TestCase):
             self.assertEqual(opts, [], what)
 
     def test_unverified_combination(self):
-        # the verified combinations (data/verified_combos.txt): the tiny em_quarter_ss (Kessler) resumed from its own
-        # wrfrst file is no suite case (no suite case resumes Kessler): stopped without the switch, naming the
-        # combination and the nearest verified one; with it the run goes on and its files carry the combination
-        first = make("combo_first", allow=bool(td.FP32_BUILD))  # (an FP32 build: td.FP32_BUILD)
-        r = run(td.WRF, first, False, "--exe", td.BIN)
+        # the verified combinations (data/verified_combos.txt): the tiny em_quarter_ss with Thompson (no column physics)
+        # resumed from its own wrfrst file is no suite case: stopped without the switch, naming the combination and the
+        # nearest verified one; with it the run goes on and its files carry the combination
+        def wrf(d):
+            thompson_tables(d)
+            return run(td.WRF, d, False, "--exe", td.BIN, "--set", f"phys.table_dir={d}",
+                       "--set", "phys.force_read_thompson=true")
+        first = make("combo_first", allow=True, mp=8)
+        r = wrf(first)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr + td.text(os.path.join(first, "rsl.error.0000")))
         for name, allow in (("combo_resumed", False), ("combo_resumed_allowed", True)):
-            d = make(name, allow=allow, restart=".true.")
+            d = make(name, allow=allow, restart=".true.", mp=8)
             nl = td.text(os.path.join(d, "namelist.input")).replace("start_minute = 00", "start_minute = 01")
             with open(os.path.join(d, "namelist.input"), "w") as f:
                 f.write(nl)
             os.symlink(os.path.join(first, "wrfrst_d01_0001-01-01_00:01:00"),
                        os.path.join(d, "wrfrst_d01_0001-01-01_00:01:00"))
-            r = run(td.WRF, d, False, "--exe", td.BIN)
+            r = wrf(d)
             err = td.text(os.path.join(d, "rsl.error.0000"))
             if not allow:
                 self.assertNotEqual(r.returncode, 0, r.stdout + err)
                 self.assertIn("this combination is not verified", err)
-                self.assertIn("mp=1 has not run with feature restart", err)
+                self.assertIn("features restart", err)
+                self.assertIn("d01's physics (mp=8 cu=0 pbl=0 sfclay=0 lsm=0", err)
                 self.assertIn("the nearest verified combination is ", err)
                 self.assertIn("set cppwrf.allow_unverified = true", err)
                 self.assertFalse([f for f in os.listdir(d) if f.startswith("wrfout")])
@@ -280,7 +299,7 @@ class Model(unittest.TestCase):
             self.assertIn("cppwrf: warning: this combination is not verified", err)
             att, opts = split_marks(global_att(os.path.join(d, "wrfout_d01_0001-01-01_00:01:12"),
                                                "CPPWRF_UNVERIFIED_OPTIONS"))
-            self.assertRegex(att or "", r"^combination=\w+:restart:1\.0\.0\.0\.0\.0\.0\.0\.0\.0:unverified$")
+            self.assertRegex(att or "", r"^combination=\w+:restart:8\.0\.0\.0\.0\.0\.0\.0\.0\.0:unverified$")
             self.assert_option_marks(opts, "wrfout_d01_0001-01-01_00:01:12")
 
     def test_switch_alone_changes_no_byte(self):

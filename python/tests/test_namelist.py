@@ -83,7 +83,7 @@ class Namelist(unittest.TestCase):
     def test_check_prints_verified_combination(self):
         # cppwrf-check names the builds in which the combination is verified (data/verified_combos.txt): the default
         # line for a combination verified everywhere, the builds that refuse it, and exit status 1 when every build's
-        # model stops on it (a restarted Kessler run: no suite case resumes it)
+        # model stops on it (Thompson without column physics, resumed: no suite case runs it)
         import contextlib
         import io
         from cppwrf import dropin
@@ -105,7 +105,7 @@ class Namelist(unittest.TestCase):
             text = nlm.format_check(nlm.check(os.path.join(run_dir(nested), "namelist.input")))
             self.assertIn("verified in cpu_dp, cuda_dp; not in cpu_sp", text)
             self.assertIn("in the builds where the combination is verified", text.splitlines()[-1])
-        d = run_dir(NAMELIST.replace("restart = .false.", "restart = .true."))
+        d = run_dir(NAMELIST.replace("restart = .false.", "restart = .true.").replace("mp_physics = 1", "mp_physics = 8"))
         res = nlm.check(os.path.join(d, "namelist.input"))
         self.assertTrue(res.ok, res.translation.errors)
         self.assertTrue(res.stopped_by_gate, res.combination)

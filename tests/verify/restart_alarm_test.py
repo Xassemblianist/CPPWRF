@@ -106,7 +106,7 @@ def main():
         else:
             print(f"FAIL every FP64-only candidate has an FP32 case of {fp32_build}: add another")
             return 1
-    # (a resumed Kessler run is no suite case: the verified-combination gate, data/verified_combos.txt, only warns)
+    # (allow_unverified: the FP32 builds' option rule, data/verified_options.txt, only warns)
     base = [binary, "configs/wrf_quarter_ss.ini", "--set", "domain.nx=11", "--set", "domain.ny=11",
             "--set", "cppwrf.allow_unverified=true",
             "--set", f"run.run_time={t_end}", "--set", f"restart.interval={iv}",
@@ -180,8 +180,9 @@ def main():
         _, got = run(f"resumed_native_iv{iv2}", ["--set", f"run.restart_file={native}", "--set", f"restart.interval={iv2}"])
         check(f"run resumed from {t0} s (CPPWRF's restart file) with restart.interval = {iv2}", got,
               wrf_rings(dt, iv2, t_end, t0, secs))
-    # (CPPWRF_UNVERIFIED_OPTIONS: the resumed run, a resumed Kessler run, is no suite case and carries the
-    # combination's mark, the uninterrupted run is verified and has none; checked apart, the rest compared. An FP32
+    # (CPPWRF_UNVERIFIED_OPTIONS: neither run has a combination's mark: Kessler resumed is compared with WRF 4.8.0 by
+    # dropin_m187ksr_r8_fp64_cpu / _fp32_cpu (run_KSR of tests/verify/refs/main187_prep.sh); checked apart, the rest
+    # compared; the mark of a resumed unverified run: tests/tools/test_option_tiers.py. An FP32
     # build's runs of em_quarter_ss also carry the option values no FP32 suite case runs (data/verified_options.txt:
     # option=<build>:KEY=VALUE:unverified; at least the value set above) in both runs, and the resumed run the pair
     # feature.restart=1,run.case=em_quarter_ss besides (no FP32 suite case resumes an ideal run); an FP64 build's none)
@@ -196,10 +197,7 @@ def main():
                 parts = str(x.getncattr(mark)).split(";") if mark in x.ncattrs() else []
                 opts.append([p for p in parts if p.startswith("option=")])
                 marks.append(";".join(p for p in parts if not p.startswith("option=")) or None)
-            if marks[1] is not None and re.fullmatch(r"combination=\w+:restart:1(\.0){9}:unverified", str(marks[1])):
-                marks[1] = "combination=<build>:restart:1.0.0.0.0.0.0.0.0.0:unverified"
-            check(f"{os.path.basename(f)} {mark} (uninterrupted, native resume)", marks,
-                  [None, "combination=<build>:restart:1.0.0.0.0.0.0.0.0.0:unverified"])
+            check(f"{os.path.basename(f)} {mark} (uninterrupted, native resume)", marks, [None, None])
             # the resumed run's own entry: an FP32 build has no suite case of a resumed em_quarter_ss (the paired
             # feature.restart / run.case row), so the native resume carries the uninterrupted run's entries plus
             # exactly that pair; an FP64 build neither
