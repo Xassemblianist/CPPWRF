@@ -22,7 +22,7 @@ resumes across versions from WRF's wrfrst files.
   missing entry), not of the domain's number.
 
 ### Added
-- `input_inname` and `bdy_inname` with `<domain>`; a leading blank in an input file name is part of the name, as in WRF.
+- `input_inname` and `bdy_inname` with `<domain>`; a leading blank in an input file name is skipped, as in WRF (netCDF skips it).
 - Kessler with the ACM2 PBL on real-data runs (refused before); WRF runs it with no ice in ACM2.
 
 ## 1.8.6 (2026-12-22)

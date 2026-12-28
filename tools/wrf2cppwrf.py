@@ -324,10 +324,10 @@ def _parse_scalar_value(s: str) -> Any:
 
 
 def _ini_name(value: Any) -> str:
-    """A file name of the namelist for the INI file, whose values lose their leading blanks: Fortran's TRIM keeps them,
-    wrf.exe opens ' name' (./ in front keeps the blank)."""
-    name = str(value).strip("'\"")
-    return "./" + name if name.startswith(" ") else name
+    """An input file name of the namelist for the INI file, without its leading blanks: Fortran's TRIM keeps them and
+    wrf.exe's log prints them, but netCDF's nc_open skips them, so ' name' opens the file 'name' (reference run_IN of
+    tests/verify/refs/main187_prep.sh, where both files exist)."""
+    return str(value).strip("'\"").lstrip()
 
 
 _NULL = object()  # a null value of list-directed input (",," or "3*"): the element keeps its value

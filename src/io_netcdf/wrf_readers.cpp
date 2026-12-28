@@ -156,7 +156,8 @@ std::size_t start_record(int ncid) {
 
 std::vector<std::string> record_times(const std::string& path) {
   ScopedNcFile ncid;
-  if (nc_open(path.c_str(), NC_NOWRITE, ncid.ptr()) != NC_NOERR) throw std::runtime_error("cannot open " + path);
+  if (const int status = nc_open(path.c_str(), NC_NOWRITE, ncid.ptr()); status != NC_NOERR)
+    throw std::runtime_error("record_times: failed to open '" + path + "': " + nc_strerror(status));
   return read_time_strings(ncid, "Times");
 }
 

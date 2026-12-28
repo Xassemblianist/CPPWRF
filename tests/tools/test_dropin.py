@@ -524,7 +524,7 @@ class OneCommandBuilds(unittest.TestCase):
         self.assertIn("--vortex-following", r.stderr)
 
     def test_input_names(self):
-        # input_inname / bdy_inname name the files looked for; a leading blank is part of the name
+        # input_inname / bdy_inname name the files looked for, without a leading blank (netCDF skips it)
         sys.path.insert(0, os.path.join(REPO, "python"))
         try:
             from cppwrf.dropin import inputs_of
@@ -532,9 +532,9 @@ class OneCommandBuilds(unittest.TestCase):
             sys.path.pop(0)
         nml = REAL_NAMELIST.format(mp=1).replace(
             "io_form_input = 2,", "io_form_input = 2, input_inname = ' in_d<domain>', bdy_inname = 'b_d<domain>',")
-        d = self.case("b_names", nml, files=("in_d01", "wrfinput_d01", "wrfbdy_d01"))
-        self.assertEqual(inputs_of(d, d)[2], " in_d01 and b_d01")
-        for f in (" in_d01", "b_d01"):
+        d = self.case("b_names", nml, files=(" in_d01", "wrfinput_d01", "wrfbdy_d01"))
+        self.assertEqual(inputs_of(d, d)[2], "in_d01 and b_d01")
+        for f in ("in_d01", "b_d01"):
             self.assertFalse(inputs_of(d, d)[0])
             open(os.path.join(d, f), "w").close()
         self.assertTrue(inputs_of(d, d)[0])

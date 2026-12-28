@@ -7,7 +7,7 @@ I_RAINNC above 2**24 of the restart file with WSM6; KSR: SNOWNC, GRAUPELNC and t
 SF_URBAN_PHYSICS of d01 when only d01 has it; RB: RINBLW of the nest; SV: SKEBS_VERTSTRUC; QS: HYPSOMETRIC_OPT and
 NUM_LAND_CAT of an ideal run.
 
-base_M187Br8 (FP64): IN: input_inname and bdy_inname with a leading blank, beside other files without it; ON, OS: obs
+base_M187Br8 (FP64): IN: input_inname and bdy_inname with a leading blank, beside the files without it, which wrf.exe reads; ON, OS: obs
 nudging of two domains with grid_id = 1,1 and 2,1; KNR, KRR, KXR, KAR: resumed with Kessler and SNOWNCV, GRAUPELNCV,
 HAILNCV in the restart file, with Noah-MP (opt_snf = 1, which does not read them), RUC, Pleim-Xiu, prec_acc_dt; KX:
 ACM2 and Pleim-Xiu with Kessler (no ice) from the start; TX, TXR, TN: a wrfinput file whose first record is 6 h before
@@ -48,10 +48,11 @@ for _a, _tar in ((("r8", "cpu_dp", "r8_fp64_cpu"), "main187_data.tar"), (("r4", 
     _C = _cases(*_a)
     CASES += _C
     DATA.update({c[0]: _tar for c in _C})
-# Kessler resumed in the CUDA FP64 build: no other case has it
-_C = [(c[0].replace("_cpu", "_cuda"), "cuda_dp") + c[2:] for c in CASES if c[0] == "dropin_m187ksr_r8_fp64_cpu"]
+# the CUDA FP64 twins: Kessler resumed (no other case has it) and every base_M187Br8 run
+_C = [(c[0].replace("_cpu", "_cuda"), "cuda_dp") + c[2:] for c in CASES
+      if c[0] == "dropin_m187ksr_r8_fp64_cpu" or DATA[c[0]] == "main187b_data.tar"]
 CASES += _C
-DATA.update({c[0]: "main187_data.tar" for c in _C})
+DATA.update({c[0]: DATA[c[0].replace("_cuda", "_cpu")] for c in _C})
 # the suite case of each run's physics and domains (tools/verified_combos.py)
 _LIKE = {"myr": "p4", "mqr": "q4", "hlr": "p4", "ksr": "kesskf", "ub": "n3", "rb": "sfn", "sv": "stk", "in": "p4", "on": "obn", "os": "obn",
          "knr": "kesskf", "krr": "ruc4", "kxr": "px1", "kx": "px1", "kar": "kesskf", "tx": "p4", "txr": "p4", "tn": "n3"}
@@ -62,7 +63,7 @@ def _like(name, key):
     if run == "qs":
         return "ideal_quarter_ss_fp32_cpu"
     if key == "cuda_dp":
-        return "real_kesskf_r8_fp64_cuda_1h"
+        return f"real_{_LIKE[run]}_r8_fp64_cuda_1h"
     return f"real_{_LIKE[run]}_" + ("fp32_cpu" if key == "cpu_sp" else "r8_fp64_cpu")
 
 

@@ -218,8 +218,9 @@ def start_date(nml: Namelist, dom: int = 0) -> str:
 
 
 def stream_filename(pattern: str, dom: int, date: str) -> str:
-    """WRF's construct_filename2a: <domain>, <date>, <year>, <month>, <day>, <hour> in a stream's file name."""
-    return (pattern.replace("<domain>", f"{dom:02d}").replace("<date>", date).replace("<year>", date[0:4])
+    """WRF's construct_filename2a: <domain>, <date>, <year>, <month>, <day>, <hour> in a stream's file name; without
+    leading blanks, which netCDF skips when it opens or creates the file."""
+    return (pattern.lstrip().replace("<domain>", f"{dom:02d}").replace("<date>", date).replace("<year>", date[0:4])
             .replace("<month>", date[5:7]).replace("<day>", date[8:10]).replace("<hour>", date[11:13]))
 
 

@@ -20,7 +20,8 @@
 # M187_SET=B (data suite_data.tar,n3_data.tar,port_b04_data.tar,fp32nb_data.tar,port_c23_data.tar,v17px_data.tar) makes
 # instead, in base_M187B<FL>/:
 #   run_IN    P4 with input_inname = ' wrfinput_d<domain>', bdy_inname = ' wrfbdy_d<domain>' (r8): the files of these
-#             names are P4's, the ones without the leading blank are 1 K warmer and have other boundary values (MAY_FAIL)
+#             names are P4's, the ones without the leading blank are 1 K warmer and have other boundary values (MAY_FAIL); wrf.exe
+#             reads the ones without the blank (netCDF skips it)
 #   run_ON    OBN with grid_id = 1, 1; run_OS: grid_id = 2, 1 (r8; MAY_FAIL): file and nest level of the obs nudging
 #   run_KN, run_KNR   KS / KSR with Noah-MP;  run_KR, run_KRR: with RUC;  run_KX, run_KXR: with Pleim-Xiu;
 #   run_KA, run_KAR   with prec_acc_dt 2 min (r8): SNOWNCV, GRAUPELNCV, HAILNCV of the file, which Kessler does not set

@@ -3025,14 +3025,14 @@ class TestWrfNamelistSemantics(unittest.TestCase):
         self.assertTrue(any("input_inname" in e for e in t.errors), t.errors)
 
     def test_input_file_names(self):
-        # input_inname / bdy_inname through construct_filename2a; a leading blank is part of the name (Fortran's TRIM
-        # keeps it) and survives the INI file, whose values are trimmed, behind ./
+        # input_inname / bdy_inname through construct_filename2a; netCDF skips a leading blank when wrf.exe opens
+        # the file (reference run_IN)
         nest = self.NEST.replace("input_from_file", "input_inname = ' in_d<domain>', bdy_inname = 'b_d<domain>', "
                                  "input_from_file")
         t, sec = self.translate(nest)
         self.assertEqual([e for e in t.errors if "inname" in e], [])
         self.assertEqual((sec["real"]["wrfinput"], sec["real"]["wrfbdy"], sec["d02"]["wrfinput"]),
-                         ("./ in_d01", "b_d01", "./ in_d02"))
+                         ("in_d01", "b_d01", "in_d02"))
         t, sec = self.translate(self.NEST)
         self.assertEqual((sec["real"]["wrfinput"], sec["real"]["wrfbdy"], sec["d02"]["wrfinput"]),
                          ("wrfinput_d01", "wrfbdy_d01", "wrfinput_d02"))
