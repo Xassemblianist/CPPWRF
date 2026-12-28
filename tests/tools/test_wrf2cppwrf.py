@@ -3027,6 +3027,21 @@ class TestWrfNamelistSemantics(unittest.TestCase):
         t, sec = run("history_interval = 10, auxinput8_interval = 10, auxinput8_begin = 60 /\n&fdda gfdda_begin_m = 3, "
                      "gfdda_interval_m = 5, sgfdda_begin_h = 1", allow=False)
         self.assertEqual((t.errors, sec["output"].get("alarm_only_streams")), ([], "33:600:3600:-1:0,34:0:3600:-1:0,35:0:180:-1:0"))
+        # input 11 without obs_nudge_opt: no interval and no end either, the begin stays (alarm 37); a nest without the
+        # nudging of its parent keeps its begin's alarm alone
+        t, sec = run("history_interval = 10, auxinput11_interval = 2, auxinput11_begin = 60, auxinput11_end = 90", allow=False)
+        self.assertEqual((t.errors, sec["output"].get("alarm_only_streams")), ([], "36:0:3600:-1:0"))
+        t, sec = run("history_interval = 10, auxinput11_interval = 2", allow=False)
+        self.assertEqual((t.errors, sec["output"].get("alarm_only_streams")), ([], None))
+        t = WrfTranslator(parse_namelist("&domains max_dom = 2 /\n&fdda grid_fdda = 1, 0, obs_nudge_opt = 0, 1 /"))
+        t._max_dom = 2
+        self.assertEqual([[n in t.idle_input_streams(d) for n in (35, 36)] for d in (0, 1)], [[False, True], [True, False]])
+        # intervals past WRF's forever one (1.7e9 s) stay as they are; past an integer's seconds they are refused
+        t, sec = run("history_interval_s = 1800000000", allow=False)
+        self.assertEqual((t.errors, sec["output"]["out_interval"]), ([], 30000000))
+        for tc in ("history_interval_d = 30000", "history_interval = 10, auxhist9_interval_d = 30000"):
+            t, _ = run(tc, allow=False)
+            self.assertTrue(any("4-byte integer" in e for e in t.errors), t.errors)
         # inputout_interval (52); a file of an input stream without a reader, or write_input's, stays refused
         t, sec = run("history_interval = 10, inputout_interval = 2, inputout_begin_s = 30", allow=False)
         self.assertEqual((t.errors, sec["output"].get("alarm_only_streams")), ([], "52:120:30:-1:0"))
@@ -3040,6 +3055,10 @@ class TestWrfNamelistSemantics(unittest.TestCase):
         t = WrfTranslator(parse_namelist(complete("&time_control history_interval_s = 90 /\n" + one)), output_format="native")
         t.translate()
         self.assertTrue(any("not a multiple of the time step" in e for e in t.errors), t.errors)
+        # and without an interval WRF's history alarm never rings, whatever the snapshots do
+        for tc, want in (("history_interval = 0", True), ("history_interval = 10", None)):
+            t = WrfTranslator(parse_namelist(complete(f"&time_control {tc} /\n" + one)), output_format="native")
+            self.assertEqual((t.translate()["output"].get("no_history_alarm"), t.errors), (want, []))
         for tc, want in (
                 (h7, "7:150:95:420:1"),
                 ("history_interval = 10", None),

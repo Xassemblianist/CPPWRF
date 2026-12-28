@@ -845,7 +845,7 @@ std::vector<NestDomainSpec> parse_nest_specs(const io::Config& root_cfg) {
         ov.push_back("time." + sub + "=" + val);
       else if (sub == "out_interval" || sub == "diag_interval" || sub == "format" || sub == "out_dir" ||
                sub == "restart_interval" || sub == "auxhist22_interval" || sub == "auxhist23_interval" ||
-               sub == "stream_alarms" || sub == "alarm_only_streams")
+               sub == "stream_alarms" || sub == "alarm_only_streams" || sub == "no_history_alarm")
         // auxhist22 / 23_interval: this domain's z / p_lev_diags interval (tools/wrf2cppwrf.py writes it when it
         // differs from domain 1's)
         ov.push_back("output." + (sub == "out_dir" ? std::string("dir") : sub) + "=" + val);
@@ -1358,6 +1358,17 @@ void med_nest_initial(const io::Config& parent_cfg, Model& parent,
                                child.st->t_2, child.st->p, child.st->q_2[child.st->P_QV], use_theta_m, nx, ny, nz);
   }
 
+  // parent%ht_coarse = parent%ht, before the feedback (WrfHistory::set_ht_coarse)
+  if (!tile::tiled()) {
+    std::vector<real> h;
+    parent.base->ht.download(h);
+    const Layout& L = parent.base->ht.layout();
+    std::vector<double>& hc = parent.init_out["HT_COARSE"];
+    hc.resize(std::size_t(parent.g.nx) * std::size_t(parent.g.ny));
+    for (int j = 0; j < parent.g.ny; ++j)
+      for (int i = 0; i < parent.g.nx; ++i)
+        hc[std::size_t(j) * std::size_t(parent.g.nx) + std::size_t(i)] = double(h[L.index(i, j, 0)]);
+  }
   // 5. If feedback != 0, med_nest_feedback(parent, child) runs BEFORE start_domain(child) and start_domain(parent)
   if (child_spec.feedback != 0) {
     med_nest_feedback(parent, child, child_spec);
@@ -2117,6 +2128,15 @@ int run_nested(const io::Config& root_cfg, const std::string& out_dir) {
     }
 #endif
     if (!two_way) return;
+#ifdef CPPWRF_HAVE_NETCDF
+    // the first frame: ht_coarse from before this feedback, start_domain(parent)'s slopes of the fed-back terrain (their
+    // own feedback comes with the first step's)
+    if (WrfHistory* ph = resumed ? nullptr : doms[i].runner->history()) {
+      if (const auto hc = doms[i].model.init_out.find("HT_COARSE"); hc != doms[i].model.init_out.end())
+        ph->set_ht_coarse(hc->second);
+      ph->restart_slopes();
+    }
+#endif
     // (topo_wind /= 0: phy_init_after_feedback's phy_init_topo set them from the fed-back terrain)
     if (doms[i].model.suite && doms[i].model.suite->options().topo_wind == 0) {
       doms[i].model.suite->ctopo.fill_host([](int, int, int) { return 1.0; });

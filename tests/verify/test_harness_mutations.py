@@ -1107,6 +1107,16 @@ class StreamsCase(unittest.TestCase):
         (self.ref / "namelist.input").write_text("&time_control\n auxhist7_outname = 'seven_d<domain>_<date>',\n/\n")
         self.refs = {"d01": str(self.ref / f"wrfout_d01_{wrf_suite.times_at(START, 60)}")}
 
+    def test_outname(self):
+        """auxhistN_outname: also after another assignment on its line, not in a comment; a name the suite cannot expand
+        stops the comparison instead of finding no file."""
+        nl = self.ref / "namelist.input"
+        nl.write_text("&time_control\n io_form_auxhist7 = 2, auxhist7_outname = 'x_d<domain>_<date>' ! auxhist7_outname = 'y'\n/\n")
+        self.assertEqual(wrf_suite.aux_prefix(str(self.ref), 7, "d02"), "x_d02_")
+        nl.write_text("&time_control\n auxhist7_outname = 'seven_<year>_d<domain>_<date>'\n/\n")
+        with self.assertRaises(ValueError):
+            wrf_suite.aux_prefix(str(self.ref), 7, "d01")
+
     @staticmethod
     def write(d, pre, seconds, value=1.0, name=None):
         d.mkdir(exist_ok=True)

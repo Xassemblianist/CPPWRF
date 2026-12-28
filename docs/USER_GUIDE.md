@@ -1018,7 +1018,7 @@ an error, never silently:
 | vortex following without `--vortex-following` (the translator cannot tell the build), `time_to_move` with prescribed moves, vortex following with more than one nest, moves of a nest of a nest, of a nest with nests or siblings, or in a decomposed run (prescribed moves are ported, section 6), vertical nest refinement, nests with their own start or end time (a missing `start_*` / `end_*` entry of a nest is WRF's Registry default, not domain 1's value; with `run_*` a nest whose `end_*` is before domain 1's stop time stops early in WRF) | not ported |
 | nests in ideal cases; Noah-MP with nests in the FP32 build with `opt_crop` or `opt_irr` other than 0 | not ported; Noah-MP nests run in FP64 against WRF 4.8.0 -r8 with the Registry fix of the Noah-MP integer fields' nest interpolation (stock -r8 aborts at the nest's start) and in FP32 against stock WRF real\*4 (which passes the INTEGER cropcat, pgsxy and IRNUM\* through the same REAL arguments without an overrun); with crops or irrigation real\*4 interpolates those integers' bits as REAL (no reference) |
 | Noah-MP (`sf_surface_physics = 4`) on a nest in a decomposed run (`run.tiles` or MPI ranks) | not verified (no suite case; the model stops) |
-| `io_form_*` other than 2, `nocolons`, auxiliary history / input streams other than auxhist3 (output_diagnostics), auxhist22 / auxhist23 (z_lev_diags / p_lev_diags), wrflowinp (sst_update), wrffdda (grid_fdda), wrfsfdda (auxinput9, grid_sfdda) and auxinput2 (fine_input_stream = 2) | CPPWRF reads and writes NetCDF; WRF writes no other stream by default |
+| `io_form_*` other than 2, `nocolons`, auxiliary input streams with a file, and (unless `cppwrf.allow_unverified`) auxiliary history streams, other than auxhist3 (output_diagnostics), auxhist22 / auxhist23 (z_lev_diags / p_lev_diags), wrflowinp (sst_update), wrffdda (grid_fdda), wrfsfdda (auxinput9, grid_sfdda) and auxinput2 (fine_input_stream = 2) | CPPWRF reads and writes NetCDF; WRF writes no other stream by default |
 | `restart = .true.` in a direct `wrf2cppwrf.py` translation | Use `cppwrf-wrf` or `cppwrf-run` to resume from WRF's NetCDF restart files. See [Restart Files](#restart-files--resuming-simulations) for the INI interface. |
 | `non_hydrostatic = .false.`, `rk_ord` 2, `use_theta_m = 0`, `h_sca_adv_order` / `v_sca_adv_order` different from `h_mom_adv_order` / `v_mom_adv_order` on any domain, `spec_exp` != 0 | not ported |
 | `km_opt` 5 (SMS-3DTKE) on nests, with run.tiles / run.ranks, with the adaptive time step, with `zadvect_implicit` > 0, with sf_sfclay_physics 0 or 91 | refused even with `allow_unverified` when SMS-3DTKE is active (`diff_opt != 0`) |
@@ -1408,7 +1408,11 @@ WRF. CPPWRF writes NetCDF (`io_form_history = 2` and `io_form_restart = 2`); oth
 11, parallel NetCDF) are errors; `use_netcdf_classic = .true.` writes NetCDF classic files, as in WRF. WRF writes no auxiliary history or input streams by default (every
 `io_form_auxhistN` / `io_form_auxinputN` is 0). The auxhist3 stream of `output_diagnostics = 1` is written
 (`io_form_auxhist3 = 2`, `auxhist3_outname`, `frames_per_auxhist3`; identical to WRF's in CPU FP64 builds);
-Height diagnostics use auxhist22 and pressure diagnostics use auxhist23 (verified in FP64, also on two-way nests, and in FP32 on one domain). An enabled auxiliary stream outside these and auxhist3 is rejected. Other stream options (auxinput streams other than fine_input_stream's auxinput2, sst_update's wrflowinp, auxinput4, grid_sfdda's wrfsfdda, auxinput9, and grid_fdda's wrffdda, auxinput10) are
+Height diagnostics use auxhist22 and pressure diagnostics use auxhist23 (verified in FP64, also on two-way nests, and in FP32 on one domain). Any other auxiliary history stream
+(`io_form_auxhistN = 2` with an interval) and history windows (`history_begin` / `history_end`) are unverified: they stop
+unless `cppwrf.allow_unverified` is set, and are then written at WRF's alarm times. With a digital filter start, with
+`run.tiles` / MPI ranks and on moving nests such a stream is refused. An auxiliary input alarm without a file
+(`io_form_auxinputN = 0`) reads nothing, as in WRF. Other stream options (auxinput streams other than fine_input_stream's auxinput2, sst_update's wrflowinp, auxinput4, grid_sfdda's wrfsfdda, auxinput9, and grid_fdda's wrffdda, auxinput10) are
 errors when they change what wrf.exe reads or writes. ndown.exe (one-way
 nesting from a parent run's wrfout) is `src/init_real/cppwrf_ndown` (section Offline One-Way Nesting).
 
@@ -1500,7 +1504,7 @@ run_time = 7200
 restart_file = out/real/restart_000060.nc   # or .../wrfrst_d01_2026-10-12_01:00:00
 ```
 
-CPPWRF's own `restart_<step>.nc` files record a format version (`CPPWRF_RESTART_VERSION`, now 8: the scalars NSTEPS,
+CPPWRF's own `restart_<step>.nc` files record a format version (`CPPWRF_RESTART_VERSION`, now 9; files of 1.8.6 (version 8) are refused, resume from the wrfrst file: the scalars NSTEPS,
 DECLIN and SOLCON as `SCALAR_<name>` attributes; WW, WW_M, PHP, ALT; the halo points of every field beyond the
 domain's edges as `HALO_<name>`, the same in every decomposition and required when the file is read; the column physics' `VAR`; the step the run started at, convtrans_prep's averaging counter and the history, auxhist3,
 auxinput4 and auxinput10 alarms with the configured history / auxhist3 / restart intervals, the restart alarm's
@@ -1534,8 +1538,8 @@ plus the file's `WRF_ALARM_SECS_TIL_NEXT_RING_51`).
 
 A resumed run with `override_restart_timers = .true.` or `write_hist_at_0h_rst = .true.`, and a fixed-step run
 resumed from a WRF-format wrfrst whose `Times` is not `ITIMESTEP` x dt after the start, stop as unverified unless
-`cppwrf.allow_unverified = true`; with it they warn, run (keeping the file's alarms and writing no history frame at
-the restart time, or resuming at `ITIMESTEP` x dt) and mark the output files in `CPPWRF_UNVERIFIED_OPTIONS`.
+`cppwrf.allow_unverified = true`; with it they warn, run (the alarms reset from the namelist's
+intervals, the history frame at the restart time written, as in WRF, or resuming at `ITIMESTEP` x dt) and mark the output files in `CPPWRF_UNVERIFIED_OPTIONS`.
 
 When resuming, pre-restart rows in `diag.csv` are preserved automatically.
 

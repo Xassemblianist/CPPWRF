@@ -347,6 +347,10 @@ WrfHistory::WrfHistory(const io::Config& cfg, const Model& m, std::string out_di
   // the Registry fields of the run's schemes the model does not compute (Goddard 4-ice's instantaneous heating rates
   // and sedimentation profiles, FogDES's deposition, the stochastic FFT arrays, spectral nudging's filtered
   // differences): adding one to a history stream is refused instead of writing zeros
+  for (const wrf_io::SchemaVar& v : schema_->vars())
+    if (!(v.s1 & 1u) && !(v.s2 & (1u << 21))) no_stream_.insert(&v);
+  for (const wrf_io::SchemaMember& v : schema_->members())
+    if (!(v.s1 & 1u) && !(v.s2 & (1u << 21))) no_stream_.insert(&v);
   wrf_io::apply_iofields_option(*schema_, *wc_, std::filesystem::path(nl_path).parent_path().string(),
                                 {25, 29, 34, 35},
                                 {"PHYSC", "PHYSE", "PHYSD", "PHYSS", "PHYSM", "PHYSF", "PRECR3D", "PRECI3D", "PRECS3D",
@@ -645,9 +649,97 @@ bool WrfHistory::from_wrfinput(const std::string& name, std::size_t n, std::vect
   return nc_get_vara_double(wrfinput_id_, id, st.data(), ct.data(), out.data()) == NC_NOERR;
 }
 
+// what wrf.exe computes again on a restart whatever the file says: phy_init's STEPRA / STEPBL / STEPCU / STEPFG
+// (ra_init, bl_init, cu_init, fg_init: nint(*DT*60./DT)) and LANDUSE_ISICE (isice, module_physics_init.F:1190),
+// start_em's lbc_fcx_gcx (FCX, GCX: start_em.F:365)
+static const std::set<std::string> recomputed = {"STEPRA", "STEPBL", "STEPCU", "STEPFG", "LANDUSE_ISICE", "FCX", "GCX"};
+
+bool iofields_adds(const io::Config& cfg, const std::string& name) {
+  const std::string real_dir = cfg.get_string("real.dir", "");
+  const std::filesystem::path nl = cfg.get_string("output.wrf_namelist", real_dir.empty() ? "" : real_dir + "/namelist.input");
+  if (nl.empty() || !std::filesystem::exists(nl)) return false;
+  for (std::string file : wrf_io::Namelist::read(nl.string()).values("time_control", "iofields_filename")) {
+    if (file.size() >= 2 && (file.front() == '"' || file.front() == '\'') && file.back() == file.front())
+      file = file.substr(1, file.size() - 2);
+    file.erase(file.find_last_not_of(' ') + 1);
+    if (file.empty() || file == "NONE_SPECIFIED") continue;
+    std::ifstream in(file.front() == '/' ? std::filesystem::path(file) : nl.parent_path() / file);
+    for (std::string line; std::getline(in, line);) {
+      std::string l;
+      for (const char c : to_lower(line))
+        if (c != ' ' && c != '\t' && c != '\r') l += c;
+      if (l.rfind("+:h:", 0) != 0 || l.find('#') != std::string::npos) continue;
+      const std::size_t at = l.find(':', 4);
+      if (at != std::string::npos && ("," + l.substr(at + 1) + ",").find("," + to_lower(name) + ",") != std::string::npos)
+        return true;
+    }
+  }
+  return false;
+}
+
+void WrfHistory::set_streams(const std::vector<int>& streams) {
+  streams_ = streams;
+  heights_out_ = -1;
+  const Grid& g = m_.g;
+  for (const int n : streams)
+    if (n != 0 && schema_->stream_vars(*wc_, g.nx + 1, g.ny * jrep_ + 1, g.nz + 1, int(sizeof(real)), n / 31, n % 31).empty())
+      throw std::runtime_error("auxhist" + std::to_string(n) + " has an interval and an io_form but no variable in this "
+                               "configuration (WRF's Registry and iofields_filename): WRF writes files with Times alone, not "
+                               "supported (add fields with iofields_filename or set io_form_auxhist" + std::to_string(n) + " = 0)");
+}
+
+// a restart field as the wrfrst file this run resumed from has it: input_wrf reads it and start_domain of a restart
+// leaves it
+bool WrfHistory::from_restart_file(const wrf_io::OutVar& v, std::vector<double>& out) {
+  int id, vid, nd, dims[NC_MAX_VAR_DIMS];
+  if (nc_open(rst_path_.c_str(), NC_NOWRITE, &id) != NC_NOERR)
+    throw std::runtime_error("cannot open the restart file " + rst_path_);
+  bool ok = nc_inq_varid(id, v.name.c_str(), &vid) == NC_NOERR && nc_inq_varndims(id, vid, &nd) == NC_NOERR &&
+            nc_inq_vardimid(id, vid, dims) == NC_NOERR;
+  if (ok) {
+    std::size_t have = 1, want = 1;
+    for (int d = 0; d < nd; ++d) {
+      std::size_t len = 0;
+      nc_inq_dimlen(id, dims[d], &len);
+      have *= len;
+    }
+    for (const std::size_t l : v.dimlens) want *= l;
+    ok = have == want;
+    if (ok) {
+      out.resize(want);
+      ok = nc_get_var_double(id, vid, out.data()) == NC_NOERR;
+    }
+  }
+  nc_close(id);
+  return ok;
+}
+
 int WrfHistory::aux_io_form(int n) const { return int(wc_->integer("io_form_auxhist" + std::to_string(n))); }
 
 bool WrfHistory::out_value(const wrf_io::OutVar& v, std::vector<double>& out) {
+  if (step_ == rst_step_ && !rst_path_.empty() && v.type != 'c') {
+    // a frame at the restart time comes before the first step's phy_prep: its fields are the file's
+    static const std::set<std::string> prep = {"T_PHY", "U_PHY", "V_PHY", "RHO", "P_HYD", "P_HYD_W"};
+    if (prep.count(v.name) && from_restart_file(v, out)) return true;
+    // a restart field the model has no value for, or only the zeros of one its first step computes (DEFOR11, XKMV, DIV,
+    // RQVFTEN, QV_DIABATIC), is the file's, too
+    const bool have = model_value(v, out);
+    const std::uint32_t s2 = v.member ? v.member->s2 : v.var ? v.var->s2 : 0;
+    if (!(s2 & (1u << 21)) || recomputed.count(v.name)) return have;
+    if (have && std::any_of(out.begin(), out.end(), [](double x) { return x != 0; })) return true;
+    std::vector<double> f;
+    if (!from_restart_file(v, f)) return have;
+    out = std::move(f);
+    return true;
+  }
+  return model_value(v, out);
+}
+
+bool WrfHistory::on_no_stream(const wrf_io::OutVar& v) const {
+  return no_stream_.count(v.member ? static_cast<const void*>(v.member) : static_cast<const void*>(v.var)) > 0;
+}
+
+bool WrfHistory::model_value(const wrf_io::OutVar& v, std::vector<double>& out) {
   // a member of the fdda3d / fdda2d arrays (U_NDG_OLD, ..., MU_NDG_NEW): the member's name (the suite field's)
   const bool fdda = v.member && (v.member->array == "fdda3d" || v.member->array == "fdda2d");
   const std::string& vn = fdda ? v.member->member : v.var ? v.var->varname : v.name;
@@ -722,6 +814,21 @@ bool WrfHistory::value(const std::string& name, const std::string& varname, cons
   if (name == "MIN_PTCHSZ" && step_ == 0 && wc_->integer("dfi_opt") == 0) {
     out.assign(n, 0.0);
     return true;
+  }
+  // start_em's alt = al + alb and p_hyd_w of a cold start's first frame (the fields themselves are set in the first step)
+  if (step_ == 0 && name == "ALT") {
+    std::vector<double> al, alb;
+    if (!value("AL", "al", dims, al) || !value("ALB", "alb", dims, alb)) return false;
+    out.resize(n);
+    for (std::size_t m = 0; m < n; ++m) out[m] = double(real(al[m]) + real(alb[m]));
+    return true;
+  }
+  if (step_ == 0 && name == "P_HYD_W") {
+    const std::size_t nx = std::size_t(m_.g.nx), ny = std::size_t(m_.g.ny), nz = std::size_t(m_.g.nz);
+    const bool ideal = wrfinput_id_ < 0;
+    std::vector<double> pp, pb, sfc;
+    return n == (nz + 1) * ny * nx && value("P", "p", {nz, ny, nx}, pp) && value("PB", "pb", {nz, ny, nx}, pb) &&
+           value(ideal ? "MUB" : "HGT", ideal ? "mub" : "ht", {ny, nx}, sfc) && start_p_hyd_w(pp, pb, sfc, out);
   }
   if (m_.suite && m_.suite->stoch() && stoch_value(*m_.suite->stoch(), name, dims, out)) return true;
   auto mass3 = [&](auto f) {  // (k, j, i) over dims
@@ -895,6 +1002,7 @@ bool WrfHistory::value(const std::string& name, const std::string& varname, cons
         {"RADTACTTIME", su ? double(su->radtacttime) : 0.0}, {"BLDTACTTIME", su ? double(su->bldtacttime) : 0.0},
         {"CUDTACTTIME", su ? double(su->cudtacttime) : 0.0}, {"DTBC", m_.bc ? double(real(m_.bc->dtbc)) : 0.0}};
     auto it = sc.find(name);
+    if (const auto k = adapt_kept_.find(name); k != adapt_kept_.end() && n == 1) { out.assign(1, k->second); return true; }
     if (it != sc.end() && n == 1) { out.assign(1, it->second); return true; }
     if (name == "FCX" || name == "GCX") {  // lbc_fcx_gcx of domain 1's current dt (adapt_timestep), a nest's start
       const int w = std::max(1, wc_->integer("spec_bdy_width")), sz = wc_->integer("spec_zone"),
@@ -1473,14 +1581,11 @@ void WrfHistory::phy_init_from_restart(const std::string& wrfrst_path, long step
   const tile::Service svc;
   if (svc.served()) return;
   run_queued_feedback();
+  rst_path_ = wrfrst_path;
+  rst_step_ = step;
   int id;
   if (nc_open(wrfrst_path.c_str(), NC_NOWRITE, &id) != NC_NOERR)
     throw std::runtime_error("cannot open the restart file " + wrfrst_path);
-  // what wrf.exe computes again on a restart whatever the file says: phy_init's STEPRA / STEPBL / STEPCU / STEPFG
-  // (ra_init, bl_init, cu_init, fg_init: nint(*DT*60./DT)) and LANDUSE_ISICE (isice, module_physics_init.F:1190),
-  // start_em's lbc_fcx_gcx (FCX, GCX: start_em.F:365)
-  static const std::set<std::string> recomputed = {"STEPRA", "STEPBL", "STEPCU", "STEPFG", "LANDUSE_ISICE", "FCX",
-                                                   "GCX"};
   // P_HYD (Registry irh) of a frame at the restart time is the file's: start_em sets p + pb in a first start alone. With
   // column physics the suite's field holds it (DomainRunner::load_restart_file)
   if (int vid; !wrf_time::mut("phyd") && !m_.suite && nc_inq_varid(id, "P_HYD", &vid) == NC_NOERR) {
@@ -1603,6 +1708,21 @@ void WrfHistory::start_domain_ctopo() {
   if (svc.served()) return;
   run_queued_feedback();
   for (const char* f : {"CTOPO", "CTOPO2"}) fed_.erase(f);  // phy_init_'s 1 (a resumed run: its restart file's)
+}
+
+void WrfHistory::keep_adapt_state() {
+  if (!m_.adapt) return;
+  const AdaptTimeStep& a = *m_.adapt;
+  adapt_kept_ = {{"LAST_DT_SEC", a.last_dt_sec}, {"LAST_DT_SEC_NUM", a.last_dt_sec_num},
+                 {"LAST_DT_SEC_DEN", a.last_dt_sec_den}, {"LAST_STEP_UPDATED", a.last_step_updated},
+                 {"STEPPING_TO_TIME", a.stepping_to_time ? 1.0 : 0.0}};
+}
+
+void WrfHistory::set_ht_coarse(const std::vector<double>& ht) {
+  const tile::Service svc;
+  if (svc.served() || move_build_ || ht.size() != std::size_t(m_.g.nx) * std::size_t(m_.g.ny)) return;
+  run_queued_feedback();
+  fed_["HT_COARSE"] = ht;
 }
 
 void WrfHistory::keep_ht_coarse() {
@@ -1921,7 +2041,11 @@ void WrfHistory::write(long step, double time_sec) {
   }
   last_path_ = hist_path_;
   file_->write(date, [&](const wrf_io::OutVar& v, std::vector<double>& out) {
-    return out_value(v, out);
+    if (out_value(v, out)) return true;
+    if (on_no_stream(v))
+      throw std::runtime_error("the history: CPPWRF has no value for " + v.name + " in this configuration: take it off the "
+                               "stream with iofields_filename (-:h:0:" + v.name + ")");
+    return false;
   });
   drop_snapshots(step);
 }
@@ -1978,6 +2102,37 @@ void WrfHistory::plz_after_solve(long n, long s0) {
   plz_compute(false, false, do_p, do_z);
 }
 
+// start_em's p_hyd_w (start_em.F:861-881) from p, pb and sfc: the terrain, in an ideal run MUB. False without the
+// wrfinput's T00, P00, TLP in a real-data run
+bool WrfHistory::start_p_hyd_w(const std::vector<double>& pp, const std::vector<double>& pb,
+                               const std::vector<double>& sfc, std::vector<double>& pw) {
+  const Grid& g = m_.g;
+  const std::size_t nx = std::size_t(g.nx), ny = std::size_t(g.ny), nz = std::size_t(g.nz);
+  const bool ideal = wrfinput_id_ < 0;
+  std::vector<double> t00v, p00v, av;
+  if (!ideal && (!from_wrfinput("T00", 1, t00v) || !from_wrfinput("P00", 1, p00v) || !from_wrfinput("TLP", 1, av)))
+    return false;
+  const dyn::BaseState& b = *m_.base;
+  const real t00 = ideal ? real(0) : real(t00v[0]), p00 = ideal ? real(0) : real(p00v[0]), a = ideal ? real(1) : real(av[0]);
+  const real gr = real(cst::g), r_d = real(cst::r_d), p_top = real(b.p_top);
+  pw.assign((nz + 1) * ny * nx, 0.0);
+  for (std::size_t j = 0; j < ny; ++j)
+    for (std::size_t i = 0; i < nx; ++i) {
+      const real h = real(sfc[j * nx + i]);
+      const real p_surf = ideal ? h + p_top
+                                : p00 * libm::exp(-t00 / a + libm::pow((t00 / a) * (t00 / a) - real(2.) * gr * h / a / r_d,
+                                                                       real(0.5)));
+      real w = real(pp[j * nx + i]) + real(b.c3f[0]) * (p_surf - p_top) + real(b.c4f[0]) + p_top;
+      pw[j * nx + i] = double(w);
+      for (std::size_t k = 1; k <= nz; ++k) {
+        const std::size_t m = ((k - 1) * ny + j) * nx + i;
+        w = real(2.) * (real(pp[m]) + real(pb[m])) - w;
+        pw[(k * ny + j) * nx + i] = double(w);
+      }
+    }
+  return true;
+}
+
 // start: start_em's inputs (t = t_2; p_hyd = p + pb and p_hyd_w from p_surf of the terrain, start_em.F:855-871, or
 // a resumed run's P_HYD / P_HYD_W of the restart file); else diagnostics_driver's at the end of the step (t =
 // th_phy_m_t0, the step's phy_prep p_hyd / p_hyd_w). Reads the current state.
@@ -2010,28 +2165,10 @@ void WrfHistory::plz_compute(bool start, bool resumed, bool do_p, bool do_z) {
   get("HGT", "ht", {ny, nx}, in.ht);
   step_ = saved;
   if (start && !resumed) {  // start_em.F:855-871 (a real-data run): p_hyd = p + pb, p_hyd_w from p_surf of the terrain
-    std::vector<double> t00v, p00v, av;
-    if (!from_wrfinput("T00", 1, t00v) || !from_wrfinput("P00", 1, p00v) || !from_wrfinput("TLP", 1, av))
-      throw std::runtime_error("p_lev_diags / z_lev_diags: the wrfinput's T00, P00, TLP are needed");
-    const dyn::BaseState& b = *m_.base;
-    const real t00 = real(t00v[0]), p00 = real(p00v[0]), a = real(av[0]), p_top = real(b.p_top);
-    const real gr = real(cst::g), r_d = real(cst::r_d);
     in.p.resize(nz * ny * nx);
     for (std::size_t m = 0; m < in.p.size(); ++m) in.p[m] = double(real(in.pp[m]) + real(in.pb[m]));
-    in.pw.assign((nz + 1) * ny * nx, 0.0);
-    for (std::size_t j = 0; j < ny; ++j)
-      for (std::size_t i = 0; i < nx; ++i) {
-        const real ht = real(in.ht[j * nx + i]);
-        const real p_surf = p00 * libm::exp(-t00 / a + libm::pow((t00 / a) * (t00 / a) - real(2.) * gr * ht / a / r_d,
-                                                                 real(0.5)));
-        real w = real(in.pp[j * nx + i]) + real(b.c3f[0]) * (p_surf - p_top) + real(b.c4f[0]) + p_top;
-        in.pw[j * nx + i] = double(w);
-        for (std::size_t k = 1; k <= nz; ++k) {
-          const std::size_t m = ((k - 1) * ny + j) * nx + i;
-          w = real(2.) * (real(in.pp[m]) + real(in.pb[m])) - w;
-          in.pw[(k * ny + j) * nx + i] = double(w);
-        }
-      }
+    if (wrfinput_id_ < 0 || !start_p_hyd_w(in.pp, in.pb, in.ht, in.pw))
+      throw std::runtime_error("p_lev_diags / z_lev_diags: the wrfinput's T00, P00, TLP are needed");
   } else {  // phy_prep's p_hyd / p_hyd_w (of the restart file at a resumed start)
     if (!m_.suite || !copy_field(m_.suite->prep.p_hyd, {nz, ny, nx}, in.p) ||
         !copy_field(m_.suite->prep.p_hyd_w, {nz + 1, ny, nx}, in.pw))
@@ -2064,9 +2201,6 @@ void WrfHistory::write_auxhist(int stream, long step, double time_sec, bool gene
     const Grid& g = m_.g;
     std::vector<wrf_io::OutVar> vars = schema_->stream_vars(*wc_, g.nx + 1, g.ny * jrep_ + 1, g.nz + 1, int(sizeof(real)),
                                                             stream / 31, stream % 31);
-    if (vars.empty())
-      throw std::runtime_error("auxhist" + sn + ": the stream has no variable in this configuration (WRF's Registry and "
-                               "iofields_filename): not supported");
     for (wrf_io::OutVar& v : vars)
       if (v.name == "XTIME") {
         std::string sd = start_date_.substr(0, 19);
@@ -2082,8 +2216,7 @@ void WrfHistory::write_auxhist(int stream, long step, double time_sec, bool gene
   ax.file->write(date, [&](const wrf_io::OutVar& v, std::vector<double>& out) {
     if (!(wrf_time::mut("novalue") && v.name == "AL") && out_value(v, out)) return true;
     // the history and restart streams' variables without a value are WRF's zeros (the suite compares both streams)
-    const std::uint32_t s1 = v.member ? v.member->s1 : v.var ? v.var->s1 : 0, s2 = v.member ? v.member->s2 : v.var ? v.var->s2 : 0;
-    if (general && !(s1 & 1u) && !(s2 & (1u << 21)))
+    if (general && on_no_stream(v))
       throw std::runtime_error("auxhist" + sn + ": CPPWRF has no value for " + v.name + " in this configuration: take it "
                                "off the stream with iofields_filename (-:h:" + sn + ":" + v.name + ")");
     return false;

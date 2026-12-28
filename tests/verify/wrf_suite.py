@@ -565,10 +565,16 @@ def aux_prefix(refdir, stream, dom):
     name = f"auxhist{stream}_d<domain>_<date>"
     nl = os.path.join(refdir, "namelist.input")
     if os.path.exists(nl):
-        m = re.search(rf"^\s*auxhist{stream}_outname\s*=\s*['\"]([^'\"]+)['\"]", open(nl).read(), re.M | re.I)
+        text = "\n".join(x.split("!")[0] for x in open(nl).read().split("\n"))
+        m = re.search(rf"(?:^|[\s,])auxhist{stream}_outname\s*=\s*['\"]([^'\"]+)['\"]", text, re.I)
         if m:
             name = m.group(1)
-    return name.split("<date>")[0].replace("<domain>", dom[1:])
+    pre = name.split("<date>")[0].replace("<domain>", dom[1:])
+    if "<" in pre:  # construct_filename's <year>, <month>, ...: the files could not be told from others by a prefix
+        raise ValueError(f"{nl}: auxhist{stream}_outname = {name}: a component before <date> the suite does not expand")
+    return pre
+
+
 TS_ENDINGS = ("TS", "UU", "VV", "WW", "PH", "TH", "QV", "PR")
 
 

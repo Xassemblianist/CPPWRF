@@ -97,7 +97,7 @@ def _more_cases(fl, key, tag):
         case("P03XV", f"{_D}_00:00:00", 4200),
     ]
     if fl == "r4":
-        out += [case("P03XD", f"{_D}_00:03:00", 720, streams="0,1,3,7"),
+        out += [case("P03XD", f"{_D}_00:03:00", 540, streams="0,1,3,7"),
                 case("P03XLR", "2026-10-13_09:05:00", 120000, seed=("P03XL", "2026-10-13_09:00:00")),
                 case("P03XTR", f"{_D}_05:05:00", 19200, two, seed=("P03XT", f"{_D}_05:00:00")),
                 case("P03XQW", "0001-01-01_00:01:00", 120, seed=("P03XQ", "0001-01-01_00:01:00"), ideal=True)]
@@ -105,7 +105,7 @@ def _more_cases(fl, key, tag):
 
 
 def _ring_cases(fl, key, tag):
-    """tests/verify/refs/p03y_prep.sh (its header). Not in CASES until its data tars are staged."""
+    """tests/verify/refs/p03y_prep.sh (its header; P03YB, YF and YH stopped in WRF and are no references)."""
     case = _maker(f"{WR}/base_P03Y{fl}", key, tag)
     out = [
         case("P03YA", f"{_D}_00:00:00", 360),
@@ -115,7 +115,7 @@ def _ring_cases(fl, key, tag):
         case("P03YIR", f"{_D}_00:06:00", 540, seed=("P03YI", f"{_D}_00:03:00")),
     ]
     if fl == "r4":
-        out += [case("P03YB", f"{_D}_00:00:00", 28800), case("P03YQ", "0001-01-01_00:00:00", 180, ideal=True)]
+        out.append(case("P03YQ", "0001-01-01_00:00:00", 180, ideal=True))
     return out
 
 
@@ -128,7 +128,9 @@ DATA.update({c[0]: "p03r4_data.tar" for c in _SP})
 for _make, _fl, _key, _t, _tar in ((_alarm_cases, "r8", "cpu_dp", "r8_fp64_cpu", "p03s_data.tar"),
                                    (_alarm_cases, "r4", "cpu_sp", "fp32_cpu", "p03sr4_data.tar"),
                                    (_more_cases, "r8", "cpu_dp", "r8_fp64_cpu", "p03x_data.tar"),
-                                   (_more_cases, "r4", "cpu_sp", "fp32_cpu", "p03xr4_data.tar")):
+                                   (_more_cases, "r4", "cpu_sp", "fp32_cpu", "p03xr4_data.tar"),
+                                   (_ring_cases, "r8", "cpu_dp", "r8_fp64_cpu", "p03y_data.tar"),
+                                   (_ring_cases, "r4", "cpu_sp", "fp32_cpu", "p03y_data.tar")):
     _C = _make(_fl, _key, _t)
     CASES += _C
     DATA.update({c[0]: _tar for c in _C})
@@ -139,10 +141,13 @@ _LIKE = {"p03e": "n3t20", "p03er": "n3t20", "p03h": "n3t20", "p03xw": "n3t20", "
 
 def _like(name, key):
     run, sp = name.split("_")[1], key == "cpu_sp"
-    fixed = {"p03xqw": "ideal_quarter_ss_fp32_cpu", "p03d": "real_a09_r8_fp64_cpu_1h", "p03xd": "real_a09_r8_fp64_cpu_1h"}
+    fixed = {"p03xqw": "ideal_quarter_ss_fp32_cpu", "p03yq": "ideal_quarter_ss_fp32_cpu", "p03d": "real_a09_r8_fp64_cpu_1h", "p03xd": "real_a09_r8_fp64_cpu_1h"}
     if run == "p03xa" and not sp:
         return "real_adn3b_r8_fp64_cpu_1h"
     return fixed.get(run) or f"real_{_LIKE.get(run, 'p4')}_" + ("fp32_cpu" if sp else "r8_fp64_cpu")
 
 
+# their cuda_sp_id cases (cases/__init__.py) have never run on a GPU: no row of data/verified_*.txt may rest on them
+# (tools/verified_combos.py); empty it when they have passed there
+GPU_NOT_RUN = {c[0] for c in CASES if c[1] == "cpu_sp"}
 DROPIN_LIKE = {c[0]: _like(c[0], c[1]) for c in CASES}

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "cases/model.hpp"
+#include "cases/wrf_history.hpp"
 #include "cases/wrf_ideal.hpp"
 
 #include <algorithm>
@@ -385,9 +386,11 @@ Model Model::build(const io::Config& cfg) {
   // restart files carry BN2, which WRF evaluates for every km_opt; a resumed run writes them also with restart.interval
   // = 0 (WRF's restart alarm keeps the RingTime of the file it resumes from and rings once: DomainRunner::rst_due)
   dc.n2_diagnostic = cfg.get_double("restart.interval", cfg.get_double("output.restart_interval", 0.0)) > 0 ||
-                     !cfg.get_string("run.restart_file", "").empty() ||
-                     // +:h:N:BN2: a stream with files ("N:interval:begin:end:1")
-                     (cfg.get_string("output.stream_alarms", "none") + ",").find(":1,") != std::string::npos;
+                     !cfg.get_string("run.restart_file", "").empty();
+#ifdef CPPWRF_HAVE_NETCDF
+  if (!dc.n2_diagnostic && cfg.get_string("output.format", "native") != "native")
+    dc.n2_diagnostic = iofields_adds(cfg, "BN2");  // +:h:N:BN2, the history or an auxiliary stream
+#endif
   m.diff_opt = dc.diff_opt;
   m.km_opt = dc.km_opt;
   // real: from the input file; input_wrf: "hybrid_opt values must be consistent" (fatal)

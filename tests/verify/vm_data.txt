@@ -393,3 +393,4 @@ p03sr4_data.tar
 # (the same cases file): real*8, real*4
 p03x_data.tar
 p03xr4_data.tar
+p03y_data.tar

@@ -7,6 +7,7 @@
 #ifdef CPPWRF_HAVE_NETCDF
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -28,6 +29,9 @@ class Namelist;
 
 namespace cppwrf::cases {
 
+// a line +:h:N:... of a domain's iofields_filename names the variable (any domain: a diagnostic only a stream asks for)
+bool iofields_adds(const io::Config& cfg, const std::string& name);
+
 class WrfHistory {
  public:
   // fields: model fields written under their (WRF lower-case) names
@@ -40,11 +44,9 @@ class WrfHistory {
   // the variables of stream h:N, Registry and iofields_filename)
   // general (a stream of output.stream_alarms): a variable the model has no value for is refused, not written as zeros
   void write_auxhist(int stream, long step, double time_sec, bool general = false);
-  // the history streams this run writes (0: history, N: auxhistN)
-  void set_streams(const std::vector<int>& streams) {
-    streams_ = streams;
-    heights_out_ = -1;
-  }
+  // the history streams this run writes (0: history, N: auxhistN); an auxiliary stream without a variable is refused
+  // here, before the first step
+  void set_streams(const std::vector<int>& streams);
   // a CPPWRF_UNVERIFIED_OPTIONS entry known only after the writer was built (a resumed run's restart file): the files
   // written from now on carry it too
   void add_unverified(const std::string& entry) {
@@ -105,6 +107,8 @@ class WrfHistory {
   // med_nest_initial: parent%ht_coarse = parent%ht when a nest starts or restarts, with or without feedback
   // (share/mediation_integrate.F:789, 908)
   void keep_ht_coarse();
+  // HT_COARSE of a cold start's first frames: the parent's terrain before its last nest's initial feedback
+  void set_ht_coarse(const std::vector<double>& ht);
   // start_domain of a domain whose nest opened during the run (med_nest_initial: start_domain(nest), then
   // start_domain(parent)): start_em's slope arrays and laplacian again from the blended / fed-back terrain
   void restart_slopes();
@@ -120,6 +124,8 @@ class WrfHistory {
   // a run resumed from WRF's restart file: phy_init leaves these fields to the restart stream (its landuse_init is
   // in the IF(.not.restart) part, module_physics_init.F:1247-1439), so the history's phy_init values are the file's
   // (a parent's fed-back THC, LU_STATE, ... of the run that wrote it) where the file has them
+  // The path and step stay known: a frame at the restart time has the file's value of a restart field the model does not
+  // have before the first step (from_restart_file)
   void phy_init_from_restart(const std::string& wrfrst_path, long step);  // step: the restart time's
   // a run resumed from a restart file: the digital filter's DFI_Q* it read (Model::init_out)
   void take_dfi_moist();
@@ -128,6 +134,9 @@ class WrfHistory {
   // the DT attribute of files opened from now on (0: the grid's time step): the frame of a nest with the adaptive time
   // step is written after its next step's adapt_timestep, WRF's before it
   void set_file_dt(double dt) { file_dt_ = dt; }
+  // the adaptive step's restart fields (LAST_DT_SEC, ...) of such a frame: as they are now, until released
+  void keep_adapt_state();
+  void release_adapt_state() { adapt_kept_.clear(); }
   // the clock's exact time since the simulation start of the next write (Times = its whole seconds, XTIME =
   // minutesSinceSimulationStart, in WRF's REAL)
   void set_exact_time(const wrf_time::Interval& t) {
@@ -198,6 +207,7 @@ class WrfHistory {
  private:
   // value() of a stream variable; ideal x-z runs repeat the model's row (WRF: e_sn = 3, two identical rows)
   bool out_value(const wrf_io::OutVar& v, std::vector<double>& out);
+  bool model_value(const wrf_io::OutVar& v, std::vector<double>& out);  // out_value but for a frame at the restart time
   bool value(const std::string& name, const std::string& varname, const std::vector<std::size_t>& dims,
              std::vector<double>& out);
   wrf_io::DomainAtts domain_atts();
@@ -239,6 +249,13 @@ class WrfHistory {
   std::map<int, std::pair<int, long>> alarms_;  // set_alarm
   long inputout_iv_s_ = 0;                      // set_inputout_interval
   std::vector<int> streams_{0};                 // set_streams
+  // the Registry's variables and array members on neither the history nor the restart stream (by address: two variables
+  // can share a DataName, MASS_FLUX of EDKF and of Grell's scheme)
+  std::set<const void*> no_stream_;
+  bool on_no_stream(const wrf_io::OutVar& v) const;
+  std::string rst_path_;                        // phy_init_from_restart
+  long rst_step_ = -1;
+  bool from_restart_file(const wrf_io::OutVar& v, std::vector<double>& out);
   // p_lev_diags / z_lev_diags (cases/plz_diags.hpp): the fields as last computed (plz_start, plz_after_solve)
   PlzOptions plz_;
   bool plz_started_ = false;
@@ -248,6 +265,9 @@ class WrfHistory {
   std::map<std::string, std::vector<double>> plz_start_in_;
   bool plz_value(const std::string& name, std::size_t n, std::vector<double>& out);
   void plz_compute(bool start, bool resumed, bool do_p, bool do_z);
+  bool start_p_hyd_w(const std::vector<double>& pp, const std::vector<double>& pb, const std::vector<double>& sfc,
+                     std::vector<double>& pw);
+  std::map<std::string, double> adapt_kept_;  // keep_adapt_state
   int jrep_ = 1;  // output rows per model row: 2 for ideal x-z runs (ny = 1)
   double auxinput4_interval_s_ = 0;  // sst_update: the AUXINPUT4 alarm
   int rst_ringing_ = 1;  // set_restart_ringing
