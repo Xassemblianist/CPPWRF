@@ -159,6 +159,7 @@ WrfInputData read_wrfinput(const std::string& path, const WindowFn& window) {
   if (data.attrs_real.count("TRUELAT2")) data.truelat2 = data.attrs_real["TRUELAT2"];
   if (data.attrs_real.count("MOAD_CEN_LAT")) data.moad_cen_lat = data.attrs_real["MOAD_CEN_LAT"];
   if (data.attrs_real.count("STAND_LON")) data.stand_lon = data.attrs_real["STAND_LON"];
+  data.times = read_time_strings(ncid, "Times");
   if (data.attrs_str.count("START_DATE")) data.start_date = data.attrs_str["START_DATE"];
   if (data.attrs_str.count("SIMULATION_START_DATE")) data.simulation_start_date = data.attrs_str["SIMULATION_START_DATE"];
 

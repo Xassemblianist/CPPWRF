@@ -122,6 +122,7 @@ struct WrfInputData {
   double moad_cen_lat = 0.0;
   double stand_lon = 0.0;
   std::string start_date;
+  std::vector<std::string> times;  // Times of every record
   std::string simulation_start_date;
   std::map<std::string, double> attrs_real;
   std::map<std::string, int> attrs_int;
