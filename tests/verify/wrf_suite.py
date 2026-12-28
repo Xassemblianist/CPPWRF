@@ -161,7 +161,7 @@ def dropin_run(binary, cfg, sets, out):
     for x in sets:
         if not x.startswith("suite."):
             cmd += ["--set", x]
-    env = dict(os.environ, OMP_NUM_THREADS=os.environ.get("OMP_NUM_THREADS", "3"), **(case_env(sets) or {}))
+    env = dict(os.environ, OMP_NUM_THREADS=os.environ.get("OMP_NUM_THREADS", "3"))
     r = subprocess.run(cmd, env=env, capture_output=True, text=True)
     rsl_out, rsl_err = os.path.join(out, "rsl.out.0000"), os.path.join(out, "rsl.error.0000")
     log = open(rsl_err).read() if os.path.exists(rsl_err) else r.stdout + r.stderr

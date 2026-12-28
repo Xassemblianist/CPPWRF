@@ -132,15 +132,6 @@ for _make, _fl, _key, _t, _tar in ((_alarm_cases, "r8", "cpu_dp", "r8_fp64_cpu",
     _C = _make(_fl, _key, _t)
     CASES += _C
     DATA.update({c[0]: _tar for c in _C})
-# THROWAWAY BRANCH: beside each case its deliberate bug (CPPWRF_MUT), which must FAIL against WRF's files; the cases must PASS
-_MUT = {"p03x": "novalue", "p03xr": "keepstop", "p03xw": "noaux", "p03xa": "filedt", "p03xg": "inalarm", "p03xn": "inalarm",
-        "p03xi": "inputout", "p03xv": "bdyiv", "p03xd": "lumask", "p03xlr": "xtime", "p03xtr": "xtime", "p03xqw": "phyd"}
-for _c in list(CASES):
-    _t = _c[0].split("_")[1]
-    if _t in _MUT:
-        _n = _c[0].replace(_t + "_", _t + "m_")
-        CASES.append((_n, _c[1], _c[2], list(_c[3]) + [f"suite.env=CPPWRF_MUT={_MUT[_t]}"], *_c[4:]))
-        DATA[_n] = DATA[_c[0]]
 # the suite case of each drop-in case's physics and domains (tools/verified_combos.py), by the run's name; else P4
 _LIKE = {"p03e": "n3t20", "p03er": "n3t20", "p03h": "n3t20", "p03xw": "n3t20", "p03xa": "adn3",
          "p03xtr": "n3"}
@@ -148,7 +139,6 @@ _LIKE = {"p03e": "n3t20", "p03er": "n3t20", "p03h": "n3t20", "p03xw": "n3t20", "
 
 def _like(name, key):
     run, sp = name.split("_")[1], key == "cpu_sp"
-    run = run[:-1] if run.startswith("p03x") and run.endswith("m") else run
     fixed = {"p03xqw": "ideal_quarter_ss_fp32_cpu", "p03d": "real_a09_r8_fp64_cpu_1h", "p03xd": "real_a09_r8_fp64_cpu_1h"}
     if run == "p03xa" and not sp:
         return "real_adn3b_r8_fp64_cpu_1h"
