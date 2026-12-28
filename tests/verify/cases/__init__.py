@@ -99,6 +99,8 @@ NO_GPU_TWIN = {
     "ob1r": "observation nudging restart check (OB1R against WRF restarted); OB1 has its cuda_dp case",
     "p4bmj": "BMJ in P4, a variant of the BMJ cases with cuda_dp twins (P9BMJ)",
     "p9bmj5": "BMJ with cudt 5, a variant of P9BMJ (its cuda_dp case)",
+    **{f"dropin_m187{t}": "restart fields, counters and global attributes (host code); the physics has cuda_dp cases"
+       for t in ("myr", "mqr", "hlr", "ub", "rb")},
     "q1": "QNSE PBL; the GPU suite runs QNSE in Q4",
     "q1m": "QNSE with mfshconv 1; the GPU suite runs it in Q4M",
 }

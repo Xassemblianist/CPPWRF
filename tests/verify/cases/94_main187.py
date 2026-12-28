@@ -5,16 +5,14 @@ is). Drop-in runs of WRF's own run directories; wrfout and wrfrst files compared
 MYR, MQR: U10E / V10E of a run resumed with MYJ / QNSE before the surface layer's next call; HLR: HAILNC, HAILNCV and
 I_RAINNC above 2**24 of the restart file with WSM6; KSR: SNOWNC, GRAUPELNC and their step values with Kessler; UB:
 SF_URBAN_PHYSICS of d01 when only d01 has it; RB: RINBLW of the nest; SV: SKEBS_VERTSTRUC; QS: HYPSOMETRIC_OPT and
-NUM_LAND_CAT of an ideal run.
-
-Not in CASES until the runs' data tars are staged (staged() returns the cases)."""
+NUM_LAND_CAT of an ideal run."""
 from cases.common import WR  # noqa: F401
 
 _D = "2026-10-12"
 _V = ("U", "W", "THM", "QV", "MU")
 
 
-def staged(fl, key, tag):
+def _cases(fl, key, tag):
     b = f"{WR}/base_M187{fl}"
 
     def case(name, first=f"{_D}_00:00:00", end=180, doms=("d01",), seed=None, sets=()):
@@ -32,5 +30,30 @@ def staged(fl, key, tag):
                                    sets=["suite.wrfrst", "suite.ignore_atts=NTASKS_X,NTASKS_Y"])]
 
 
-CASES = []
-DATA = {}
+CASES, DATA = [], {}
+for _a, _tar in ((("r8", "cpu_dp", "r8_fp64_cpu"), "main187_data.tar"), (("r4", "cpu_sp", "fp32_cpu"), "main187r4_data.tar")):
+    _C = _cases(*_a)
+    CASES += _C
+    DATA.update({c[0]: _tar for c in _C})
+# Kessler resumed in the CUDA FP64 build: no other case has it
+_C = [(c[0].replace("_cpu", "_cuda"), "cuda_dp") + c[2:] for c in CASES if c[0] == "dropin_m187ksr_r8_fp64_cpu"]
+CASES += _C
+DATA.update({c[0]: "main187_data.tar" for c in _C})
+# the suite case of each run's physics and domains (tools/verified_combos.py)
+_LIKE = {"myr": "p4", "mqr": "q4", "hlr": "p4", "ksr": "kesskf", "ub": "n3", "rb": "sfn", "sv": "stk"}
+
+
+def _like(name, key):
+    run = name.split("_")[1].removeprefix("m187")
+    if run == "qs":
+        return "ideal_quarter_ss_fp32_cpu"
+    if key == "cuda_dp":
+        return "real_kesskf_r8_fp64_cuda_1h"
+    return f"real_{_LIKE[run]}_" + ("fp32_cpu" if key == "cpu_sp" else "r8_fp64_cpu")
+
+
+DROPIN_LIKE = {c[0]: _like(c[0], c[1]) for c in CASES}
+# the options of the runs' namelists that those cases do not have
+_SETS = {"myr": ["phys.sf_sfclay_physics=2", "phys.bl_pbl_physics=2", "phys.bldt=5"], "mqr": ["phys.bldt=5"],
+         "hlr": ["phys.bucket_mm=1"]}
+DROPIN_SETS = {n: _SETS[k] for n in DROPIN_LIKE if (k := n.split("_")[1].removeprefix("m187")) in _SETS}
