@@ -150,8 +150,12 @@ inline bool operator!=(const Interval& a, const Interval& b) { return cmp(a, b) 
 
 // THROWAWAY BRANCH: the deliberate bug CPPWRF_MUT names
 inline bool mut(const char* name) {
-  const char* e = std::getenv("CPPWRF_MUT");
-  return e && std::strcmp(e, name) == 0;
+  const char* e = std::getenv("CPPWRF_MUT");  // one bug, or several joined by +
+  if (!e) return false;
+  const std::size_t n = std::strlen(name);
+  for (const char* q = e; (q = std::strstr(q, name)) != nullptr; ++q)
+    if ((q == e || q[-1] == '+') && (q[n] == '+' || q[n] == 0)) return true;
+  return false;
 }
 
 // adapt_timestep_em.F real_time: REAL(S) + Sn / REAL(Sd) (R = WRF's REAL)

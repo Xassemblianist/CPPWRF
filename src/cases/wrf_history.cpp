@@ -691,6 +691,7 @@ void WrfHistory::set_streams(const std::vector<int>& streams) {
 // a restart field as the wrfrst file this run resumed from has it: input_wrf reads it and start_domain of a restart
 // leaves it
 bool WrfHistory::from_restart_file(const wrf_io::OutVar& v, std::vector<double>& out) {
+  if (wrf_time::mut("rstfile")) return false;
   int id, vid, nd, dims[NC_MAX_VAR_DIMS];
   if (nc_open(rst_path_.c_str(), NC_NOWRITE, &id) != NC_NOERR)
     throw std::runtime_error("cannot open the restart file " + rst_path_);
@@ -816,7 +817,7 @@ bool WrfHistory::value(const std::string& name, const std::string& varname, cons
     return true;
   }
   // start_em's alt = al + alb and p_hyd_w of a cold start's first frame (the fields themselves are set in the first step)
-  if (step_ == 0 && name == "ALT") {
+  if (step_ == 0 && name == "ALT" && !wrf_time::mut("alt0")) {
     std::vector<double> al, alb;
     if (!value("AL", "al", dims, al) || !value("ALB", "alb", dims, alb)) return false;
     out.resize(n);
@@ -1646,7 +1647,7 @@ void WrfHistory::phy_init_from_restart(const std::string& wrfrst_path, long step
     // a frame at the restart time has the file's T (th_phy_m_t0, Registry irhd): the last solve's, which the feedback
     // after it did not touch, not the dry temperature of the fed-back t_2
     std::vector<double> t;
-    if (from_file("T", std::size_t(m_.g.nz) * std::size_t(m_.g.ny) * std::size_t(m_.g.nx), t)) t_snap_[step] = std::move(t);
+    if (!wrf_time::mut("rstT") && from_file("T", std::size_t(m_.g.nz) * std::size_t(m_.g.ny) * std::size_t(m_.g.nx), t)) t_snap_[step] = std::move(t);
     // the fields only a nest's feedback changes and the model does not carry (SHDAVG, ...): the file's, neither the
     // initial feedback's nor the input's (a run resumed without the nests that fed back)
     FeedbackCache& fc = feedback_cache();
@@ -1711,6 +1712,7 @@ void WrfHistory::start_domain_ctopo() {
 }
 
 void WrfHistory::keep_adapt_state() {
+  if (wrf_time::mut("adapt")) return;
   if (!m_.adapt) return;
   const AdaptTimeStep& a = *m_.adapt;
   adapt_kept_ = {{"LAST_DT_SEC", a.last_dt_sec}, {"LAST_DT_SEC_NUM", a.last_dt_sec_num},
@@ -1719,6 +1721,7 @@ void WrfHistory::keep_adapt_state() {
 }
 
 void WrfHistory::set_ht_coarse(const std::vector<double>& ht) {
+  if (wrf_time::mut("htcoarse")) return;
   const tile::Service svc;
   if (svc.served() || move_build_ || ht.size() != std::size_t(m_.g.nx) * std::size_t(m_.g.ny)) return;
   run_queued_feedback();

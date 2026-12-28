@@ -2230,6 +2230,7 @@ void DomainRunner::init_alarms(const std::string& restart_file) {
     const std::string nn = std::to_string(h.stream + 1), id = nn.size() < 2 ? "0" + nn : nn;
     if (match && h.stream > 25) {
       const auto [ring, secs] = wrf_alarm(restart_file, h.stream + 1);
+      if (wrf_time::mut("inputiv")) a.restore_output(now, secs, ring == 1); else
       a.restore_input(now, secs, ring == 1);
     } else if (match && !override_timers) {
       const auto [ring, secs] = wrf_alarm(restart_file, h.stream + 1);
@@ -2445,7 +2446,7 @@ void DomainRunner::do_restart(long n, bool ring, bool wrfrst) {
       // auxiliary input 11's ringer nobody turns off without obs_nudge_opt (med_before_solve_io's own branch for it)
       wrfout_->set_alarm(h.stream + 1,
                          ((n == m_.nsteps || domain_tag_ != "d01") && due(h, n)) ||
-                                 (h.stream == kNoReader11 && h.alarm.at(n).ringing) ? 1 : 0,
+                                 ((h.stream == kNoReader11 || (h.stream > 25 && wrf_time::mut("ringon"))) && h.alarm.at(n).ringing) ? 1 : 0,
                          long(h.alarm.at(n).secs_til_next(elapsed(n))));
   if (wrfout_ && wrfrst)
     for (const HistStream& h : streams_)
