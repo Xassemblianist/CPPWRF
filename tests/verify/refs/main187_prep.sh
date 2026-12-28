@@ -17,11 +17,22 @@
 #             base_temp 290.000015258789063: DT, DX, DY, GMT, RDX, RDY, base state of wrfinput_d01 ... d03
 #   run_QS    em_quarter_ss (r4: ideal.exe) with hypsometric_opt = 2, num_land_cat = 24, 2 min, wrfrst each minute
 #   run_QI    the same with s_we = 2 (MAY_FAIL: whether WRF's ideal.exe and wrf.exe run it)
+# M187_SET=B (data suite_data.tar,n3_data.tar,port_b04_data.tar,fp32nb_data.tar,port_c23_data.tar,v17px_data.tar) makes
+# instead, in base_M187B<FL>/:
+#   run_IN    P4 with input_inname = ' wrfinput_d<domain>', bdy_inname = ' wrfbdy_d<domain>' (r8): the files of these
+#             names are P4's, the ones without the leading blank are 1 K warmer and have other boundary values (MAY_FAIL)
+#   run_ON    OBN with grid_id = 1, 1; run_OS: grid_id = 2, 1 (r8; MAY_FAIL): file and nest level of the obs nudging
+#   run_KN, run_KNR   KS / KSR with Noah-MP;  run_KR, run_KRR: with RUC;  run_KX, run_KXR: with Pleim-Xiu;
+#   run_KA, run_KAR   with prec_acc_dt 2 min (r8): SNOWNCV, GRAUPELNCV, HAILNCV of the file, which Kessler does not set
+#   run_L9    N3T20 with dt 34 s, time step ratios 3, 4 and p_lev_diags / z_lev_diags each minute (r4): the step of the
+#             diagnostics in the frames of d03 (the clock's seconds: step 21, 59.5 s; steps times REAL dt: none)
+#   run_TX    TW with wrfrst each minute;  run_TXR: resumed at 1 min (r8)
+#   run_TN    N3 whose wrfinput_d01 and wrfinput_d02 have a record 6 h before the start, 1 K warmer (r8)
 # A leg that fails is named at the end, the others are kept.
 set -uo pipefail
 D=${WRFREF_DATA:-/w/data} W=${WRFREF_RUNS:-/w/wrf_runs} WX=${WRFREF_WRF:-/w/wrf} SRC=${WRFREF_SRC:-/w/src}
 R=$SRC/tools/gcp/wrf_ref_run.py PREP=${WRFREF_PREPARE_ONLY:+--prepare-only}
-T=time_control S=2026-10-12 MAY_FAIL="run_LC run_QI"
+T=time_control S=2026-10-12 MAY_FAIL="run_LC run_QI run_IN run_ON run_OS" SET=${M187_SET:-}
 copies() {  # copies DIR BASE FL: BASE's inputs and tables; real*4 takes its own build's radiation tables
   local f t
   mkdir -p "$1"
@@ -34,10 +45,10 @@ copies() {  # copies DIR BASE FL: BASE's inputs and tables; real*4 takes its own
 }
 leg() {  # leg FL NAME BASE section.key=value ...
   local fl=$1 name=$2 base=$3; shift 3
-  python3 "$R" "$D" "$W/base_M187$fl" "$WX/wrf_$fl.exe" "$name" "$W/base_M187$fl/$base" "$@" run.steps=0 $PREP
+  python3 "$R" "$D" "$W/base_M187$SET$fl" "$WX/wrf_$fl.exe" "$name" "$W/base_M187$SET$fl/$base" "$@" run.steps=0 $PREP
 }
 resume() {  # resume FL NAME FIRST DATE section.key=value ... (PATCH: python statements on the copied wrfrst file `d`)
-  local fl=$1 name=$2 first=$3 at=$4 B=$W/base_M187$1 f; shift 4
+  local fl=$1 name=$2 first=$3 at=$4 B=$W/base_M187$SET$1 f; shift 4
   python3 "$R" "$D" "$B" "$WX/wrf_$fl.exe" "$name" "$B/run_$first" "$@" $T.restart=.true. run.steps=0 --prepare-only
   find "$B/run_$name" -type l -lname "*/run_$first/*" -delete  # the first run's output, linked as if inputs
   [ -z "$PREP" ] || return 0
@@ -58,7 +69,7 @@ $PATCH" "$B/run_$name/${f##*/}" || return
 M1="$T.run_seconds=180 $T.history_interval_s=60 $T.restart_interval=3"
 M2="$T.start_minute=3 $T.run_seconds=360 $T.history_interval_s=60 $T.restart_interval=3"
 real_nml() {  # real.exe on three fabricated domains (d03: d02's fields)
-  local fl=$1 B=$W/base_M187$1 r=$W/base_M187$1/real_NML
+  local fl=$1 B=$W/base_M187$SET$1 r=$W/base_M187$SET$1/real_NML
   leg $fl NML src_N3T $T.run_seconds=0 $T.history_interval_s=60,60,60 domains.max_dom=3 domains.time_step=20 \
     domains.parent_time_step_ratio=1,3,3 domains.parent_grid_ratio=1,3,3 domains.parent_id=1,1,2 domains.grid_id=1,2,3 \
     domains.dx=15000.0002 domains.dy=15000.0002 dynamics.base_temp=290.000015258789063 \
@@ -105,11 +116,17 @@ PY
    find . -type l -delete; rm -f rsl.*; tail -3 wrf.log)
 }
 ideal() {  # ideal NAME section.key=value ...: WRF real*4's ideal.exe and wrf.exe (tree of fp32par1_prep.sh)
-  local name=$1 B=$W/base_M187r4 I=$WX/WRF-4.8.0-r4-qss/main/ideal.exe; shift
+  local name=$1 B=$W/base_M187${SET}r4 I=$WX/WRF-4.8.0-r4-qss/main/ideal.exe; shift
   leg r4 "$name" src_QSS "$@" --prepare-only
   [ -z "$PREP" ] || return 0
   (cd "$B/run_$name" && rm -f wrfinput_d01 && "$I" > ideal.txt 2>&1; tail -2 ideal.txt
    MALLOC_PERTURB_=128 OMP_NUM_THREADS=1 ./wrf.exe > wrf.log 2>&1; tail -2 wrf.log)
+}
+kessler() {  # kessler NAME BASE section.key=value ...: Kessler 3 min, resumed with the frozen step values in the file
+  local name=$1 base=$2; shift 2
+  leg $fl $name $base $M1 physics.mp_physics=1 "$@"
+  PATCH="    d['SNOWNC'][:] = pat; d['SNOWNCV'][:] = pat / 8; d['GRAUPELNC'][:] = pat * 2; d['GRAUPELNCV'][:] = pat / 4
+    d['HAILNC'][:] = pat * 3; d['HAILNCV'][:] = pat / 16" resume $fl ${name}R $name ${S}_00:03:00 $M2 "$@"
 }
 group() {  # group NAME FL
   local fl=$2
@@ -126,9 +143,9 @@ group() {  # group NAME FL
         resume $fl KSR KS ${S}_00:03:00 $M2 ;;
   UB) leg $fl UB src_N3 $T.run_seconds=120 $T.history_interval_s=60,60 $T.restart_interval=2 physics.sf_urban_physics=1,0 ;;
   RB) python3 -I "$SRC/tools/fdda/make_wrfsfdda.py" "$D/wrf_runs/run_FDN_r8/wrffdda_d01" \
-        "$W/base_M187$fl/src_FDN/wrfinput_d01" "$W/base_M187$fl/src_FDN/wrfsfdda_d01" --interval 30 --records 7
+        "$W/base_M187$SET$fl/src_FDN/wrfinput_d01" "$W/base_M187$SET$fl/src_FDN/wrfsfdda_d01" --interval 30 --records 7
       python3 -I "$SRC/tools/fdda/make_wrfsfdda.py" "$D/wrf_runs/run_FDN_r8/wrffdda_d02" \
-        "$W/base_M187$fl/src_FDN/wrfinput_d02" "$W/base_M187$fl/src_FDN/wrfsfdda_d02" --interval 30 --records 7
+        "$W/base_M187$SET$fl/src_FDN/wrfinput_d02" "$W/base_M187$SET$fl/src_FDN/wrfsfdda_d02" --interval 30 --records 7
       leg $fl RB src_FDN fdda.grid_sfdda=1,1 "fdda.sgfdda_inname='wrfsfdda_d<domain>'" fdda.sgfdda_interval_m=30,30 \
         fdda.sgfdda_end_h=6,6 fdda.io_form_sgfdda=2 fdda.guv_sfc=0.0005,0.0008 fdda.gt_sfc=0.0005,0.0005 \
         fdda.gq_sfc=0.0005,0.0005 fdda.rinblw=250.,-1. $T.run_seconds=300 $T.history_interval_s=60,60 ;;
@@ -137,19 +154,67 @@ group() {  # group NAME FL
   TW) leg $fl TW src_TW $T.run_seconds=120 $T.history_interval_s=60 ;;
   LC) leg $fl LC src_LC $T.run_seconds=120 $T.history_interval_s=60 physics.num_land_cat=20 ;;
   RE) real_nml $fl ;;
+  IN) leg $fl IN src_IN $T.run_seconds=120 $T.history_interval_s=60 "$T.input_inname=' wrfinput_d<domain>'" \
+        "$T.bdy_inname=' wrfbdy_d<domain>'" ;;
+  ON) leg $fl ON src_OBN $T.run_seconds=600 $T.history_interval_s=60,60 domains.grid_id=1,1 ;;
+  OS) leg $fl OS src_OBN $T.run_seconds=600 $T.history_interval_s=60,60 domains.grid_id=2,1 ;;
+  KN) kessler KN src_P4 physics.sf_surface_physics=4 ;;
+  KR) kessler KR src_RUC ;;
+  KX) kessler KX src_PX ;;
+  KA) kessler KA src_P4 physics.prec_acc_dt=2. ;;
+  L9) leg $fl L9 src_N3T20 domains.time_step=34 domains.parent_time_step_ratio=1,3,4 $T.run_seconds=340 \
+        $T.history_interval_s=60,60,60 $T.restart_interval=1000 diags.p_lev_diags=1 diags.num_press_levels=3 \
+        diags.press_levels=85000,50000,20000 diags.z_lev_diags=1 diags.num_z_levels=2 diags.z_levels=1000,5000 \
+        $T.auxhist23_interval=1,1,1 $T.io_form_auxhist23=2 $T.frames_per_auxhist23=1000,1000,1000 \
+        $T.auxhist22_interval=1,1,1 $T.io_form_auxhist22=2 $T.frames_per_auxhist22=1000,1000,1000 ;;
+  TX) leg $fl TX src_TW $T.run_seconds=120 $T.history_interval_s=60 $T.restart_interval=1
+      resume $fl TXR TX ${S}_00:01:00 $T.start_minute=1 $T.run_seconds=120 $T.history_interval_s=60 $T.restart_interval=1 ;;
+  TN) leg $fl TN src_TN $T.run_seconds=120 $T.history_interval_s=60,60 ;;
   QS) [ -n "$PREP" ] || (cd "$W" && BASES=QSS bash "$SRC/tests/verify/refs/fp32par1_prep.sh" > "$W/qss.log" 2>&1) ||
         { echo "QSS FAILED (ideal.exe)"; tail -20 "$W/qss.log"; return; }
-      [ -n "$PREP" ] || mv "$W/base_QSSR4" "$W/base_M187$fl/src_QSS"
-      [ -d "$W/base_M187$fl/src_QSS" ] || return
+      [ -n "$PREP" ] || mv "$W/base_QSSR4" "$W/base_M187$SET$fl/src_QSS"
+      [ -d "$W/base_M187$SET$fl/src_QSS" ] || return
       ideal QS $T.run_seconds=120 $T.history_interval_s=60 $T.restart_interval=1 domains.hypsometric_opt=2 physics.num_land_cat=24
       ideal QI $T.run_seconds=120 $T.history_interval_s=60 $T.restart_interval=1 domains.s_we=2 ;;
   esac 2>&1 | sed "s/^/$1 $fl: /"
 }
 for FL in ${M187_FLAVORS:-r8 r4}; do
-  B=$W/base_M187$FL
+  B=$W/base_M187$SET$FL
   rm -rf "$B"; mkdir -p "$B"
+  if [ "$SET$FL" = Br4 ]; then copies "$B/src_N3T20" "$D/wrf_runs/base_N3T20R4" $FL; continue; fi
   case $FL in r8) P4=run_P4_r8 ;; r4) P4=run_P4_cpu_sp ;; esac
   copies "$B/src_P4" "$D/wrf_runs/$P4" $FL
+  if [ -n "$SET" ]; then
+    copies "$B/src_N3" "$D/wrf_runs/run_N3h_r8" $FL; copies "$B/src_OBN" "$D/wrf_runs/run_OBN_r8" $FL
+    copies "$B/src_RUC" "$D/wrf_runs/run_RUC4_r8" $FL; copies "$B/src_PX" "$D/wrf_runs/run_PX1_r8" $FL
+    cp -r "$B/src_P4" "$B/src_TW"; cp -r "$B/src_P4" "$B/src_IN"; cp -r "$B/src_N3" "$B/src_TN"
+    for f in wrfinput_d01 wrfbdy_d01; do cp "$B/src_IN/$f" "$B/src_IN/ $f"; done
+    [ -n "$PREP" ] || python3 - "$B" <<'PY'
+import sys
+import netCDF4
+import numpy as np
+B = sys.argv[1]
+def warmer(d, r):
+    for k in ("T", "THM", "TSK"):
+        if k in d.variables:
+            d[k][r] = d[k][r] + 1
+for f in ("src_TW/wrfinput_d01", "src_TN/wrfinput_d01", "src_TN/wrfinput_d02"):
+    with netCDF4.Dataset(f"{B}/{f}", "a") as d:
+        d.set_auto_mask(False)
+        for v in d.variables.values():
+            if v.dimensions and v.dimensions[0] == "Time":
+                v[1] = v[0]
+        d["Times"][0] = np.array(list("2026-10-11_18:00:00"), "S1")
+        warmer(d, 0)
+        print(f, [b"".join(x) for x in d["Times"][:]])
+with netCDF4.Dataset(B + "/src_IN/wrfinput_d01", "a") as d:
+    warmer(d, 0)
+with netCDF4.Dataset(B + "/src_IN/wrfbdy_d01", "a") as d:
+    for k in ("T_BXS", "T_BXE", "T_BYS", "T_BYE"):
+        d[k][:] = d[k][:] * 1.01
+PY
+    continue
+  fi
   mkdir "$B/src_N3T"; cp -L "$D/wrf_runs/run_N3T_r8/namelist.input" "$B/src_N3T/"
   if [ $FL = r4 ]; then copies "$B/src_STK" "$D/wrf_runs/run_STK_r4" $FL; continue; fi
   copies "$B/src_N3" "$D/wrf_runs/run_N3h_r8" $FL; copies "$B/src_FDN" "$D/wrf_runs/run_FDN_r8" $FL
@@ -173,6 +238,7 @@ with netCDF4.Dataset(B + "/src_TW/wrfinput_d01", "a") as d:
     print("TW", [b"".join(x) for x in d["Times"][:]])
 PY
 done
+[ -z "$SET" ] || M187_GROUPS=${M187_GROUPS:-INr8 ONr8 OSr8 KNr8 KRr8 KXr8 KAr8 L9r4 TXr8 TNr8}
 for g in ${M187_GROUPS:-QSr4 MYr8 MYr4 MQr8 MQr4 HLr8 HLr4 KSr8 KSr4 UBr8 RBr8 SVr4 TWr8 LCr8 REr8 REr4}; do
   while [ "$(jobs -rp | wc -l)" -ge "${M187_JOBS:-4}" ]; do sleep 1; done
   group "${g%r?}" "${g#??}" &
@@ -184,6 +250,7 @@ find "$W"/base_M187* -type l | while read -r f; do ln -sfnr "$(readlink -f "$f")
 [ -n "$PREP" ] || (cd "$W" && ls -la base_M187*/run_*/ base_M187*/real_NML/ | grep -E 'run_|real_|wrfout|wrfrst|wrfinput')
 bad=
 [ -n "$PREP" ] || for d in "$W"/base_M187*/run_* "$W"/base_M187*/real_NML; do
+  [ -d "$d" ] || continue
   grep -q 'SUCCESS COMPLETE WRF' "$d/wrf.log" && continue
   case " $MAY_FAIL " in *" ${d##*/} "*) echo "MAY_FAIL, stopped: ${d##*base_}"; tail -15 "$d/wrf.log" ;; *) bad="$bad ${d##*base_}" ;; esac
 done
