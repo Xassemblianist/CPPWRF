@@ -651,9 +651,9 @@ def tile_check_env(sets):
 
 
 def case_env(sets):
-    """The extra environment of a straight run: tile_check_env's, and NAME=VALUE for each suite.env=NAME=VALUE in the
-    --set list (a CPPWRF_* run-time switch: the case runs that form of the code; tests/verify/cases/87_gpu_switches.py);
-    None without either."""
+    """The extra environment of a straight run or of a restart's two runs: tile_check_env's (straight runs only), and
+    NAME=VALUE for each suite.env=NAME=VALUE in the --set list (a CPPWRF_* run-time switch: the case runs that form of the
+    code; tests/verify/cases/87_gpu_switches.py); None without either."""
     env = dict(tile_check_env(sets) or {})
     for x in sets:
         if x.startswith("suite.env="):
@@ -947,7 +947,8 @@ def reference_domain_errors(cfg, sets, refs):
             if not os.path.basename(w).startswith(f"wrfout_{d}_")]
 
 
-def restarted_case(b, cfg, sets, refs, t, mid, out, native=False, rst_waive=(), *, compared_vars=None):
+def restarted_case(b, cfg, sets, refs, t, mid, out, native=False, rst_waive=(), *, env=None,
+                   compared_vars=None):
     """A run to `t` s restarted at `mid` s from its own wrfrst files: the first run (to one step past mid, wrfrst files
     at mid only: written within the run, as WRF's, not at its last step, where WRF's history alarm is still ringing)
     and the resumed one (mid to t) together against WRF's uninterrupted run at tolerance 0 (every reference frame;
@@ -955,7 +956,7 @@ def restarted_case(b, cfg, sets, refs, t, mid, out, native=False, rst_waive=(), 
     to be that; a run resumed from CPPWRF's own file continues the run that wrote it: every attribute compared),
     and the wrfrst files at mid against WRF's (the reference run's restart_interval writes them there):
     (differences, summary). As run_wrf_files_test.sh, RQCBLTEN / RQIBLTEN are not compared when WRF's restart file
-    has no QCLOUD / QICE (WRF leaves them uninitialised)."""
+    has no QCLOUD / QICE (WRF leaves them uninitialised). `env`: both runs' extra environment (suite.env)."""
     import exact
     first, resumed = os.path.join(out, "a_first"), os.path.join(out, "b_resumed")
     w0 = next(iter(refs.values()))
@@ -967,7 +968,7 @@ def restarted_case(b, cfg, sets, refs, t, mid, out, native=False, rst_waive=(), 
     # (the adaptive time step refuses restart.end: the first leg, one step past mid, reaches no second restart time)
     adaptive = str(conf.get("time", {}).get("adaptive", "false")).lower() in ("1", "true", "yes")
     rc, log = run(b, cfg, sets + [f"run.run_time={mid + dt:g}", f"restart.interval={mid:g}"]
-                  + ([] if adaptive else [f"restart.end={mid:g}"]), first)
+                  + ([] if adaptive else [f"restart.end={mid:g}"]), first, env)
     if rc != 0:
         return [f"run to the restart failed: {log[-200:]}"], ""
     stats, noise, bad, seeds = {}, set(), [], {}
@@ -998,7 +999,7 @@ def restarted_case(b, cfg, sets, refs, t, mid, out, native=False, rst_waive=(), 
         if bad:
             return bad, ""
         seed = os.path.join(rst, f"wrfrst_d01_{split}")
-    rc, log = run(b, cfg, sets + [f"run.restart_file={seed}"], resumed)
+    rc, log = run(b, cfg, sets + [f"run.restart_file={seed}"], resumed, env)
     if rc != 0:
         return [f"resumed run failed: {log[-200:]}"], ""
     cadence = chain_history(conf, sorted(doms), t)
@@ -2084,9 +2085,9 @@ def main():
         if skip_atts and (mid or chain or lrst):
             return False, (f"FAIL  {name:22s} suite.ignore_atts is for straight runs (no restart, chain or "
                            "layout_restart)")
-        if tile_env and (mid or chain or lrst):
-            return False, (f"FAIL  {name:22s} suite.tile_check / suite.env are for straight runs (no restart, chain or "
-                           "layout_restart)")
+        if tile_env and (chain or lrst or (mid and "CPPWRF_TILE_CHECK" in tile_env)):
+            return False, (f"FAIL  {name:22s} suite.tile_check is for straight runs, suite.env also for a restart (no chain "
+                           "or layout_restart)")
         if env_rst and (not tile_env or rst_check or mid or chain or lrst):
             return False, (f"FAIL  {name:22s} suite.env_wrfrst requires suite.env on a straight run (no suite.wrfrst, "
                            "restart, chain or layout_restart)")
@@ -2113,7 +2114,8 @@ def main():
             sets = sets + ["output.format=wrfout"] + ([f"output.wrf_namelist={nl}"] if os.path.exists(nl) else [])
         compared = set()
         if exact and mid:
-            bad, what = restarted_case(b, cfg, sets, refs, t, mid, out, native, rst_waive, compared_vars=compared)
+            bad, what = restarted_case(b, cfg, sets, refs, t, mid, out, native, rst_waive, env=tile_env,
+                                       compared_vars=compared)
             if req_vars and (missing := missing_vars(req_vars, refs, compared)):
                 bad.append(f"required variables not compared: {', '.join(missing)}")
             done(out, not bad)

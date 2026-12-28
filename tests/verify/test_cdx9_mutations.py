@@ -297,9 +297,17 @@ class RestartEvidenceMutations(ScratchMutationCase):
                 fixture(out, (900, 1200, 1500, 1800), start=suite.times_at(START, 600))
             return 0, ""
 
-        with patch.object(suite, "run", stub):
-            bad, _ = suite.restarted_case("stub", cfg, [], {"": str(ref)}, 1800, 600, self.root / "job")
+        envs = []
+
+        def recorded(binary, c, sets, out, extra_env=None, *, clear_env=()):
+            envs.append((Path(out).name, extra_env))
+            return stub(binary, c, sets, out)
+
+        with patch.object(suite, "run", recorded):  # suite.env reaches the run to the restart and the resumed one
+            bad, _ = suite.restarted_case("stub", cfg, [], {"": str(ref)}, 1800, 600, self.root / "job",
+                                          env={"CPPWRF_X": "1"})
         self.assertFalse(bad, bad)
+        self.assertEqual(envs, [("a_first", {"CPPWRF_X": "1"}), ("b_resumed", {"CPPWRF_X": "1"})])
         fixture(ref.parent, (0, 450, 900, 1800))
         with patch.object(suite, "run", stub):
             bad, _ = suite.restarted_case("stub", cfg, [], {"": str(ref)}, 1800, 600, self.root / "extra")

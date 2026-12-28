@@ -8,7 +8,8 @@ a frame each) and 20 min.
   qw3, qwm, qwa  domain 1 .false. with three domains / Morrison / the adaptive time step
   qu, qpb, qj    real*4 of 95_parent_input2.py's
   qi   sea ice under the nest                qun  one domain, Noah-MP, wrfbdy_d01 with other land-use attributes
-  qssw em_quarter_ss without column physics (periodic, open): P_HYD_W of WRF's restart file at 2 h, phy_prep's of every step
+  qssw em_quarter_ss without column physics (periodic, open): P_HYD_W of WRF's restart file at 2 h, phy_prep's of every step;
+       qssw ends at 2 h (WRF_ALARM_ISRINGING_01 = 1 in the last step's file), qsswo at 2 h 20 min (0 at 2 h)
   qur  95's qu (wrfbdy_d01 with other land-use attributes) resumed at 10 min: the domains' restart files name different
        land-use data sets, and Noah's tables are those of the domain started last
   rni  a run resumed from WRF's restart files with no wrfinput file at all"""
@@ -27,7 +28,9 @@ def _case(tag, fl, steps):
     n = _DOMS.get(tag, 2)
     build, fp = ("cpu_dp", "r8_fp64_cpu") if fl == "r8" else ("cpu_sp", "fp32_cpu")
     return (f"dropin_{tag}_{fp}" + ("" if steps else "_20m"), build, f"dropin:{run}", ["suite.require_vars=" + _V],
-            {f"d{d:02d}": f"{run}/wrfout_d{d:02d}_{_D}" for d in range(1, n + 1)}, 180 if steps else 1200,
+            {f"d{d:02d}": f"{run}/wrfout_d{d:02d}_{_D}" for d in range(1, n + 1)},
+            # (real*4 of three domains: 3 steps of 20 s, as real_n3t20)
+            (60 if fl == "r4" and n == 3 else 180) if steps else 1200,
             {f"d{d:02d}.{v}": 0.0 for d in range(1, n + 1) for v in _V.split(",")})
 
 
@@ -47,14 +50,15 @@ CASES.append(("dropin_qur_r8_fp64_cpu", "cpu_dp", f"dropin:{_U}",
               {f"{d}.{v}": 0.0 for d in ("d01", "d02") for v in _V.split(",")}))
 for _t, _fl, _bc in (("qssw", "r8", []), ("qsswo", "r8", ["domain.bc_x=open", "domain.bc_y=open"]), ("qssw", "r4", [])):
     _r = f"{WR}/run_{_t.upper()}_{_fl}"
+    _end = 8400 if _t == "qsswo" else 7200  # the WRF run's length: the alarms of its restart file depend on it
     CASES.append((f"ideal_{_t}_" + ("fp64_cpu" if _fl == "r8" else "fp32_cpu"), "cpu_dp" if _fl == "r8" else "cpu_sp",
                   "configs/wrf_quarter_ss.ini",
                   [f"case.sounding_file={_r}/input_sounding"] + _bc +
-                  ["run.run_time=7200", f"output.out_interval={10 if _t == 'qsswo' else 50}", "output.diag_interval=50",
+                  [f"run.run_time={_end}", f"output.out_interval={10 if _t == 'qsswo' else 50}", "output.diag_interval=50",
                    "restart.interval=7200", f"output.wrf_namelist={_r}/namelist.input",
                    "suite.wrfrst", "suite.require_vars=P_HYD_W,U,THM"] +
                   (["suite.ignore_atts=NTASKS_X,NTASKS_Y"] if _fl == "r4" else []),
-                  f"{_r}/wrfout_d01_0001-01-01_00:00:00", 7200, {"U": 0.0, "W": 0.0, "THM": 0.0, "PH": 0.0}))
+                  f"{_r}/wrfout_d01_0001-01-01_00:00:00", _end, {"U": 0.0, "W": 0.0, "THM": 0.0, "PH": 0.0}))
 CASES += [(c[0].replace("_fp64_cpu", "_fp64_cuda"), "cuda_dp") + tuple(c[2:]) for c in list(CASES)
           if c[1] == "cpu_dp" and not c[0].endswith("_20m")]
 STATUS = []

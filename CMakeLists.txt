@@ -582,31 +582,33 @@ if(TARGET cppwrf)
            $<TARGET_FILE:cppwrf> ${CMAKE_BINARY_DIR}/restart_guard WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
   set_tests_properties(restart_guard PROPERTIES LABELS unit SKIP_RETURN_CODE 77
                        ENVIRONMENT "OMP_NUM_THREADS=2;OMP_WAIT_POLICY=passive")
+  # RESOURCE_LOCK nest_memory: the tests that run N3s take up to 6 GB each in FP64, so ctest -j runs one of them at a
+  # time: three at once do not fit a 16 GB CI runner (tests/verify/test_case_lengths_mutations.py checks the lock)
   # nest combinations refused instead of differing from WRF: moving nests with observation nudging or passive tracers,
   # the adaptive time step's and input stream 2's unproven combinations; nests of nests off WRF real*4's time step pass
   # the time step checks (tests/verify/nest_guard_test.py; N3s, skipped without ${CPPWRF_WRF_RUNS}/run_N3s_r8)
   add_test(NAME nest_guard COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/verify/nest_guard_test.py
            $<TARGET_FILE:cppwrf> ${CMAKE_BINARY_DIR}/nest_guard WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
-  set_tests_properties(nest_guard PROPERTIES LABELS unit SKIP_RETURN_CODE 77
+  set_tests_properties(nest_guard PROPERTIES LABELS unit SKIP_RETURN_CODE 77 RESOURCE_LOCK nest_memory
                        ENVIRONMENT "OMP_NUM_THREADS=2;OMP_WAIT_POLICY=passive")
   # a nest without an input file: what has no WRF comparison is refused, its accepted neighbours run
   # (tests/verify/parent_input_guard_test.py; N3s, skipped without ${CPPWRF_WRF_RUNS}/run_N3s_r8)
   add_test(NAME parent_input_guard COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/verify/parent_input_guard_test.py
            $<TARGET_FILE:cppwrf> ${CMAKE_BINARY_DIR}/parent_input_guard WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
-  set_tests_properties(parent_input_guard PROPERTIES LABELS unit SKIP_RETURN_CODE 77
+  set_tests_properties(parent_input_guard PROPERTIES LABELS unit SKIP_RETURN_CODE 77 RESOURCE_LOCK nest_memory
                        ENVIRONMENT "OMP_NUM_THREADS=2;OMP_WAIT_POLICY=passive")
   # Z, Z_AT_W, LOWLYR and P_LEV_MISSING in the files, SST of a resumed Pleim-Xiu run, DFI_Q* in CPPWRF's own restart
   # file, a species missing from a nest's input, HT_COARSE of three domains (tests/verify/output_state_test.py; N3s,
   # skipped without ${CPPWRF_WRF_RUNS}/run_N3s_r8)
   add_test(NAME output_state COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/verify/output_state_test.py
            $<TARGET_FILE:cppwrf> ${CMAKE_BINARY_DIR}/output_state WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
-  set_tests_properties(output_state PROPERTIES LABELS unit SKIP_RETURN_CODE 77
+  set_tests_properties(output_state PROPERTIES LABELS unit SKIP_RETURN_CODE 77 RESOURCE_LOCK nest_memory
                        ENVIRONMENT "OMP_NUM_THREADS=2;OMP_WAIT_POLICY=passive")
   # UTYPE_URB fed back by a two-way nest, also in a run resumed with feedback 0 -> 1 (tests/verify/nest_urban_feedback_test.py;
   # N3s with the UCM, skipped without ${CPPWRF_WRF_RUNS}/run_N3s_r8)
   add_test(NAME nest_urban_feedback COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/verify/nest_urban_feedback_test.py
            $<TARGET_FILE:cppwrf> ${CMAKE_BINARY_DIR}/nest_urban_feedback WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
-  set_tests_properties(nest_urban_feedback PROPERTIES LABELS unit SKIP_RETURN_CODE 77
+  set_tests_properties(nest_urban_feedback PROPERTIES LABELS unit SKIP_RETURN_CODE 77 RESOURCE_LOCK nest_memory
                        ENVIRONMENT "OMP_NUM_THREADS=2;OMP_WAIT_POLICY=passive")
   # the tiles of a nested run started many times, several at once: every run ends without a crash or a hang
   # (tests/verify/tile_nest_stress_test.py; N3s 2 x 2 tiles, skipped without ${CPPWRF_WRF_RUNS}/run_N3s_r8). It starts
