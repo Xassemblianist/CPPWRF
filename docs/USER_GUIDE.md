@@ -1350,6 +1350,7 @@ nested; a `[d0N]` key reaches that domain's configuration and is checked there.
 | `[output]` | `format` | string | `"native"` | Output data format (`native`, `wrfout`, `both`) | `io_form_history` |
 | `[output]` | `diag_interval` | integer | `10` | Frequency (in steps) for writing rows to `diag.csv` | Diagnostic interval |
 | `[output]` | `out_interval` | integer | `nsteps` | Frequency (in steps) for writing field snapshots | `history_interval` |
+| `[output]` | `history_alarm_s` (nests: `[d0N] history_alarm_s`) | integer | `0` | History interval in seconds when it is not a multiple of the time step: frames at the first step at or past each multiple, as WRF's alarm; replaces `out_interval` for the frames (0: `out_interval`) | `history_interval*` |
 | `[output]` | `auxhist3` | bool | `false` | WRF's auxhist3 files (`auxhist3_outname`, default `auxhist3_d<domain>_<date>`; `frames_per_auxhist3`) with the `output_diagnostics` fields every `phys.auxhist3_interval` minutes; needs `format = wrfout` or `both` | `io_form_auxhist3 = 2` |
 | `[restart]` | `interval` | double | `0.0` | Restart snapshot write frequency in seconds (0 = disabled) | `restart_interval` |
 | `[restart]` | `end` | double | `0.0` | No restart files after this time in seconds (0 = no end) | - |

@@ -2115,6 +2115,16 @@ void DomainRunner::init_streams() {
     streams_[0].step_iv = wrf_time::Interval{};
     streams_[0].iv_s = 0;
   }
+  // the history interval in seconds where it is not a multiple of the time step (or shorter): WRF's alarm rings at the
+  // first step at or past each multiple of it. The native snapshots have its times too
+  if (const long long iv = cfg_.get_int("output.history_alarm_s", 0); iv != 0) {
+    if (iv < 0 || iv > 2147483647LL || m_.adapt || spec.compare(0, 2, "0:") == 0 || (moving && write_wrfout_))
+      throw std::runtime_error("output.history_alarm_s: seconds in a 4-byte integer, without time.adaptive, the history (0) in "
+                               "output.stream_alarms, or moving nests with WRF-format output");
+    streams_[0].step_iv = wrf_time::Interval{};
+    streams_[0].iv_s = iv;
+    streams_[0].general = true;
+  }
   if (spec == "none" && only == "none") return;
   if (!write_wrfout_)
     throw std::runtime_error("output.stream_alarms / alarm_only_streams need output.format = wrfout or both");
@@ -2352,7 +2362,9 @@ void DomainRunner::do_snap(long n) {
   dyn::State& st = *m_.st;
   dyn::BaseState& base = *m_.base;
 
-  if (write_native_ && (n % out_iv_ == 0 || n == m_.nsteps)) {
+  // a history on WRF's alarm (output.history_alarm_s, stream_alarms) gives the native snapshots its times too; the last step besides
+  const bool snap_due = streams_[0].general ? n == 0 || (n > start_step && hist_due(n)) : n % out_iv_ == 0;
+  if (write_native_ && (snap_due || n == m_.nsteps)) {
     auto vars = dyn::snapshot_vars(st, base, g, store_, extra_2d_, extra_3d_);
     if (snap_) snap_->write(n, time_s(n), vars);
   }

@@ -3051,10 +3051,11 @@ class TestWrfNamelistSemantics(unittest.TestCase):
             self.assertTrue(any(word in e and "not supported" in e for e in t.errors), t.errors)
         t, _ = run("history_interval = 10, auxhist8_begin_s = 125, io_form_auxhist8 = 2", allow=False)
         self.assertTrue(any("auxhist8_begin" in e and "unverified" in e for e in t.errors), t.errors)
-        # native output: a history interval between two steps is refused, not rounded (the radar diagnostic's flag)
-        t = WrfTranslator(parse_namelist(complete("&time_control history_interval_s = 90 /\n" + one)), output_format="native")
-        t.translate()
-        self.assertTrue(any("not a multiple of the time step" in e for e in t.errors), t.errors)
+        # a history interval between two steps is WRF's alarm (run_IEV_r8), not rounded: native output (the snapshots, the
+        # radar diagnostic's flag) and WRF-format output, with restart files too (P03F)
+        for fmt, tc in (("native", ""), ("wrfout", ""), ("wrfout", ", restart_interval_s = 120")):
+            t = WrfTranslator(parse_namelist(complete(f"&time_control history_interval_s = 90{tc} /\n" + one)), output_format=fmt)
+            self.assertEqual((t.translate()["output"].get("history_alarm_s"), t.errors), (90, []))
         # and without an interval WRF's history alarm never rings, whatever the snapshots do
         for tc, want in (("history_interval = 0", True), ("history_interval = 10", None)):
             t = WrfTranslator(parse_namelist(complete(f"&time_control {tc} /\n" + one)), output_format="native")
@@ -3092,6 +3093,34 @@ class TestWrfNamelistSemantics(unittest.TestCase):
         t = WrfTranslator(parse_namelist(complete(nest) + "&cppwrf allow_unverified = .true. /\n"), output_format="wrfout")
         sec = t.translate()
         self.assertEqual((sec["output"].get("stream_alarms"), sec["d02"].get("stream_alarms")), ("none", "7:30:0:-1:1"), t.errors)
+
+    def test_history_interval_shorter_than_the_step(self):
+        # WRF's alarm rings at every step (run_N2S1_r8, run_N2S2_r8: history_interval_s = 20, 20, d01's step 60 s, d02's
+        # 20 s): every step in native and WRF-format output, without allow_unverified
+        nest = self.NEST.replace("&time_control ", "&time_control history_interval_s = 20, 20, ")
+
+        def run(fmt, tc="", text=nest):
+            t = WrfTranslator(parse_namelist(complete(text.replace("&time_control ", "&time_control " + tc))), output_format=fmt)
+            return t, t.translate()
+        t, sec = run("native")
+        self.assertEqual((sec["time"]["dt"], t.errors, sec["output"]["out_interval"], sec["d02"]["out_interval"]), (60, [], 1, 1))
+        t, sec = run("wrfout")
+        self.assertEqual((t.errors, sec["output"]["out_interval"], sec["output"].get("history_alarm_s"),
+                          sec["d02"].get("history_alarm_s"), sec["output"].get("alarm_only_streams")),
+                         ([], 1, 20, 0, None))
+        # next to an alarm without files, each in its own list
+        t, sec = run("wrfout", "auxhist9_interval = 5, 0, ")
+        self.assertEqual((t.errors, sec["output"].get("history_alarm_s"), sec["output"].get("alarm_only_streams")),
+                         ([], 20, "9:300:0:-1:0"))
+        # with restart files the alarm behind the clock is in them, and nests' files between two steps: no WRF run
+        for text in (nest, nest.replace("history_interval_s = 20, 20", "history_interval_s = 90, 20")):
+            t, _ = run("wrfout", "restart_interval_s = 60, ", text)
+            self.assertTrue(any("not a multiple of the time step" in e for e in t.errors), t.errors)
+            self.assertEqual(run("native", "restart_interval_s = 60, ", text)[0].errors, [])
+        # d01 between two steps, the nest every step
+        for fmt in ("native", "wrfout"):
+            t, sec = run(fmt, text=nest.replace("history_interval_s = 20, 20", "history_interval_s = 90, 20"))
+            self.assertEqual((t.errors, sec["output"]["history_alarm_s"], sec["d02"]["history_alarm_s"]), ([], 90, 0))
 
     def test_level_diagnostics(self):
         # p_lev_diags = 1 / z_lev_diags = 1 (pld / zld) on auxhist23 / auxhist22: [diags] with the levels and the

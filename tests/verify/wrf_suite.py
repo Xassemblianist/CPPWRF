@@ -355,9 +355,12 @@ _NC = threading.RLock()
 
 def uninitialised(ds):
     """The variables of WRF's file `ds` that WRF leaves uninitialised, not compared: RQCBLTEN / RQIBLTEN without qc /
-    qi, and LH with isfflx = 0 (sf_sfclayrev skips lh = xlv * qfx and copies its uninitialised local lh_hv; the LSM
+    qi in a run with a PBL scheme (without one, BL_PBL_PHYSICS 0, nothing assigns them and WRF's files hold the zeros of
+    their allocation), and LH with isfflx = 0 (sf_sfclayrev skips lh = xlv * qfx and copies its uninitialised local lh_hv; the LSM
     is skipped too; the file's global attribute ISFFLX)."""
     out = [x for x, q in (("RQCBLTEN", "QCLOUD"), ("RQIBLTEN", "QICE")) if q not in ds.variables]
+    if "BL_PBL_PHYSICS" in ds.ncattrs() and int(ds.getncattr("BL_PBL_PHYSICS")) == 0:
+        out = []
     if "ISFFLX" in ds.ncattrs() and int(ds.getncattr("ISFFLX")) == 0:
         out.append("LH")
     return out
@@ -612,10 +615,10 @@ def checked_streams(sets):
     return [int(n) for x in sets if x.startswith("suite.streams=") for n in x.split("=", 1)[1].split(",")]
 
 
-def streams_case(refs, out, streams):
+def streams_case(refs, out, streams, ignore_atts=()):
     """The files of history streams of a run against WRF's, file by file: the same set of file names per domain, in
     each file the same records (Times, in order; a time written again into the next file counts in both) and every variable and attribute identical at
-    tolerance 0, none missing or added on either side. The schedule is WRF's own files', not a periodic one computed here:
+    tolerance 0, none missing or added on either side (but the global attributes `ignore_atts`, suite.ignore_atts). The schedule is WRF's own files', not a periodic one computed here:
     (differences, summary)."""
     import netCDF4
     import exact
@@ -662,7 +665,7 @@ def streams_case(refs, out, streams):
                         bad.append(f"{what}.{name}: no records in the WRF reference")
                         continue
                     dif, _ = exact.compare_stream([mine[name]], [ref[name]], until=max(times[1]), stats=stats,
-                                                  wrf_reference=True)
+                                                  ignore_atts=ignore_atts, wrf_reference=True)
                 bad += [f"{what}.{name}.{k}: {v}" for k, v in dif.items()]
                 nf, nr = nf + 1, nr + len(times[1])
     return bad, f"{nf} stream files, {nr} records of streams {','.join(map(str, streams))} ({exact.summary(stats)})"
@@ -2076,9 +2079,9 @@ def main():
             undeclared = dropin_sets_check(name, sets, out)
             if undeclared:
                 return False, f"FAIL  {name:22s} {'; '.join(undeclared)}"
-            bad, what = exact_case(refs, out, t, sets, cfg=cfg)
+            bad, what = exact_case(refs, out, t, sets, ignore_atts=ignored_atts(sets), cfg=cfg)
             if checked_streams(sets):
-                b2, w2 = streams_case(refs, out, checked_streams(sets))
+                b2, w2 = streams_case(refs, out, checked_streams(sets), ignored_atts(sets))
                 bad, what = bad + b2, f"{what}, {w2}"
             if wrfrst_check(sets):
                 b2, w2 = wrfrst_case(refs, out, cfg, sets)

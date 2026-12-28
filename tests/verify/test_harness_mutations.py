@@ -1023,6 +1023,13 @@ class ReferenceClockAndAttributes(unittest.TestCase):
                          ("NTASKS_X", "NTASKS_Y"))
         self.assertEqual(wrf_suite.ignored_atts(["run.run_time=36"]), ())
 
+    def test_dropin_cases_compare_with_their_ignored_atts(self):
+        # a drop-in case's suite.ignore_atts reaches the comparison (dropin_m187qs_fp32_cpu: a dmpar reference)
+        src = open(wrf_suite.__file__, encoding="utf-8").read()
+        part = src[src.index('if cfg.startswith("dropin:"):  # cppwrf-wrf in a WRF run directory'):]
+        call = part[part.index("exact_case("):].split("\n", 1)[0]
+        self.assertIn("ignore_atts=ignored_atts(sets)", call)
+
     def test_namelist_waive_reads_the_set_list(self):
         self.assertEqual(wrf_suite.namelist_waived(["phys.ifsnow=1", "suite.namelist_waive=phys.ifsnow"]),
                          ("phys.ifsnow",))
@@ -1152,6 +1159,28 @@ class StreamsCase(unittest.TestCase):
         self.write(self.out, "seven_d01_", [540])
         self.assertTrue(any("files WRF did not write" in b for b in self.check()))
         self.assertTrue(any("no WRF reference files" in b for b in self.check([8])))
+
+    def test_ignored_attributes(self):
+        # the file-set check of a dmpar reference (dropin_p03xqw_fp32_cpu): the named attributes alone are exempt
+        ref = Path(self.refs["d01"])
+        for att, ignore, bad in (("NTASKS_X", (), True), ("NTASKS_X", ("NTASKS_X",), False), ("DT", ("NTASKS_X",), True)):
+            with Dataset(ref, "a") as a, Dataset(self.out / ref.name, "a") as b:
+                a.setncattr(att, 1), b.setncattr(att, -1)
+            got = wrf_suite.streams_case(self.refs, str(self.out), [0, 7], ignore)[0]
+            self.assertEqual(any(att in x for x in got), bad, got)
+        call = open(wrf_suite.__file__, encoding="utf-8").read().split("b2, w2 = streams_case(")[1].split("\n", 1)[0]
+        self.assertIn("ignored_atts(sets)", call)
+
+    def test_uninitialised_needs_a_pbl_scheme(self):
+        # RQIBLTEN without QICE is compared where no PBL scheme runs (WRF's zeros): dropin_p03xqw_fp32_cpu's wrfrst file
+        f = self.out / "u.nc"
+        for pbl, want in ((0, []), (1, ["RQIBLTEN"])):
+            with Dataset(f, "w") as d:
+                d.BL_PBL_PHYSICS = pbl
+                for v in ("QCLOUD", "RQIBLTEN"):
+                    d.createVariable(v, "f4")
+            with Dataset(f) as d:
+                self.assertEqual(wrf_suite.uninitialised(d), want)
 
     def test_two_files_of_one_name(self):
         (self.out / "d01").mkdir()

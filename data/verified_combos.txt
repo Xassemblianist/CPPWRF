@@ -87,7 +87,7 @@ cpu_dp      -                            7.0.1.1.2.4.4.0.0.0                    
 cpu_dp      -                            7.0.2.2.4.4.4.0.0.0                                         real_godv_r8_fp64_cpu
 cpu_dp      -                            7.1.1.1.2.4.4.0.0.0                                         real_god1_r8_fp64_cpu
 cpu_dp      -                            8.0.1.1.2.0.0.0.0.0                                         real_nwpt_r8_fp64_cpu_1h
-cpu_dp      -                            8.0.1.1.2.4.4.0.0.0                                         real_iev_r8_fp64_cpu
+cpu_dp      -                            8.0.1.1.2.4.4.0.0.0                                         dropin_iev600_r8_fp64_cpu
 cpu_dp      -                            8.0.2.2.4.4.4.0.0.0                                         real_v3_r8_fp64_cpu_30min
 cpu_dp      -                            8.0.5.1.2.4.4.0.0.0                                         real_mynnsf1_r8_fp64_cpu
 cpu_dp      -                            8.0.5.2.2.4.4.0.0.0                                         real_mynnsf2_r8_fp64_cpu
@@ -472,7 +472,7 @@ cpu_sp      -                            6.3.4.4.2.4.4.0.0.0                    
 cpu_sp      -                            6.5.1.1.2.4.4.0.0.0                                         real_g3p4_fp32_cpu
 cpu_sp      -                            6.11.1.1.2.4.4.0.0.0                                        real_m4_fp32_cpu
 cpu_sp      -                            8.0.1.1.2.0.0.0.0.0                                         real_p6_fp32_cpu
-cpu_sp      -                            8.0.1.1.2.4.4.0.0.0                                         real_iev_fp32_cpu
+cpu_sp      -                            8.0.1.1.2.4.4.0.0.0                                         dropin_iev600_fp32_cpu
 cpu_sp      -                            8.0.5.5.2.4.4.0.0.0                                         real_mynn_fp32_cpu
 cpu_sp      -                            8.1.1.1.2.4.4.0.0.0                                         real_tsa0_fp32_cpu
 cpu_sp      -                            8.6.2.2.2.4.4.0.0.0                                         real_sku_fp32_cpu

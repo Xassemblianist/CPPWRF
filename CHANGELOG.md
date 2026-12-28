@@ -19,7 +19,10 @@ resumes across versions from WRF's wrfrst files.
   up to 116 W/m2 difference in SWDOWN there. FP64 is not affected.
 - `interval_seconds` that differs from the interval of the wrfbdy file: DTBC and the boundary flags of the restart files
   follow the file, as in WRF.
-- Native output with a history interval between two time steps is refused (it was rounded).
+- A history interval that is not a multiple of the time step, or is shorter than it, follows WRF's alarm (the first step at
+  or past each multiple; every step when shorter): `output.history_alarm_s`. Native output rounded it, WRF-format output was
+  refused. Compared with WRF: 600 s with a step of 180 s (one domain), 20 s with a step of 60 s (two-way nest, d01). Still
+  refused with WRF-format output: moving nests; restart files of nested runs, or with an interval shorter than the step.
 - CPPWRF's own restart files have format version 9; those of 1.8.6 are refused (resume from the wrfrst file).
 - Without `obs_nudge_opt` a domain's `auxinput11_interval` and `_end` are dropped, as WRF does; nudging streams are looked at
   domain by domain.

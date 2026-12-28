@@ -948,6 +948,8 @@ class WrfTranslator:
         self.notices: List[str] = []
         self.used_keys: Set[Tuple[str, str]] = set()
         self.general_history: Set[int] = set()  # domain indices whose history goes to output.stream_alarms
+        self.restart_in_run = False  # the run reads or writes restart files
+        self.plain_alarm: Dict[int, int] = {}  # history intervals [s] that are no multiple of the step (run_IEV_r8, run_N2S1_r8)
         self.no_history_alarm: set = set()  # domains of native output without a history interval
         self._max_dom: int = 1
         self._real_nml: Optional[str] = None  # real.dir's namelist.input (real cases)
@@ -1612,6 +1614,12 @@ class WrfTranslator:
         m = v("history_interval_m") or v("history_interval")
         return v("history_interval_d") * 86400 + v("history_interval_h") * 3600 + m * 60 + v("history_interval_s")
 
+    def restart_seconds(self) -> int:
+        """The restart interval in seconds (set_timekeeping: _m, the bare minutes when 0, plus _d, _h and _s; 0: none)."""
+        def v(unit):
+            return self.get_opt("time_control", f"restart_interval{unit}", 0) or 0
+        return 86400 * v("_d") + 3600 * v("_h") + 60 * (v("_m") or v("")) + v("_s")
+
     def translate_adaptive(self, sections: Dict[str, Dict[str, Any]], case_name: str, total_s: int):
         """use_adaptive_time_step = .true. (dyn_em/adapt_timestep_em.F, start_em.F): d01's options to [time], a
         nest's own max_domains values to [d0N] time_<key> (its step from its parent's, adaptation_domain = 1)."""
@@ -1664,8 +1672,9 @@ class WrfTranslator:
         """Steps between the history frames of domain index d (set_timekeeping_alarms.inc: the interval is
         history_interval_d + _h + _m + _s, history_interval_m 0 taking history_interval; a domain without an entry
         has the Registry default 0, and no interval means no history). The alarm rings at the first step at or past
-        each multiple of the interval: with WRF-format output only a multiple of the time step is ported. Native
-        output without an interval keeps `fallback`."""
+        each multiple of the interval, so with an interval shorter than the step at every step (WRF's N2S1 and N2S2: 20 s,
+        d01's step 60 s; an alarm that rings adds one interval and stays behind the clock). An interval that is not a
+        multiple of the step goes to output.history_alarm_s. Native output without an interval keeps `fallback`."""
         def v(key):
             return self.get_dom_opt("time_control", key, d, 0, fallback_d0=False) or 0
         m = v("history_interval_m") or v("history_interval")
@@ -1688,9 +1697,16 @@ class WrfTranslator:
             else:  # native snapshots keep `fallback`; WRF's history alarm, which the microphysics' diag_flag follows, not
                 self.no_history_alarm.add(d)
             return fallback
-        if abs(steps - round(steps)) > 1e-9 * steps:  # (native output too: the microphysics' diag_flag follows the alarm)
-            self.error(f"{tag}WRF history interval {sec} s is not a multiple of the time step {dt:g} s (WRF's alarm then "
-                       "rings at the first step past each interval): not supported by CPPWRF.")
+        between = abs(steps - round(steps)) > 1e-9 * steps
+        if between or sec < dt:  # WRF's alarm itself: run_IEV_r8 (600 s, step 180 s), run_N2S1_r8
+            if wrf_files:
+                # restart files: P03F, P03FR (one domain, between two steps); shorter than a step, the file's alarm is behind
+                # the clock: held until a WRF run of N2S1 with restart_interval_s = 60 and its resumed run are compared
+                if self.moving_nests() or (self.restart_in_run and (sec < dt or self._max_dom > 1)):
+                    self.error(f"{tag}WRF history interval {sec} s is not a multiple of the time step {dt:g} s: not supported by "
+                               "CPPWRF with moving nests, with restart files of nested runs, or with restart files and an "
+                               "interval shorter than the step (not compared with WRF).")
+            self.plain_alarm[d] = sec  # output.history_alarm_s
         return max(1, round(steps))
 
     # ---- output.stream_alarms: the history windows and auxiliary history streams (WRF's alarms, src/core/wrf_alarm.hpp)
@@ -1698,6 +1714,9 @@ class WrfTranslator:
     def streams_allowed(self) -> bool:
         """The general streams are ported without a WRF reference: only with &cppwrf allow_unverified = .true."""
         return self.get_opt("cppwrf", "allow_unverified", False) is True
+
+    def moving_nests(self) -> bool:
+        return self._max_dom > 1 and (self.vortex_following or (self.get_opt("domains", "num_moves", 0) or 0) > 0)
 
     def stream_seconds(self, stream: int, what: str, d: int) -> Tuple[bool, int]:
         """(a component is positive, seconds) of <stream>_<what> (interval, begin, end) of domain index d as the generated
@@ -1813,7 +1832,7 @@ class WrfTranslator:
                            "not supported by CPPWRF.")
             names[name] = what
             self.get_opt_list("time_control", f"frames_per_{what}" if n else "frames_per_outfile")  # read by the model
-        if written != [0] and nd > 1 and (self.vortex_following or (self.get_opt("domains", "num_moves", 0) or 0) > 0):
+        if written != [0] and self.moving_nests():
             self.error("WRF history windows and auxiliary history streams with moving nests are not supported by CPPWRF.")
         key = "stream_alarms" if allowed else "alarm_only_streams"
         for d, items in enumerate(specs):
@@ -2470,6 +2489,7 @@ class WrfTranslator:
         if total_s <= 0:
             self.error(f"WRF run length {total_s} s (run_* or end_* - start_* of domain 1) is not positive.")
         sections["run"]["run_time"] = total_s
+        self.restart_in_run = self.get_opt("time_control", "restart", False) is True or 0 < self.restart_seconds() <= total_s
 
         # 4. Physics Options (evaluated early to determine physics suite activity)
         mp_physics = self.get_opt("physics", "mp_physics", 0)
@@ -4701,11 +4721,7 @@ class WrfTranslator:
         # restart files are written whenever the restart interval > 0 (Registry default 0), whatever restart is;
         # set_timekeeping (share/set_timekeeping.F:395-410): restart_interval_m (restart_interval when 0) plus
         # restart_interval_d, _h and _s, one interval (WRFU_TimeIntervalSet(D=, H=, M=, S=))
-        restart_m = self.get_opt("time_control", "restart_interval_m", 0) or \
-            self.get_opt("time_control", "restart_interval", 0)
-        restart_s = 86400 * (self.get_opt("time_control", "restart_interval_d", 0) or 0) + \
-            3600 * (self.get_opt("time_control", "restart_interval_h", 0) or 0) + 60 * (restart_m or 0) + \
-            (self.get_opt("time_control", "restart_interval_s", 0) or 0)
+        restart_s = self.restart_seconds()
         for unit_key in ("restart_begin", "restart_begin_s", "restart_begin_m", "restart_begin_h", "restart_begin_d",
                          "restart_begin_y"):
             if self.get_opt("time_control", unit_key, 0):
@@ -5238,6 +5254,9 @@ class WrfTranslator:
                 if self.streams_allowed() and self.stream_window(0, d) != (0, -1):
                     self.general_history.add(d)
         self.translate_streams(sections)
+        if self.plain_alarm:
+            for d in range(max(1, self._max_dom)):
+                sections["output" if d == 0 else f"d{d + 1:02d}"]["history_alarm_s"] = self.plain_alarm.get(d, 0)
 
         # 15. Check for unused / ignored options
         wrf_groups = {g for g, _ in WRF_NAMELIST_OPTIONS}  # a group WRF does not read is not checked (WRF skips it)

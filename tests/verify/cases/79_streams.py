@@ -71,8 +71,8 @@ def _maker(b, key, tag):
     def case(name, first, end, doms=("d01",), streams="0", seed=None, ideal=False):
         # seed: the first run and its restart time
         # ideal: an em_quarter_ss run of WRF's dmpar build (NTASKS_X / NTASKS_Y 1, CPPWRF has the serial ideal build's -1,
-        # as 89_fp32_parity.py); its one history file is compared without the stream check, which has no exception
-        check = ["suite.ignore_atts=NTASKS_X,NTASKS_Y"] if ideal else [f"suite.streams={streams}"]
+        # as 89_fp32_parity.py)
+        check = [f"suite.streams={streams}"] + (["suite.ignore_atts=NTASKS_X,NTASKS_Y"] if ideal else [])
         src = f"{b}/run_{seed[0] if seed else name}"
         sets = ([f"suite.dropin_namelist={b}/run_{name}"]
                 + [f"suite.dropin_link={src}/wrfrst_{d}_{seed[1]}" for d in doms] if seed else [])
@@ -134,11 +134,25 @@ for _make, _fl, _key, _t, _tar in ((_alarm_cases, "r8", "cpu_dp", "r8_fp64_cpu",
     _C = _make(_fl, _key, _t)
     CASES += _C
     DATA.update({c[0]: _tar for c in _C})
+# a history interval shorter than d01's step (20 s, 60 s): WRF's alarm rings at every step; the two-way nest N2S1 / N2S2
+# (60_nests.py), WRF's whole wrfout files
+for _r in ("N2S1", "N2S2"):
+    _d = f"{WR}/run_{_r}_r8/steps"
+    CASES.append((f"dropin_{_r.lower()}_r8_fp64_cpu", "cpu_dp", f"dropin:{_d}", ["suite.streams=0"],
+                  {d: f"{_d}/wrfout_{d}_{_D}_00:00:00" for d in _DOMS[:2]}, 180,
+                  {f"{d}.{v}": 0.0 for d in _DOMS[:2] for v in ("U", "W", "THM", "QV", "MU")}))
+    DATA[CASES[-1][0]] = "nest_data.tar,v05_files_data.tar,v05_files_links.tar"
+# a history interval between two of its steps (600 s, step 180 s: records at 0, 720, 1260, 1800, ... s): WRF's IEV run of 1 h
+# (82_ieva.py), real*8 and real*4
+for _fl, _key, _t in (("r8", "cpu_dp", "r8_fp64_cpu"), ("r4", "cpu_sp", "fp32_cpu")):
+    _d = f"{WR}/run_IEV_{_fl}"
+    CASES.append((f"dropin_iev600_{_t}", _key, f"dropin:{_d}", ["suite.streams=0"], f"{_d}/wrfout_d01_{_D}_00:00:00", 3600, _T))
+    DATA[CASES[-1][0]] = "ieva_data.tar"
 # the nests' real*8 runs in a tar of their own
 DATA.update({f"dropin_{r}_r8_fp64_cpu": "p03xn_data.tar" for r in ("p03xw", "p03xa")})
 # the suite case of each drop-in case's physics and domains (tools/verified_combos.py), by the run's name; else P4
 _LIKE = {"p03e": "n3t20", "p03er": "n3t20", "p03h": "n3t20", "p03xw": "n3t20", "p03xa": "adn3",
-         "p03xtr": "n3"}
+         "p03xtr": "n3", "n2s1": "n2s1", "n2s2": "n2s2", "iev600": "iev"}
 
 
 def _like(name, key):

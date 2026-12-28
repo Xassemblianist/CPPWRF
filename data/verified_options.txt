@@ -745,7 +745,7 @@ cpu_sp     dyn.moist_mix2_off            1            real_oph_fp32_cpu
 cpu_sp     dyn.moist_mix6_off            1            real_oph_fp32_cpu
 cpu_sp     dyn.momentum_adv_opt          3            real_opf_fp32_cpu
 cpu_sp     dyn.scalar_adv_opt            0            real_tsa0_fp32_cpu
-cpu_sp     dyn.scalar_adv_opt            2            real_iev_fp32_cpu
+cpu_sp     dyn.scalar_adv_opt            2            dropin_iev600_fp32_cpu
 cpu_sp     dyn.scalar_adv_opt            3            real_tsa3_fp32_cpu
 cpu_sp     dyn.scalar_adv_opt            4            real_tsa4_fp32_cpu
 cpu_sp     dyn.scalar_mix2_off           1            real_opk_fp32_cpu
@@ -761,7 +761,7 @@ cpu_sp     dyn.top_lid                   1            real_opf_fp32_cpu
 cpu_sp     dyn.v_adv_order               4            real_opd_fp32_cpu
 cpu_sp     dyn.w_crit_cfl                *            real_w1c_fp32_cpu
 cpu_sp     dyn.w_damping                 1            real_w1c_fp32_cpu
-cpu_sp     dyn.zadvect_implicit          1            real_iev_fp32_cpu
+cpu_sp     dyn.zadvect_implicit          1            dropin_iev600_fp32_cpu
 cpu_sp     fdda.dk_zfac_ph               *            real_sn4b_r4_fp32_cpu
 cpu_sp     fdda.dk_zfac_q                *            real_sn4b_r4_fp32_cpu
 cpu_sp     fdda.dk_zfac_t                *            real_sn4b_r4_fp32_cpu
