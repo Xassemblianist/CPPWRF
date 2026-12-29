@@ -3,7 +3,7 @@
 parent_input4_refs.txt), every variable of every frame of every domain at tolerance 0; the steps/ run (3 steps of domain 1,
 a frame each) and 20 min.
   q3a, q3b, q3c  three domains: d02 / d03 / both without a file (d03 is interpolated from d02 as it is when d03 opens)
-  qr4 ... qr15   ratios 4, 6, 7, 10, 13, 15; real*4 also of 11 and 12        qe  2 parent cells from the east and north edges
+  qr4 ... qr15   ratios 4, 6, 7, 10, 13, 15; real*4 also of 11 and 12        qe  3 parent cells from the east and north edges
   qh   one domain, .false., HGT 10 m above the terrain of MUB / PHB: .true. gives another run
   qw3, qwm, qwa  domain 1 .false. with three domains / Morrison / the adaptive time step
   qu, qpb, qj    real*4 of 95_parent_input2.py's

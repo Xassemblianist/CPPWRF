@@ -2,11 +2,11 @@
 # cppwrf-data wrfref workflow with parent_input2_prep.sh followed by parent_input4_prep.sh (one prep text).
 # Data: n3_data.tar, nest3_data.tar (r8); fp32id4_data.tar, fp32nb_data.tar (r4). 20 min, history every 10 min, and 3 steps.
 # QH one domain, no input_from_file entry, HGT of wrfinput_d01 10 m higher than the terrain of its MUB / PHB (only then do
-# .true. and .false. give different runs); QR4 ... QR10 ratios; QE the nest 2 parent cells from domain 1's east and north
+# .true. and .false. give different runs); QR4 ... QR10 ratios; QE the nest 3 parent cells from domain 1's east and north
 # edges; QW3 three domains, .false.,.true.,.true.; real*4 of QR11, QR12, QU, QPB, QJ (parent_input2_refs.txt).
 # QWM, QWA domain 1 .false. and both files, with Morrison / the adaptive time step.
-# Holds (refused until compared): QI sea ice under the nest; QUR QU resumed at 10 min; QUN one domain, Noah-MP, land-use
-# attributes of wrfbdy_d01 not those of wrfinput_d01.
+# QI sea ice under the nest; QUR QU resumed at 10 min; QUN one domain, Noah-MP, land-use attributes of wrfbdy_d01 not those of
+# wrfinput_d01: compared in FP64 (tests/verify/cases/96_parent_input3.py), QI refused in FP32.
 QH_r8 /w/wrf_runs/base_Q8H r8 domains.max_dom=1 time_control.run_seconds=1200 time_control.history_interval_s=600,600 time_control.restart_interval=0
 QR4_r8 /w/wrf_runs/base_Q8P r8 time_control.input_from_file=.true.,.false. domains.e_we=120,13 domains.e_sn=90,13 domains.parent_grid_ratio=1,4 domains.parent_time_step_ratio=1,4 domains.dx=15000,3750 domains.dy=15000,3750 time_control.run_seconds=1200 time_control.history_interval_s=600,600 time_control.restart_interval=0
 QR6_r8 /w/wrf_runs/base_Q8P r8 time_control.input_from_file=.true.,.false. domains.e_we=120,19 domains.e_sn=90,19 domains.parent_grid_ratio=1,6 domains.parent_time_step_ratio=1,6 domains.dx=15000,2500 domains.dy=15000,2500 time_control.run_seconds=1200 time_control.history_interval_s=600,600 time_control.restart_interval=0

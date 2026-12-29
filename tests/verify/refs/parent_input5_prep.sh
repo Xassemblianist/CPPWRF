@@ -2,12 +2,12 @@
 # wrfref prep for tests/verify/refs/parent_input5_refs.txt, run in /w/wrf_runs after parent_input2_prep.sh in the same shell.
 # base_Q<k>C  base_Q<k>T, G  base_Q<k>P, both with HT_COARSE and P_HYD_W in the history of every domain;
 # base_Q<k>W  base_Q<k>F with HGT + 10 m in wrfinput_d01; base_Q<k>L  base_Q<k>F with other projection attributes in wrfbdy_d01;
-# base_Q<k>M  base_Q<k>P with 180 degrees longitude through the nest; base_Q<k>H  the nest beyond 85 degrees north.
+# base_Q<k>M  base_Q<k>P with 180 degrees longitude through the nest; base_Q<k>O  the nest beyond 85 degrees north.
 for k in 8 4; do
   q=base_Q$k
   [ -d ${q}F ] || continue
-  rm -rf ${q}C ${q}G ${q}W ${q}L ${q}M ${q}H
-  cp -r ${q}T ${q}C; cp -r ${q}P ${q}G; cp -r ${q}F ${q}W; cp -r ${q}F ${q}L; cp -r ${q}P ${q}M; cp -r ${q}P ${q}H
+  rm -rf ${q}C ${q}G ${q}W ${q}L ${q}M ${q}O
+  cp -r ${q}T ${q}C; cp -r ${q}P ${q}G; cp -r ${q}F ${q}W; cp -r ${q}F ${q}L; cp -r ${q}P ${q}M; cp -r ${q}P ${q}O
   echo "+:h:0:HT_COARSE,P_HYD_W" > ${q}C/iof.txt
   echo "+:h:0:HT_COARSE,P_HYD_W" > ${q}G/iof.txt
   sed -i "/^[[:space:]]*input_from_file[[:space:]]*=/a\\ iofields_filename = 'iof.txt', 'iof.txt', 'iof.txt',\\n ignore_iofields_warning = .true.," ${q}C/namelist.input
@@ -34,7 +34,7 @@ with netCDF4.Dataset(q + "M/wrfinput_d01", "a") as d:  # 180 degrees through the
             x[x > 180] -= 360
             d[v][:] = x.astype(d[v].dtype)
     print(q, "XLONG", d["XLONG"][0, 34, 40:50])
-with netCDF4.Dataset(q + "H/wrfinput_d01", "a") as d:  # the nest beyond 85 degrees north
+with netCDF4.Dataset(q + "O/wrfinput_d01", "a") as d:  # the nest beyond 85 degrees north
     d.set_auto_mask(False)
     shift = 87 - float(d["XLAT"][0, 34, 44])
     for v in ("XLAT", "XLAT_U", "XLAT_V", "CLAT"):

@@ -1,0 +1,40 @@
+# WRF v4.8.0 reference runs, sixth set of nests without an input file, for the cppwrf-data wrfref workflow with
+# parent_input2_prep.sh followed by parent_input6_prep.sh (one prep text). None has run: each lifts a refusal or the unverified
+# tier (data/option_tiers.txt, real.parent_input_physics). Data: n3_data.tar, nest3_data.tar (r8); fp32id4_data.tar,
+# fp32nb_data.tar (r4). QRR and QWR need their restart files kept (restart_refs); so do QK, Q3A, Q3B, Q3C and QR7 of
+# parent_input2_refs.txt ... parent_input4_refs.txt with restart_interval=10, whose archives have no wrfrst file.
+# Q77  finding 3: DX, RDX of d03 are dx(1) / REAL(49) and its inverse (real*4: 306.1224365234375, RDX 14030227 * 2^-32)
+# QHN  finding 8: HYPSOMETRIC_OPT missing in wrfinput_d01 sets option 1 in all domains, d03 with option 2 in its own file included
+# QHM  finding 8: HYPSOMETRIC_OPT missing in wrfinput_d02 only: what d01, read earlier with option 2, runs
+# QNL  finding 7c: MMINLU missing in wrfinput_d01 and wrfbdy_d01: phy_init without landuse_init, blank MMINLU in the history
+# QAT  finding 4: d02's file has TRUELAT1 + 1, wrfbdy_d01 another ISLAKE: d03 without a file has d01's TRUELAT1 and the ISLAKE of nl_get(1)
+# QT2  finding 7b: TRUELAT2 missing in wrfinput_d01, present in wrfbdy_d01: the value of each history file
+# QEH  finding 11: 2 parent cells to the east and north edges
+# QC0  finding 9: no cumulus scheme on either domain
+# Q3F  finding 9: three domains one-way
+# QRR  finding 9: a restart at ratio 5 (its restart files kept: see the header)
+# QW5  finding 9: domain 1 .false., three domains, Thompson
+# QWR  finding 9: domain 1 .false. resumed
+Q77_r8 /w/wrf_runs/base_Q8T r8 time_control.input_from_file=.true.,.false.,.false. domains.time_step=49 domains.e_we=120,85,29 domains.e_sn=90,85,29 domains.i_parent_start=1,40,40 domains.j_parent_start=1,30,40 domains.parent_grid_ratio=1,7,7 domains.parent_time_step_ratio=1,7,7 domains.dx=15000,2142.857143,306.122449 domains.dy=15000,2142.857143,306.122449 time_control.run_seconds=147 time_control.history_interval_s=49,49,49 time_control.restart_interval=0
+Q77_r4 /w/wrf_runs/base_Q4T r4 time_control.input_from_file=.true.,.false.,.false. domains.time_step=49 domains.e_we=120,85,29 domains.e_sn=90,85,29 domains.i_parent_start=1,40,40 domains.j_parent_start=1,30,40 domains.parent_grid_ratio=1,7,7 domains.parent_time_step_ratio=1,7,7 domains.dx=15000,2142.857143,306.122449 domains.dy=15000,2142.857143,306.122449 time_control.run_seconds=147 time_control.history_interval_s=49,49,49 time_control.restart_interval=0
+QHN_r8 /w/wrf_runs/base_Q8HN r8 time_control.input_from_file=.true.,.false.,.true. time_control.run_seconds=1200 time_control.history_interval_s=600,600,600 time_control.restart_interval=0
+QHN_r4 /w/wrf_runs/base_Q4HN r4 time_control.input_from_file=.true.,.false.,.true. time_control.run_seconds=1200 time_control.history_interval_s=600,600,600 time_control.restart_interval=0
+QHM_r8 /w/wrf_runs/base_Q8HM r8 time_control.input_from_file=.true.,.true. time_control.run_seconds=1200 time_control.history_interval_s=600,600 time_control.restart_interval=0
+QHM_r4 /w/wrf_runs/base_Q4HM r4 time_control.input_from_file=.true.,.true. time_control.run_seconds=1200 time_control.history_interval_s=600,600 time_control.restart_interval=0
+QNL_r8 /w/wrf_runs/base_Q8NL r8 domains.max_dom=1 time_control.input_from_file=.true. time_control.run_seconds=1200 time_control.history_interval_s=600 time_control.restart_interval=0
+QNL_r4 /w/wrf_runs/base_Q4NL r4 domains.max_dom=1 time_control.input_from_file=.true. time_control.run_seconds=1200 time_control.history_interval_s=600 time_control.restart_interval=0
+QAT_r8 /w/wrf_runs/base_Q8AT r8 time_control.input_from_file=.true.,.true.,.false. time_control.run_seconds=1200 time_control.history_interval_s=600,600,600 time_control.restart_interval=0
+QAT_r4 /w/wrf_runs/base_Q4AT r4 time_control.input_from_file=.true.,.true.,.false. time_control.run_seconds=1200 time_control.history_interval_s=600,600,600 time_control.restart_interval=0
+QT2_r8 /w/wrf_runs/base_Q8T2 r8 domains.max_dom=1 time_control.input_from_file=.true. time_control.frames_per_outfile=1 time_control.run_seconds=1200 time_control.history_interval_s=600 time_control.restart_interval=0
+QT2_r4 /w/wrf_runs/base_Q4T2 r4 domains.max_dom=1 time_control.input_from_file=.true. time_control.frames_per_outfile=1 time_control.run_seconds=1200 time_control.history_interval_s=600 time_control.restart_interval=0
+QEH_r8 /w/wrf_runs/base_Q8P r8 time_control.input_from_file=.true.,.false. domains.e_we=120,13 domains.e_sn=90,13 domains.i_parent_start=1,114 domains.j_parent_start=1,84 time_control.run_seconds=1200 time_control.history_interval_s=600,600 time_control.restart_interval=0
+QEH_r4 /w/wrf_runs/base_Q4P r4 time_control.input_from_file=.true.,.false. domains.e_we=120,13 domains.e_sn=90,13 domains.i_parent_start=1,114 domains.j_parent_start=1,84 time_control.run_seconds=1200 time_control.history_interval_s=600,600 time_control.restart_interval=0
+QC0_r8 /w/wrf_runs/base_Q8P r8 time_control.input_from_file=.true.,.false. domains.e_we=120,31 domains.e_sn=90,31 physics.cu_physics=0,0 time_control.run_seconds=1200 time_control.history_interval_s=600,600 time_control.restart_interval=0
+QC0_r4 /w/wrf_runs/base_Q4P r4 time_control.input_from_file=.true.,.false. domains.e_we=120,31 domains.e_sn=90,31 physics.cu_physics=0,0 time_control.run_seconds=1200 time_control.history_interval_s=600,600 time_control.restart_interval=0
+Q3F_r8 /w/wrf_runs/base_Q8T r8 time_control.input_from_file=.true.,.false.,.false. domains.feedback=0 time_control.run_seconds=1200 time_control.history_interval_s=600,600,600 time_control.restart_interval=0
+Q3F_r4 /w/wrf_runs/base_Q4T r4 time_control.input_from_file=.true.,.false.,.false. domains.feedback=0 time_control.run_seconds=1200 time_control.history_interval_s=600,600,600 time_control.restart_interval=0
+QRR_r8 /w/wrf_runs/base_Q8P r8 time_control.input_from_file=.true.,.false. domains.e_we=120,16 domains.e_sn=90,16 domains.parent_grid_ratio=1,5 domains.parent_time_step_ratio=1,5 domains.dx=15000,3000 domains.dy=15000,3000 time_control.run_seconds=1200 time_control.history_interval_s=600,600 time_control.restart_interval=10 run.segment=600 run.steps=0
+QRR_r4 /w/wrf_runs/base_Q4P r4 time_control.input_from_file=.true.,.false. domains.e_we=120,16 domains.e_sn=90,16 domains.parent_grid_ratio=1,5 domains.parent_time_step_ratio=1,5 domains.dx=15000,3000 domains.dy=15000,3000 time_control.run_seconds=1200 time_control.history_interval_s=600,600 time_control.restart_interval=10 run.segment=600 run.steps=0
+QW5_r8 /w/wrf_runs/base_Q8T r8 time_control.input_from_file=.false.,.true.,.true. physics.mp_physics=8,8,8 time_control.run_seconds=1200 time_control.history_interval_s=600,600,600 time_control.restart_interval=0
+QWR_r8 /w/wrf_runs/base_Q8F r8 time_control.input_from_file=.false.,.true. time_control.run_seconds=1200 time_control.history_interval_s=600,600 time_control.restart_interval=10 run.segment=600 run.steps=0
+QWR_r4 /w/wrf_runs/base_Q4F r4 time_control.input_from_file=.false.,.true. time_control.run_seconds=1200 time_control.history_interval_s=600,600 time_control.restart_interval=10 run.segment=600 run.steps=0
