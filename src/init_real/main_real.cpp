@@ -3,6 +3,7 @@
 // (and wrfbdy_d01 for more than one time).
 //   cppwrf_real [--namelist namelist.input] [--met-dir dir] [--out-dir dir] [--precision double|float]
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <memory>
@@ -10,6 +11,8 @@
 #include <iostream>
 #include <stdexcept>
 #include <string>
+
+#include <netcdf.h>
 
 #include "core/data_dir.hpp"
 #include "core/strings.hpp"
@@ -21,9 +24,117 @@
 
 using namespace cppwrf::init_real;
 
+namespace fs = std::filesystem;
+
+// A boundary file cppwrf_real wrote: its TITLE (wrfinput has it too), the boundary arrays and their record times.
+static bool own_boundary(const fs::path& path) {
+  if (!fs::is_regular_file(path)) return false;
+  int id, v;
+  if (nc_open(path.c_str(), NC_NOWRITE, &id) != NC_NOERR) return false;
+  constexpr char title[] = " OUTPUT FROM CPPWRF REAL V4.8.0 PREPROCESSOR";
+  char buf[sizeof title]{};
+  size_t len;
+  const bool ours = nc_inq_attlen(id, NC_GLOBAL, "TITLE", &len) == NC_NOERR && len == sizeof title - 1 &&
+                    nc_get_att_text(id, NC_GLOBAL, "TITLE", buf) == NC_NOERR && !std::strcmp(title, buf) &&
+                    nc_inq_varid(id, "T_BXS", &v) == NC_NOERR && nc_inq_varid(id, "T_BTXS", &v) == NC_NOERR &&
+                    nc_inq_varid(id, "md___nextbdytimee_x_t_d_o_m_a_i_n_m_e_t_a_data_", &v) == NC_NOERR;
+  nc_close(id);
+  return ours;
+}
+
+// The file a write to p would reach, through links and through links to a file that is not there yet.
+static fs::path write_target(fs::path p) {
+  for (int hops = 0; hops < 40; ++hops) {
+    const fs::path dir = p.has_parent_path() ? p.parent_path() : fs::path(".");
+    if (!fs::is_directory(dir)) throw std::runtime_error("real: no directory " + dir.string() + " for " + p.string());
+    p = fs::canonical(dir) / p.filename();
+    if (!fs::is_symlink(fs::symlink_status(p))) return p;
+    const fs::path t = fs::read_symlink(p);
+    p = t.is_absolute() ? t : p.parent_path() / t;
+  }
+  throw std::runtime_error("real: too many links: " + p.string());
+}
+
+// What the real step may write to. real_em.F:1005-1010 creates bdy_inname whatever is there; here the names &time_control
+// can give must not reach an input, another output of the run or a file that is not an earlier boundary file of ours.
+// wrfbdy_d01 as a plain file is replaced as always. The boundary file is written beside its place and renamed when
+// complete, so that nothing is ever opened for writing under the name the user gave.
+struct RealOutputs {
+  std::set<fs::path> inputs;
+  fs::path bdy, stage;
+  bool replace = false;
+
+  bool is_input(const fs::path& target) const {
+    if (inputs.count(target)) return true;
+    if (fs::exists(target))
+      for (const fs::path& i : inputs)
+        if (fs::equivalent(i, target)) return true;
+    return false;
+  }
+
+  std::string output(const std::string& p) const {  // wrfinput / wrflowinp / wrffdda
+    if (is_input(write_target(p))) throw std::runtime_error("real: " + p + " is an input of this run: not overwritten");
+    return p;
+  }
+
+  void take_inputs(const std::string& met, const std::string& nml, const std::string& schema) {
+    for (const std::string& f : {nml, schema})
+      if (fs::exists(f)) inputs.insert(fs::canonical(f));
+    if (fs::is_directory(met))
+      for (const auto& e : fs::directory_iterator(met))
+        if (e.path().filename().string().rfind("met_em.", 0) == 0 && e.exists()) inputs.insert(fs::canonical(e.path()));
+  }
+
+  void prepare_boundary(const RealOptions& o, const std::string& out) {
+    const fs::path dest = fs::path(out) / o.bdy_name;
+    auto refuse = [&](const std::string& why) {
+      throw std::runtime_error("real: the boundary file " + dest.string() + " (bdy_inname) " + why + ": not overwritten");
+    };
+    bdy = write_target(dest);
+    replace = fs::exists(fs::symlink_status(bdy));
+    if (is_input(bdy)) refuse("is an input of this run");
+    for (int id = 1; id <= o.max_dom; ++id) {
+      char dn[16];
+      std::snprintf(dn, sizeof dn, "d%02d", id);
+      for (const char* prefix : {"wrfinput_", "wrflowinp_", "wrffdda_"})
+        if (write_target(fs::path(out) / (std::string(prefix) + dn)) == bdy) refuse("is another output of this run");
+    }
+    const bool plain = o.bdy_name == "wrfbdy_d01" && fs::is_regular_file(fs::symlink_status(dest));
+    if (replace && !plain && !own_boundary(bdy))
+      refuse(bdy == fs::canonical(dest.parent_path().empty() ? "." : dest.parent_path()) / dest.filename()
+                 ? "exists and is not a boundary file of cppwrf_real (remove it, or give another name)"
+                 : "leads to " + bdy.string() + ", which is not a boundary file of cppwrf_real");
+    std::string tmp = (bdy.parent_path() / ".cppwrf_real_XXXXXX").string();
+    if (!::mkdtemp(tmp.data())) throw std::runtime_error("real: cannot write in " + bdy.parent_path().string());
+    stage = tmp;
+  }
+
+  std::string staged() const { return (stage / "bdy").string(); }
+
+  void publish() const {
+    if (!replace) {  // a name that was free: a link fails when it was taken since
+      std::error_code ec;
+      fs::create_hard_link(staged(), bdy, ec);
+      if (!ec) return;
+      if (fs::exists(fs::symlink_status(bdy)))
+        throw std::runtime_error("real: " + bdy.string() + " was created by another program: not overwritten");
+    }  // (a file system without hard links)
+    fs::rename(staged(), bdy);
+  }
+
+  RealOutputs() = default;
+  RealOutputs(const RealOutputs&) = delete;
+  ~RealOutputs() {
+    if (stage.empty()) return;
+    std::error_code ec;
+    fs::remove(stage / "bdy", ec);
+    fs::remove(stage, ec);
+  }
+};
+
 template <typename T>
 static int run(const RealOptions& o, const Namelist& nl, const WrfSchema& sc, const std::string& met_dir,
-               const std::string& out_dir, const std::string& nml_dir) {
+               const std::string& out_dir, const std::string& nml_dir, RealOutputs& files) {
   RealDomain<T> dom(o);
   WrfConfig cfg(nl, sc.defaults(), o.dom, &sc.entries());
   cfg.set_real4(sizeof(T) == 4);
@@ -84,7 +195,6 @@ static int run(const RealOptions& o, const Namelist& nl, const WrfSchema& sc, co
   std::unique_ptr<WrfFddaWriter<T>> fdda;       // real_em.F: output_auxinput10 at every time after the first
   std::unique_ptr<typename WrfFddaWriter<T>::Analysis> fdda_old;
   std::string date = o.start_date, prev = o.start_date;
-  const std::string bdy_path = o.bdy_name[0] == '/' ? o.bdy_name : out_dir + "/" + o.bdy_name;
   for (int loop = 1; loop <= time_loop_max; ++loop) {
     {  // real_em.F: geth_julgmt at every time (the GMT / JULDAY of the files; its February persists)
       int jy, jd;
@@ -113,11 +223,11 @@ static int run(const RealOptions& o, const Namelist& nl, const WrfSchema& sc, co
     dom.init_domain(loop, date);
     if (cfg.integer("sst_update") == 1 && time_loop_max != 1) {  // assemble_output: wrflowinp with several times
       if (!lowinp)
-        lowinp = std::make_unique<WrfLowinpWriter<T>>(out_dir + "/wrflowinp_" + dn, dom, m, sc, cfg, o.start_date);
+        lowinp = std::make_unique<WrfLowinpWriter<T>>(files.output(out_dir + "/wrflowinp_" + dn), dom, m, sc, cfg, o.start_date);
       lowinp->write(dom, m, date);
     }
     if (loop == 1) {
-      write_wrfinput(dom, m, sc, cfg, out_dir + "/wrfinput_" + dn, date);
+      write_wrfinput(dom, m, sc, cfg, files.output(out_dir + "/wrfinput_" + dn), date);
       std::cout << "cppwrf_real: wrote " << out_dir << "/wrfinput_" << dn << "\n";
       if (time_loop_max > 1 && o.dom == 1) {
         do_couple(ub1, vb1, tb1, pb1, qb1);
@@ -126,7 +236,7 @@ static int run(const RealOptions& o, const Namelist& nl, const WrfSchema& sc, co
         do_stuff();
       }
     } else if (o.dom == 1) {  // the boundary file of domain 1 only
-      if (loop == 2) bdy = std::make_unique<WrfBdyWriter<T>>(bdy_path, dom, m, sc, cfg, o.start_date, w);
+      if (loop == 2) bdy = std::make_unique<WrfBdyWriter<T>>(files.staged(), dom, m, sc, cfg, o.start_date, w);
       do_couple(ub2, vb2, tb2, pb2, qb2);
       for (int j = 1; j <= d.jde; ++j)
         for (int i = 1; i <= d.ide; ++i) mb2(i, 1, j) = dom.mu_2(i, j);
@@ -147,7 +257,7 @@ static int run(const RealOptions& o, const Namelist& nl, const WrfSchema& sc, co
       auto now = std::make_unique<typename WrfFddaWriter<T>::Analysis>(dom);
       if (loop >= 2) {
         if (loop == 2) {
-          fdda = std::make_unique<WrfFddaWriter<T>>(out_dir + "/wrffdda_" + dn, dom, m, sc, cfg, o.start_date);
+          fdda = std::make_unique<WrfFddaWriter<T>>(files.output(out_dir + "/wrffdda_" + dn), dom, m, sc, cfg, o.start_date);
         }
         fdda->write(prev, *fdda_old, *now);
       }
@@ -156,7 +266,11 @@ static int run(const RealOptions& o, const Namelist& nl, const WrfSchema& sc, co
     prev = date;
     date = add_seconds(date, o.interval_seconds);
   }
-  if (bdy) std::cout << "cppwrf_real: wrote " << bdy_path << " (" << time_loop_max - 1 << " times)\n";
+  if (bdy) {
+    bdy.reset();
+    files.publish();
+    std::cout << "cppwrf_real: wrote " << (std::filesystem::path(out_dir) / o.bdy_name).string() << " (" << time_loop_max - 1 << " times)\n";
+  }
   if (fdda) std::cout << "cppwrf_real: wrote " << out_dir << "/wrffdda_" << dn << " (" << time_loop_max - 1 << " times)\n";
   return 0;
 }
@@ -237,12 +351,16 @@ int main(int argc, char** argv) {
           throw std::runtime_error("real: e_vert must be the same for each domain");
       }
     }
+    RealOutputs files;
+    files.take_inputs(met_dir, nml, schema);
+    if (o1.start_date < o1.end_date && add_seconds(o1.start_date, o1.interval_seconds) <= o1.end_date)
+      files.prepare_boundary(o1, out_dir);  // before any file is written
     for (int id = 1; id <= o1.max_dom; ++id) {
       const RealOptions o = RealOptions::from_namelist(nl, sc, id, prec == "float");
       if (id > 1 && !o.input_from_file) continue;  // real_em.F: only domains with input_from_file
       const std::string nml_dir = std::filesystem::path(nml).parent_path().string();
-      const int rc = prec == "float" ? run<float>(o, nl, sc, met_dir, out_dir, nml_dir)
-                                     : run<double>(o, nl, sc, met_dir, out_dir, nml_dir);
+      const int rc = prec == "float" ? run<float>(o, nl, sc, met_dir, out_dir, nml_dir, files)
+                                     : run<double>(o, nl, sc, met_dir, out_dir, nml_dir, files);
       if (rc != 0) return rc;
     }
     return 0;

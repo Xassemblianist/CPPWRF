@@ -349,6 +349,10 @@ if(TARGET netCDF::netcdf OR NETCDF_FOUND OR NETCDF_INCDIR)
   add_test(NAME real_vs_wrf COMMAND bash ${CMAKE_SOURCE_DIR}/tests/init_real/run_real_test.sh ${CMAKE_BINARY_DIR}
            WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
   set_tests_properties(real_vs_wrf PROPERTIES SKIP_RETURN_CODE 77)
+  # bdy_inname never reaches a file cppwrf_real did not make (tests/init_real/boundary_paths.py; skipped without P4 real data)
+  add_test(NAME real_boundary_paths COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/init_real/boundary_paths.py
+           $<TARGET_FILE:cppwrf_real> $<TARGET_FILE:cppwrf> ${CMAKE_BINARY_DIR})
+  set_tests_properties(real_boundary_paths PROPERTIES SKIP_RETURN_CODE 77)
   # WRF real.exe runs of the wrfref workflow (port_gem10_data.tar): lagrange_order 1, default_soiltype 14, met_em
   # files with VAR_SSO / FLAG_VAR_SSO, and the plain P1 met_em; port_gem13_data.tar: sea ice with SST, ISLAKE -1,
   # SPECHUMD (use_sh_qv), no GHT, top-down levels, sfcprs2, pass-through fields, soil water (skipped, exit 77, without them; the tar is in
