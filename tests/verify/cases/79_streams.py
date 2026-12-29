@@ -105,7 +105,7 @@ def _more_cases(fl, key, tag):
 
 
 def _ring_cases(fl, key, tag):
-    """tests/verify/refs/p03y_prep.sh (its header; P03YB, YF and YH stopped in WRF and are no references)."""
+    """tests/verify/refs/p03y_prep.sh (YB and YH need successful WRF runs, YF tests failure)."""
     case = _maker(f"{WR}/base_P03Y{fl}", key, tag)
     out = [
         case("P03YA", f"{_D}_00:00:00", 360),
@@ -163,7 +163,11 @@ def _like(name, key):
     return fixed.get(run) or f"real_{_LIKE.get(run, 'p4')}_" + ("fp32_cpu" if sp else "r8_fp64_cpu")
 
 
-# their cuda_sp_id cases (cases/__init__.py) have never run on a GPU: no row of data/verified_*.txt may rest on them
-# (tools/verified_combos.py); empty it when they have passed there
-GPU_NOT_RUN = {c[0] for c in CASES if c[1] == "cpu_sp"}
+# Neither set of new GPU twins is verification evidence until run (verified_combos.suite_legs).
+GPU_NOT_RUN = {c[0] for c in CASES if c[1] in ("cpu_dp", "cpu_sp")}
+for _cpu in list(CASES):
+    if _cpu[1] == "cpu_dp":
+        _name = _cpu[0].replace("_fp64_cpu", "_fp64_cuda", 1)
+        CASES.append((_name, "cuda_dp") + _cpu[2:])
+        DATA[_name] = DATA[_cpu[0]]
 DROPIN_LIKE = {c[0]: _like(c[0], c[1]) for c in CASES}

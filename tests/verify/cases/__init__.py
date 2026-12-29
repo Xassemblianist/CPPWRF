@@ -49,6 +49,8 @@ DATA = {n: t for g in GROUPS + [_restarts] for n, t in getattr(g, "DATA", {}).it
 
 
 def _id_name(n):
+    if "_fp64_cpu" in n:  # GPU_NOT_RUN also tracks the explicit FP64 twins
+        return n.replace("_fp64_cpu", "_fp64_cuda", 1)
     return n.replace("_cpu", "_cuda_id", 1) if "_cpu" in n else n + "_cuda_id"
 
 
@@ -99,13 +101,6 @@ NO_GPU_TWIN = {
     "ob1r": "observation nudging restart check (OB1R against WRF restarted); OB1 has its cuda_dp case",
     "p4bmj": "BMJ in P4, a variant of the BMJ cases with cuda_dp twins (P9BMJ)",
     "p9bmj5": "BMJ with cudt 5, a variant of P9BMJ (its cuda_dp case)",
-    **{f"dropin_{t}": "alarms and files of the output streams, not run on the GPU: host code but for the BN2 kernel, which a stream "
-                      "with files switches on (cases/model.cpp) as restart files do; the physics of P4, A09 and N3T20 "
-                      "has cuda_dp cases" for t in ("p03b", "p03br", "p03bo", "p03bw", "p03d", "p03e", "p03er", "p03s", "p03sl",
-                                                         "p03so", "p03z", "p03zr", "p03f", "p03fr", "p03h", "p03x", "p03xr", "p03xw", "p03xa", "p03xg", "p03xn", "p03xi",
-                                                         "p03xv", "p03ya", "p03yar", "p03yg", "p03yi", "p03yir")},
-    **{f"dropin_{t}": "the history alarm between two time steps or at every step (host code); the physics and the nest have "
-                      "cuda_dp cases (real_iev_*, real_n2s1_*, real_n2s2_*)" for t in ("iev600", "n2s1", "n2s2")},
     "q1": "QNSE PBL; the GPU suite runs QNSE in Q4",
     "q1m": "QNSE with mfshconv 1; the GPU suite runs it in Q4M",
 }

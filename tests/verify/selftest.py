@@ -81,6 +81,16 @@ def gpu_twins(failures):
     """Every case tag with a cpu_dp case has a cuda_dp one or a reason in cases.NO_GPU_TWIN (GPU blind spots), and
     NO_GPU_TWIN has no stale entry."""
     import cases
+    by_name = {c[0]: c for c in cases.CASES}
+    pending = {cases._id_name(n) for group in cases.GROUPS for n in getattr(group, "GPU_NOT_RUN", ())}
+    for name, cpu in by_name.items():
+        if cpu[1] != "cpu_dp" or not name.startswith(("dropin_p03", "dropin_n2s1_", "dropin_n2s2_", "dropin_iev600_")):
+            continue
+        twin = name.replace("_fp64_cpu", "_fp64_cuda", 1)
+        if twin not in pending:
+            failures.append(f"{twin} absent from GPU_NOT_RUN")
+        if by_name.get(twin) != (twin, "cuda_dp") + cpu[2:] or cases.DATA.get(twin) != cases.DATA[name]:
+            failures.append(f"{name}: missing or different stream twin {twin}")
     gaps, stale = cases.gpu_twin_gaps()
     for name, bad in (("cpu_dp cases without a cuda_dp twin", gaps), ("stale NO_GPU_TWIN entries", stale)):
         print(f"{'FAIL' if bad else 'ok  '} {name}: {', '.join(bad) if bad else 'none'}")
