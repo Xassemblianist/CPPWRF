@@ -1011,6 +1011,9 @@ if [[ -n "$FAKE_GENERATED" ]]; then cp "$FAKE_GENERATED"/wrf* "$2"; fi
 
 
 class ReferenceClockAndAttributes(unittest.TestCase):
+    def setUp(self):
+        SCRATCH.mkdir(parents=True, exist_ok=True)
+
     def test_real4_xtime_finds_a_frame_off_whole_seconds(self):
         # WRF real*4 writes XTIME in REAL minutes: 0.6 min is 0.60000002, 36.0000014 s (QSS's 3-step reference)
         x = float(np.float32(0.6))

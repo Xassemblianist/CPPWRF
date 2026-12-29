@@ -74,7 +74,9 @@ class CaseLengths(unittest.TestCase):
     def test_a_drop_in_case_gets_its_environment(self):
         import tempfile
         import wrf_suite
-        with tempfile.TemporaryDirectory(dir=os.environ.get("CPPWRF_MUTATION_SCRATCH")) as d:
+        from test_exact_mutations import SCRATCH
+        SCRATCH.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix="case-lengths-", dir=SCRATCH) as d:
             src = os.path.join(d, "src")
             os.mkdir(src)
             open(os.path.join(src, "namelist.input"), "w").close()
