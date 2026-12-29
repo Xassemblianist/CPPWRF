@@ -1127,7 +1127,11 @@ void init_real_physics(const io::Config& cfg, Model& m) {
   if (su.lake_) {
     // bl_init's lakeini after the land surface model's init. The proven inputs: LAKEFLAG = 1 (real.exe with the ISLAKE
     // category: LAKEMASK from LU_INDEX) and no lake depth data in use (LAKE_DEPTH_FLAG = 0, or use_lakedepth = 0)
+    // A restart: lakeini returns at once (module_sf_lake.F:4983), the state is the restart file's, which has neither flag
+    // (registry.lake:27-28, i0); the start below then only gives values the restart file replaces
+    const bool resumed = !cfg.get_string("run.restart_file", "").empty();
     auto scalar = [&](const char* n) {
+      if (resumed && !in.has(n)) return std::string(n) == "LAKEFLAG" ? 1 : 0;
       if (!in.has(n)) throw std::runtime_error(std::string("sf_lake_physics = 1: wrfinput lacks ") + n);
       return int(std::lround(in.var(n, 1)[0]));
     };
