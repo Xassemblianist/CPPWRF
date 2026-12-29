@@ -21,6 +21,7 @@
 #include "core/libm.hpp"
 #include "dyn/physics_coupling.hpp"
 #include "dyn/rk3.hpp"
+#include "io_netcdf/netcdf_common.hpp"
 #include "io_netcdf/wrf_readers.hpp"
 #include "phys/driver/suite.hpp"
 #include "phys/driver/topo.hpp"
@@ -390,7 +391,7 @@ WrfHistory::WrfHistory(const io::Config& cfg, const Model& m, std::string out_di
       (plz_.z_lev_diags == 1 && int(plz_.z_levels.size()) != wc_->integer("num_z_levels")))
     throw std::runtime_error("diags.z_lev_diags / z_levels differ from the namelist's z_lev_diags / num_z_levels");
   if (!real_dir.empty()) {
-    wrfinput_ = real_dir + "/" + cfg.get_string("real.wrfinput", "wrfinput_" + domain_tag_);
+    wrfinput_ = cfg.input_path("real.wrfinput", "wrfinput_" + domain_tag_);
     if (domain_tag_ != "d01") wrfinput_ = real_dir + "/wrfinput_" + domain_tag_;
     if (!std::filesystem::exists(wrfinput_)) wrfinput_.clear();
   }
@@ -1527,6 +1528,33 @@ void WrfHistory::phy_init_from_restart(const std::string& wrfrst_path) {
   nc_close(id);
 }
 
+void WrfHistory::phy_init_from_native(const std::string& path) {
+  const tile::Service svc;
+  if (svc.served()) return;
+  run_queued_feedback();
+  io_netcdf::ScopedNcFile id;
+  int nv = 0;
+  if (nc_open(path.c_str(), NC_NOWRITE, id.ptr()) != NC_NOERR || nc_inq_nvars(id, &nv) != NC_NOERR)
+    throw std::runtime_error("cannot open the restart file " + path);
+  for (int v = 0; v < nv; ++v) {
+    char name[NC_MAX_NAME + 1] = {};
+    int nd = 0, dim = 0;
+    std::size_t len = 0;
+    if (nc_inq_varname(id, v, name) != NC_NOERR || std::string(name).rfind("PHYI_", 0) != 0) continue;
+    if (nc_inq_varndims(id, v, &nd) != NC_NOERR || nd != 1 || nc_inq_vardimid(id, v, &dim) != NC_NOERR ||
+        nc_inq_dimlen(id, dim, &len) != NC_NOERR)
+      throw std::runtime_error(path + ": " + name + " is not a list of values");
+    const std::string field = std::string(name).substr(5);
+    const auto it = phy_init_.find(field);
+    if (it != phy_init_.end() && it->second.size() != len)
+      throw std::runtime_error(path + ": " + name + " does not fit the domain");
+    std::vector<double> x(len);
+    if (nc_get_var_double(id, v, x.data()) != NC_NOERR) throw std::runtime_error(path + ": cannot read " + name);
+    phy_init_[field] = std::move(x);
+    fed_.erase(field);
+  }
+}
+
 void WrfHistory::take_dfi_moist() {
   for (const auto& [k, v] : m_.init_out)
     if (k.rfind("DFI_Q", 0) == 0) phy_init_[k] = v;
@@ -1693,7 +1721,7 @@ wrf_io::DomainAtts WrfHistory::domain_atts() {
       nc_get_att_text(wrfinput_id_, NC_GLOBAL, "MMINLU", s.data());
       d.mminlu = s;
     }
-    d.num_land_cat = gatt_i("NUM_LAND_CAT", 21); d.iswater = gatt_i("ISWATER", 17); d.islake = gatt_i("ISLAKE", -1);
+    d.num_land_cat = wrf_io::input_num_land_cat(gatt_i("NUM_LAND_CAT", 0), d.mminlu); d.iswater = gatt_i("ISWATER", 17); d.islake = gatt_i("ISLAKE", -1);
     d.isice = gatt_i("ISICE", 15); d.isurban = gatt_i("ISURBAN", 13); d.isoilwater = gatt_i("ISOILWATER", 14);
     wc_->set("num_land_cat", std::to_string(d.num_land_cat));
     // input_wrf: config_flags%gmt/julyr/julday from the input file (real.exe's geth_julgmt), else the namelist's

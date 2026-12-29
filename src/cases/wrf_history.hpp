@@ -115,6 +115,10 @@ class WrfHistory {
   // in the IF(.not.restart) part, module_physics_init.F:1247-1439), so the history's phy_init values are the file's
   // (a parent's fed-back THC, LU_STATE, ... of the run that wrote it) where the file has them
   void phy_init_from_restart(const std::string& wrfrst_path);
+  // those values in CPPWRF's own restart file (PHYI_<name>): what a run that goes back to a wrfrst file writes there
+  // and a run resumed from it takes
+  const std::map<std::string, std::vector<double>>& phy_init_fields() const { return phy_init_; }
+  void phy_init_from_native(const std::string& path);
   // a run resumed from a restart file: the digital filter's DFI_Q* it read (Model::init_out)
   void take_dfi_moist();
   // a run resumed from a restart file at time_sec: START_DATE is the restart time

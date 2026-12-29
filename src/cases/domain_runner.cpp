@@ -286,6 +286,16 @@ void read_wrfrst_int(const std::string& path, const std::string& name, const phy
   nc_close(id);
 }
 
+// a VarView's buffer: reals, or doubles for the integer fields
+struct Values {
+  void* p;
+  bool f64;
+  void set(std::ptrdiff_t n, double x) const {
+    if (f64) static_cast<double*>(p)[n] = x;
+    else static_cast<float*>(p)[n] = static_cast<float>(x);
+  }
+};
+
 // Restart fields from a WRF wrfrst file (Time = 0); WRF's kms:kme arrays give their first nz levels
 void read_wrfrst(const std::string& path, io_netcdf::RestartMeta& meta, std::vector<io_netcdf::VarView>& vars) {
   int id;
@@ -315,10 +325,10 @@ void read_wrfrst(const std::string& path, io_netcdf::RestartMeta& meta, std::vec
     if (var < 0) {  // not in WRF's restart stream: WRF's initial value 0, or what phy_init sets on
       missing.push_back(v.name);  // restarts too (myjsfcinit: LOWLYR = 1), which the model's init has
       if (v.name == "sfc_lowlyr") continue;
-      real* d = static_cast<real*>(const_cast<void*>(v.data));
+      const Values d{const_cast<void*>(v.data), v.dtype == io_netcdf::DType::F64};
       for (int k = 0; k < std::max(1, v.nz); ++k)
         for (int j = 0; j < v.ny; ++j)
-          for (int i = 0; i < v.nx; ++i) d[k * v.sk + j * v.sj + i] = real(0);
+          for (int i = 0; i < v.nx; ++i) d.set(k * v.sk + j * v.sj + i, 0);
       continue;
     }
     int nd;
@@ -334,9 +344,9 @@ void read_wrfrst(const std::string& path, io_netcdf::RestartMeta& meta, std::vec
       buf.resize(len[2] * len[3]);
       if (nc_get_vara_double(id, var, st4, ct4, buf.data()) != NC_NOERR)
         throw std::runtime_error("wrfrst: cannot read " + v.name);
-      real* d = static_cast<real*>(const_cast<void*>(v.data));
+      const Values d{const_cast<void*>(v.data), v.dtype == io_netcdf::DType::F64};
       for (int j = 0; j < v.ny; ++j)
-        for (int i = 0; i < v.nx; ++i) d[j * v.sj + i] = real(buf[std::size_t(j) * std::size_t(v.nx) + std::size_t(i)]);
+        for (int i = 0; i < v.nx; ++i) d.set(j * v.sj + i, buf[std::size_t(j) * std::size_t(v.nx) + std::size_t(i)]);
       continue;
     }
     const bool three = nd == 4;
@@ -350,11 +360,11 @@ void read_wrfrst(const std::string& path, io_netcdf::RestartMeta& meta, std::vec
     buf.resize(std::size_t(nk) * std::size_t(v.ny) * std::size_t(v.nx));
     if (nc_get_vara_double(id, var, st.data(), ct.data(), buf.data()) != NC_NOERR)
       throw std::runtime_error("wrfrst: cannot read " + v.name);
-    real* d = static_cast<real*>(const_cast<void*>(v.data));
+    const Values d{const_cast<void*>(v.data), v.dtype == io_netcdf::DType::F64};
     for (int k = 0; k < nk; ++k)
       for (int j = 0; j < v.ny; ++j)
         for (int i = 0; i < v.nx; ++i)
-          d[k * v.sk + j * v.sj + i] = real(buf[(std::size_t(k) * std::size_t(v.ny) + std::size_t(j)) * std::size_t(v.nx) + std::size_t(i)]);
+          d.set(k * v.sk + j * v.sj + i, buf[(std::size_t(k) * std::size_t(v.ny) + std::size_t(j)) * std::size_t(v.nx) + std::size_t(i)]);
   }
   nc_close(id);
   if (!missing.empty()) {
@@ -438,7 +448,8 @@ std::string writing(const std::string& path, const std::string& tag) {
 }  // namespace
 
 std::string wrfrst_resume_refusal(const std::string& path, int sf_urban_physics, int isfflx,
-                                  const std::vector<std::string>& carried, double qnn_fill, bool step_frozen_read) {
+                                  const std::vector<std::string>& carried, double qnn_fill,
+                                  const std::vector<std::string>& step_frozen_read) {
 #ifdef CPPWRF_HAVE_NETCDF
   // a file of time step 0 (write_restart_at_0h): the resumed run's first step is itimestep 1, where CPPWRF's
   // schemes take their cold start (MYNN's initflag 1 re-initialises QKE, the variances and the mixing length; WRF
@@ -468,10 +479,9 @@ std::string wrfrst_resume_refusal(const std::string& path, int sf_urban_physics,
   // the step's frozen precipitation is zeroed only when not restarting (module_physics_init.F:1247-1439): RUC, Noah-MP,
   // the Pleim-Xiu land surface and prec_acc_dt go on reading the file's values when the microphysics never sets them
   // (load_restart_file takes them then; without microphysics there is no field to take them)
-  if (step_frozen_read)
-    for (const char* n : {"SNOWNCV", "GRAUPELNCV", "HAILNCV"})
-      if (std::find(carried.begin(), carried.end(), n) == carried.end() && wrf_var_nonzero(path, n))
-        return std::string(n) + " is not 0, but this run has no microphysics and its land surface or prec_acc_dt "
+  for (const std::string& n : step_frozen_read)
+    if (std::find(carried.begin(), carried.end(), n) == carried.end() && wrf_var_nonzero(path, n.c_str()))
+      return n + " is not 0, but this run has no microphysics and its land surface or prec_acc_dt "
                "reads it: resuming a file written with a microphysics is not supported here";
   // start_domain (start_em.F:1802-1813, a restart too): with QNN, NN = ccn_conc everywhere when its maximum is below 1
   // (NSSL: 0); qnn_fill < 0: the run has no QNN
@@ -576,6 +586,7 @@ void DomainRunner::save_restart_file(const std::string& path, long step, double 
   // the step the run started at (also without column physics: the history's START_DATE and alarm 55 count from it)
   meta.scalars.emplace_back("RUN_START_STEP", double(run_start_step_));
   meta.scalars.emplace_back("REAL_BYTES", double(sizeof(real)));  // check_native_restart
+  meta.scalars.emplace_back("FROM_WRFRST", !from_wrfrst_ ? 0.0 : wrfout_ ? 1.0 : 2.0);  // 1: with the PHYI_<name> below
   // the alarms as this run has them: history and auxhist3 (a run resumed from a wrfrst file has the file's) with the
   // intervals of its configuration (output.out_interval, phys.auxhist3_interval), the restart alarm's PrevRingTime
   // and pending one-shot RingTime, the auxinput4 / auxinput10 schedules and whether this step's record was read
@@ -600,13 +611,14 @@ void DomainRunner::save_restart_file(const std::string& path, long step, double 
 
   const io_netcdf::DType dt = sizeof(real) == 8 ? io_netcdf::DType::F64 : io_netcdf::DType::F32;
   std::vector<std::vector<real>> bufs;
+  std::vector<std::vector<double>> ibufs;  // the integer fields
   std::vector<io_netcdf::VarView> vars;
 
-  std::vector<std::pair<std::string, std::vector<double>>> halos;  // the halo points (halo_points)
+  std::vector<std::pair<std::string, std::vector<double>>> halos;  // HALO_<name>: the halo points (halo_points)
   auto add_field3 = [&](const std::string& name, const Field3& f) {
     bufs.emplace_back();
     const Layout L = tile::download_any(f, bufs.back());
-    halos.emplace_back(name, halo_points(bufs.back(), L));
+    halos.emplace_back("HALO_" + name, halo_points(bufs.back(), L));
     char stag = f.stagger() == Stagger::U ? 'U' : (f.stagger() == Stagger::V ? 'V' : (f.stagger() == Stagger::W ? 'W' : 'M'));
     vars.emplace_back(name, stag, L.nx, L.ny, L.nz, bufs.back().data() + L.offset, dt, L.sj, L.sk);
   };
@@ -614,7 +626,7 @@ void DomainRunner::save_restart_file(const std::string& path, long step, double 
   auto add_field2 = [&](const std::string& name, const Field2& f) {
     bufs.emplace_back();
     const Layout L = tile::download_any(f, bufs.back());
-    halos.emplace_back(name, halo_points(bufs.back(), L));
+    halos.emplace_back("HALO_" + name, halo_points(bufs.back(), L));
     vars.emplace_back(name, 'M', L.nx, L.ny, 1, bufs.back().data() + L.offset, dt, L.sj, 0);
   };
 
@@ -694,11 +706,11 @@ void DomainRunner::save_restart_file(const std::string& path, long step, double 
       add_field3("sfc_p_hyd", m_.suite->prep.p_hyd);
       add_field3("sfc_p_hyd_w", m_.suite->prep.p_hyd_w);
     }
-    for (auto& [name, f] : m_.suite->carried_int(true)) {  // integers stored as reals (exact)
+    for (auto& [name, f] : m_.suite->carried_int(true)) {  // integers stored as doubles (exact in both precisions)
       std::vector<int> hi;
       const Layout L = tile::download_any(*f, hi);
-      bufs.emplace_back(hi.begin(), hi.end());
-      vars.emplace_back(name, 'M', L.nx, L.ny, 1, bufs.back().data() + L.offset, dt, L.sj, 0);
+      ibufs.emplace_back(hi.begin(), hi.end());
+      vars.emplace_back(name, 'M', L.nx, L.ny, 1, ibufs.back().data() + L.offset, io_netcdf::DType::F64, L.sj, 0);
     }
   }
 
@@ -713,12 +725,17 @@ void DomainRunner::save_restart_file(const std::string& path, long step, double 
     vars.emplace_back(name, 'M', g.nx, g.ny, g.nz, bufs.back().data(), dt);
   }
 
+  // PHYI_<name>: the fields only the WRF files show (WrfHistory's phy_init_) of a run that goes back to a wrfrst file,
+  // whose values they are (the frozen precipitation the microphysics does not produce, landuse_init's fields, ...)
+  if (from_wrfrst_ && wrfout_)
+    for (const auto& [name, v] : wrfout_->phy_init_fields()) halos.emplace_back("PHYI_" + name, v);
+
   // the whole file (fields, then their halo points) under a temporary name, renamed to path once complete: a run
   // stopped while writing leaves no restart_<step>.nc without its halos
   const std::string part = path + ".partial";
   try {
     io_netcdf::write_restart(part, meta, vars);
-    if (!halos.empty()) {  // HALO_<name> (halo_points), one dimension per length
+    if (!halos.empty()) {  // HALO_<name>, PHYI_<name>: one dimension per length
       io_netcdf::ScopedNcFile id;
       if (nc_open(part.c_str(), NC_WRITE, id.ptr()) != NC_NOERR) throw std::runtime_error("cannot reopen " + part);
       if (nc_redef(id) != NC_NOERR) throw std::runtime_error(part + ": cannot define the halo points");
@@ -734,13 +751,13 @@ void DomainRunner::save_restart_file(const std::string& path, long step, double 
             throw std::runtime_error(part + ": cannot define halo_" + std::to_string(len));
           d = dims.emplace(len, dim).first;
         }
-        if (nc_def_var(id, ("HALO_" + halos[n].first).c_str(), NC_DOUBLE, 1, &d->second, &vids[n]) != NC_NOERR)
-          throw std::runtime_error(part + ": cannot define HALO_" + halos[n].first);
+        if (nc_def_var(id, halos[n].first.c_str(), NC_DOUBLE, 1, &d->second, &vids[n]) != NC_NOERR)
+          throw std::runtime_error(part + ": cannot define " + halos[n].first);
       }
       if (nc_enddef(id) != NC_NOERR) throw std::runtime_error(part + ": cannot define the halo points");
       for (std::size_t n = 0; n < halos.size(); ++n)
         if (vids[n] >= 0 && nc_put_var_double(id, vids[n], halos[n].second.data()) != NC_NOERR)
-          throw std::runtime_error(part + ": cannot write HALO_" + halos[n].first);
+          throw std::runtime_error(part + ": cannot write " + halos[n].first);
       if (nc_close(id.release()) != NC_NOERR) throw std::runtime_error(part + ": cannot close");
     }
     std::filesystem::rename(part, path);
@@ -796,6 +813,7 @@ void DomainRunner::load_restart_file(const std::string& path) {
   io_netcdf::RestartMeta meta;
   const io_netcdf::DType dt = sizeof(real) == 8 ? io_netcdf::DType::F64 : io_netcdf::DType::F32;
   std::vector<std::vector<real>> bufs;
+  std::vector<std::vector<double>> ibufs;  // the integer fields
   std::vector<io_netcdf::VarView> vars;
 
   struct Target3 { std::string name; Field3* f; size_t buf_idx; };
@@ -830,7 +848,14 @@ void DomainRunner::load_restart_file(const std::string& path) {
   reg_field3("al", st.al);
   const bool wrf_file = is_wrfrst(path);
   const int lsm = m_.suite ? m_.suite->options().sf_surface_physics : 0;
-  const bool step_frozen_read = lsm == 3 || lsm == 4 || lsm == 7 || (m_.suite && m_.suite->options().prec_acc_dt > 0);
+  // which of the step's frozen precipitation something reads: Noah-MP all three (module_surface_driver.F:3285), RUC the
+  // snow and the graupel (module_sf_ruclsm.F:636-649), Pleim-Xiu (module_sf_pxlsm.F:520) and prec_acc_dt
+  // (module_diag_misc.F:450) the snow
+  std::vector<std::string> step_frozen_read;
+  if (lsm == 3 || lsm == 4 || lsm == 7 || (m_.suite && m_.suite->options().prec_acc_dt > 0))
+    step_frozen_read.push_back("SNOWNCV");
+  if (lsm == 3 || lsm == 4) step_frozen_read.push_back("GRAUPELNCV");
+  if (lsm == 4) step_frozen_read.push_back("HAILNCV");
   // base-state fields of a WRF restart file (nest feedback changes the parent's)
   struct TargetB { BaseFieldT<3>* f3; BaseFieldT<2>* f2; size_t buf_idx; };
   std::vector<TargetB> targets_b;
@@ -883,14 +908,19 @@ void DomainRunner::load_restart_file(const std::string& path) {
     }
     // the step's frozen precipitation the microphysics does not set, not 0 in the file and read by the land surface or
     // prec_acc_dt: wrf.exe goes on with the file's values (zeroed only when not restarting, module_physics_init.F:1247)
-    if (step_frozen_read)
+    if (!step_frozen_read.empty())
       for (const auto& [f, name] : {std::pair{&dyn::PhysicsCoupling::snowncv, "SNOWNCV"},
                                     std::pair{&dyn::PhysicsCoupling::graupelncv, "GRAUPELNCV"},
                                     std::pair{&dyn::PhysicsCoupling::hailncv, "HAILNCV"}}) {
+        if (std::find(step_frozen_read.begin(), step_frozen_read.end(), name) == step_frozen_read.end()) continue;
         dyn::PhysicsCoupling& pc = *rk->physics();
         std::string low = name;
         for (char& c : low) c = char(std::tolower(static_cast<unsigned char>(c)));
         if ((pc.*f).layout().total > 0 || !wrf_var_nonzero(path, wrf_file ? name : low.c_str())) continue;
+        if (lsm == 4 && m_.suite->options().noahmp.opt_snf == 4 && !cfg_.get_bool("cppwrf.allow_unverified", false))
+          throw std::runtime_error(path + ": " + name + " is not 0 and this run's microphysics does not set it: Noah-MP with "
+                                   "opt_snf = 4 reads it (AtmosForcingMod.F90:157); this resume has not been compared with "
+                                   "WRF (cppwrf.allow_unverified = true runs it)");
         pc.*f = Field2(g, Stagger::M, low);
         reg_field2(low, pc.*f);
         (f == &dyn::PhysicsCoupling::snowncv ? m_.suite->snowncv_mp_
@@ -942,9 +972,9 @@ void DomainRunner::load_restart_file(const std::string& path) {
     for (auto& [name, f] : m_.suite->carried_int(!wrf_file)) {
       std::vector<int> hi;
       const Layout L = tile::local_whole(*f, hi);
-      size_t idx = bufs.size();
-      bufs.emplace_back(hi.begin(), hi.end());
-      vars.emplace_back(name, 'M', L.nx, L.ny, 1, bufs.back().data() + L.offset, dt, L.sj, 0);
+      size_t idx = ibufs.size();
+      ibufs.emplace_back(hi.begin(), hi.end());
+      vars.emplace_back(name, 'M', L.nx, L.ny, 1, ibufs.back().data() + L.offset, io_netcdf::DType::F64, L.sj, 0);
       targets_i.push_back({f, idx, name});
     }
   }
@@ -985,12 +1015,13 @@ void DomainRunner::load_restart_file(const std::string& path) {
       if (m_.suite && m_.suite->options().sf_surface_physics == 7)
         for (const char* n : {"LANDUSEF", "SOILCBOT", "IMPERV", "CANFRA"}) statics.emplace_back(n);
       if (!statics.empty()) {
-        const std::string wi = cfg_.get_string("real.dir", ".") + "/" + cfg_.get_string("real.wrfinput", "wrfinput_d01");
+        const std::string wi = cfg_.input_path("real.wrfinput", "wrfinput_d01");
         if (const std::string why = wrfrst_static_refusal(path, wi, statics); !why.empty())
           throw std::runtime_error(path + ": " + why);
       }
     }
     read_wrfrst(path, meta, vars);
+    from_wrfrst_ = true;
     meta.dx = g.dx; meta.dy = g.dy;
     // U10E / V10E (MYJSFC, QNSESFC) are not in the restart stream (Registry hdu), and phy_init's U10E = U10, V10E = V10
     // is inside its .NOT. restart block (module_physics_init.F:1247-1439): 0 until the surface layer's next call
@@ -1009,6 +1040,12 @@ void DomainRunner::load_restart_file(const std::string& path) {
       m_.suite->set_convtrans_stepave_count(int(std::lround(meta.scalar("STEPAVE_COUNT", 0.0))));
     }
     native_run_start = std::lround(meta.scalar("RUN_START_STEP", double(meta.step)));
+    const long from = std::lround(meta.scalar("FROM_WRFRST", 0.0));
+    from_wrfrst_ = from != 0;
+    if (from == 2 && wrfout_)
+      throw std::runtime_error(path + ": written by a run resumed from a WRF restart file without WRF output files: the "
+                               "fields only those files show (frozen precipitation the microphysics does not produce, ...) "
+                               "are not in it; resume from the WRF restart file, or set output.format = native");
     // the alarms of the run that wrote the file (save_restart_file). A history or auxhist3 interval changed in this
     // run's configuration (output.out_interval, phys.auxhist3_interval are not among the recorded options): that
     // alarm rings at the new interval from the start of the run that wrote the file, where CLWRF's curr_secs2
@@ -1269,8 +1306,8 @@ void DomainRunner::load_restart_file(const std::string& path) {
   // factors, f, e, sina, cosa) from the file's values, and HALO_EM_INIT
   fill_halos(base_halos, g);
   for (const auto& t : targets_i) {
-    std::vector<int> hw(bufs[t.buf_idx].size());
-    for (size_t k = 0; k < hw.size(); ++k) hw[k] = int(std::lround(bufs[t.buf_idx][k]));
+    std::vector<int> hw(ibufs[t.buf_idx].size());
+    for (size_t k = 0; k < hw.size(); ++k) hw[k] = int(std::lround(ibufs[t.buf_idx][k]));
     if (wrf_file) read_wrfrst_int(path, t.name, *t.f, hw);  // not through REAL: an FP32 real holds 24 bits
     t.f->upload(tile::local_part(*t.f, hw));
   }
@@ -1622,6 +1659,10 @@ bool DomainRunner::start() {
       // the start of this run (a wrfrst resume), or of the run that wrote CPPWRF's own file (START_DATE, alarm 55,
       // adjust_output_times): before the frames written at the restart time
       wrfout_->set_restart_time(m_.adapt ? wrf_time::real_time<double>(m_.sim_offset) : double(run_start_step_) * g.clock_dt());
+    // the restart file's values before any frame at the restart time (input_restart, then start_domain, then the ringing
+    // alarms: mediation_wrfmain.F:141-166, mediation_integrate.F:127-168)
+    if (wrfout_ && is_wrfrst(restart_file)) wrfout_->phy_init_from_restart(restart_file);
+    else if (wrfout_ && from_wrfrst_) wrfout_->phy_init_from_native(restart_file);
     if (wrfout_ && !auxh_.empty()) wrfout_->plz_start(true);  // start_em's pld / zld of the restart's fields
     if (wrfout_)
       for (const AuxHist& a : auxh_)  // med_before_solve_io: the stream whose alarm the restart file left ringing
@@ -1629,7 +1670,6 @@ bool DomainRunner::start() {
           wrfout_->set_exact_time(elapsed(start_step), false);
           wrfout_->write_auxhist(a.stream, start_step, time_s(start_step));
         }
-    if (wrfout_ && is_wrfrst(restart_file)) wrfout_->phy_init_from_restart(restart_file);
     // med_before_solve_io writes an auxiliary history stream whose alarm the restart file left ringing
     if (aux3_write_ && wrfout_ && aux3_ring_at_start_ == 1) {
       wrfout_->set_exact_time(elapsed(start_step), m_.adapt != nullptr);
@@ -1959,7 +1999,7 @@ bool DomainRunner::aux10_due(long s) const {
 }
 
 void DomainRunner::read_aux10(long s) {
-  read_wrffdda(cfg_.get_string("real.dir") + "/" + cfg_.get_string("real.wrffdda", "wrffdda_" + domain_tag_),
+  read_wrffdda(cfg_.input_path("real.wrffdda", "wrffdda_" + domain_tag_),
                wrf_io::add_seconds(start_date_, std::lround(double(s) * m_.g.clock_dt())), *m_.suite);
   aux10_read_step_ = s;
 }
@@ -1975,15 +2015,14 @@ bool DomainRunner::aux9_due(long s) const {
 }
 
 void DomainRunner::read_aux9(long s) {
-  read_wrfsfdda(cfg_.get_string("real.dir") + "/" + cfg_.get_string("real.wrfsfdda", "wrfsfdda_" + domain_tag_),
+  read_wrfsfdda(cfg_.input_path("real.wrfsfdda", "wrfsfdda_" + domain_tag_),
                 wrf_io::add_seconds(start_date_, std::lround(double(s) * m_.g.clock_dt())), *m_.suite);
   aux9_read_step_ = s;
 }
 
 void DomainRunner::read_aux4(long s) {
-  std::string lw = cfg_.get_string("real.wrfinput", "wrfinput_d01");
-  lw = lw.rfind("wrfinput", 0) == 0 ? "wrflowinp" + lw.substr(8) : "wrflowinp_" + domain_tag_;  // input_inname: d0N's
-  read_wrflowinp(cfg_.get_string("real.dir") + "/" + cfg_.get_string("real.wrflowinp", lw),
+  // auxinput4_inname, whatever the name of wrfinput (open_aux_u and med_initialdata_input build theirs apart)
+  read_wrflowinp(cfg_.input_path("real.wrflowinp", "wrflowinp_" + domain_tag_),
                  wrf_io::add_seconds(start_date_, std::lround(double(s) * m_.g.clock_dt())), *m_.suite);
   aux4_read_step_ = s;
 }

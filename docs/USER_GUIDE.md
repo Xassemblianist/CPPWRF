@@ -1500,7 +1500,7 @@ run_time = 7200
 restart_file = out/real/restart_000060.nc   # or .../wrfrst_d01_2026-10-12_01:00:00
 ```
 
-CPPWRF's own `restart_<step>.nc` files record a format version (`CPPWRF_RESTART_VERSION`, now 8: the scalars NSTEPS,
+CPPWRF's own `restart_<step>.nc` files record a format version (`CPPWRF_RESTART_VERSION`, now 9: the scalars NSTEPS,
 DECLIN and SOLCON as `SCALAR_<name>` attributes; WW, WW_M, PHP, ALT; the halo points of every field beyond the
 domain's edges as `HALO_<name>`, the same in every decomposition and required when the file is read; the column physics' `VAR`; the step the run started at, convtrans_prep's averaging counter and the history, auxhist3,
 auxinput4 and auxinput10 alarms with the configured history / auxhist3 / restart intervals, the restart alarm's

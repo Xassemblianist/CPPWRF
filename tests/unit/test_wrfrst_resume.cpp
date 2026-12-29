@@ -112,12 +112,15 @@ int main() {
   check(r.empty(), "SNOWNC 0.5 not carried (Kessler) resumes: the file's values are kept", r);
   for (const char* n : {"SNOWNCV", "GRAUPELNCV", "HAILNCV"}) {
     const std::string f = make2(std::string("step_") + n, n, 0.5), what = n;
-    r = wrfrst_resume_refusal(f, 0, 1, none, -1.0, true);
+    r = wrfrst_resume_refusal(f, 0, 1, none, -1.0, {what});
     check(r.find(what + " is not 0") != std::string::npos, what + " 0.5 not carried and read refused", r);
-    r = wrfrst_resume_refusal(f, 0, 1, none, -1.0, false);
+    r = wrfrst_resume_refusal(f, 0, 1, none, -1.0, {});
     check(r.empty(), what + " 0.5 not carried, read by nothing, resumes", r);
-    r = wrfrst_resume_refusal(f, 0, 1, std::vector<std::string>{what}, -1.0, true);
+    r = wrfrst_resume_refusal(f, 0, 1, std::vector<std::string>{what}, -1.0, {what});
     check(r.empty(), what + " carried resumes", r);
+    // prec_acc_dt and Pleim-Xiu read the snow only (module_diag_misc.F:450, module_sf_pxlsm.F:520)
+    r = wrfrst_resume_refusal(f, 0, 1, none, -1.0, {"SNOWNCV"});
+    check(r.empty() == (what != "SNOWNCV"), what + " not 0 with a reader of the snow only", r);
   }
   r = wrfrst_resume_refusal(make2("qnn", "QNCCN", 0.5), 0, 1, none, 1.0e8);
   check(r.find("QNCCN has its maximum below 1") != std::string::npos, "QNCCN max 0.5 refused", r);

@@ -31,12 +31,12 @@ int restart_file_kind(const std::string& path);
 // BEP / BEP+BEM (sf_urban_physics 2, 3) with isfflx = 0 (WRF's SF_BEP / VL_BEP are 0 then: 0/0 in the PBL scheme),
 // RE_CLOUD / RE_ICE / RE_SNOW not 0 that the run does not carry (carried: the WRF names it reads from the file;
 // WRF keeps the file's radii with use_mp_re = 0), SNOWNCV / GRAUPELNCV / HAILNCV not 0 that the run does not carry
-// (no microphysics) while something reads them (step_frozen_read: RUC, Noah-MP, Pleim-Xiu, prec_acc_dt), and QNCCN
+// (no microphysics) while something reads them (step_frozen_read: the names RUC, Noah-MP, Pleim-Xiu or prec_acc_dt reads), and QNCCN
 // with its maximum below 1 not all equal to qnn_fill (start_domain's NN = ccn_conc, NSSL 0;
 // qnn_fill < 0: the run has no QNN). A build without NetCDF: empty.
 std::string wrfrst_resume_refusal(const std::string& path, int sf_urban_physics, int isfflx,
                                   const std::vector<std::string>& carried, double qnn_fill = -1.0,
-                                  bool step_frozen_read = false);
+                                  const std::vector<std::string>& step_frozen_read = {});
 // The input fields CPPWRF keeps from wrfinput on a resume where wrf.exe reads the restart file's (names: WRF names,
 // e.g. GWDO's CON ... ELVMAX, Pleim-Xiu's LANDUSEF, SOILCBOT, IMPERV, CANFRA): the reason when one present in both
 // files differs, empty otherwise.
@@ -112,6 +112,7 @@ class DomainRunner {
   void init_time_series();
   bool defer_output_ = false;
   bool need_history_ = false;
+  bool from_wrfrst_ = false;  // resumed from a wrfrst file, or from CPPWRF's own file of such a run
   bool output_prepared_ = false;
   long pending_ = -1;  // deferred diag/snap step
   bool do_diag(long n);

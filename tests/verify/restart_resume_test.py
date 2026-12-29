@@ -36,6 +36,7 @@ def main():
         print(f"skip: no {data}/wrfinput_d01")
         return 77
     import netCDF4
+    import numpy as np
     fails = 0
 
     def check(what, got, want):
@@ -223,6 +224,39 @@ def main():
                 h, n = ds["HAILNC"][:], ds["I_RAINNC"][:]
             check(f"wrfrst resume: HAILNC and I_RAINNC of the file in {kind} at 2 min",
                   (float(h.min()), float(h.max()), int(n.min()), int(n.max())), (0.25, 0.25, 2**24 + 1, 2**24 + 1))
+        # ... and through CPPWRF's own restart file: wrfrst (1 min) -> restart_000002.nc -> a second resume
+        native = [x for x in myj if x != "restart.native=false"] + ["restart.interval=60", "phys.bldt=3"]
+        c = run("myj_resume_native", native + ["run.run_time=120", f"run.restart_file={a}/wrfrst_d01_2026-10-12_00:01:00"],
+                ini="configs/real_p4_r8.ini", inputs=p4)
+        e = run("myj_resume_twice", native + ["run.run_time=180", f"run.restart_file={c}/restart_000002.nc"],
+                ini="configs/real_p4_r8.ini", inputs=p4)
+        for kind in ("wrfout", "wrfrst"):
+            with netCDF4.Dataset(f"{e}/{kind}_d01_2026-10-12_00:03:00") as ds:
+                ds.set_auto_mask(False)
+                h, n = ds["HAILNC"][:], ds["I_RAINNC"][:]
+            check(f"resumed from the resumed run's own restart file: HAILNC and I_RAINNC in {kind} at 3 min",
+                  (float(h.min()), float(h.max()), int(n.min()), int(n.max())), (0.25, 0.25, 2**24 + 1, 2**24 + 1))
+        # an auxhist23 file written at once (WRF_ALARM_ISRINGING_24 = 1 in the file): the file's HAILNC, not 0
+        with netCDF4.Dataset(f"{a}/wrfrst_d01_2026-10-12_00:01:00", "a") as ds:
+            for k, v in (("WRF_ALARM_ISRINGING_24", 1), ("WRF_ALARM_SECS_TIL_NEXT_RING_24", 60)):
+                ds.setncattr(k, np.int32(v))
+        nml = f"{work}/aux23.input"
+        with open(f"{work}/aux23.txt", "w") as f:
+            f.write("+:h:23:HAILNC\n")
+        with open(nml, "w") as f:
+            f.write(f"&time_control\n iofields_filename = 'aux23.txt',\n auxhist23_interval = 1,\n"
+                    " io_form_auxhist23 = 2,\n frames_per_auxhist23 = 1000,\n/\n&diags\n p_lev_diags = 1,\n"
+                    " num_press_levels = 1,\n press_levels = 85000,\n/\n&domains\n/\n&physics\n/\n")
+        g = run("myj_resume_aux23", [x for x in myj if "wrf_namelist" not in x] + [
+            f"output.wrf_namelist={nml}", "run.run_time=120", "phys.bldt=3", "diags.p_lev_diags=1",
+            "diags.press_levels=85000", "output.auxhist23=1", "output.auxhist23_interval=1",
+            f"run.restart_file={a}/wrfrst_d01_2026-10-12_00:01:00"], ini="configs/real_p4_r8.ini", inputs=p4)
+        frames = sorted(glob.glob(f"{g}/auxhist23_d01_*"))
+        check("an auxhist23 file of the ringing alarm", bool(frames), True)
+        if frames:
+            with netCDF4.Dataset(frames[0]) as ds:
+                ds.set_auto_mask(False)
+                check("auxhist23 written at the restart time: HAILNC of the file", float(ds["HAILNC"][0].max()), 0.25)
     shutil.rmtree(work, ignore_errors=True)
     return 1 if fails else 0
 
