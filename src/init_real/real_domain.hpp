@@ -18,6 +18,7 @@ namespace cppwrf::init_real {
 // namelist.input options used by real.exe (WRF Registry defaults)
 struct RealOptions {
   // time_control
+  std::string bdy_name;  // bdy_inname with its <domain>
   std::string start_date, end_date;  // yyyy-mm-dd_hh:mm:ss
   int interval_seconds = 10800;
   // domains

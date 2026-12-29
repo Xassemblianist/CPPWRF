@@ -84,6 +84,7 @@ static int run(const RealOptions& o, const Namelist& nl, const WrfSchema& sc, co
   std::unique_ptr<WrfFddaWriter<T>> fdda;       // real_em.F: output_auxinput10 at every time after the first
   std::unique_ptr<typename WrfFddaWriter<T>::Analysis> fdda_old;
   std::string date = o.start_date, prev = o.start_date;
+  const std::string bdy_path = o.bdy_name[0] == '/' ? o.bdy_name : out_dir + "/" + o.bdy_name;
   for (int loop = 1; loop <= time_loop_max; ++loop) {
     {  // real_em.F: geth_julgmt at every time (the GMT / JULDAY of the files; its February persists)
       int jy, jd;
@@ -125,7 +126,7 @@ static int run(const RealOptions& o, const Namelist& nl, const WrfSchema& sc, co
         do_stuff();
       }
     } else if (o.dom == 1) {  // the boundary file of domain 1 only
-      if (loop == 2) bdy = std::make_unique<WrfBdyWriter<T>>(out_dir + "/wrfbdy_d01", dom, m, sc, cfg, o.start_date, w);
+      if (loop == 2) bdy = std::make_unique<WrfBdyWriter<T>>(bdy_path, dom, m, sc, cfg, o.start_date, w);
       do_couple(ub2, vb2, tb2, pb2, qb2);
       for (int j = 1; j <= d.jde; ++j)
         for (int i = 1; i <= d.ide; ++i) mb2(i, 1, j) = dom.mu_2(i, j);
@@ -155,7 +156,7 @@ static int run(const RealOptions& o, const Namelist& nl, const WrfSchema& sc, co
     prev = date;
     date = add_seconds(date, o.interval_seconds);
   }
-  if (bdy) std::cout << "cppwrf_real: wrote " << out_dir << "/wrfbdy_d01 (" << time_loop_max - 1 << " times)\n";
+  if (bdy) std::cout << "cppwrf_real: wrote " << bdy_path << " (" << time_loop_max - 1 << " times)\n";
   if (fdda) std::cout << "cppwrf_real: wrote " << out_dir << "/wrffdda_" << dn << " (" << time_loop_max - 1 << " times)\n";
   return 0;
 }

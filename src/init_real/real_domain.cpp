@@ -152,14 +152,23 @@ RealOptions RealOptions::from_namelist(const Namelist& nl, const WrfSchema& sc, 
     if (c.integer(k) != 0) throw std::runtime_error(std::string("real: ") + k + " is not ported");
   // real_em.F: met_em names (auxinput1_inname, construct_filename4a), the wrfbdy name (bdy_inname), colons in the
   // dates (nocolons) and the formats of the files: cppwrf_real reads met_em.dNN.<date>.nc and writes NetCDF
-  // wrfinput_dNN / wrfbdy_d01 / wrflowinp_dNN / wrffdda_dNN
-  for (auto [k, def] : {std::pair<const char*, const char*>{"auxinput1_inname", "met_em.d<domain>.<date>"},
-                        {"bdy_inname", "wrfbdy_d<domain>"}}) {
+  // wrfinput_dNN / bdy_inname (wrfbdy_d01) / wrflowinp_dNN / wrffdda_dNN
+  auto file_name = [&](const char* k) {
     std::string v = c.get(k);
     if (v.size() >= 2 && (v.front() == '"' || v.front() == '\'') && v.back() == v.front()) v = v.substr(1, v.size() - 2);
     while (!v.empty() && v.back() == ' ') v.pop_back();
-    if (v != def) throw std::runtime_error(std::string("real: ") + k + " = '" + v + "' is not ported (only '" + def + "')");
-  }
+    return v;
+  };
+  if (const std::string v = file_name("auxinput1_inname"); v != "met_em.d<domain>.<date>")
+    throw std::runtime_error("real: auxinput1_inname = '" + v + "' is not ported (only 'met_em.d<domain>.<date>')");
+  // real_em.F:1005-1010: construct_filename2a(bdy_inname, grid%id = 1, " "), created by netCDF, which skips leading blanks
+  o.bdy_name = file_name("bdy_inname");
+  o.bdy_name.erase(0, o.bdy_name.find_first_not_of(' '));
+  for (std::size_t i; (i = o.bdy_name.find("<domain>")) != std::string::npos;) o.bdy_name.replace(i, 8, "01");
+  if (o.bdy_name.empty() || o.bdy_name.find('<') != std::string::npos)
+    throw std::runtime_error("real: bdy_inname = '" + c.get("bdy_inname") + "' is not ported (only <domain> in the name)");
+  // set_timekeeping.F:343 divides by it whatever the numerator (0: DT is not a number); below 0 the clock stops
+  if (c.integer("time_step_fract_den", 1) <= 0) throw std::runtime_error("real: time_step_fract_den must be > 0");
   if (c.logical("nocolons")) throw std::runtime_error("real: nocolons = .true. is not ported");
   for (const char* k : {"s_we", "s_sn", "s_vert"})  // the domain start index (ids = s_we)
     if (c.integer(k) != 1) throw std::runtime_error(std::string("real: ") + k + " other than 1 is not ported");
