@@ -1079,6 +1079,43 @@ class ReferenceClockAndAttributes(unittest.TestCase):
             for i, wrong in enumerate(({"START_DATE": "2026-10-12_00:00:00"}, {A: 129600}, {B: -129600})):
                 self.assertEqual(len(wrf_suite.reference_part(mine, file(f"c{i}", **{**good, **wrong}), start)), 1, wrong)
 
+    def test_every_archive_of_the_cases_is_in_the_manifest(self):
+        # tests/verify/vm_data.txt is what a run of all cases fetches; the archives below are fetched by name only
+        by_name = {"long_data.tar", "long72_data.tar", "long72n3_data.tar", "port_v17sn_data.tar"} | {
+            f"v17{x}_data.tar" for x in ("lakn", "nmn", "nssln", "p3n", "rucn", "srn", "tan", "topn", "ucmn", "wdmn", "wdmo")}
+        listed = [x.split()[0] for x in (Path(wrf_suite.__file__).parent / "vm_data.txt").read_text().splitlines() if x.strip() and x[0] != "#"]
+        used = {t for v in case_data.DATA.values() for t in v.split(",")}
+        self.assertEqual(used - set(listed), by_name)
+        self.assertEqual(len(listed), len(set(listed)))
+
+    def test_reference_in_parts_reaches_the_restart_comparison(self):
+        # through main's own dispatcher: suite.wrf_part is read before the suite.* entries are taken out of the settings
+        with tempfile.TemporaryDirectory(dir=SCRATCH) as tmp:
+            root = Path(tmp)
+            (root / "exe").write_text("")
+            (root / "wrfout_d01_2026-10-12_00:00:00").write_text("")
+            got = []
+
+            def restarted(*a, part=None, **k):
+                got.append(part)
+                return [], "compared"
+            for sets, want, code in ((["suite.restart_at=90", "suite.wrf_part=60"], [60.0], 0), (["suite.restart_at=90"], [None], 0),
+                                     (["suite.wrf_part=60"], [], 1)):
+                got.clear()
+                c = ("real_zz_r8_fp64_cpu", "cpu_dp", "configs/real_p1_r8.ini", sets,
+                     {"d01": str(root / "wrfout_d01_2026-10-12_00:00:00")}, 180, {"d01.T": 0.0})
+                text = io.StringIO()
+                with patch.object(wrf_suite, "CASES", [c]), patch.object(wrf_suite, "restarted_case", restarted), \
+                        patch.object(wrf_suite, "reference_domain_errors", lambda *a: []), \
+                        patch.object(sys, "argv", ["wrf_suite.py", "--cpu-dp", str(root / "exe"), "--only", c[0], "--exact",
+                                                   "--out", str(root / "out")]), redirect_stdout(text):
+                    try:
+                        wrf_suite.main()
+                        rc = 0
+                    except SystemExit as e:
+                        rc = int(bool(e.code))
+                self.assertEqual((got, rc), (want, code), text.getvalue())
+
     def test_restart_time_of_a_resumed_dropin_case(self):
         link = "suite.dropin_link=/r/wrfrst_d0{}_2026-10-12_00:{}:00"
         two = [link.format(1, 10), link.format(2, 10)]

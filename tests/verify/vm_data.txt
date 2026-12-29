@@ -388,3 +388,6 @@ parent_input_r4_data.tar
 # the second set (tests/verify/cases/95_parent_input2.py; data-v3)
 parent_input2_data.tar
 parent_input2_r4_data.tar
+# the third set (tests/verify/cases/96_parent_input3.py; data-v3)
+parent_input3_data.tar
+parent_input3_r4_data.tar

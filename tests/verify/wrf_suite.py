@@ -947,8 +947,13 @@ def reference_domain_errors(cfg, sets, refs):
             if not os.path.basename(w).startswith(f"wrfout_{d}_")]
 
 
+def wrf_part(sets):
+    """suite.wrf_part=SECONDS in a case's --set list (reference_part), or None."""
+    return next((float(x.split("=", 1)[1]) for x in sets if x.startswith("suite.wrf_part=")), None)
+
+
 def restarted_case(b, cfg, sets, refs, t, mid, out, native=False, rst_waive=(), *, env=None,
-                   compared_vars=None):
+                   compared_vars=None, part=None):
     """A run to `t` s restarted at `mid` s from its own wrfrst files: the first run (to one step past mid, wrfrst files
     at mid only: written within the run, as WRF's, not at its last step, where WRF's history alarm is still ringing)
     and the resumed one (mid to t) together against WRF's uninterrupted run at tolerance 0 (every reference frame;
@@ -988,7 +993,6 @@ def restarted_case(b, cfg, sets, refs, t, mid, out, native=False, rst_waive=(), 
             bad += errors + errors_c
             if errors or errors_c:
                 continue
-            part = next((float(x.split("=", 1)[1]) for x in sets if x.startswith("suite.wrf_part=")), None)
             if part is not None:
                 bad += [f"{d}.wrfrst.{x}" for x in reference_part(mine[split], ref[0], times_at(origin, mid - part))]
             b2, _ = wrfrst_pair(mine[split], ref[0], stats, noise, rst_waive,
@@ -2080,6 +2084,9 @@ def main():
         skip_atts = ignored_atts(sets)
         nl_waive = namelist_waived(sets)
         marks = expected_marks(sets)
+        part = wrf_part(sets)  # (before the suite.* entries are taken out of `sets`)
+        if part is not None and (not mid or native):
+            return False, f"FAIL  {name:22s} suite.wrf_part is for a restart from wrfrst files (suite.restart_at)"
         if marks and (mid or chain or lrst):
             return False, f"FAIL  {name:22s} suite.expect_mark is for straight runs (no restart, chain or layout_restart)"
         if skip_atts and (mid or chain or lrst):
@@ -2115,7 +2122,7 @@ def main():
         compared = set()
         if exact and mid:
             bad, what = restarted_case(b, cfg, sets, refs, t, mid, out, native, rst_waive, env=tile_env,
-                                       compared_vars=compared)
+                                       compared_vars=compared, part=part)
             if req_vars and (missing := missing_vars(req_vars, refs, compared)):
                 bad.append(f"required variables not compared: {', '.join(missing)}")
             done(out, not bad)
