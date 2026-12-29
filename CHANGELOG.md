@@ -12,17 +12,28 @@ resumes across versions from WRF's wrfrst files.
   layer's next call, as WRF 4.8.0 does (seen in WRF real\*4 runs resumed with bldt = 5 min). This takes back the entry on
   U10E / V10E of an earlier release below, which described WRF wrongly.
 - A run resumed from a wrfrst file keeps the file's HAILNC with a microphysics without hail, and SNOWNC / GRAUPELNC with
-  one without ice (a refusal before); integer fields above 2\*\*24 are read exactly.
+  one without ice (a refusal before); integer fields above 2\*\*24 are read exactly. CPPWRF's own restart files
+  (`restart_<step>.nc`, format 9) carry the same fields and integers on, so that a second resume keeps them.
+- A resumed run whose first step writes an auxhist22 / auxhist23 file writes the restart file's HAILNC, SNOWNC and
+  GRAUPELNC there, not 0.
 - The real step in real\*4 rounds REAL namelist values (DX, DY, base_temp, eta_levels, the nests' DT) once, as WRF does.
 - A resumed run whose microphysics does not set SNOWNCV, GRAUPELNCV or HAILNCV (Kessler after an ice scheme) goes on
-  with the restart file's values where the land surface (RUC, Noah-MP, Pleim-Xiu) or `prec_acc_dt` reads them, as WRF does.
+  with the restart file's values where something reads them, as WRF does: Noah-MP with `opt_snf` = 4 all three (needs
+  `cppwrf.allow_unverified`: not compared with WRF yet), RUC the snow and graupel, Pleim-Xiu and `prec_acc_dt` the snow.
 - A real-data run reads the record of its start time from wrfinput files with several records (each nest too), as WRF
-  does, and stops when no record has that time. Before, the first record was read whatever its time.
+  does, and stops when no record has that time. Before, the first record was read whatever its time. A file without
+  `Times`, or whose dates are not 19 characters, stops the run, as wrf.exe's open does.
+- A wrfbdy file may begin before the simulation start (refused before): the records are taken by their times.
+- `sst_update` = 1 reads `wrflowinp_d<domain>` whatever the wrfinput file is called; before, an INI file whose
+  `real.wrfinput` had another name got the wrflowinp name from it.
+- `NUM_LAND_CAT` missing or invalid in a wrfinput file: 20 with MODIFIED_IGBP_MODIS_NOAH, else 24, everywhere, as WRF does.
+- `time_step_fract_den` <= 0 is refused by the translator and `cppwrf_real` with every other value too.
 - Observation nudging takes the observation file and the nest level of the namelist's `grid_id` (WRF's default 1 for a
-  missing entry), not of the domain's number.
+  missing entry), not of the domain's number, with domain 1's own `parent_grid_ratio` where that level uses it.
 
 ### Added
-- `input_inname` and `bdy_inname` with `<domain>`; a leading blank in an input file name is skipped, as in WRF (netCDF skips it).
+- `input_inname` and `bdy_inname` with `<domain>`, also as absolute paths; `input_inname` with `<date>`, `<year>`, `<month>`,
+  `<day>`, `<hour>` in a run that is not resumed; `cppwrf_real` writes the boundary file under `bdy_inname`. A leading blank in an input file name is skipped, as in WRF (netCDF skips it).
 - Kessler with the ACM2 PBL on real-data runs (refused before); WRF runs it with no ice in ACM2.
 
 ## 1.8.6 (2026-12-22)

@@ -731,8 +731,8 @@ WRF averages with never-set open-water values (QZ0_SEA is set only by the MYJ wr
 `med_before_solve_io` reads the auxinput4 stream (`wrflowinp_d0N`, written by real.exe and `cppwrf_real`)
 after the history output, every `auxinput4_interval` minutes from the start, the start included:
 SST, SEAICE (XICE), VEGFRA, ALBBCK, LAI, UOCE and VOCE of the record with the current time
-(`read_wrflowinp`, called from `DomainRunner::before_step`; `real.wrflowinp` names the file, by default the
-wrfinput name with `wrflowinp`). The surface driver then runs WRF's sst_update block on every call, before
+(`read_wrflowinp`, called from `DomainRunner::before_step`; `real.wrflowinp` names the file, by default
+`wrflowinp_d0N` whatever `real.wrfinput` is). The surface driver then runs WRF's sst_update block on every call, before
 the radiation/PBL run decision (`KSstUpdate`):
 
 - with fractional sea ice and XICE != XICEM (XICEM > threshold): ALBEDO and EMISS rescaled from the old

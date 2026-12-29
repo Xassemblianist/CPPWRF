@@ -187,7 +187,8 @@ and adds a contributor licence agreement. Details: [CHANGELOG](../CHANGELOG.md#1
 ## Fixed
 - Adaptive time step: `cudt` reset to 0 on every domain when domain 1 uses BMJ (`cu_physics = 2`) or Tiedtke
   (`cu_physics = 6`), as WRF's check_a_mundo does (suite case ADTK).
-- U10E / V10E = U10 / V10 after a wrfrst resume with the MYJ or QNSE surface layer.
+- U10E / V10E = U10 / V10 after a wrfrst resume with the MYJ or QNSE surface layer. (Withdrawn: WRF 4.8.0 writes 0
+  until the surface layer's next call; see "Unreleased" in the [changelog](../CHANGELOG.md).)
 - With the MYNN PBL (`bl_pbl_physics = 5`), `bl_mynn_edmf > 0` together with `ishallow > 0` is refused, as WRF's
   check_a_mundo does.
 
