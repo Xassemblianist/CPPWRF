@@ -41,6 +41,7 @@ def main():
             shutil.copyfile(f, d / f.name)
         met = sorted(d.glob("met_em.*.nc"))[0]
         nml = d / "namelist.input"
+        met_bytes = met.read_bytes()
         for name in ("target", "other", "third"):
             (root / name).write_bytes(b"mine " + name.encode())
         (d / "link").symlink_to(root / "target")
@@ -49,6 +50,10 @@ def main():
 
         def real(name, auto=False):
             entry = f"\n end_day = {day}, end_hour = 6,\n" + ("" if name is None else f" bdy_inname = '{name}',\n")
+            if met.read_bytes() != met_bytes:  # each case on its own, also after one that failed
+                met.write_bytes(met_bytes)
+            for f in ("target", "other", "third"):
+                (root / f).write_bytes(b"mine " + f.encode())
             nml.write_text(re.sub(r"(?i)&time_control", lambda m: m[0] + entry, text, count=1))
             keep = {p: p.read_bytes() for p in (root / "target", root / "other", root / "third", met, nml)}
             env, cmd = dict(os.environ), [exe]
@@ -69,6 +74,7 @@ def main():
             rc, out = real(name)
             check(f"bdy_inname = {name}: refused before any output",
                   rc != 0 and "not overwritten" in out and not (d / "wrfinput_d01").exists(), out)
+            (d / "wrfinput_d01").unlink(missing_ok=True)
         rc, out = real("../target", auto=True)
         check("bdy_inname = ../target in cppwrf-run's own real step: refused", rc != 0 and "not overwritten" in out, out)
         (d / "wrfbdy_d01").symlink_to(root / "third")
