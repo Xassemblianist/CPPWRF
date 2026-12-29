@@ -593,6 +593,31 @@ NAMELIST = """
 """
 
 
+class ComboLegs(unittest.TestCase):
+    """tools/verified_combos.py suite_legs: only what a case runs is evidence."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.cases = vc._cases()[0]
+        cls.legs = vc.suite_legs()[0]
+
+    def test_resumed_dropin_gives_no_cold_leg(self):
+        resumed = {c[0] for c in self.cases.CASES if c[2].startswith("dropin:") and
+                   any(s.startswith("suite.dropin_link=") and "/wrfrst_" in s for s in c[3])}
+        self.assertIn("dropin_m187knr_r8_fp64_cpu", resumed)
+        cold = [n for _, n, _, sets, _ in self.legs if n in resumed and vc._RST not in sets]
+        self.assertEqual(cold, [])
+
+    def test_owed_gpu_cases_give_no_row(self):
+        # a GPU case that no GPU has run: no leg, no row, and it runs with cppwrf.allow_unverified
+        owed = self.cases.GPU_OWED
+        self.assertEqual([n for _, n, *_ in self.legs if n in owed], [])
+        self.assertEqual([r for r in vc.load_table() if r[3] in owed], [])
+        for c in self.cases.CASES:
+            if c[0] in owed:
+                self.assertTrue(c[1].startswith("cuda") and "cppwrf.allow_unverified=true" in c[3], c[0])
+
+
 class ComboCheck5(unittest.TestCase):
     """tests/verify/combo_cases_test.py check 5 (suite_option_failures) on model verdicts made from the Python rule
     (the model's list lines, as combo_cases check 6 compares them): the suite passes, and its mutants fail."""

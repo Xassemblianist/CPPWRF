@@ -21,7 +21,7 @@
 # CPPWRF_UNVERIFIED_OPTIONS).
 
 
-# cpu_dp: 218 rows
+# cpu_dp: 216 rows
 cpu_dp      -                            0.0.0.0.0.0.0.0.0.0                                         real_r1_fp64_cpu
 cpu_dp      -                            0.0.1.1.1.0.0.0.0.0                                         real_slab1_r8_fp64_cpu
 cpu_dp      -                            0.0.1.1.2.0.0.0.0.0                                         real_p1_r8_fp64_cpu
@@ -42,9 +42,7 @@ cpu_dp      -                            0.11.2.2.2.0.0.0.0.0                   
 cpu_dp      -                            0.16.1.1.2.0.0.0.0.0                                        real_p7_r8_fp64_cpu_1h
 cpu_dp      -                            1.0.0.0.0.0.0.0.0.0                                         ideal_quarter_ss_fp64_cpu
 cpu_dp      -                            1.1.1.1.2.4.4.0.0.0                                         real_kesskf_r8_fp64_cpu
-cpu_dp      -                            1.1.1.1.3.4.4.0.0.0                                         dropin_m187krr_r8_fp64_cpu
-cpu_dp      -                            1.1.1.1.4.4.4.0.0.0                                         dropin_m187knr_r8_fp64_cpu
-cpu_dp      -                            1.1.7.7.7.4.4.0.0.0                                         dropin_m187kxr_r8_fp64_cpu
+cpu_dp      -                            1.1.7.7.7.4.4.0.0.0                                         dropin_m187kx_r8_fp64_cpu
 cpu_dp      -                            2.1.1.1.2.4.4.0.0.0                                         real_l4_r8_fp64_cpu
 cpu_dp      -                            3.1.1.1.2.4.1.0.0.0                                         real_dudw3_r8_fp64_cpu
 cpu_dp      -                            3.1.1.1.2.4.4.0.0.0                                         real_p4w3_r8_fp64_cpu
@@ -241,7 +239,7 @@ cpu_dp      nest                         6.1.1.1.2.4.4.0.0.0/6.1.1.1.2.4.4.0.0.0
 cpu_dp      nest,restart                 6.1.1.1.2.4.4.0.0.0/6.0.0.1.2.4.4.0.0.0/6.0.0.1.2.4.4.0.0.0 real_plt3r_r8_fp64_cpu_1h
 cpu_dp      nest,restart                 6.1.1.1.2.4.4.0.0.0/6.1.1.1.2.4.4.0.0.0/6.1.1.1.2.4.4.0.0.0 real_n3t20r_r8_fp64_cpu_30m
 
-# cuda_dp: 203 rows
+# cuda_dp: 196 rows
 cuda_dp     -                            0.0.0.0.0.0.0.0.0.0                                         real_r1d6_fp64_cuda
 cuda_dp     -                            0.0.1.1.1.0.0.0.0.0                                         real_slab1_r8_fp64_cuda_1h
 cuda_dp     -                            0.0.1.1.2.0.0.0.0.0                                         real_p1t2_r8_fp64_cuda_1h
@@ -261,9 +259,6 @@ cuda_dp     -                            0.11.2.2.2.0.0.0.0.0                   
 cuda_dp     -                            0.16.1.1.2.0.0.0.0.0                                        real_p7_r8_fp64_cuda_1h
 cuda_dp     -                            1.0.0.0.0.0.0.0.0.0                                         ideal_squall2d_x_fp64_cuda
 cuda_dp     -                            1.1.1.1.2.4.4.0.0.0                                         real_kesskf_r8_fp64_cuda_1h
-cuda_dp     -                            1.1.1.1.3.4.4.0.0.0                                         dropin_m187krr_r8_fp64_cuda
-cuda_dp     -                            1.1.1.1.4.4.4.0.0.0                                         dropin_m187knr_r8_fp64_cuda
-cuda_dp     -                            1.1.7.7.7.4.4.0.0.0                                         dropin_m187kxr_r8_fp64_cuda
 cuda_dp     -                            2.1.1.1.2.4.4.0.0.0                                         real_l4_r8_fp64_cuda
 cuda_dp     -                            3.1.1.1.2.4.1.0.0.0                                         real_dudw3_r8_fp64_cuda_10m
 cuda_dp     -                            3.1.1.1.2.4.4.0.0.0                                         real_p4w3_r8_fp64_cuda_1h
@@ -362,10 +357,6 @@ cuda_dp     restart                      0.1.1.1.2.0.0.0.0.0                    
 cuda_dp     restart                      0.3.1.1.2.0.0.0.0.0                                         real_p8_r8_fp64_cuda_chain
 cuda_dp     restart                      0.5.1.1.2.0.0.0.0.0                                         real_p8g3_r8_fp64_cuda_1h_rst
 cuda_dp     restart                      0.16.1.1.2.0.0.0.0.0                                        restart_p7_fp64_cuda
-cuda_dp     restart                      1.1.1.1.2.4.4.0.0.0                                         dropin_m187ksr_r8_fp64_cuda
-cuda_dp     restart                      1.1.1.1.3.4.4.0.0.0                                         dropin_m187krr_r8_fp64_cuda
-cuda_dp     restart                      1.1.1.1.4.4.4.0.0.0                                         dropin_m187knr_r8_fp64_cuda
-cuda_dp     restart                      1.1.7.7.7.4.4.0.0.0                                         dropin_m187kxr_r8_fp64_cuda
 cuda_dp     restart                      2.1.1.1.2.4.4.0.0.0                                         real_l4r_r8_fp64_cuda_1h
 cuda_dp     restart                      3.1.1.1.2.4.4.0.0.0                                         real_p4w3_r8_fp64_cuda_1h_rst
 cuda_dp     restart                      4.1.1.1.2.4.4.0.0.0                                         real_p4w5_r8_fp64_cuda_1h_rst
@@ -446,7 +437,7 @@ cuda_dp     nest                         6.1.1.1.2.4.4.0.0.0/6.1.1.1.2.4.4.0.0.0
 cuda_dp     nest,restart                 6.1.1.1.2.4.4.0.0.0/6.0.0.1.2.4.4.0.0.0/6.0.0.1.2.4.4.0.0.0 real_plt3r_r8_fp64_cuda_1h
 cuda_dp     nest,restart                 6.1.1.1.2.4.4.0.0.0/6.1.1.1.2.4.4.0.0.0/6.1.1.1.2.4.4.0.0.0 real_n3t20r_r8_fp64_cuda_30m
 
-# cpu_sp: 109 rows
+# cpu_sp: 108 rows
 cpu_sp      -                            0.0.0.0.0.0.0.0.0.0                                         real_w1c_fp32_cpu
 cpu_sp      -                            0.0.1.1.1.0.0.0.0.0                                         real_slab1_fp32_cpu
 cpu_sp      -                            0.0.1.1.2.0.0.0.0.0                                         real_p1_fp32_cpu
@@ -475,7 +466,6 @@ cpu_sp      -                            6.1.1.1.2.4.4.2.0.0                    
 cpu_sp      -                            6.1.1.1.2.4.4.3.0.0                                         real_bm4_fp32_cpu
 cpu_sp      -                            6.1.1.1.3.4.4.0.0.0                                         real_ruc4_fp32_cpu
 cpu_sp      -                            6.1.1.1.4.4.4.0.0.0                                         real_x4l_fp32_cpu
-cpu_sp      -                            6.1.2.2.2.4.4.0.0.0                                         dropin_m187myr_fp32_cpu
 cpu_sp      -                            6.1.4.4.2.4.4.0.0.0                                         real_q4_fp32_cpu
 cpu_sp      -                            6.1.7.7.2.4.4.0.0.0                                         real_acm7_fp32_cpu
 cpu_sp      -                            6.1.7.7.7.4.4.0.0.0                                         real_pxr_fp32_cpu
@@ -557,7 +547,7 @@ cpu_sp      nest,restart                 50.1.1.1.2.4.4.0.0.0/50.1.1.1.2.4.4.0.0
 cpu_sp      nest                         6.1.1.1.2.4.4.0.0.0/6.1.1.1.2.4.4.0.0.0/6.1.1.1.2.4.4.0.0.0 real_n3t20_fp32_cpu
 cpu_sp      nest,restart                 6.1.1.1.2.4.4.0.0.0/6.1.1.1.2.4.4.0.0.0/6.1.1.1.2.4.4.0.0.0 real_n3t20r_fp32_cpu_30m
 
-# cuda_sp_id: 109 rows
+# cuda_sp_id: 105 rows
 cuda_sp_id  -                            0.0.0.0.0.0.0.0.0.0                                         real_w1c_fp32_cuda_id
 cuda_sp_id  -                            0.0.1.1.1.0.0.0.0.0                                         real_slab1_fp32_cuda_id
 cuda_sp_id  -                            0.0.1.1.2.0.0.0.0.0                                         real_p1_fp32_cuda_id
@@ -586,7 +576,6 @@ cuda_sp_id  -                            6.1.1.1.2.4.4.2.0.0                    
 cuda_sp_id  -                            6.1.1.1.2.4.4.3.0.0                                         real_bm4_fp32_cuda_id
 cuda_sp_id  -                            6.1.1.1.3.4.4.0.0.0                                         real_ruc4_fp32_cuda_id
 cuda_sp_id  -                            6.1.1.1.4.4.4.0.0.0                                         real_x4l_fp32_cuda_id_6h_swsr1
-cuda_sp_id  -                            6.1.2.2.2.4.4.0.0.0                                         dropin_m187myr_fp32_cuda_id
 cuda_sp_id  -                            6.1.4.4.2.4.4.0.0.0                                         real_q4_fp32_cuda_id
 cuda_sp_id  -                            6.1.7.7.2.4.4.0.0.0                                         real_acm7_fp32_cuda_id
 cuda_sp_id  -                            6.1.7.7.7.4.4.0.0.0                                         real_pxr_fp32_cuda_id
@@ -616,7 +605,6 @@ cuda_sp_id  decomposed                   1.0.0.0.0.0.0.0.0.0                    
 cuda_sp_id  decomposed                   6.1.1.1.2.4.4.0.0.0                                         real_p4_fp32_cuda_id_1h_t2x2_halov0
 cuda_sp_id  decomposed                   8.6.2.2.2.4.4.0.0.0                                         real_d0_fp32_cuda_id_1h_t2x2
 cuda_sp_id  restart,decomposed           8.6.2.2.2.4.4.0.0.0                                         real_d0r_fp32_cuda_id_1h_t2x2
-cuda_sp_id  restart                      1.1.1.1.2.4.4.0.0.0                                         dropin_m187ksr_fp32_cuda_id
 cuda_sp_id  restart                      5.1.1.1.2.4.4.0.0.0                                         real_fer1_fp32_cuda_id_1h_rst
 cuda_sp_id  restart                      6.1.0.1.2.4.4.0.0.0                                         real_sms1_fp32_cuda_id_1h_rst
 cuda_sp_id  restart                      6.1.1.1.2.4.4.0.0.0                                         real_star_fp32_cuda_id_1h_rst
@@ -627,8 +615,6 @@ cuda_sp_id  restart                      6.1.1.1.2.4.4.1.0.0                    
 cuda_sp_id  restart                      6.1.1.1.2.4.4.2.0.0                                         real_bp4r_fp32_cuda_id_1h
 cuda_sp_id  restart                      6.1.1.1.2.4.4.3.0.0                                         real_bm4_fp32_cuda_id_1h_nrst
 cuda_sp_id  restart                      6.1.1.1.3.4.4.0.0.0                                         real_ruc4_fp32_cuda_id_1h_rst
-cuda_sp_id  restart                      6.1.2.2.2.4.4.0.0.0                                         dropin_m187myr_fp32_cuda_id
-cuda_sp_id  restart                      6.1.4.4.2.4.4.0.0.0                                         dropin_m187mqr_fp32_cuda_id
 cuda_sp_id  restart                      8.6.2.2.2.4.4.0.0.0                                         real_d0r_fp32_cuda_id_1h
 cuda_sp_id  restart                      18.1.1.1.2.4.4.0.0.0                                        real_p4n18_fp32_cuda_id_1h_rst
 cuda_sp_id  restart                      50.1.1.1.2.4.4.0.0.0                                        real_p3mp_fp32_cuda_id_1h_rst

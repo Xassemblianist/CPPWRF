@@ -81,6 +81,13 @@ if len(_RT) != len(_RESTART_GPU_TWINS) or {c[0] for c in _RT} & {c[0] for c in C
 CASES += _RT
 DATA.update({n.replace("_fp64_cpu", "_fp64_cuda", 1): DATA[n] for n in _RESTART_GPU_TWINS if n in DATA})
 
+# GPU cases that no GPU has run yet (group 94, by their data tars): they give no row of data/verified_combos.txt and
+# data/verified_options.txt (tools/verified_combos.py suite_legs) and run with cppwrf.allow_unverified. A name leaves
+# the set when its case has passed on a GPU.
+GPU_OWED = {c[0] for c in CASES if c[1].startswith("cuda") and DATA.get(c[0], "").startswith(("main187",))}
+CASES = [(c[0], c[1], c[2], list(c[3]) + ["cppwrf.allow_unverified=true"]) + tuple(c[4:]) if c[0] in GPU_OWED else c
+         for c in CASES]
+
 
 # GPU blind spots: wrf_suite.py --cuda-dp runs only the cuda_dp cases, so a configuration with only cpu_dp cases is
 # never run on the GPU. Every case tag (_tag: real_<tag>_..., ideal_<case>, dropin_<case>) with a cpu_dp case needs a

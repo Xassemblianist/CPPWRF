@@ -203,7 +203,9 @@ def dropin_sets(cases_mod):
 def suite_legs():
     """Every model run of the suite that is compared with WRF (directly, or as the resumed / decomposed run of a
     compared one): (build, case, config, --set list without suite.*, features of the case beyond the configuration's).
-    A restarted case gives two legs: the first run and the resumed one (run.restart_file)."""
+    A restarted case gives two legs: the first run and the resumed one (run.restart_file); a drop-in case that starts
+    from a linked WRF restart file runs, and gives, the resumed one only. The GPU cases no GPU has run yet
+    (cases.GPU_OWED) give none."""
     cases_mod, restart_wrf = _cases()
     like = dropin_like(cases_mod)
     more = dropin_sets(cases_mod)
@@ -211,6 +213,8 @@ def suite_legs():
     legs, missing = [], []
     for c in cases_mod.CASES:
         name, key, cfg, sets = c[0], c[1], c[2], list(c[3])
+        if name in cases_mod.GPU_OWED:
+            continue
         build = SUITE_BUILD[key]
         if cfg.startswith("dropin:"):
             twin = like.get(name)
@@ -223,9 +227,7 @@ def suite_legs():
             cfg, base = t[2], [s for s in t[3] if not s.startswith("suite.")]
             base += list(more.get(name, [])) + [s for s in sets if not s.startswith("suite.")]
             resumed = any(s.startswith("suite.dropin_link=") and "/wrfrst_" in s for s in sets)
-            legs.append((build, name, cfg, base, False))
-            if resumed:
-                legs.append((build, name, cfg, base + [_RST], False))
+            legs.append((build, name, cfg, base + [_RST] if resumed else base, False))
             continue
         plain = [s for s in sets if not s.startswith("suite.")]
         legs.append((build, name, cfg, plain, False))
