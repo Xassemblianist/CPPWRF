@@ -35,6 +35,13 @@ std::string stream_filename(std::string r, int domain_id, const std::string& dat
   return r;
 }
 
+int input_num_land_cat(long att, const std::string& mminlu) {
+  if (att >= 1 && att <= 1000) return int(att);
+  std::string m = mminlu.substr(0, mminlu.find('\0'));
+  while (!m.empty() && m.back() == ' ') m.pop_back();
+  return m == "MODIFIED_IGBP_MODIS_NOAH" ? 20 : 24;
+}
+
 std::string add_seconds(const std::string& date, long seconds) {
   int y = std::atoi(date.substr(0, 4).c_str()), m = std::atoi(date.substr(5, 2).c_str()),
       d = std::atoi(date.substr(8, 2).c_str());

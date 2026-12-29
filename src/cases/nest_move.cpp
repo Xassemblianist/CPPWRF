@@ -455,7 +455,7 @@ Arr from_vec(std::vector<double>& v, const Grid& g) {
 
 // the wrfinput attribute of a domain (ISWATER, ISICE, ISLAKE), read at the first move (WRF reads them at the input)
 int input_att(const Domain& d, const char* att, int def) {
-  const std::string path = d.cfg->get_string("real.dir") + "/" + d.cfg->get_string("real.wrfinput", "wrfinput_d01");
+  const std::string path = d.cfg->input_path("real.wrfinput", "wrfinput_d01");
   static std::mutex mu;
   static std::map<std::string, int> cache;
   const std::lock_guard<std::mutex> lk(mu);
@@ -472,7 +472,7 @@ int input_att(const Domain& d, const char* att, int def) {
 
 // a 2-D variable of a domain's wrfinput (the first time) as an Arr of the domain's mass layout, the halo 0
 Arr input_mass2d(const Domain& d, const char* var) {
-  const std::string path = d.cfg->get_string("real.dir") + "/" + d.cfg->get_string("real.wrfinput", "wrfinput_d01");
+  const std::string path = d.cfg->input_path("real.wrfinput", "wrfinput_d01");
   const Grid& g = d.m->g;
   Arr a;
   a.L = Layout::make(g, Stagger::M, 2);

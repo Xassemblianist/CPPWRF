@@ -144,8 +144,7 @@ struct StartEmBase {
   std::vector<double> ht_2d, pb, alb, t_init, mub, phb;
 };
 StartEmBase start_em_base(const io::Config& cfg, Model& m) {
-  const std::string dir = cfg.get_string("real.dir");
-  const std::string wi = dir + "/" + cfg.get_string("real.wrfinput", "wrfinput_d01");
+  const std::string wi = cfg.input_path("real.wrfinput", "wrfinput_d01");
   const BaseParams bp = read_base_params_nc(wi);
   const Grid& g = m.g;
   const int nx = g.nx, ny = g.ny, nz = g.nz;
@@ -974,8 +973,7 @@ void med_nest_initial(const io::Config& parent_cfg, Model& parent,
   // start_em.F 590-650), as the child's own start did. HT is the file's; mub_save (adjust_tempqv's old mub) and the
   // mub / phb blend_terrain blends are the recomputed ones, not the file's MUB / PHB (equal only when real.exe ran in
   // the same precision)
-  const std::string dir = child_spec.cfg.get_string("real.dir");
-  const std::string wi = dir + "/" + child_spec.cfg.get_string("real.wrfinput", "wrfinput_" + child_spec.tag);
+  const std::string wi = child_spec.cfg.input_path("real.wrfinput", "wrfinput_" + child_spec.tag);
   // a decomposed run reads the worker's patch and halo of the 3-D variables
   const io_netcdf::WrfInputData d = io_netcdf::read_wrfinput(wi, [](int fnx, int fny) {
     if (!tile::tiled()) return io_netcdf::Window{};

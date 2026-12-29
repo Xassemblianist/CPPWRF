@@ -12,7 +12,10 @@
 #ifdef CPPWRF_HAVE_NETCDF
 #include <netcdf.h>
 
+#include "cases/bdy_clock.hpp"
+#include "io/config.hpp"
 #include "io_netcdf/wrf_readers.hpp"
+#include "wrf_io/global_atts.hpp"
 #endif
 
 int main() {
@@ -93,6 +96,49 @@ int main() {
     const WArray w = read_window_var(path, "HGT", Window{});
     check(w[5] == 1000 * r + 21, "read_window_var");
   }
+  // Times as wrf.exe's open checks it (wrf_io.F90:1081-1124): there, CHAR, 19 characters, at least one record
+  auto times = [&](nc_type type, int len, size_t n) -> std::string {
+    const std::string p = (dir / "times.nc").string();
+    int id, d2[2], v;
+    nc_create(p.c_str(), NC_CLOBBER, &id);
+    nc_def_dim(id, "Time", NC_UNLIMITED, &d2[0]);
+    nc_def_dim(id, "DateStrLen", size_t(len), &d2[1]);
+    if (type != NC_NAT) nc_def_var(id, "Times", type, 2, d2, &v);
+    nc_enddef(id);
+    const std::string text = "2026-10-12_00:00:00.0000";
+    const size_t st[2] = {0, 0}, ct[2] = {n, size_t(len)};
+    if (type == NC_CHAR && n > 0) nc_put_vara_text(id, v, st, ct, text.c_str());
+    nc_close(id);
+    try {
+      return record_times(p).at(0);
+    } catch (const std::exception& e) {
+      return std::string("error: ") + e.what();
+    }
+  };
+  check(times(NC_CHAR, 19, 1) == "2026-10-12_00:00:00", "a valid Times");
+  check(times(NC_NAT, 19, 1).find("Times is missing") != std::string::npos, "no Times: an error");
+  check(times(NC_INT, 19, 1).find("not of type char") != std::string::npos, "Times of integers: an error");
+  check(times(NC_CHAR, 20, 1).find("20 characters, not 19") != std::string::npos, "dates of 20 characters: an error");
+  check(times(NC_CHAR, 19, 0).find("has no record") != std::string::npos, "Times without a record: an error");
+  // the boundary record and dtbc (mediation_integrate.F:1485-1536) of a file that begins `offset` before the start
+  using cppwrf::cases::BdyClock;
+  const BdyClock at0{21600., 0.}, prev{21600., 21600.}, inside{21600., 25200.};
+  check(at0.record(0) == 0 && at0.record(21599) == 0 && at0.record(21600) == 1 && at0.dtbc(60) == 60 && at0.dtbc(21660) == 60,
+        "boundaries from the start on");
+  check(prev.record(0) == 1 && prev.record(21600) == 2 && prev.dtbc(0) == 0 && prev.dtbc(60) == 60 && prev.dtbc(21600) == 0,
+        "one interval before the start: its second record first");
+  check(inside.record(0) == 1 && inside.dtbc(0) == 0 && inside.dtbc(60) == 60 && inside.record(18000) == 2 &&
+            inside.dtbc(17940) == 17940 && inside.dtbc(18000) == 0,
+        "a start inside an interval: dtbc is the time since the start until the next boundary time");
+  // an input file's path: in real.dir, an absolute name as it is
+  const auto cfg = cppwrf::io::Config::from_string("[real]\ndir = /run\nwrfinput = /in/a_d01\n");
+  check(cfg.input_path("real.wrfinput", "x") == "/in/a_d01" && cfg.input_path("real.wrfbdy", "wrfbdy_d01") == "/run/wrfbdy_d01",
+        "absolute and relative input names");
+  // input_wrf.F:642-654
+  using cppwrf::wrf_io::input_num_land_cat;
+  check(input_num_land_cat(21, "USGS") == 21 && input_num_land_cat(0, "MODIFIED_IGBP_MODIS_NOAH  ") == 20 &&
+            input_num_land_cat(1001, "USGS") == 24 && input_num_land_cat(-1, "") == 24,
+        "NUM_LAND_CAT missing or invalid: 20 with MODIFIED_IGBP_MODIS_NOAH, else 24");
   std::error_code ec;
   fs::remove_all(dir, ec);
   std::printf("%s\n", fails ? "FAILED" : "PASS");

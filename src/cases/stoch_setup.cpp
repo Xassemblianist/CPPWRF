@@ -168,7 +168,7 @@ void init_stoch(const io::Config& cfg, Model& m) {
   // AR(1) recursion from wrfinput's values (real.exe writes zeros; a wrfinput from a wrfout carries the coefficients);
   // a resumed run reads them from wrfrst (load_stoch_wrfrst)
   if (o.spp_on() && cfg.get_string("run.restart_file", "").empty() && cfg.get_string("run.case", "") == "real")
-    load_stoch_wrfinput(cfg.get_string("real.dir", ".") + "/" + cfg.get_string("real.wrfinput", "wrfinput_d01"), *sp);
+    load_stoch_wrfinput(cfg.input_path("real.wrfinput", "wrfinput_d01"), *sp);
   sp->init(false);
   m.suite->enable_stoch(std::move(sp));
 }

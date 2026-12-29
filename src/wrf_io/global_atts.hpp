@@ -55,6 +55,9 @@ void write_global_atts(NcOut& nc, const WrfConfig& c, const DomainAtts& d, Strea
 void julgmt(const std::string& date, int& julyr, int& julday, double& gmt, int real_bytes);
 // date + seconds (geth_newdate), yyyy-mm-dd_hh:mm:ss
 std::string add_seconds(const std::string& date, long seconds);
+// input_wrf.F:642-654: the land-use categories of an input file: its NUM_LAND_CAT; a missing (0) or invalid one (outside
+// 1 ... 1000) is 20 with MMINLU = MODIFIED_IGBP_MODIS_NOAH, else 24. output_wrf writes the namelist's, which must equal it
+int input_num_land_cat(long att, const std::string& mminlu);
 // construct_filename2a (share/module_io_domain.F): a stream's file name from its namelist name (history_outname,
 // rst_outname; quotes and trailing blanks removed): <domain> -> the 2-digit domain id, <date>, <year>, <month>,
 // <day>, <hour> -> parts of date (nocolons is not ported)

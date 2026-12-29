@@ -10,11 +10,13 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <filesystem>
 #include <map>
 #include <memory>
 #include <stdexcept>
 #include <type_traits>
 
+#include "cases/bdy_clock.hpp"
 #include "cases/model.hpp"
 #include "cases/verified_run.hpp"
 #include "core/constants.hpp"
@@ -66,23 +68,26 @@ BaseParams read_base_params(const std::string& path) {
 // input_wrf.F:1105-1157: wrf.exe reads the first record of wrfinput whose Times is the domain's clock, the namelist's
 // start time (real.start_date), and stops without one. A resumed run (WRF reads no wrfinput) takes the fields CPPWRF
 // keeps from the file from the record the simulation started from, SIMULATION_START_DATE of its restart file; a
-// configuration without real.start_date takes the first record. Returns the start time (empty: not given, or resumed).
+// configuration without real.start_date takes the first record. Returns the start of the simulation (empty: not given).
 std::string select_start_record(const io::Config& cfg, const std::string& path) {
   const std::string rst = cfg.get_string("run.restart_file", "");
   std::string start = cfg.get_string("real.start_date", "");
+  if (!rst.empty() && !std::filesystem::exists(path))
+    throw std::runtime_error("real: a resumed run needs " + path + " beside the restart file (wrf.exe does not): CPPWRF takes the "
+                             "fields its restart does not read from the file the simulation started from");
   const std::vector<std::string> times = io_netcdf::record_times(path);
   std::size_t rec = 0;
   if (!rst.empty()) {
+    const std::string sim = io_netcdf::global_text_att(rst, "SIMULATION_START_DATE").substr(0, 19);
     if (times.size() > 1) {
-      const std::string sim = io_netcdf::global_text_att(rst, "SIMULATION_START_DATE").substr(0, 19);
-      while (rec < times.size() && times[rec].substr(0, 19) != sim) ++rec;
+      while (rec < times.size() && times[rec] != sim) ++rec;
       if (rec == times.size())
         throw std::runtime_error("real: " + path + " has " + std::to_string(times.size()) + " records, none at the "
                                  "simulation start " + sim + " of " + rst);
     }
-    start.clear();
-  } else if (!start.empty() && !times.empty()) {
-    while (rec < times.size() && times[rec].substr(0, 19) != start) ++rec;
+    start = sim.size() == 19 ? sim : "";  // the clock and the boundary records count from it
+  } else if (!start.empty()) {
+    while (rec < times.size() && times[rec] != start) ++rec;
     if (rec == times.size())
       throw std::runtime_error("input_wrf: could not find matching time in input file " + path + ": the namelist's "
                                "start time " + start + " is not in it (first record " + times[0] + "): wrf.exe stops");
@@ -137,10 +142,10 @@ void init_real_case(const io::Config&, Model&) { throw std::runtime_error("case 
 void init_real_aerosols(const io::Config&, Model&) { throw std::runtime_error("case = real needs NetCDF"); }
 #else
 void init_real_case(const io::Config& cfg, Model& m) {
-  const std::string dir = cfg.get_string("real.dir");
-  const std::string start = select_start_record(cfg, dir + "/" + cfg.get_string("real.wrfinput", "wrfinput_d01"));
+  (void)cfg.get_string("real.dir");  // required
+  const std::string start = select_start_record(cfg, cfg.input_path("real.wrfinput", "wrfinput_d01"));
   const io_netcdf::WrfInputData d =
-      io_netcdf::read_wrfinput(dir + "/" + cfg.get_string("real.wrfinput", "wrfinput_d01"), input_window);
+      io_netcdf::read_wrfinput(cfg.input_path("real.wrfinput", "wrfinput_d01"), input_window);
   Grid& g = m.g;
   g.nx = d.nx; g.ny = d.ny; g.nz = d.nz;
   // grid%dx / grid%dy are the namelist's (rconfig dx, dy; a nest's dx(1) / parent ratios from check_a_mundo):
@@ -171,7 +176,7 @@ void init_real_case(const io::Config& cfg, Model& m) {
   m.moad_cen_lat = d.moad_cen_lat;
   m.stand_lon = d.stand_lon;
   if (!d.start_date.empty()) m.start_date = d.start_date;
-  if (!start.empty()) m.start_date = start;  // the clock is the namelist's, whatever the file's START_DATE
+  if (!start.empty()) m.start_date = start;  // the clock is the namelist's (resumed: the simulation's), not START_DATE
   const int nx = g.nx, ny = g.ny, nz = g.nz;
 
   // ---- base state and coefficients
@@ -192,7 +197,7 @@ void init_real_case(const io::Config& cfg, Model& m) {
   b.cf1 = d.cf1; b.cf2 = d.cf2; b.cf3 = d.cf3; b.cfn = d.cfn; b.cfn1 = d.cfn1;
   b.p_top = d.p_top;
   {  // WRF uses RDX, RDY and 1D *_BASE profiles of the input (registry 'i')
-    const std::string wi = dir + "/" + cfg.get_string("real.wrfinput", "wrfinput_d01");
+    const std::string wi = cfg.input_path("real.wrfinput", "wrfinput_d01");
     const std::vector<double> rdx = read_var_if_present(wi, "RDX", 1), rdy = read_var_if_present(wi, "RDY", 1);
     if (!rdx.empty()) b.rdx = rdx[0];
     if (!rdy.empty()) b.rdy = rdy[0];
@@ -232,7 +237,7 @@ void init_real_case(const io::Config& cfg, Model& m) {
   b.msfvx.fill_host_halo(v2(d.mapfac_vx));
   b.msfvy.fill_host_halo(v2(d.mapfac_vy));
   {  // WRF reads MF_VX_INV from the input (registry 'i'); real.exe of WRF v4 writes it
-    const std::string wi = dir + "/" + cfg.get_string("real.wrfinput", "wrfinput_d01");
+    const std::string wi = cfg.input_path("real.wrfinput", "wrfinput_d01");
     const std::vector<double> inv = read_var_if_present(wi, "MF_VX_INV", std::size_t(nx) * nys);
     if (inv.empty()) throw std::runtime_error("real: " + wi + " lacks MF_VX_INV (needs real.exe of WRF v4)");
     b.msfvx_inv.fill_host_halo(v2(inv));
@@ -253,7 +258,7 @@ void init_real_case(const io::Config& cfg, Model& m) {
   // the FP32 builds' option rule: the value the input file chose (cases/verified_run.hpp), also over a configured value
   // (an input without a valid attribute runs 1 whatever the configuration says)
   if (!cfg.has("dyn.hypsometric_opt") || !hypso_attr) note_input_option("dyn.hypsometric_opt", std::to_string(hypso));
-  const BaseParams bp = read_base_params(dir + "/" + cfg.get_string("real.wrfinput", "wrfinput_d01"));
+  const BaseParams bp = read_base_params(cfg.input_path("real.wrfinput", "wrfinput_d01"));
   // start_em / input_wrf: the namelist values must agree with the input file (wrf.exe stops otherwise)
   if (cfg.has("real.p_top_requested") && cfg.get_wrf_real("real.p_top_requested") != d.p_top)
     throw std::runtime_error("start_em: p_top from the namelist does not match p_top from the input file.");
@@ -280,11 +285,8 @@ void init_real_case(const io::Config& cfg, Model& m) {
     for (const auto& [k, a] : dims)
       if (cfg.has(k) && cfg.get_int(k) != att(a, -1)) mismatch(std::string(k).substr(5), cfg.get_int(k), att(a, -1));
     if (cfg.has("real.num_land_cat")) {  // a missing or invalid NUM_LAND_CAT: 20 for MODIFIED_IGBP_MODIS_NOAH, else 24
-      long n = att("NUM_LAND_CAT", 0);
-      if (n < 1 || n > 1000) {
-        const auto m = d.attrs_str.find("MMINLU");
-        n = m != d.attrs_str.end() && m->second.rfind("MODIFIED_IGBP_MODIS_NOAH", 0) == 0 ? 20 : 24;
-      }
+      const auto mm = d.attrs_str.find("MMINLU");
+      const long n = wrf_io::input_num_land_cat(att("NUM_LAND_CAT", 0), mm != d.attrs_str.end() ? mm->second : "");
       if (cfg.get_int("real.num_land_cat") != n) mismatch("num_land_cat", cfg.get_int("real.num_land_cat"), n);
     }
     if (cfg.get_int("phys.mp_physics", 0) == 7 && std::is_same_v<real, float>)
@@ -420,7 +422,7 @@ void init_real_case(const io::Config& cfg, Model& m) {
   }
   if (s.P_QV < 0) throw std::runtime_error("case = real needs qv in moist.species");
   const WArray& qv = d.qvapor;
-  const std::string wi_path = dir + "/" + cfg.get_string("real.wrfinput", "wrfinput_d01");
+  const std::string wi_path = cfg.input_path("real.wrfinput", "wrfinput_d01");
   // t_2 = theta_m - t0: WRF reads it from wrfinput (Registry dataname THM)
   const WArray thm = io_netcdf::read_window_var(wi_path, "THM", win);
   if (thm.empty()) throw std::runtime_error("real: " + wi_path + " lacks THM (needs real.exe of WRF v4)");
@@ -535,7 +537,7 @@ void init_real_case(const io::Config& cfg, Model& m) {
   // ---- lateral boundaries: wrfbdy record r covers [t_r, t_r + interval); the record needed for
   // a step is loaded before it, and dtbc is the time since the start of that interval.
   auto bd = std::make_shared<io_netcdf::WrfBdyData>(
-      io_netcdf::read_wrfbdy(dir + "/" + cfg.get_string("real.wrfbdy", "wrfbdy_d01")));
+      io_netcdf::read_wrfbdy(cfg.input_path("real.wrfbdy", "wrfbdy_d01")));
   if (bd->bdy_width != 5) throw std::runtime_error("real: spec_bdy_width must be 5");
   m.bc = std::make_unique<dyn::LateralBC>(g, g.dt, bd->bdy_width);
   // flow_dep_bdy_qnn (NSSL: start_em's ccn_conc = 0, the inflow of flow_dep_bdy)
@@ -554,14 +556,31 @@ void init_real_case(const io::Config& cfg, Model& m) {
   if (adaptive && (interval != std::floor(interval) ||
                    std::lround(interval) != cfg.get_int("time.interval_seconds", std::lround(interval))))
     throw std::runtime_error("real: time.interval_seconds (WRF interval_seconds) differs from the wrfbdy interval");
-  // record r is used for [start + r * interval, start + (r + 1) * interval): WRF selects records by their times
-  // (mediation_integrate.F), so the file must start at the simulation start with a uniform interval
-  if (!m.start_date.empty())
-    for (std::size_t r = 0; r < bd->this_bdy_times.size(); ++r)
-      if (bd->this_bdy_times[r].substr(0, 19) != wrf_io::add_seconds(m.start_date, std::lround(double(r) * interval)).substr(0, 19))
-        throw std::runtime_error("real: wrfbdy record " + std::to_string(r) + " starts at " + bd->this_bdy_times[r] +
-                                 ", not at the simulation start " + m.start_date + " + " + std::to_string(r) +
-                                 " boundary intervals");
+  // WRF selects the records by their times (cases/bdy_clock.hpp): the file may begin before the simulation start; its
+  // records must follow each other at a uniform interval
+  BdyClock clk{interval, 0.0};
+  if (bd->this_bdy_times.size() != std::size_t(bd->n_times) || bd->next_bdy_times.size() != std::size_t(bd->n_times))
+    throw std::runtime_error("real: wrfbdy without the times of its records (THISBDYTIME, NEXTBDYTIME)");
+  for (std::size_t r = 0; r < bd->this_bdy_times.size(); ++r)
+    if (seconds_between(bd->this_bdy_times[0], bd->this_bdy_times[r]) != double(r) * interval ||
+        seconds_between(bd->this_bdy_times[r], bd->next_bdy_times[r]) != interval)
+      throw std::runtime_error("real: wrfbdy record " + std::to_string(r) + " covers " + bd->this_bdy_times[r] + " to " +
+                               bd->next_bdy_times[r] + ", not boundary interval " + std::to_string(r) + " (" +
+                               std::to_string(std::lround(interval)) + " s) after the first record's " +
+                               bd->this_bdy_times[0] + ": not supported");
+  if (!m.start_date.empty()) clk.offset = seconds_between(bd->this_bdy_times[0], m.start_date);
+  if (clk.offset < 0.0)
+    throw std::runtime_error("real: wrfbdy starts at " + bd->this_bdy_times[0] + ", after the simulation start " +
+                             m.start_date + ": not supported (wrf.exe would apply its first record too early)");
+  if (clk.record(0.0) >= bd->n_times)
+    throw std::runtime_error("real: wrfbdy ends at " + bd->next_bdy_times.back() + ", before the simulation start " +
+                             m.start_date + ": wrf.exe stops (ran out of valid boundary conditions)");
+  if (clk.offset != 0.0 && cfg.get_int("dfi.opt", 0) != 0 && cfg.get_string("run.restart_file", "").empty())
+    throw std::runtime_error("real: dfi.opt with a wrfbdy file that begins before the simulation start is not supported");
+  // a boundary time between two steps never equals the clock (dtbc would not be reset)
+  if (!adaptive && std::fmod(clk.offset, g.clock_dt()) != 0.0)
+    throw std::runtime_error("real: the simulation start is not a whole number of time steps after wrfbdy's first record: "
+                             "not supported");
   dyn::LateralBC* bc = m.bc.get();
   const int p_qv = m.st->P_QV;
   auto load = [bd, bc, nx, ny, nz, nxs, nys, p_qv](int rec) {
@@ -603,19 +622,22 @@ void init_real_case(const io::Config& cfg, Model& m) {
         bc->set_scalar(p_qv, LB::Side(sd), cut(*a[sd]), cut(*a[4 + sd]));
       } }
   };
-  load(0);
-  auto rec_now = std::make_shared<int>(0);
+  const int rec0 = clk.record(0.0);
+  load(rec0);
+  auto rec_now = std::make_shared<int>(rec0);
   const double dt = g.clock_dt();
-  m.before_step = [load, bc, rec_now, interval, dt](long n) {
+  m.before_step = [load, bc, rec_now, clk, dt](long n) {
     const double t0 = double(n - 1) * dt;  // model time at the start of step n
-    const int need = int(std::floor(t0 / interval + 1e-9));
+    const int need = clk.record(t0);
     if (need != *rec_now) { load(need); *rec_now = need; }
-    bc->dtbc = t0 - need * interval;  // RK3::step adds dt (solve_em: dtbc = dtbc + dt)
+    bc->dtbc = clk.dtbc(t0);  // RK3::step adds dt (solve_em: dtbc = dtbc + dt)
   };
   if (adaptive) {  // med_latbound_in (mediation_integrate.F:1507-1536) at the exact time of the adaptive clock
     const long iv = std::lround(interval);
+    const wrf_time::Interval off = wrf_time::make(std::llround(clk.offset));
     m.before_step = nullptr;
-    m.before_step_time = [load, bc, rec_now, iv](const wrf_time::Interval& t) {
+    m.before_step_time = [load, bc, rec_now, iv, off](const wrf_time::Interval& elapsed) {
+      const wrf_time::Interval t = elapsed + off;
       // the records while current time >= next_bdy_time; dtbc = 0 only at this_bdy_time exactly (otherwise
       // the running sum of dt goes on)
       while (t >= wrf_time::make(std::int64_t(*rec_now + 1) * iv)) {
@@ -689,7 +711,7 @@ void init_real_aerosols(const io::Config& cfg, Model& m) {
   dyn::PhysicsCoupling* pc = m.rk->physics();
   const Grid& g = m.g;
   const int nx = g.nx, ny = g.ny;
-  const std::string wi_path = cfg.get_string("real.dir") + "/" + cfg.get_string("real.wrfinput", "wrfinput_d01");
+  const std::string wi_path = cfg.input_path("real.wrfinput", "wrfinput_d01");
   // QNWFA2D / QNIFA2D: Registry i01, from wrfinput (real.exe writes 0 with aer_init_opt = 0)
   for (auto [f, name] : {std::pair{&pc->qnwfa2d, "QNWFA2D"}, std::pair{&pc->qnifa2d, "QNIFA2D"}}) {
     const std::vector<double> v = read_var_if_present(wi_path, name, std::size_t(nx) * ny);

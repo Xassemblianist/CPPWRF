@@ -24,6 +24,9 @@ class Config {
   bool has(const std::string& key) const;
   std::string get_string(const std::string& key) const;                  // throws if missing
   std::string get_string(const std::string& key, const std::string& def) const;
+  // the path of an input file: get_string(key, def) in the directory real.dir, or as it is when absolute (WRF opens the
+  // namelist's name from its run directory)
+  std::string input_path(const std::string& key, const std::string& def) const;
   long long   get_int(const std::string& key) const;     long long get_int(const std::string& key, long long def) const;
   double      get_double(const std::string& key) const;  double    get_double(const std::string& key, double def) const;
   bool        get_bool(const std::string& key) const;    bool      get_bool(const std::string& key, bool def) const; // true/false/1/0/yes/no

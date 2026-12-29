@@ -76,7 +76,7 @@ WArray read_window_var(const std::string& path, const char* name, const Window& 
 // wrfinput takes that record. 0 for a file that was not set.
 void set_start_record(const std::string& path, std::size_t rec);
 std::size_t start_record(int ncid);
-// Times of every record of a file ({} without the variable)
+// Times of every record of a file, 19 characters each; an error without a valid Times, on which wrf.exe's open stops
 std::vector<std::string> record_times(const std::string& path);
 // the values of a variable at start_record(ncid) (all its values when its first dimension is not Time); a NetCDF status
 int get_start_record(int ncid, int varid, double* out);

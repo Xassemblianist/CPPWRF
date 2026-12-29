@@ -44,6 +44,7 @@
 
 #include "io_netcdf/nc_read.hpp"
 #include "io_netcdf/wrf_readers.hpp"
+#include "wrf_io/global_atts.hpp"
 #endif
 
 namespace cppwrf::cases {
@@ -241,28 +242,21 @@ class NcIn {
 };
 }  // namespace
 
+// the record of `date` in an auxiliary input file (input_wrf.F:1105-1157: the next record until the time matches)
+static long record_of(const std::string& path, const std::string& date, const char* what) {
+  if (!std::filesystem::exists(path)) throw std::runtime_error(std::string(what) + ": cannot open " + path);
+  const std::vector<std::string> times = io_netcdf::record_times(path);
+  for (std::size_t t = 0; t < times.size(); ++t)
+    if (times[t] == date.substr(0, 19)) return long(t);
+  throw std::runtime_error(std::string(what) + ": " + path + " has no record for " + date);
+}
+
 // med_auxinput_in for auxinput4 (wrflowinp_d0N): the record at `date` overwrites the fields of the stream
 // that the file holds (SST, SEAICE, VEGFRA, ALBBCK, LAI, UOCE, VOCE)
 void read_wrflowinp(const std::string& path, const std::string& date, phys::driver::PhysicsSuite& su) {
+  const long rec = record_of(path, date, "sst_update");
   int id = -1;
   if (nc_open(path.c_str(), NC_NOWRITE, &id) != NC_NOERR) throw std::runtime_error("sst_update: cannot open " + path);
-  int vt = -1, dims[2];
-  std::size_t nt = 0, sl = 0;
-  if (nc_inq_varid(id, "Times", &vt) != NC_NOERR) throw std::runtime_error("sst_update: " + path + " has no Times");
-  nc_inq_vardimid(id, vt, dims);
-  nc_inq_dimlen(id, dims[0], &nt);
-  nc_inq_dimlen(id, dims[1], &sl);
-  long rec = -1;
-  for (std::size_t t = 0; t < nt && rec < 0; ++t) {
-    std::string s(sl, '\0');
-    const std::size_t st[2] = {t, 0}, ct[2] = {1, sl};
-    nc_get_vara_text(id, vt, st, ct, s.data());
-    if (s.compare(0, date.size(), date) == 0) rec = long(t);
-  }
-  if (rec < 0) {
-    nc_close(id);
-    throw std::runtime_error("sst_update: " + path + " has no record for " + date);
-  }
   const Layout& L = su.sst.layout();
   const int nx = L.nx, ny = L.ny;
   const std::pair<const char*, Field2*> fields[] = {
@@ -283,28 +277,9 @@ void read_wrflowinp(const std::string& path, const std::string& date, phys::driv
 // med_auxinput_in for auxinput10 (gfdda_inname, wrffdda_d0N): the record at `date` overwrites the members of the
 // 4-D arrays fdda3d and fdda2d (grid_fdda = 1: U/V/T/Q/PH_NDG_OLD/NEW on the mass dimensions, MU_NDG_OLD/NEW)
 void read_wrffdda(const std::string& path, const std::string& date, phys::driver::PhysicsSuite& su) {
+  const long rec = record_of(path, date, "grid_fdda");
   int id = -1;
   if (nc_open(path.c_str(), NC_NOWRITE, &id) != NC_NOERR) throw std::runtime_error("grid_fdda: cannot open " + path);
-  int vt = -1, dims[2];
-  std::size_t nt = 0, sl = 0;
-  if (nc_inq_varid(id, "Times", &vt) != NC_NOERR) {
-    nc_close(id);
-    throw std::runtime_error("grid_fdda: " + path + " has no Times");
-  }
-  nc_inq_vardimid(id, vt, dims);
-  nc_inq_dimlen(id, dims[0], &nt);
-  nc_inq_dimlen(id, dims[1], &sl);
-  long rec = -1;
-  for (std::size_t t = 0; t < nt && rec < 0; ++t) {
-    std::string s(sl, '\0');
-    const std::size_t st[2] = {t, 0}, ct[2] = {1, sl};
-    nc_get_vara_text(id, vt, st, ct, s.data());
-    if (s.compare(0, date.size(), date) == 0) rec = long(t);
-  }
-  if (rec < 0) {
-    nc_close(id);
-    throw std::runtime_error("grid_fdda: " + path + " has no record for " + date);
-  }
   const Layout& L = su.t_ndg_old.layout();
   const int nx = L.nx, ny = L.ny, nz = L.nz;
   const std::pair<const char*, Field3*> f3[] = {
@@ -338,29 +313,9 @@ void read_wrffdda(const std::string& path, const std::string& date, phys::driver
 // med_auxinput_in for auxinput9 (sgfdda_inname, wrfsfdda_d0N, OBSGRID's surface analyses): the record at `date`
 // overwrites the Registry i9 fields (U10_NDG_OLD ... ODIS_NDG_NEW; U10 on the u points, V10 on the v points)
 void read_wrfsfdda(const std::string& path, const std::string& date, phys::driver::PhysicsSuite& su) {
+  const long rec = record_of(path, date, "grid_sfdda");
   int id = -1;
   if (nc_open(path.c_str(), NC_NOWRITE, &id) != NC_NOERR) throw std::runtime_error("grid_sfdda: cannot open " + path);
-  int vt = -1, dims[2];
-  std::size_t nt = 0, sl = 0;
-  if (nc_inq_varid(id, "Times", &vt) != NC_NOERR) {
-    nc_close(id);
-    throw std::runtime_error("grid_sfdda: " + path + " has no Times");
-  }
-  nc_inq_vardimid(id, vt, dims);
-  nc_inq_dimlen(id, dims[0], &nt);
-  nc_inq_dimlen(id, dims[1], &sl);
-  long rec = -1;
-  for (std::size_t t = 0; t < nt && rec < 0; ++t) {
-    std::string s(sl, '\0');
-    const std::size_t st[2] = {t, 0}, ct[2] = {1, sl};
-    nc_get_vara_text(id, vt, st, ct, s.data());
-    if (s.compare(0, date.size(), date) == 0) rec = long(t);
-  }
-  if (rec < 0) {
-    nc_close(id);
-    // input_wrf: "Could not find matching time in input file"
-    throw std::runtime_error("grid_sfdda: " + path + " has no record for " + date);
-  }
   std::vector<double> buf;
   for (Field2* f : su.sfdda_fields()) {
     const Layout& L = f->layout();
@@ -399,7 +354,7 @@ void init_real_physics(const io::Config& cfg, Model& m) {
   const Grid& g = m.g;
   const int nx = g.nx, ny = g.ny;
   const std::string dir = cfg.get_string("real.dir");
-  const NcIn in(dir + "/" + cfg.get_string("real.wrfinput", "wrfinput_d01"));
+  const NcIn in(cfg.input_path("real.wrfinput", "wrfinput_d01"));
 
   SuiteOptions o;
   o.sf_sfclay_physics = int(cfg.get_int("phys.sf_sfclay_physics", 0));
@@ -488,7 +443,7 @@ void init_real_physics(const io::Config& cfg, Model& m) {
   o.pxlsm_smois_init = int(cfg.get_int("phys.pxlsm_smois_init", 1));
   o.pxlsm_modis_veg = int(cfg.get_int("phys.pxlsm_modis_veg", 0));
   o.pxlsm_soil_nudge = int(cfg.get_int("fdda.pxlsm_soil_nudge", 0));
-  o.num_land_cat = int(cfg.get_int("real.num_land_cat", std::lround(in.att_num("NUM_LAND_CAT", 21))));
+  o.num_land_cat = int(cfg.get_int("real.num_land_cat", wrf_io::input_num_land_cat(std::lround(in.att_num("NUM_LAND_CAT", 0)), in.att_str("MMINLU", ""))));
   o.num_soil_cat = 16;  // num_soil_cat (Registry default 16): SOILCBOT must hold 16 categories
   o.ifsnow = int(cfg.get_int("phys.ifsnow", 1));        // the slab's snow cover effects (Registry default 1)
   o.opt_thcnd = int(cfg.get_int("phys.opt_thcnd", 1));
@@ -1201,7 +1156,7 @@ void phy_init_topo(const io::Config& cfg, Model& m) {
   const Grid& g = m.g;
   const int nx = g.nx, ny = g.ny;
   const std::size_t n2 = std::size_t(nx) * ny;
-  const NcIn in(cfg.get_string("real.dir") + "/" + cfg.get_string("real.wrfinput", "wrfinput_d01"));
+  const NcIn in(cfg.input_path("real.wrfinput", "wrfinput_d01"));
   // the domain's current values (the whole domain: not decomposed)
   auto host2 = [&](const auto& f, bool uniform) {
     std::vector<real> h;
@@ -1235,8 +1190,7 @@ void phy_init_after_feedback(const io::Config& cfg, Model& m, bool fed_back) {
   const Grid& g = m.g;
   const int nx = g.nx;
   const std::size_t n2 = std::size_t(nx) * g.ny;
-  const std::string dir = cfg.get_string("real.dir");
-  const NcIn in(dir + "/" + cfg.get_string("real.wrfinput", "wrfinput_d01"));
+  const NcIn in(cfg.input_path("real.wrfinput", "wrfinput_d01"));
   // the patch's points of a field (the other points stay 0: landuse_init takes category 0 as water)
   auto get2 = [&](const Field2& f) {
     std::vector<real> h;
@@ -1493,7 +1447,7 @@ std::vector<double> phy_init_moved(const io::Config& cfg, Model& m, const std::v
   {
     static std::mutex mu;
     static std::map<std::string, std::pair<int, double>> cache;
-    const std::string path = cfg.get_string("real.dir") + "/" + cfg.get_string("real.wrfinput", "wrfinput_d01");
+    const std::string path = cfg.input_path("real.wrfinput", "wrfinput_d01");
     const std::lock_guard<std::mutex> lk(mu);
     auto it = cache.find(path);
     if (it == cache.end()) {
@@ -1682,7 +1636,7 @@ void phy_init_dfi(const io::Config& cfg, Model& m, int julday) {
   check_phy_init_moved(cfg, m, "digital filter initialisation");
   phys::driver::PhysicsSuite& su = *m.suite;
   const phys::driver::SuiteOptions& o = su.options();
-  const NcIn in(cfg.get_string("real.dir") + "/" + cfg.get_string("real.wrfinput", "wrfinput_d01"));
+  const NcIn in(cfg.input_path("real.wrfinput", "wrfinput_d01"));
 
   // phy_init
   set2(su.dx2d, g.dx);

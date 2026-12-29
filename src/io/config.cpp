@@ -258,6 +258,11 @@ std::string Config::get_string(const std::string& key, const std::string& def) c
   return (it != data_.end()) ? it->second : def;
 }
 
+std::string Config::input_path(const std::string& key, const std::string& def) const {
+  const std::string name = get_string(key, def);
+  return !name.empty() && name[0] == '/' ? name : get_string("real.dir", ".") + "/" + name;
+}
+
 long long Config::get_int(const std::string& key) const {
   note(key);
   auto it = data_.find(key);

@@ -31,28 +31,36 @@ bool read_dim(int ncid, const char* name, int& len, bool required = false) {
   return true;
 }
 
+// The 19-character dates of a (Time, DateStrLen) variable, one per record; an error for anything else, as wrf.exe's
+// open of the file (external/io_netcdf/wrf_io.F90:1081-1140, Times: missing, not CHAR, a string length other than
+// DateStrLen = 19, unreadable) or its read of the metadata variable
 std::vector<std::string> read_time_strings(int ncid, const char* varname) {
-  std::vector<std::string> res;
-  int varid = -1;
-  if (nc_inq_varid(ncid, varname, &varid) != NC_NOERR) return res;
-  int ndims = 0;
-  nc_inq_varndims(ncid, varid, &ndims);
-  if (ndims < 2) return res;
-  std::vector<int> dimids(ndims);
-  nc_inq_vardimid(ncid, varid, dimids.data());
-  size_t n_times = 0, str_len = 0;
-  nc_inq_dimlen(ncid, dimids[0], &n_times);
-  nc_inq_dimlen(ncid, dimids[1], &str_len);
-  std::vector<char> buf(n_times * str_len);
-  size_t start[2] = {0, 0};
-  size_t count[2] = {n_times, str_len};
-  if (nc_get_vara_text(ncid, varid, start, count, buf.data()) == NC_NOERR) {
-    for (size_t t = 0; t < n_times; ++t) {
-      std::string s(buf.data() + t * str_len, str_len);
-      while (!s.empty() && (s.back() == ' ' || s.back() == '\0')) s.pop_back();
-      res.push_back(s);
+  auto fail = [&](const std::string& why) {
+    size_t len = 0;
+    std::string path;
+    if (nc_inq_path(ncid, &len, nullptr) == NC_NOERR) {
+      path.assign(len + 1, '\0');
+      nc_inq_path(ncid, nullptr, path.data());
+      path.resize(len);
     }
-  }
+    throw std::runtime_error(path + ": " + varname + " " + why + ": wrf.exe stops on this file");
+  };
+  int varid = -1, ndims = 0, dims[2] = {0, 0};
+  nc_type type = NC_NAT;
+  if (nc_inq_varid(ncid, varname, &varid) != NC_NOERR) fail("is missing");
+  if (nc_inq_vartype(ncid, varid, &type) != NC_NOERR || type != NC_CHAR) fail("is not of type char");
+  if (nc_inq_varndims(ncid, varid, &ndims) != NC_NOERR || ndims != 2 || nc_inq_vardimid(ncid, varid, dims) != NC_NOERR)
+    fail("has not the dimensions Time, DateStrLen");
+  size_t n_times = 0, str_len = 0;
+  if (nc_inq_dimlen(ncid, dims[0], &n_times) != NC_NOERR || nc_inq_dimlen(ncid, dims[1], &str_len) != NC_NOERR)
+    fail("has unreadable dimensions");
+  if (str_len != 19) fail("has dates of " + std::to_string(str_len) + " characters, not 19");
+  if (n_times == 0) fail("has no record");
+  std::vector<char> buf(n_times * str_len);
+  const size_t start[2] = {0, 0}, count[2] = {n_times, str_len};
+  if (nc_get_vara_text(ncid, varid, start, count, buf.data()) != NC_NOERR) fail("cannot be read");
+  std::vector<std::string> res;
+  for (size_t t = 0; t < n_times; ++t) res.emplace_back(buf.data() + t * str_len, str_len);
   return res;
 }
 

@@ -259,6 +259,15 @@ int main() {
     WrfConfig c(nl, schema().defaults(), 3, &schema().entries());
     check(double(grid_dt<float>(c, 3)) == 2.222222089767456, "real*4 DT of d03: rounded at every level");
     check(grid_dt<double>(c, 3) == 20. / 3. / 3., "real*8 DT of d03");
+    {  // time_step 40, ratios 3 and 3 (issue 1): WRF's real.exe writes DT = 4.444444f in wrfinput_d03
+      const Namelist n40 = Namelist::parse("&domains\n max_dom = 3, time_step = 40, parent_id = 1, 1, 2,"
+                                           " parent_time_step_ratio = 1, 3, 3,\n/\n");
+      WrfConfig c40(n40, schema().defaults(), 3, &schema().entries());
+      check(double(grid_dt<float>(c40, 3)) == 4.444444179534912, "real*4 DT of d03 with time_step 40");
+      const Namelist nf = Namelist::parse("&domains\n time_step = 40, time_step_fract_num = 1, time_step_fract_den = 3,\n/\n");
+      WrfConfig cf(nf, schema().defaults(), 1, &schema().entries());
+      check(grid_dt<double>(cf, 1) == 40. + 1. / 3., "DT with a fraction");
+    }
     check(float(c.num("base_temp")) == 290.0f, "real*8: the decimal in double");
     c.set_real4(true);
     check(c.num("base_temp") == 290.000030517578125, "real*4: the decimal rounded once to float");

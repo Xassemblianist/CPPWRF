@@ -66,8 +66,7 @@ class WrfConfig {
 template <typename T>
 T grid_dt(const WrfConfig& c, int dom) {
   if (dom > 1) return grid_dt<T>(c, c.integer("parent_id", dom)) / T(c.integer("parent_time_step_ratio", dom));
-  const int den = c.integer("time_step_fract_den", 1);
-  return T(c.integer("time_step", 1)) + T(c.integer("time_step_fract_num", 1)) / T(den > 1 ? den : 1);
+  return T(c.integer("time_step", 1)) + T(c.integer("time_step_fract_num", 1)) / T(c.integer("time_step_fract_den", 1));
 }
 
 // Values WRF derives from the namelist before its I/O (setup_physics_suite,
