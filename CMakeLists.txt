@@ -698,6 +698,11 @@ if(TARGET cppwrf)
            $<TARGET_FILE:cppwrf> ${CMAKE_BINARY_DIR}/restart_resume WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
   set_tests_properties(restart_resume PROPERTIES LABELS unit SKIP_RETURN_CODE 77
                        ENVIRONMENT "OMP_NUM_THREADS=2;OMP_WAIT_POLICY=passive")
+  # Renamed two-record child input, with and without a stale default file (TN).
+  add_test(NAME nest_input_names COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/verify/nest_input_names.py
+           $<TARGET_FILE:cppwrf> ${CMAKE_BINARY_DIR} WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+  set_tests_properties(nest_input_names PROPERTIES SKIP_RETURN_CODE 77
+                       ENVIRONMENT "OMP_NUM_THREADS=2;OMP_WAIT_POLICY=passive")
   # wrfinput / wrfbdy / wrflowinp by their times, names and attributes (tests/verify/start_inputs_test.py; P4, skipped
   # without ${CPPWRF_WRF_RUNS}/run_P4_r8/steps)
   add_test(NAME start_inputs COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/verify/start_inputs_test.py

@@ -447,6 +447,18 @@ std::string writing(const std::string& path, const std::string& tag) {
 
 }  // namespace
 
+std::vector<std::string> frozen_step_fields(int lsm, bool prec_acc) {
+  // Step fields passed to the schemes: Noah-MP all three (module_surface_driver.F:3285), RUC the
+  // snow and the graupel (module_sf_ruclsm.F:636-649), Pleim-Xiu (module_sf_pxlsm.F:520) and prec_acc_dt
+  // (module_diag_misc.F:450) the snow
+  std::vector<std::string> step_frozen_read;
+  if (lsm == 3 || lsm == 4 || lsm == 7 || prec_acc)
+    step_frozen_read.push_back("SNOWNCV");
+  if (lsm == 3 || lsm == 4) step_frozen_read.push_back("GRAUPELNCV");
+  if (lsm == 4) step_frozen_read.push_back("HAILNCV");
+  return step_frozen_read;
+}
+
 std::string wrfrst_resume_refusal(const std::string& path, int sf_urban_physics, int isfflx,
                                   const std::vector<std::string>& carried, double qnn_fill,
                                   const std::vector<std::string>& step_frozen_read) {
@@ -476,13 +488,12 @@ std::string wrfrst_resume_refusal(const std::string& path, int sf_urban_physics,
     if (std::find(carried.begin(), carried.end(), re) == carried.end() && wrf_var_nonzero(path, re))
       return std::string(re) + " is not 0, but this run does not carry it (use_mp_re = 0 or a microphysics without "
              "it): resuming a file written with other effective-radius options is not supported";
-  // the step's frozen precipitation is zeroed only when not restarting (module_physics_init.F:1247-1439): RUC, Noah-MP,
-  // the Pleim-Xiu land surface and prec_acc_dt go on reading the file's values when the microphysics never sets them
-  // (load_restart_file takes them then; without microphysics there is no field to take them)
+  // The step's frozen precipitation is zeroed only when not restarting (module_physics_init.F:1247-1439).
+  // Conservatively check even fields passed but unused (PXSNOW's CSNOW).
   for (const std::string& n : step_frozen_read)
     if (std::find(carried.begin(), carried.end(), n) == carried.end() && wrf_var_nonzero(path, n.c_str()))
       return n + " is not 0, but this run has no microphysics and its land surface or prec_acc_dt "
-               "reads it: resuming a file written with a microphysics is not supported here";
+               "takes it as an argument: resuming a file written with a microphysics is not supported here";
   // start_domain (start_em.F:1802-1813, a restart too): with QNN, NN = ccn_conc everywhere when its maximum is below 1
   // (NSSL: 0); qnn_fill < 0: the run has no QNN
   if (qnn_fill >= 0.0) {
@@ -586,7 +597,9 @@ void DomainRunner::save_restart_file(const std::string& path, long step, double 
   // the step the run started at (also without column physics: the history's START_DATE and alarm 55 count from it)
   meta.scalars.emplace_back("RUN_START_STEP", double(run_start_step_));
   meta.scalars.emplace_back("REAL_BYTES", double(sizeof(real)));  // check_native_restart
-  meta.scalars.emplace_back("FROM_WRFRST", !from_wrfrst_ ? 0.0 : wrfout_ ? 1.0 : 2.0);  // 1: with the PHYI_<name> below
+  if (from_wrfrst_ && !wrfout_) throw std::runtime_error(path + ": missing WRF initialization state for native restart");
+  meta.scalars.emplace_back("FROM_WRFRST", from_wrfrst_ ? 1.0 : 0.0);
+  if (m_.bdy_interval_s > 0) meta.scalars.emplace_back("BDY_PHASE", std::fmod(time_sec, m_.bdy_interval_s));
   // the alarms as this run has them: history and auxhist3 (a run resumed from a wrfrst file has the file's) with the
   // intervals of its configuration (output.out_interval, phys.auxhist3_interval), the restart alarm's PrevRingTime
   // and pending one-shot RingTime, the auxinput4 / auxinput10 schedules and whether this step's record was read
@@ -728,7 +741,8 @@ void DomainRunner::save_restart_file(const std::string& path, long step, double 
   // PHYI_<name>: the fields only the WRF files show (WrfHistory's phy_init_) of a run that goes back to a wrfrst file,
   // whose values they are (the frozen precipitation the microphysics does not produce, landuse_init's fields, ...)
   if (from_wrfrst_ && wrfout_)
-    for (const auto& [name, v] : wrfout_->phy_init_fields()) halos.emplace_back("PHYI_" + name, v);
+    for (const auto& [name, v] : wrfout_->phy_init_fields())
+      if (name != "WE_JUST_D01_LBC") halos.emplace_back("PHYI_" + name, v);  // recomputed at wrfrst output
 
   // the whole file (fields, then their halo points) under a temporary name, renamed to path once complete: a run
   // stopped while writing leaves no restart_<step>.nc without its halos
@@ -848,14 +862,16 @@ void DomainRunner::load_restart_file(const std::string& path) {
   reg_field3("al", st.al);
   const bool wrf_file = is_wrfrst(path);
   const int lsm = m_.suite ? m_.suite->options().sf_surface_physics : 0;
-  // which of the step's frozen precipitation something reads: Noah-MP all three (module_surface_driver.F:3285), RUC the
-  // snow and the graupel (module_sf_ruclsm.F:636-649), Pleim-Xiu (module_sf_pxlsm.F:520) and prec_acc_dt
-  // (module_diag_misc.F:450) the snow
-  std::vector<std::string> step_frozen_read;
-  if (lsm == 3 || lsm == 4 || lsm == 7 || (m_.suite && m_.suite->options().prec_acc_dt > 0))
-    step_frozen_read.push_back("SNOWNCV");
-  if (lsm == 3 || lsm == 4) step_frozen_read.push_back("GRAUPELNCV");
-  if (lsm == 4) step_frozen_read.push_back("HAILNCV");
+  // Without microphysics (solve_em.F:3785) WRF goes on with the restart file's RAINNC, I_RAINNC and RAINNCV (Registry r,
+  // zeroed only when not restarting): RAINNCV is added to RAINBL (module_surface_driver.F:1628) and PREC_ACC_NC
+  // (module_diag_misc.F:447) at every step. Such a run has no field for them here.
+  if (wrf_file && (!rk || !rk->physics()))
+    for (const char* n : {"RAINNCV", "RAINNC", "I_RAINNC"})
+      if (wrf_var_nonzero(path, n))
+        throw std::runtime_error(path + ": " + n + " is not 0, but this run has no microphysics (mp_physics = 0): WRF keeps "
+                                 "the file's rain in its output, the land surface and prec_acc_dt; not supported (WRF "
+                                 "reference leg KZR)");
+  const auto step_frozen_read = frozen_step_fields(lsm, m_.suite && m_.suite->options().prec_acc_dt > 0);
   // base-state fields of a WRF restart file (nest feedback changes the parent's)
   struct TargetB { BaseFieldT<3>* f3; BaseFieldT<2>* f2; size_t buf_idx; };
   std::vector<TargetB> targets_b;
@@ -916,11 +932,23 @@ void DomainRunner::load_restart_file(const std::string& path) {
         dyn::PhysicsCoupling& pc = *rk->physics();
         std::string low = name;
         for (char& c : low) c = char(std::tolower(static_cast<unsigned char>(c)));
-        if ((pc.*f).layout().total > 0 || !wrf_var_nonzero(path, wrf_file ? name : low.c_str())) continue;
-        if (lsm == 4 && m_.suite->options().noahmp.opt_snf == 4 && !cfg_.get_bool("cppwrf.allow_unverified", false))
-          throw std::runtime_error(path + ": " + name + " is not 0 and this run's microphysics does not set it: Noah-MP with "
-                                   "opt_snf = 4 reads it (AtmosForcingMod.F90:157); this resume has not been compared with "
-                                   "WRF (cppwrf.allow_unverified = true runs it)");
+        if ((pc.*f).layout().total > 0) continue;
+        if (!wrf_var_nonzero(path, wrf_file ? name : low.c_str())) {
+          // An inactive step field read by a scheme also has a live copy in the native file.
+          if (!wrf_file && wrf_var_nonzero(path, ("PHYI_" + std::string(name)).c_str()))
+            throw std::runtime_error(path + ": missing or zero " + low + " for nonzero PHYI_" + name);
+          continue;
+        }
+        if (lsm == 4 && m_.suite->options().noahmp.opt_snf == 4) {
+          const std::string msg = path + ": " + name + " is not 0 and this run's microphysics does not set it: Noah-MP with "
+                                  "opt_snf = 4 reads it (AtmosForcingMod.F90:157); this resume has not been compared with WRF";
+          if (!cfg_.get_bool("cppwrf.allow_unverified", false))
+            throw std::runtime_error(msg + " (cppwrf.allow_unverified = true runs it)");
+          std::fprintf(stderr, "cppwrf: warning: %s; run because cppwrf.allow_unverified = true is set\n", msg.c_str());
+          const std::string entry = std::string("restart.opt_snf4=") + name + ":unverified";
+          io::append_combination_attribute(entry);
+          if (wrfout_) wrfout_->add_unverified(entry);
+        }
         pc.*f = Field2(g, Stagger::M, low);
         reg_field2(low, pc.*f);
         (f == &dyn::PhysicsCoupling::snowncv ? m_.suite->snowncv_mp_
@@ -1040,12 +1068,17 @@ void DomainRunner::load_restart_file(const std::string& path) {
       m_.suite->set_convtrans_stepave_count(int(std::lround(meta.scalar("STEPAVE_COUNT", 0.0))));
     }
     native_run_start = std::lround(meta.scalar("RUN_START_STEP", double(meta.step)));
-    const long from = std::lround(meta.scalar("FROM_WRFRST", 0.0));
-    from_wrfrst_ = from != 0;
-    if (from == 2 && wrfout_)
-      throw std::runtime_error(path + ": written by a run resumed from a WRF restart file without WRF output files: the "
-                               "fields only those files show (frozen precipitation the microphysics does not produce, ...) "
-                               "are not in it; resume from the WRF restart file, or set output.format = native");
+    const double from = meta.scalar("FROM_WRFRST", -1.0);
+    if (from != 0.0 && from != 1.0)
+      throw std::runtime_error(path + ": missing or invalid FROM_WRFRST (2 lacks PHYI_ state): resume from wrfrst");
+    from_wrfrst_ = from == 1.0;
+    if (from_wrfrst_ && !wrfout_)
+      throw std::runtime_error(path + ": cannot restore PHYI_ state without WRF initialization");
+    if (m_.bdy_interval_s > 0) {  // as for a wrfrst file's DTBC below
+      const double phase = std::fmod(double(meta.step) * g.clock_dt(), m_.bdy_interval_s);
+      if (phase != 0.0 && meta.scalar("BDY_PHASE", -1.0) != phase)
+        throw std::runtime_error(path + ": the wrfbdy file's records differ from those of the run that wrote this file");
+    }
     // the alarms of the run that wrote the file (save_restart_file). A history or auxhist3 interval changed in this
     // run's configuration (output.out_interval, phys.auxhist3_interval are not among the recorded options): that
     // alarm rings at the new interval from the start of the run that wrote the file, where CLWRF's curr_secs2
@@ -1204,6 +1237,17 @@ void DomainRunner::load_restart_file(const std::string& path) {
         const std::string entry = "restart_clock=itimestep_x_dt:unverified";
         io::append_combination_attribute(entry);
         if (wrfout_) wrfout_->add_unverified(entry);
+      } else if (m_.bdy_interval_s > 0) {
+        // WRF resets DTBC at a this_bdy_time only (mediation_integrate.F:1529); between records the file's value goes on,
+        // whatever records a replaced wrfbdy file has. Here it is counted from the record's time.
+        const double phase = std::fmod(clock, m_.bdy_interval_s);
+        if (phase != 0.0) {
+          bool present = false;
+          const auto saved = wrf_var_values(path, "DTBC", present);
+          if (!present || saved.size() != 1 || saved[0] != phase)
+            throw std::runtime_error(path + ": DTBC is not the time since the wrfbdy record's start (a wrfbdy file with other "
+                                     "records than the run that wrote it): not supported (WRF reference leg P4_PHASE_R)");
+        }
       }
     }
     // an input alarm whose next ring in the file lies further ahead than the run's interval: the interval was
@@ -1429,6 +1473,13 @@ void DomainRunner::prepare_output() {
   }
 
 #ifdef CPPWRF_HAVE_NETCDF
+  // A native-only continuation of a wrfrst run needs the same initialization
+  // state for its checkpoints. write_wrfout_ still controls actual WRF output.
+  if (!write_wrfout_ && !need_history_) {
+    const std::string rf = cfg_.get_string("run.restart_file", "");
+    if (!rf.empty() && (is_wrfrst(rf) || io_netcdf::read_restart_meta(rf).scalar("FROM_WRFRST", 0.0) == 1.0))
+      need_history_ = true;
+  }
   if ((write_wrfout_ || need_history_) && !wrfout_)
   {
     std::vector<const Field2*> f2 = extra_2d_;

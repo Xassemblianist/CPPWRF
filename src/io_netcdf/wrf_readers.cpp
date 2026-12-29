@@ -238,7 +238,11 @@ WrfInputData read_wrfinput(const std::string& path, const WindowFn& window) {
     size_t len = 0;
     NC_CHECK(nc_inq_attname(ncid, NC_GLOBAL, i, name));
     NC_CHECK(nc_inq_att(ncid, NC_GLOBAL, name, &type, &len));
-    if (type == NC_CHAR) {
+    if (std::string(name) == "NUM_LAND_CAT") {  // input_wrf.F:642, ext_ncd_get_dom_ti_integer
+      std::vector<int> val(len);  // another type is a type mismatch there (ierr /= 0): as if the attribute were missing
+      if (type == NC_INT && len > 0 && nc_get_att_int(ncid, NC_GLOBAL, name, val.data()) == NC_NOERR)
+        data.attrs_int[name] = val[0];
+    } else if (type == NC_CHAR) {
       std::vector<char> buf(len + 1, '\0');
       nc_get_att_text(ncid, NC_GLOBAL, name, buf.data());
       data.attrs_str[name] = std::string(buf.data(), len);

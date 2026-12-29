@@ -217,6 +217,7 @@ class WrfHistory {
     bool coarse_kept;
   };
   std::vector<QueuedFeedback> queued_fb_;  // queue_feedback_from's calls not run yet, in order
+  void init_inactive_precip();
   void run_queued_feedback();  // runs them (before any read or change of fed_ / phy_init_)
 
   const Model& m_;

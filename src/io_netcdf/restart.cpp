@@ -205,9 +205,21 @@ void read_meta(int ncid, const std::string& path, RestartMeta& meta) {
     NC_CHECK(nc_inq_attname(ncid, NC_GLOBAL, a, name));
     const std::string n(name);
     if (n.rfind("SCALAR_", 0) != 0) continue;
+    NC_CHECK(nc_inq_attlen(ncid, NC_GLOBAL, name, &att_len));
+    if (att_len != 1) throw std::runtime_error(n + ": expected a scalar in the restart file");
     double v = 0;
     NC_CHECK(nc_get_att_double(ncid, NC_GLOBAL, name, &v));
     meta.scalars.emplace_back(n.substr(7), v);
+  }
+  if (version == kRestartVersion && meta.scalar("FROM_WRFRST", -1.0) == 0.0) {
+    int nv;
+    NC_CHECK(nc_inq_nvars(ncid, &nv));
+    for (int v = 0; v < nv; ++v) {
+      char name[NC_MAX_NAME + 1] = {};
+      NC_CHECK(nc_inq_varname(ncid, v, name));
+      if (std::string(name).starts_with("PHYI_"))
+        throw std::runtime_error(path + ": PHYI_ state conflicts with FROM_WRFRST = 0");
+    }
   }
 }
 

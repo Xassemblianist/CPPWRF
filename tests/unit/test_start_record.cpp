@@ -3,6 +3,7 @@
 // record of the start time (input_wrf.F:1105-1157), whole-variable reads take one record only, a file that was not
 // set and a variable without Time keep their first / all values.
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <string>
 #include <vector>
@@ -13,6 +14,7 @@
 #include <netcdf.h>
 
 #include "cases/bdy_clock.hpp"
+#include "cases/model.hpp"
 #include "io/config.hpp"
 #include "io_netcdf/wrf_readers.hpp"
 #include "wrf_io/global_atts.hpp"
@@ -30,8 +32,9 @@ int main() {
     std::printf("%s %s\n", ok ? "ok  " : "FAIL", what.c_str());
     fails += !ok;
   };
-  const fs::path dir = fs::temp_directory_path() / ("cppwrf_test_start_record_" + std::to_string(::getpid()));
-  fs::create_directories(dir);
+  std::string pattern = (fs::temp_directory_path() / "cppwrf_test_start_record_XXXXXX").string();
+  if (!::mkdtemp(pattern.data())) return 1;
+  const fs::path dir(pattern);
   // record r: T00 = 10 r + 1, IFLAG = 100 r + 7, HGT(j, i) = 1000 r + 10 j + i; ZC (no Time) = 5, 6
   auto make = [&](const char* name) {
     const std::string p = (dir / name).string();
@@ -71,7 +74,9 @@ int main() {
   const std::vector<std::string> t = record_times(a);
   check(t.size() == 2 && t[1].substr(0, 19) == "2026-10-12_00:00:00", "Times of both records");
   check(global_text_att(a, "START_DATE") == "2026-10-12_00:00:00" && global_text_att(a, "NONE").empty(), "text attribute");
-  set_start_record((dir / "." / "wrfinput_d01").string(), 1);  // another spelling of the same file
+  const auto start = cppwrf::io::Config::from_string("[real]\nstart_date = 2026-10-12_00:00:00\n");
+  check(cppwrf::cases::select_start_record(start, (dir / "." / "wrfinput_d01").string()) == t[1],
+        "select the simulation start by time through another spelling of the path");
   for (const auto& [path, r] : {std::pair{a, 1}, std::pair{b, 0}}) {
     int id = 0, v = 0;
     nc_open(path.c_str(), NC_NOWRITE, &id);

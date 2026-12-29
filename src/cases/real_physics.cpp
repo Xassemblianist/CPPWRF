@@ -443,7 +443,7 @@ void init_real_physics(const io::Config& cfg, Model& m) {
   o.pxlsm_smois_init = int(cfg.get_int("phys.pxlsm_smois_init", 1));
   o.pxlsm_modis_veg = int(cfg.get_int("phys.pxlsm_modis_veg", 0));
   o.pxlsm_soil_nudge = int(cfg.get_int("fdda.pxlsm_soil_nudge", 0));
-  o.num_land_cat = int(cfg.get_int("real.num_land_cat", wrf_io::input_num_land_cat(std::lround(in.att_num("NUM_LAND_CAT", 0)), in.att_str("MMINLU", ""))));
+  o.num_land_cat = m.num_land_cat;
   o.num_soil_cat = 16;  // num_soil_cat (Registry default 16): SOILCBOT must hold 16 categories
   o.ifsnow = int(cfg.get_int("phys.ifsnow", 1));        // the slab's snow cover effects (Registry default 1)
   o.opt_thcnd = int(cfg.get_int("phys.opt_thcnd", 1));
@@ -655,7 +655,7 @@ void init_real_physics(const io::Config& cfg, Model& m) {
       if (ob.max_obs <= 0) bad("max_obs must be > 0 (WRF stops at the first observation: in4dob STOP 122)");
       if (cfg.get_bool("time.adaptive", false)) bad("the adaptive time step (use_adaptive_time_step) is not supported");
       if (ob.grid_id < 1 || ob.levidn < 0) bad("obs_grid_id must be >= 1 and obs_levidn >= 0");
-      if (ob.grid_id > 9) bad("more than 9 domains: OBS_DOMAIN<id>01 has one digit");
+      if (ob.grid_id > 5) bad("obs_grid_id must be <= 5 (wrf_fddaobs_in.F:302, ieof and ifon)");
     }
   }
   o.bucket_mm = cfg.get_wrf_real("phys.bucket_mm", -1.0);  // diagnostic_output_calc (module_diag_misc.F)

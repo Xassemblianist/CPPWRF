@@ -38,6 +38,7 @@ struct Model {
   int km_opt = 1;
   int hybrid_opt = 0;
   int map_proj = 0;
+  int num_land_cat = 0;  // input_wrf's checked category count, also for physics and output
   double cen_lat = 0.0, cen_lon = 0.0;
   double truelat1 = 0.0, truelat2 = 0.0;
   double moad_cen_lat = 0.0, stand_lon = 0.0;
@@ -95,6 +96,9 @@ struct AdaptNestScope {
 
 // case = real: grid, base and initial state, boundaries from wrfinput/wrfbdy (src/cases/real_case.cpp)
 void init_real_case(const io::Config& cfg, Model& m);
+#ifdef CPPWRF_HAVE_NETCDF
+std::string select_start_record(const io::Config& cfg, const std::string& path);
+#endif
 // mp_physics = 28: QNWFA2D / QNIFA2D from wrfinput, then thompson_init's aerosol profiles (real_case.cpp)
 void init_real_aerosols(const io::Config& cfg, Model& m);
 // start_em's state part again (the digital filter's start_domain calls): t_1, ph_1, mu_1 from the stage values, al,

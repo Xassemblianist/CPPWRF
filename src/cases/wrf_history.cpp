@@ -197,8 +197,8 @@ WrfHistory::WrfHistory(const io::Config& cfg, const Model& m, std::string out_di
   c.set("use_theta_m", m_.st->P_QV >= 0 ? "1" : "0");
   c.set("mp_physics", std::to_string(m_.rk && m_.rk->physics() ? m_.rk->physics()->params().mp_physics : 0));
   c.set("do_radar_ref", std::to_string(cfg.get_int("phys.do_radar_ref", 0)));  // REFL_10CM, REFD_MAX
-  // interval_seconds without a namelist entry: the configuration's, else the wrfbdy interval (as the model has it;
-  // WE_JUST_D01_LBC, DTBC, the boundary alarm), not the Registry default 10800
+  // Header interval_seconds without a namelist entry: the configuration's, else the wrfbdy interval.
+  // The boundary alarm, WE_JUST_D01_LBC and DTBC follow wrfbdy itself.
   if (cfg.has("time.interval_seconds"))
     c.set("interval_seconds", std::to_string(cfg.get_int("time.interval_seconds", 0)));
   else if (m_.bdy_interval_s > 0)
@@ -392,8 +392,13 @@ WrfHistory::WrfHistory(const io::Config& cfg, const Model& m, std::string out_di
     throw std::runtime_error("diags.z_lev_diags / z_levels differ from the namelist's z_lev_diags / num_z_levels");
   if (!real_dir.empty()) {
     wrfinput_ = cfg.input_path("real.wrfinput", "wrfinput_" + domain_tag_);
-    if (domain_tag_ != "d01") wrfinput_ = real_dir + "/wrfinput_" + domain_tag_;
-    if (!std::filesystem::exists(wrfinput_)) wrfinput_.clear();
+    // the file the model was built from: also the interpolated input of a nest without a file, and the one made from
+    // a restart file (a wrfinput_d0N beside them is not read)
+    if (!std::filesystem::exists(wrfinput_)) {
+      if (cfg.get_string("run.case", "") == "real")
+        throw std::runtime_error("the output's attributes: " + wrfinput_ + " is not there");
+      wrfinput_.clear();
+    }
   }
   if (!wrfinput_.empty() && nc_open(wrfinput_.c_str(), NC_NOWRITE, &wrfinput_id_) != NC_NOERR) wrfinput_id_ = -1;
   {  // digital filter initialisation (dfi.cpp): set_derived_rconfigs' mp_physics_dfi / bl_pbl_physics_dfi of dfi_opt,
@@ -934,7 +939,7 @@ bool WrfHistory::value(const std::string& name, const std::string& varname, cons
     }
     // an ideal domain (no specified boundaries) never resets it: solve_em's dtbc + dt from the start
     const double iv = wc_->domain() > 1 ? m_.g.dt * std::max(1, wc_->integer("parent_time_step_ratio"))
-                      : m_.g.bc_x == BC::Specified ? wc_->num("interval_seconds") : 0.0;
+                      : m_.g.bc_x == BC::Specified ? m_.bdy_interval_s : 0.0;
     out.assign(1, iv > 0 ? std::fmod(time_sec_, iv) == 0 && time_sec_ > 0 ? iv : std::fmod(time_sec_, iv) : time_sec_);
     return true;
   }  // output_wrf: 0 in model output
@@ -1462,14 +1467,7 @@ void WrfHistory::phy_init_after_feedback() {
   landuse_phy_init(lu, xice, snowc, albbck_in, snoalb_in);
 }
 
-void WrfHistory::phy_init_from_restart(const std::string& wrfrst_path) {
-  // a decomposed run: the writer's code; the other workers answer its requests for the fields (tile::Service)
-  const tile::Service svc;
-  if (svc.served()) return;
-  run_queued_feedback();
-  int id;
-  if (nc_open(wrfrst_path.c_str(), NC_NOWRITE, &id) != NC_NOERR)
-    throw std::runtime_error("cannot open the restart file " + wrfrst_path);
+void WrfHistory::init_inactive_precip() {
   // the grid-scale frozen precipitation is in WRF's restart stream whatever the microphysics (Registry r, no package) and
   // zeroed only at the simulation start (module_physics_init.F:4662-4669; HAILNC nowhere): a microphysics without ice or
   // without hail keeps the file's values
@@ -1481,6 +1479,17 @@ void WrfHistory::phy_init_from_restart(const std::string& wrfrst_path) {
     if (!mp || !mp->ice_precip())
       for (const char* n : {"SNOWNC", "SNOWNCV", "GRAUPELNC", "GRAUPELNCV"}) phy_init_[n] = zero;
   }
+}
+
+void WrfHistory::phy_init_from_restart(const std::string& wrfrst_path) {
+  // a decomposed run: the writer's code; the other workers answer its requests for the fields (tile::Service)
+  const tile::Service svc;
+  if (svc.served()) return;
+  run_queued_feedback();
+  int id;
+  if (nc_open(wrfrst_path.c_str(), NC_NOWRITE, &id) != NC_NOERR)
+    throw std::runtime_error("cannot open the restart file " + wrfrst_path);
+  init_inactive_precip();
   // what wrf.exe computes again on a restart whatever the file says: phy_init's STEPRA / STEPBL / STEPCU / STEPFG
   // (ra_init, bl_init, cu_init, fg_init: nint(*DT*60./DT)) and LANDUSE_ISICE (isice, module_physics_init.F:1190),
   // start_em's lbc_fcx_gcx (FCX, GCX: start_em.F:365)
@@ -1533,24 +1542,23 @@ void WrfHistory::phy_init_from_native(const std::string& path) {
   if (svc.served()) return;
   run_queued_feedback();
   io_netcdf::ScopedNcFile id;
-  int nv = 0;
-  if (nc_open(path.c_str(), NC_NOWRITE, id.ptr()) != NC_NOERR || nc_inq_nvars(id, &nv) != NC_NOERR)
+  if (nc_open(path.c_str(), NC_NOWRITE, id.ptr()) != NC_NOERR)
     throw std::runtime_error("cannot open the restart file " + path);
-  for (int v = 0; v < nv; ++v) {
-    char name[NC_MAX_NAME + 1] = {};
-    int nd = 0, dim = 0;
-    std::size_t len = 0;
-    if (nc_inq_varname(id, v, name) != NC_NOERR || std::string(name).rfind("PHYI_", 0) != 0) continue;
-    if (nc_inq_varndims(id, v, &nd) != NC_NOERR || nd != 1 || nc_inq_vardimid(id, v, &dim) != NC_NOERR ||
-        nc_inq_dimlen(id, dim, &len) != NC_NOERR)
-      throw std::runtime_error(path + ": " + name + " is not a list of values");
-    const std::string field = std::string(name).substr(5);
-    const auto it = phy_init_.find(field);
-    if (it != phy_init_.end() && it->second.size() != len)
-      throw std::runtime_error(path + ": " + name + " does not fit the domain");
-    std::vector<double> x(len);
+  // Require the fields this configuration would have saved, including the
+  // inactive totals and step values that are absent from the model's fields.
+  // WE_JUST_D01_LBC is computed anew on every wrfrst write.
+  init_inactive_precip();
+  for (auto& [field, x] : phy_init_) {
+    if (x.empty()) continue;
+    const std::string name = "PHYI_" + field;
+    int v, nd, dim;
+    nc_type type;
+    std::size_t len;
+    if (nc_inq_varid(id, name.c_str(), &v) != NC_NOERR || nc_inq_vartype(id, v, &type) != NC_NOERR ||
+        type != NC_DOUBLE || nc_inq_varndims(id, v, &nd) != NC_NOERR || nd != 1 ||
+        nc_inq_vardimid(id, v, &dim) != NC_NOERR || nc_inq_dimlen(id, dim, &len) != NC_NOERR || len != x.size())
+      throw std::runtime_error(path + ": missing or invalid " + name + " in native restart from wrfrst");
     if (nc_get_var_double(id, v, x.data()) != NC_NOERR) throw std::runtime_error(path + ": cannot read " + name);
-    phy_init_[field] = std::move(x);
     fed_.erase(field);
   }
 }
@@ -1721,7 +1729,8 @@ wrf_io::DomainAtts WrfHistory::domain_atts() {
       nc_get_att_text(wrfinput_id_, NC_GLOBAL, "MMINLU", s.data());
       d.mminlu = s;
     }
-    d.num_land_cat = wrf_io::input_num_land_cat(gatt_i("NUM_LAND_CAT", 0), d.mminlu); d.iswater = gatt_i("ISWATER", 17); d.islake = gatt_i("ISLAKE", -1);
+    d.num_land_cat = m_.num_land_cat;
+    d.iswater = gatt_i("ISWATER", 17); d.islake = gatt_i("ISLAKE", -1);
     d.isice = gatt_i("ISICE", 15); d.isurban = gatt_i("ISURBAN", 13); d.isoilwater = gatt_i("ISOILWATER", 14);
     wc_->set("num_land_cat", std::to_string(d.num_land_cat));
     // input_wrf: config_flags%gmt/julyr/julday from the input file (real.exe's geth_julgmt), else the namelist's
@@ -1781,7 +1790,7 @@ void WrfHistory::write_restart(long step, double time_sec, double history_interv
   const bool specified = g.bc_x == BC::Specified || g.bc_y == BC::Specified;
   bool bdy_due = false;
   if (d.grid_id == 1 && specified) {
-    const double iv = wc_->num("interval_seconds"), eps = 1e-6 * g.clock_dt();
+    const double iv = m_.bdy_interval_s, eps = 1e-6 * g.clock_dt();
     bdy_due = iv > 0 && std::floor((time_sec + eps) / iv) > std::floor((time_sec - g.clock_dt() + eps) / iv);
   }
   phy_init_["WE_JUST_D01_LBC"] = {bdy_due ? 1.0 : 0.0};

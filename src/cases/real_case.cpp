@@ -65,6 +65,8 @@ BaseParams read_base_params(const std::string& path) {
   return b;
 }
 
+}  // namespace
+
 // input_wrf.F:1105-1157: wrf.exe reads the first record of wrfinput whose Times is the domain's clock, the namelist's
 // start time (real.start_date), and stops without one. A resumed run (WRF reads no wrfinput) takes the fields CPPWRF
 // keeps from the file from the record the simulation started from, SIMULATION_START_DATE of its restart file; a
@@ -96,6 +98,7 @@ std::string select_start_record(const io::Config& cfg, const std::string& path) 
   return start;
 }
 
+namespace {
 // The worker's window of a file's 3-D variables (a decomposed run reads its patch and halo only)
 io_netcdf::Window input_window(int nx, int ny) {
   if (!tile::tiled()) return io_netcdf::Window{};
@@ -284,11 +287,10 @@ void init_real_case(const io::Config& cfg, Model& m) {
         {"real.e_vert", "BOTTOM-TOP_GRID_DIMENSION"}};
     for (const auto& [k, a] : dims)
       if (cfg.has(k) && cfg.get_int(k) != att(a, -1)) mismatch(std::string(k).substr(5), cfg.get_int(k), att(a, -1));
-    if (cfg.has("real.num_land_cat")) {  // a missing or invalid NUM_LAND_CAT: 20 for MODIFIED_IGBP_MODIS_NOAH, else 24
-      const auto mm = d.attrs_str.find("MMINLU");
-      const long n = wrf_io::input_num_land_cat(att("NUM_LAND_CAT", 0), mm != d.attrs_str.end() ? mm->second : "");
-      if (cfg.get_int("real.num_land_cat") != n) mismatch("num_land_cat", cfg.get_int("real.num_land_cat"), n);
-    }
+    const auto mm = d.attrs_str.find("MMINLU");
+    m.num_land_cat = wrf_io::input_num_land_cat(att("NUM_LAND_CAT", 0), mm != d.attrs_str.end() ? mm->second : "");
+    if (cfg.has("real.num_land_cat") && cfg.get_int("real.num_land_cat") != m.num_land_cat)
+      mismatch("num_land_cat", cfg.get_int("real.num_land_cat"), m.num_land_cat);
     if (cfg.get_int("phys.mp_physics", 0) == 7 && std::is_same_v<real, float>)
       throw std::runtime_error("the Goddard 4-ice microphysics (mp_physics=7) is supported in FP64 only (no real*4 "
                                "reference)");
@@ -571,16 +573,19 @@ void init_real_case(const io::Config& cfg, Model& m) {
   if (!m.start_date.empty()) clk.offset = seconds_between(bd->this_bdy_times[0], m.start_date);
   if (clk.offset < 0.0)
     throw std::runtime_error("real: wrfbdy starts at " + bd->this_bdy_times[0] + ", after the simulation start " +
-                             m.start_date + ": not supported (wrf.exe would apply its first record too early)");
+                             m.start_date + ": not supported (CPPWRF needs coverage from the simulation start)");
+  // med_latbound_in sets RingTime from next_bdy_time and resets dtbc only at this_bdy_time.
+  // From a start inside a record that sum differs from the file's phase until the next record, and the restart files'
+  // clock (WrfHistory::write_restart) counts whole intervals from the simulation start: only aligned records.
+  if (std::fmod(clk.offset, interval) != 0.0)
+    throw std::runtime_error("real: wrfbdy phase: the simulation start " + m.start_date + " lies inside a record of the "
+                             "file that begins at " + bd->this_bdy_times[0] + ": not supported (not compared with WRF: "
+                             "reference legs P4_PHASE, P4_PHASE_R)");
   if (clk.record(0.0) >= bd->n_times)
     throw std::runtime_error("real: wrfbdy ends at " + bd->next_bdy_times.back() + ", before the simulation start " +
                              m.start_date + ": wrf.exe stops (ran out of valid boundary conditions)");
   if (clk.offset != 0.0 && cfg.get_int("dfi.opt", 0) != 0 && cfg.get_string("run.restart_file", "").empty())
     throw std::runtime_error("real: dfi.opt with a wrfbdy file that begins before the simulation start is not supported");
-  // a boundary time between two steps never equals the clock (dtbc would not be reset)
-  if (!adaptive && std::fmod(clk.offset, g.clock_dt()) != 0.0)
-    throw std::runtime_error("real: the simulation start is not a whole number of time steps after wrfbdy's first record: "
-                             "not supported");
   dyn::LateralBC* bc = m.bc.get();
   const int p_qv = m.st->P_QV;
   auto load = [bd, bc, nx, ny, nz, nxs, nys, p_qv](int rec) {

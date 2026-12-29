@@ -5,6 +5,7 @@
 // does not carry (use_mp_re = 0). Small NetCDF files written here stand for the wrfrst files.
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <string>
 #include <vector>
@@ -32,8 +33,9 @@ int main() {
   return 0;
 #else
   namespace fs = std::filesystem;
-  const fs::path dir = fs::temp_directory_path() / ("cppwrf_test_wrfrst_resume_" + std::to_string(::getpid()));
-  fs::create_directories(dir);
+  std::string pattern = (fs::temp_directory_path() / "cppwrf_test_wrfrst_resume_XXXXXX").string();
+  if (!::mkdtemp(pattern.data())) return 1;
+  const fs::path dir(pattern);
   // a file with FLAG_RESTART, Times, ITIMESTEP = step and RE_CLOUD = re at every point (no RE_CLOUD when re < 0)
   auto make = [&](const std::string& name, int step, double re) {
     const std::string p = (dir / name).string();
@@ -118,9 +120,12 @@ int main() {
     check(r.empty(), what + " 0.5 not carried, read by nothing, resumes", r);
     r = wrfrst_resume_refusal(f, 0, 1, std::vector<std::string>{what}, -1.0, {what});
     check(r.empty(), what + " carried resumes", r);
-    // prec_acc_dt and Pleim-Xiu read the snow only (module_diag_misc.F:450, module_sf_pxlsm.F:520)
-    r = wrfrst_resume_refusal(f, 0, 1, none, -1.0, {"SNOWNCV"});
-    check(r.empty() == (what != "SNOWNCV"), what + " not 0 with a reader of the snow only", r);
+    for (int lsm : {2, 3, 4, 7})
+      for (bool acc : {false, true}) {
+        const bool needed = lsm == 4 || (lsm == 3 && what != "HAILNCV") || ((lsm == 7 || acc) && what == "SNOWNCV");
+        r = wrfrst_resume_refusal(f, 0, 1, none, -1.0, cppwrf::cases::frozen_step_fields(lsm, acc));
+        check(r.empty() != needed, what + " land scheme " + std::to_string(lsm) + (acc ? " with prec_acc_dt" : ""), r);
+      }
   }
   r = wrfrst_resume_refusal(make2("qnn", "QNCCN", 0.5), 0, 1, none, 1.0e8);
   check(r.find("QNCCN has its maximum below 1") != std::string::npos, "QNCCN max 0.5 refused", r);

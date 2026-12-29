@@ -26,6 +26,9 @@ namespace cppwrf::cases {
 // (CPPWRF's own restart file has no Times), -1 not readable (absent, not NetCDF, or a build without NetCDF)
 int restart_file_kind(const std::string& path);
 
+// Frozen step fields passed to the land scheme or accumulation diagnostics.
+std::vector<std::string> frozen_step_fields(int lsm, bool prec_acc);
+
 // The WRF restart files (wrfrst) a run cannot resume from as wrf.exe does; the reason, empty when there is none:
 // a file of time step 0 (ITIMESTEP = 0: the schemes' cold start at the resumed itimestep 1, e.g. MYNN's initflag),
 // BEP / BEP+BEM (sf_urban_physics 2, 3) with isfflx = 0 (WRF's SF_BEP / VL_BEP are 0 then: 0/0 in the PBL scheme),

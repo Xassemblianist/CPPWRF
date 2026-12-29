@@ -81,6 +81,32 @@ class ScratchMutationCase(unittest.TestCase):
         patch.object(tempfile, "tempdir", str(self.root)).start()
 
 class HarnessMutations(ScratchMutationCase):
+    def test_start_inputs_private_work_and_reserved_names(self):
+        import start_inputs_test as start
+        data = self.root / "run_P4_r8/steps"
+        data.mkdir(parents=True)
+        work = self.root / "work"
+        work.mkdir()
+        keep = work / "keep"
+        keep.write_text("mine")
+        for name in ("wrfinput_d01", "wrfinput_alt_d01", "wrflowinp_d01", "wrflowinp_alt_d01"):
+            (data / name).write_text("reference")
+        with patch.dict(os.environ, CPPWRF_WRF_RUNS=str(self.root)), patch.object(
+                sys, "argv", ["start_inputs_test.py", "unused", str(work), "sst", "namse"]):
+            self.assertEqual(start.main(), 2)
+            self.assertEqual(list(work.iterdir()), [keep])
+            sys.argv.pop()
+            # Stop at the first generated file, before a write or model launch.
+            def dataset(path, *args, **kwargs):
+                if args and args[0] == "w":
+                    self.assertFalse(os.path.lexists(path))
+                    raise StopIteration
+                return unittest.mock.MagicMock()
+            with patch("netCDF4.Dataset", side_effect=dataset), self.assertRaises(StopIteration):
+                start.main()
+            self.assertEqual(list(work.iterdir()), [keep])
+            self.assertEqual(keep.read_text(), "mine")
+
     def test_seeded_restart_requires_history_through_end_and_restart(self):
         cfg, inputs = "configs/real_p1_r8.ini", self.root / "run_P1_r8"
         inputs.mkdir()
@@ -1045,6 +1071,9 @@ class ReferenceClockAndAttributes(unittest.TestCase):
                 return self.pbl
         self.assertEqual(wrf_suite.uninitialised(File(7)), [])
         self.assertEqual(wrf_suite.uninitialised(File(1)), ["RQIBLTEN"])
+        File.variables = {}
+        self.assertEqual(wrf_suite.uninitialised(File(7)), [])
+        self.assertEqual(wrf_suite.uninitialised(File(1)), ["RQCBLTEN", "RQIBLTEN"])
 
     def test_namelist_waive_reads_the_set_list(self):
         self.assertEqual(wrf_suite.namelist_waived(["phys.ifsnow=1", "suite.namelist_waive=phys.ifsnow"]),
