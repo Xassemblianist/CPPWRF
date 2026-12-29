@@ -19,9 +19,9 @@
 #   run_QI    the same with s_we = 2 (MAY_FAIL: whether WRF's ideal.exe and wrf.exe run it)
 # M187_SET=B (data suite_data.tar,n3_data.tar,port_b04_data.tar,fp32nb_data.tar,port_c23_data.tar,v17px_data.tar) makes
 # instead, in base_M187B<FL>/:
-#   run_IN    P4 with input_inname = ' wrfinput_d<domain>', bdy_inname = ' wrfbdy_d<domain>' (r8): the files of these
-#             names are P4's, the ones without the leading blank are 1 K warmer and have other boundary values (MAY_FAIL); wrf.exe
-#             reads the ones without the blank (netCDF skips it)
+#   run_IN    P4 with input_inname = ' wrfinput_named_d<domain>', bdy_inname = ' wrfbdy_named_d<domain>' (r8): the files of these
+#             names and the ordinary defaults are P4's. Only the named files without the leading blank are 1 K warmer
+#             and have other boundary values. Ignoring either substitution now reads a different file.
 #   run_ON    OBN with grid_id = 1, 1; run_OS: grid_id = 2, 1 (r8; MAY_FAIL): file and nest level of the obs nudging
 #   run_KN, run_KNR   KS / KSR with Noah-MP;  run_KR, run_KRR: with RUC;  run_KX, run_KXR: with Pleim-Xiu;
 #   run_KA, run_KAR   with prec_acc_dt 2 min (r8): SNOWNCV, GRAUPELNCV, HAILNCV of the file, which Kessler does not set
@@ -155,8 +155,8 @@ group() {  # group NAME FL
   TW) leg $fl TW src_TW $T.run_seconds=120 $T.history_interval_s=60 ;;
   LC) leg $fl LC src_LC $T.run_seconds=120 $T.history_interval_s=60 physics.num_land_cat=20 ;;
   RE) real_nml $fl ;;
-  IN) leg $fl IN src_IN $T.run_seconds=120 $T.history_interval_s=60 "$T.input_inname=' wrfinput_d<domain>'" \
-        "$T.bdy_inname=' wrfbdy_d<domain>'" ;;
+  IN) leg $fl IN src_IN $T.run_seconds=120 $T.history_interval_s=60 "$T.input_inname=' wrfinput_named_d<domain>'" \
+        "$T.bdy_inname=' wrfbdy_named_d<domain>'" ;;
   ON) leg $fl ON src_OBN $T.run_seconds=600 $T.history_interval_s=60,60 domains.grid_id=1,1 ;;
   OS) leg $fl OS src_OBN $T.run_seconds=600 $T.history_interval_s=60,60 domains.grid_id=2,1 ;;
   KN) kessler KN src_P4 physics.sf_surface_physics=4 ;;
@@ -189,7 +189,10 @@ for FL in ${M187_FLAVORS:-r8 r4}; do
     copies "$B/src_N3" "$D/wrf_runs/run_N3h_r8" $FL; copies "$B/src_OBN" "$D/wrf_runs/run_OBN_r8" $FL
     copies "$B/src_RUC" "$D/wrf_runs/run_RUC4_r8" $FL; copies "$B/src_PX" "$D/wrf_runs/run_PX1_r8" $FL
     cp -r "$B/src_P4" "$B/src_TW"; cp -r "$B/src_P4" "$B/src_IN"; cp -r "$B/src_N3" "$B/src_TN"
-    for f in wrfinput_d01 wrfbdy_d01; do cp "$B/src_IN/$f" "$B/src_IN/ $f"; done
+    for f in wrfinput wrfbdy; do
+      cp "$B/src_IN/${f}_d01" "$B/src_IN/ ${f}_named_d01"
+      cp "$B/src_IN/${f}_d01" "$B/src_IN/${f}_named_d01"
+    done
     [ -n "$PREP" ] || python3 - "$B" <<'PY'
 import sys
 import netCDF4
@@ -208,9 +211,9 @@ for f in ("src_TW/wrfinput_d01", "src_TN/wrfinput_d01", "src_TN/wrfinput_d02"):
         d["Times"][0] = np.array(list("2026-10-11_18:00:00"), "S1")
         warmer(d, 0)
         print(f, [b"".join(x) for x in d["Times"][:]])
-with netCDF4.Dataset(B + "/src_IN/wrfinput_d01", "a") as d:
+with netCDF4.Dataset(B + "/src_IN/wrfinput_named_d01", "a") as d:
     warmer(d, 0)
-with netCDF4.Dataset(B + "/src_IN/wrfbdy_d01", "a") as d:
+with netCDF4.Dataset(B + "/src_IN/wrfbdy_named_d01", "a") as d:
     for k in ("T_BXS", "T_BXE", "T_BYS", "T_BYE"):
         d[k][:] = d[k][:] * 1.01
 PY

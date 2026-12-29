@@ -7,7 +7,8 @@ I_RAINNC above 2**24 of the restart file with WSM6; KSR: SNOWNC, GRAUPELNC and t
 SF_URBAN_PHYSICS of d01 when only d01 has it; RB: RINBLW of the nest; SV: SKEBS_VERTSTRUC; QS: HYPSOMETRIC_OPT and
 NUM_LAND_CAT of an ideal run.
 
-base_M187Br8 (FP64): IN: input_inname and bdy_inname with a leading blank, beside the files without it, which wrf.exe reads; ON, OS: obs
+base_M187Br8 (FP64): IN: input_inname and bdy_inname with a leading blank, beside the files without it, which wrf.exe reads (the data
+of 2026-12-28 has the default names there, so it cannot show an ignored option; main187_prep.sh now makes other names); ON, OS: obs
 nudging of two domains with grid_id = 1,1 and 2,1; KNR, KRR, KXR, KAR: resumed with Kessler and SNOWNCV, GRAUPELNCV,
 HAILNCV in the restart file, with Noah-MP (opt_snf = 1, which does not read them), RUC, Pleim-Xiu, prec_acc_dt; KX:
 ACM2 and Pleim-Xiu with Kessler (no ice) from the start; TX, TXR, TN: a wrfinput file whose first record is 6 h before

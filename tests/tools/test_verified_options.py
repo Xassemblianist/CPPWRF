@@ -605,12 +605,20 @@ class ComboLegs(unittest.TestCase):
         resumed = {c[0] for c in self.cases.CASES if c[2].startswith("dropin:") and
                    any(s.startswith("suite.dropin_link=") and "/wrfrst_" in s for s in c[3])}
         self.assertIn("dropin_m187knr_r8_fp64_cpu", resumed)
+        expected = resumed - self.cases.GPU_OWED
+        self.assertIn("dropin_m187knr_r8_fp64_cpu", expected)
+        self.assertCountEqual([n for _, n, _, sets, _ in self.legs if n in resumed and vc._RST in sets], expected)
         cold = [n for _, n, _, sets, _ in self.legs if n in resumed and vc._RST not in sets]
         self.assertEqual(cold, [])
 
     def test_owed_gpu_cases_give_no_row(self):
         # a GPU case that no GPU has run: no leg, no row, and it runs with cppwrf.allow_unverified
         owed = self.cases.GPU_OWED
+        expected = {f"dropin_m187{n}_r8_fp64_cuda" for n in
+                    ("ksr", "in", "on", "os", "knr", "krr", "kxr", "kar", "kx", "tx", "txr", "tn")}
+        expected.update(f"dropin_m187{n}_fp32_cuda_id" for n in ("myr", "mqr", "hlr", "ksr", "sv", "qs"))
+        self.assertEqual(owed, expected)
+        self.assertCountEqual([c[0] for c in self.cases.CASES if c[0] in owed], expected)
         self.assertEqual([n for _, n, *_ in self.legs if n in owed], [])
         self.assertEqual([r for r in vc.load_table() if r[3] in owed], [])
         for c in self.cases.CASES:
