@@ -102,7 +102,7 @@ def gpu_twins(failures):
 def gpu_combos(failures):
     """Every combination the CPU FP64 build has run (a cpu_dp row of the verified combinations, tools/verified_combos.py
     from the cases) is accepted in the CUDA FP64 build too (combination_verdict(cuda_dp): its schemes have run there
-    with each of its features, and its features together), so the cuda_dp gate refuses no run the cpu_dp gate accepts;
+    with each of its features, and its features together), so the cuda_dp gate refuses no run the cpu_dp gate accepts, but those whose cuda_dp case is owed (cases.GPU_OWED);
     and the check itself fails when a combination's cuda_dp case is removed."""
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "tools"))
     import verified_combos as vc
@@ -110,8 +110,13 @@ def gpu_combos(failures):
     def refused(rows):
         return [(r[3], vc.combination_verdict(rows, "cuda_dp", set(r[1]), r[2])[0]) for r in rows
                 if r[0] == "cpu_dp" and vc.combination_verdict(rows, "cuda_dp", set(r[1]), r[2])]
+    import cases
     rows = vc.table_rows()
-    bad = refused(rows)
+    # refused until a GPU has run the case's own twin (cases.GPU_OWED): named, no failure
+    every = refused(rows)
+    owed = [n for n, _ in every if n.replace("_fp64_cpu", "_fp64_cuda") in cases.GPU_OWED]
+    print(f"     cpu_dp combinations waiting for their cuda_dp case (GPU_OWED): {', '.join(owed) or 'none'}")
+    bad = [(n, r) for n, r in every if n not in owed]
     text = "; ".join(n + ": " + ", ".join(r) for n, r in bad) or "none"
     print(f"{'FAIL' if bad else 'ok  '} cpu_dp combinations refused in the cuda_dp build: {text}")
     if bad:
@@ -119,7 +124,7 @@ def gpu_combos(failures):
     # the check itself: without the cuda_dp rows of restart and decomposed together (P4's chain as tiles), a cpu_dp
     # row is refused
     cut = [r for r in rows if not (r[0] == "cuda_dp" and {"restart", "decomposed"} <= r[1])]
-    if not refused(cut):
+    if not [n for n, _ in refused(cut) if n not in owed]:
         print("FAIL gpu_combos does not find a cpu_dp combination without its cuda_dp rows")
         failures.append("gpu_combos")
 
