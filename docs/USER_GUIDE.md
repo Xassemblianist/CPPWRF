@@ -1397,9 +1397,13 @@ WRF v4.8.0 writes them: the history stream of the WRF I/O schema (`data/wrf_sche
 the run's options (package conditions, `iofields_filename`, `frames_per_outfile`), with WRF's
 variables, dimensions, attributes and global attributes in WRF's order. The options come from the WRF
 `namelist.input` next to the wrfinput file, or from `output.wrf_namelist`. In CPU FP64 builds the
-files are identical to WRF real\*8's (`tests/verify/run_wrf_files_test.sh`, ctest `wrf_files_vs_wrf`).
-The one exception is RQCBLTEN / RQIBLTEN in runs without cloud water / ice, which WRF leaves
-uninitialised.
+files are identical to WRF real\*8's (`tests/verify/run_wrf_files_test.sh`, ctest `wrf_files_vs_wrf`), but for
+RQCBLTEN / RQIBLTEN in runs without cloud water / ice, which WRF leaves uninitialised.
+
+The suite's stream cases check file names, records, metadata and values at zero tolerance. They distinguish signed zeros and accept any NaN
+against another NaN. They omit TITLE and CPPWRF_UNVERIFIED_OPTIONS. P03XQW and P03YQ also omit NTASKS_X/Y
+on history. Restart checks have exceptions for missing-species PBL tendencies and LH with ISFFLX=0.
+Physics combination tables do not establish which fields, masks, windows or restart alarms were compared.
 
 File names follow WRF's `history_outname` and `rst_outname` (default `wrfout_d<domain>_<date>` and
 `wrfrst_d<domain>_<date>`; `<domain>`, `<date>`, `<year>`, `<month>`, `<day>` and `<hour>` are replaced
@@ -1408,11 +1412,13 @@ name with a directory part. With `frames_per_outfile`, a new file starts every t
 WRF. CPPWRF writes NetCDF (`io_form_history = 2` and `io_form_restart = 2`); other io_forms (e.g.
 11, parallel NetCDF) are errors; `use_netcdf_classic = .true.` writes NetCDF classic files, as in WRF. WRF writes no auxiliary history or input streams by default (every
 `io_form_auxhistN` / `io_form_auxinputN` is 0). The auxhist3 stream of `output_diagnostics = 1` is written
-(`io_form_auxhist3 = 2`, `auxhist3_outname`, `frames_per_auxhist3`; identical to WRF's in CPU FP64 builds);
+(`io_form_auxhist3 = 2`, `auxhist3_outname`, `frames_per_auxhist3`).
 Height diagnostics use auxhist22 and pressure diagnostics use auxhist23 (verified in FP64, also on two-way nests, and in FP32 on one domain). Any other auxiliary history stream
 (`io_form_auxhistN = 2` with an interval) and history windows (`history_begin` / `history_end`) are unverified: they stop
-unless `cppwrf.allow_unverified` is set, and are then written at WRF's alarm times. With a digital filter start, with
-`run.tiles` / MPI ranks and on moving nests such a stream is refused. An auxiliary input alarm without a file
+unless `cppwrf.allow_unverified` is set, and are then written at WRF's alarm times. CPPWRF refuses these windows and
+general auxiliary files with a digital filter start, multiple tiles or ranks, or moving nests. For fixed-step
+WRF output a restart also excludes history intervals shorter than a step, and on nests intervals between steps.
+Use distinct file templates for each stream. CPPWRF rejects possible overlaps after domain and date substitution. An auxiliary input alarm without a file
 (`io_form_auxinputN = 0`) reads nothing, as in WRF. Other stream options (auxinput streams other than fine_input_stream's auxinput2, sst_update's wrflowinp, auxinput4, grid_sfdda's wrfsfdda, auxinput9, and grid_fdda's wrffdda, auxinput10) are
 errors when they change what wrf.exe reads or writes. ndown.exe (one-way
 nesting from a parent run's wrfout) is `src/init_real/cppwrf_ndown` (section Offline One-Way Nesting).

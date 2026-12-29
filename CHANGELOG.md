@@ -15,21 +15,24 @@ resumes across versions from WRF's wrfrst files.
 ### Changed
 - **FP32 results change**: radiation and terrain shading get the clock (XTIME) of a fixed-step run as WRF's REAL, not a
   rounded double. Runs change whose radiation or shading calls fall at a time where the two differ (steps with a fraction
-  of a second, some whole-second steps after the first day). Two WRF real\*4 runs confirm it on the CPU; the old value gave
-  up to 116 W/m2 difference in SWDOWN there. FP64 is not affected.
+  of a second, some whole-second steps after the first day). Two WRF real\*4 runs, resumed after 33 h and
+  5 h, confirm it on the CPU; the old value gave up to 116 W/m2 difference in SWDOWN there. An uninterrupted run of that
+  length has not been compared. FP64 is not affected.
 - `interval_seconds` that differs from the interval of the wrfbdy file: DTBC and the boundary flags of the restart files
   follow the file, as in WRF.
 - A history interval that is not a multiple of the time step, or is shorter than it, follows WRF's alarm (the first step at
   or past each multiple; every step when shorter): `output.history_alarm_s`. Native output rounded it, WRF-format output was
-  refused. Compared with WRF: 600 s with a step of 180 s (one domain), 20 s with a step of 60 s (two-way nest, d01). Still
-  refused with WRF-format output: moving nests; restart files of nested runs, or with an interval shorter than the step.
+  refused. Cases include 600 s with a step of 180 s and 20 s with a step of 60 s. For WRF-format output a fixed-step
+  interval between steps is refused on moving nests and with nested restarts. An interval shorter than a step is also
+  refused with a single-domain restart. These limits apply with allow_unverified too.
 - CPPWRF's own restart files have format version 9; those of 1.8.6 are refused (resume from the wrfrst file).
 - Without `obs_nudge_opt` a domain's `auxinput11_interval` and `_end` are dropped, as WRF does; nudging streams are looked at
   domain by domain.
-- A history interval of 1.7e9 s or more is kept (it was cut to 1.7e9 s, which also suppressed the first frame); intervals
-  that do not fit a 4-byte integer are refused.
-- `BN2` put on the history with `iofields_filename` has its value also in a run without restart files (it was zero). A field
-  the Registry puts on neither the history nor the restart stream and the model has no value for is refused there.
+- History intervals above 1,700,000,000 seconds retain their value. Exactly 1,700,000,000 is WRF's padding interval
+  and suppresses the initial ring. Fixed and adaptive history reject intervals above 2,147,483,647 seconds.
+- Diffusion allocates `BN2` for explicit history selection using the writer's mask parser, also without restart files.
+  Ordinary and general auxiliary history reject a missing provider for a field on neither Registry history nor restart.
+  At the restart time a missing required restart field also stops output.
 - Native output without a history interval no longer computes the radar reflectivity at the last step.
 - An adaptive-step run with history interval 0 writes no frame at the start; restart files keep the alarms of streams
   without files, of auxiliary inputs and of `inputout_interval`.
