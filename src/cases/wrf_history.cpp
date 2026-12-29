@@ -386,10 +386,13 @@ WrfHistory::WrfHistory(const io::Config& cfg, const Model& m, std::string out_di
     throw std::runtime_error("diags.z_lev_diags / z_levels differ from the namelist's z_lev_diags / num_z_levels");
   if (!real_dir.empty()) {
     wrfinput_ = real_dir + "/" + cfg.get_string("real.wrfinput", "wrfinput_" + domain_tag_);
-    // a nest without an input file: the interpolated input the nest driver wrote (a wrfinput_d0N there is not read)
-    if (domain_tag_ != "d01" && cfg.get_bool("real.input_from_file", true))
-      wrfinput_ = real_dir + "/wrfinput_" + domain_tag_;
-    if (!std::filesystem::exists(wrfinput_)) wrfinput_.clear();
+    // the file the model was built from: also the interpolated input of a nest without a file, and the one made from
+    // a restart file (a wrfinput_d0N beside them is not read)
+    if (!std::filesystem::exists(wrfinput_)) {
+      if (cfg.get_string("run.case", "") == "real")
+        throw std::runtime_error("the output's attributes: " + wrfinput_ + " is not there");
+      wrfinput_.clear();
+    }
   }
   if (!wrfinput_.empty() && nc_open(wrfinput_.c_str(), NC_NOWRITE, &wrfinput_id_) != NC_NOERR) wrfinput_id_ = -1;
   {  // digital filter initialisation (dfi.cpp): set_derived_rconfigs' mp_physics_dfi / bl_pbl_physics_dfi of dfi_opt,

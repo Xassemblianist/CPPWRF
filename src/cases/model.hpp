@@ -103,6 +103,9 @@ struct AdaptNestScope {
 
 // case = real: grid, base and initial state, boundaries from wrfinput/wrfbdy (src/cases/real_case.cpp)
 void init_real_case(const io::Config& cfg, Model& m);
+// a wrfinput with a valid HYPSOMETRIC_OPT attribute (1 or 2); without one wrf.exe runs hypsometric_opt = 1 in every
+// domain (share/input_wrf.F:1043-1058). true for a file that cannot be opened (its reader reports it)
+bool input_has_hypsometric_opt(const std::string& path);
 // mp_physics = 28: QNWFA2D / QNIFA2D from wrfinput, then thompson_init's aerosol profiles (real_case.cpp)
 void init_real_aerosols(const io::Config& cfg, Model& m);
 // start_em's state part again (the digital filter's start_domain calls): t_1, ph_1, mu_1 from the stage values, al,

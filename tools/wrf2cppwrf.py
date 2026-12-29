@@ -645,7 +645,7 @@ IGNORED_WRF_OPTIONS = {
     # &time_control
     "frames_per_outfile": "Frame count per NetCDF file handled by output format",
     "debug_level": "WRF internal logging verbosity",
-    "input_from_file": "read for real cases, per domain, .false. when missing (this one does change a run: domain 1 then keeps the base state of wrfinput_d01, a nest is interpolated from its parent: compared with WRF for up to three domains with WSM6, sf_sfclay_physics 1, Noah and YSU, the unverified tier with mp_physics 0 to 4, other physics refused)",
+    "input_from_file": "not ignored: read for real cases, per domain, .false. when missing. Domain 1 then keeps the base state of wrfinput_d01, a nest is interpolated from its parent; docs/NESTING.md lists what is compared with WRF, what is in the unverified tier and what is refused",
     "iofields_filename": "Custom NetCDF field selection (handled by WrfHistory via output.wrf_namelist)",
     "use_netcdf_classic": "NetCDF classic format of the wrfout / wrfrst files (read by the model from the WRF namelist)",
     "io_form_restart": "No restart files (restart_interval = 0)",
@@ -2169,7 +2169,8 @@ class WrfTranslator:
                 (moves, "moving nests"),
                 (ratio == 14 or ratio > 15, f"parent_grid_ratio = {ratio} (compared: 2 to 13, 15; FP32: 2 to 12)"),
                 (not inside,
-                 "less than 2 parent cells between the nest and its parent's edges (i_parent_start, j_parent_start >= 3 and "
+                 "less than 2 parent cells between the nest and its parent's west and south edges, or less than 3 to the east "
+                 "and north ones (i_parent_start, j_parent_start >= 3 and "
                  "i_parent_start + (e_we - 1) / parent_grid_ratio + 2 <= e_we - 1 of the parent, and in y)"),
                 (bool(self.get_opt("domains", "use_adaptive_time_step", False)), "use_adaptive_time_step"),
                 (phys("mp_physics") not in (0, 1, 2, 3, 4, 6), f"mp_physics = {phys('mp_physics')}"),
@@ -2193,8 +2194,12 @@ class WrfTranslator:
     def parent_input_other(self, d: int) -> bool:
         """Settings no WRF run of a nest without an input file covers (src/cases/nest_driver.cpp: the tier's condition)."""
         dirs = [x for x in (os.path.dirname(self.namelist_path) if self.namelist_path else None, self.real_dir) if x]
+        ratios = [self.get_dom_opt("domains", "parent_grid_ratio", x, 1, fallback_d0=False) for x in range(1, self._max_dom)]
         return (any((self.get_dom_opt("physics", k, d, 0) or 0) != 4 for k in ("ra_lw_physics", "ra_sw_physics"))
                 or self.get_opt("domains", "hypsometric_opt", 2) != 2
+                or (self.get_dom_opt("physics", "cu_physics", 0, 0) or 0) == 0
+                or (self._max_dom == 3 and (self.get_opt("domains", "feedback", 1) == 0 or any(r != 3 for r in ratios)))
+                or (ratios[d - 1] != 3 and bool(self.get_opt("time_control", "restart", False)))
                 or (self.get_opt("domains", "feedback", 1) != 0 and self.get_opt("domains", "smooth_option", 2) != 2)
                 or any(self.get_opt("diags", k, 0) not in (0, None) for k in ("p_lev_diags", "z_lev_diags"))
                 or any(os.path.isfile(os.path.join(x, "tslist")) for x in dirs))
@@ -2228,6 +2233,9 @@ class WrfTranslator:
                 doms = [d + 1 for d in range(1, self._max_dom)
                         if not self.get_dom_opt("time_control", "input_from_file", d, False, fallback_d0=False)
                         and ((self.get_dom_opt("physics", "mp_physics", d, 0) or 0) != 6 or self.parent_input_other(d))]
+                if (self._max_dom > 2 and (self.get_dom_opt("physics", "mp_physics", 0, 0) or 0) != 6
+                        and not self.get_dom_opt("time_control", "input_from_file", 0, False, fallback_d0=False)):
+                    doms.insert(0, 1)
                 if doms:
                     then = ("runs because &cppwrf allow_unverified = .true." if allow else
                             "CPPWRF stops on it unless &cppwrf allow_unverified = .true.")

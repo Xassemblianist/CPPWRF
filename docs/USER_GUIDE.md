@@ -1089,7 +1089,8 @@ either domain, the UCM, the lake model, land surface models other than Noah, cum
 `input_from_file = .false.` for the nest, or no entry (WRF's default), the nest starts from its parent
 without a `wrfinput_d0N`, for the physics and ratios listed in [NESTING.md](NESTING.md) ("A nest without an input file"). The parent
 forces the nest boundary as WRF's `med_nest_force` does (`bdy_interp1`, SINT), and two-way nests feed back with
-`copy_fcn` and the sm121 / smdsm smoothers, `blend_terrain` and `adjust_tempqv`. `cu_physics`, `cudt`, `radt`, `bldt`,
+`copy_fcn` and the sm121 / smdsm smoothers. A nest with its own `wrfinput_d0N` also goes through `blend_terrain` and
+`adjust_tempqv` at its start; one without does not, as in WRF. `cu_physics`, `cudt`, `radt`, `bldt`,
 `cu_rad_feedback`, `bmj_rad_feedback` and `prec_acc_dt` may differ between domains, and a nest's `bl_pbl_physics` may be 0 under
 a PBL parent (an LES nest, as WRF's `namelist.input.pbl-les`); the other physics options are the same on every
 domain, as the translator checks. Each domain's files go to `output.dir/d0N`. A nested configuration from the translator has a `[domains]` section and one

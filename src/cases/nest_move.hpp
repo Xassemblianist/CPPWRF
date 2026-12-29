@@ -148,7 +148,9 @@ struct ParentInputSpec {
   real dx = 0, dy = 0;         // WRF's REAL grid%dx, grid%dy
   double dt = 0;
 };
-void write_parent_input(Domain& parent, const ParentInputSpec& spec);
+// root: domain 1, whose projection, time and land-use attributes every nest without a file takes
+// (dyn_em/nest_init_utils.F:51-99), as they are now (after its first boundary input wrfbdy_d01's)
+void write_parent_input(Domain& parent, const Domain& root, const ParentInputSpec& spec);
 
 // a nest's position that WRF's interpolation can serve: the intermediate domain's search box (interp_mask_water_field,
 // SINT's stencil) inside domain 1's mass points (cases/nest_move.cpp); throws otherwise

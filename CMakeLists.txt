@@ -597,6 +597,12 @@ if(TARGET cppwrf)
            $<TARGET_FILE:cppwrf> ${CMAKE_BINARY_DIR}/parent_input_guard WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
   set_tests_properties(parent_input_guard PROPERTIES LABELS unit SKIP_RETURN_CODE 77 RESOURCE_LOCK nest_memory
                        ENVIRONMENT "OMP_NUM_THREADS=2;OMP_WAIT_POLICY=passive")
+  # a restart reads the wrfrst files alone; the spacing, centre, projection and land-use attributes of nests, and what
+  # missing attributes mean (tests/verify/nest_attributes_test.py; N3s, skipped without ${CPPWRF_WRF_RUNS}/run_N3s_r8)
+  add_test(NAME nest_attributes COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/verify/nest_attributes_test.py
+           $<TARGET_FILE:cppwrf> ${CMAKE_BINARY_DIR}/nest_attributes WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+  set_tests_properties(nest_attributes PROPERTIES LABELS unit SKIP_RETURN_CODE 77 RESOURCE_LOCK nest_memory
+                       ENVIRONMENT "OMP_NUM_THREADS=2;OMP_WAIT_POLICY=passive")
   # Z, Z_AT_W, LOWLYR and P_LEV_MISSING in the files, SST of a resumed Pleim-Xiu run, DFI_Q* in CPPWRF's own restart
   # file, a species missing from a nest's input, HT_COARSE of three domains (tests/verify/output_state_test.py; N3s,
   # skipped without ${CPPWRF_WRF_RUNS}/run_N3s_r8)

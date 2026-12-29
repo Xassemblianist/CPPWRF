@@ -51,7 +51,7 @@ CASES = [_case(t, b, k, s) for b in ("cpu_dp", "cpu_sp") for t, s in _S.items() 
          if k != "rst" or t in ("a", "c", "d", "h")]
 for _t in ("b", "c"):
     _r = f"{WR}/run_P01{_t.upper()}_r8/steps"
-    CASES.append((f"dropin_p01{_t}_r8_fp64_cpu", "cpu_dp", f"dropin:{_r}", [],
+    CASES.append((f"dropin_p01{_t}_r8_fp64_cpu", "cpu_dp", f"dropin:{_r}", ["suite.require_vars=" + ",".join(_V)],
                   {d: f"{_r}/wrfout_{d}_{_D}" for d in ("d01", "d02")}, 180, _T))
 CASES += [(c[0].replace("_fp64_cpu", "_fp64_cuda"), "cuda_dp") + tuple(c[2:]) for c in list(CASES)
           if c[1] == "cpu_dp" and not c[0].endswith("_rst")]

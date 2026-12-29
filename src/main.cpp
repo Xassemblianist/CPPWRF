@@ -237,6 +237,12 @@ static int run(int argc, char** argv, bool mpi) {
   const std::string cname = cfg.get_string("run.case");
   const std::string out_dir = cfg.get_string("output.dir", "out/" + cname);
   // options below the verified tier stop here without cppwrf.allow_unverified (a nested run: per domain, run_nested)
+  // domain 1 with input_from_file = .false. in tiles or ranks: no case (a nested run: run_nested)
+  if (!cases::has_nests(cfg) && cfg.get_string("run.case") == "real" && !cfg.get_bool("real.input_from_file", true) &&
+      (mpi || tile::options(cfg.get_string("run.tiles", "1")).on())) {
+    cfg.set("real.parent_input_physics", "other");
+    cfg.mark_accessed("real.parent_input_physics");
+  }
   if (!cases::has_nests(cfg)) io::check_option_tiers(cfg);
   if (!cases::has_nests(cfg)) cases::input_from_restart(cfg, out_dir, "d01");  // (a nested run: per domain, run_nested)
 

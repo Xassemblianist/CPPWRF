@@ -394,12 +394,10 @@ WrfBdyData read_wrfbdy(const std::string& path) {
     if (nc_get_att_text(ncid, NC_GLOBAL, "MMINLU", data.mminlu.data()) != NC_NOERR) data.mminlu.clear();
     data.mminlu = data.mminlu.substr(0, data.mminlu.find('\0'));
   }
-  auto lu_att = [&](const char* a, int& v) {
+  for (const char* a : {"ISWATER", "ISLAKE", "ISICE", "ISURBAN", "ISOILWATER"}) {
     int x = 0;
-    if (nc_get_att_int(ncid, NC_GLOBAL, a, &x) == NC_NOERR) v = x;
-  };
-  lu_att("ISWATER", data.iswater); lu_att("ISLAKE", data.islake); lu_att("ISICE", data.isice);
-  lu_att("ISURBAN", data.isurban); lu_att("ISOILWATER", data.isoilwater);
+    if (nc_get_att_int(ncid, NC_GLOBAL, a, &x) == NC_NOERR) data.landuse[a] = x;
+  }
   for (const char* a : {"TRUELAT1", "TRUELAT2", "MOAD_CEN_LAT", "STAND_LON", "POLE_LAT", "POLE_LON", "MAP_PROJ"}) {
     double x = 0;
     if (nc_get_att_double(ncid, NC_GLOBAL, a, &x) == NC_NOERR) data.projection[a] = x;

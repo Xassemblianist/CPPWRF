@@ -265,9 +265,9 @@ struct WrfBdyData {
   int bdy_width = 0;
   int nx = 0, ny = 0, nz = 0;
   int nx_stag = 0, ny_stag = 0, nz_stag = 0;
-  // the land-use attributes, which input_wrf reads from this file too (-9999: not in the file)
+  // the land-use attributes, which input_wrf reads from this file too (landuse: those it has)
   std::string mminlu;
-  int iswater = -9999, islake = -9999, isice = -9999, isurban = -9999, isoilwater = -9999;
+  std::map<std::string, int> landuse;
   std::map<std::string, double> projection;  // the projection attributes the file has (input_wrf.F:530-589)
 
   std::vector<std::string> times;

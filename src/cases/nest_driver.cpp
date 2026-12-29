@@ -994,9 +994,11 @@ void med_nest_initial(const io::Config& parent_cfg, Model& parent,
 #else
   if (!child_spec.input_from_file) {
     // mediation_integrate.F:771-852 for a nest without an input file: no terrain blending, no adjust_tempqv and no
-    // press_adj change of mu (start_em.F:893-894 needs input_from_file); med_nest_feedback, then the starts. The
-    // nest's build was its start_domain on the interpolated fields; the feedback changes the parent only, so the start
-    // again gives the same values
+    // press_adj change of mu (start_em.F:893-894 needs input_from_file); med_nest_feedback, then the starts. WRF
+    // feeds the nest back as interpolated, here it has been started by its build. Of the fields fed back the nest's start
+    // changes W (set_w_surface), PB / ALB (from the same MUB), SH2O and XICEM (phy_init); the parent's start below sets
+    // them again from U, V, HT, MUB, SMOIS, TSLB and XICE, which the nest's start leaves alone. The evidence:
+    // dropin_qk_* (frozen soil; W, PB, ALB, SH2O, XICEM of both domains in the first frame) and dropin_q3c_*
     if (child_spec.feedback != 0) med_nest_feedback(parent, child, child_spec);
     recompute_start_domain(child_spec.cfg, child, nullptr);
     const tile::Use use_parent(parent.g);
@@ -1690,6 +1692,22 @@ int run_nested(const io::Config& root_cfg, const std::string& out_dir) {
       throw std::runtime_error(sp.tag + ": fine_input_stream = 2 with " + bad + " is not supported (not proven on a "
                                "nest initialised from input stream 2)");
   }
+  if (root_cfg.get_string("run.restart_file", "").empty()) {
+    // input_wrf.F:1043-1058: an input without a valid HYPSOMETRIC_OPT sets hypsometric_opt = 1 in every domain's
+    // configuration. Domain 1's is read before any nest starts; a nest's own would change it in the domains that are
+    // already started: a hold (the reference that lifts it: QHN, tests/verify/refs/parent_input6_refs.txt)
+    for (NestDomainSpec& sp : specs) {
+      const std::string f = sp.cfg.get_string("real.dir", "") + "/" + sp.cfg.get_string("real.wrfinput", "wrfinput_" + sp.tag);
+      if (!sp.cfg.has("real.dir") || (sp.dom_id != 1 && !sp.input_from_file) || input_has_hypsometric_opt(f)) continue;
+      if (sp.dom_id == 1) {
+        for (NestDomainSpec& o : specs) o.cfg.set("dyn.hypsometric_opt", "1");
+      } else if (sp.cfg.get_int("dyn.hypsometric_opt", 2) != 1) {
+        throw std::runtime_error(f + " has no valid HYPSOMETRIC_OPT attribute while wrfinput_d01 has one: wrf.exe then "
+                                 "changes hypsometric_opt to 1 in the running domains, which is not supported (not "
+                                 "compared with WRF). Make every wrfinput with the same real.exe, or set hypsometric_opt = 1");
+      }
+    }
+  }
   // moving nests with prescribed moves (WRF built with -DMOVE_NESTS, cases/nest_move.hpp)
   nestmove::Moves moves = nestmove::parse_moves(root_cfg, max_dom);
   // a hold: domain 1 with input_from_file = .false. and moving nests (the reference: QMV, parent_input5_refs.txt)
@@ -1698,7 +1716,20 @@ int run_nested(const io::Config& root_cfg, const std::string& out_dir) {
                              "not supported (not compared with WRF): set input_from_file = .true. for domain 1");
   // a nest without an input file (input_from_file = .false.): a chain of up to three domains, one task, a fixed time
   // step, the P4 family's physics; the rest needs fields or an order of the start that write_parent_input does not give
-  bool from_parent_run = false;
+  bool from_parent_run = false, ratios_not_3 = false;
+  for (const NestDomainSpec& sp : specs) ratios_not_3 = ratios_not_3 || (sp.dom_id != 1 && sp.parent_grid_ratio != 3);
+#if defined(CPPWRF_USE_GPU)
+  constexpr bool gpu_build = true;
+#else
+  constexpr bool gpu_build = false;
+#endif
+  // domain 1 with input_from_file = .false.: three domains are compared with WSM6 only, tiles not at all
+  if (!root_cfg.get_bool("real.input_from_file", true) &&
+      ((max_dom > 2 && specs[0].cfg.get_int("phys.mp_physics", 0) != 6) || tile::tiled() ||
+       tile::options(root_cfg.get_string("run.tiles", "1")).on())) {
+    specs[0].cfg.set("real.parent_input_physics", "other");
+    specs[0].cfg.mark_accessed("real.parent_input_physics");
+  }
   for (NestDomainSpec& sp : specs) {
     if (sp.input_from_file) continue;
     from_parent_run = true;
@@ -1745,7 +1776,11 @@ int run_nested(const io::Config& root_cfg, const std::string& out_dir) {
         c.get_int("dyn.hypsometric_opt", 2) != 2 || (sp.feedback != 0 && sp.smooth_option != 2) ||
         c.get_int("diags.p_lev_diags", 0) != 0 || c.get_int("diags.z_lev_diags", 0) != 0 ||
         c0.get_int("diags.p_lev_diags", 0) != 0 || c0.get_int("diags.z_lev_diags", 0) != 0 ||
-        !c.get_string("output.tslist", "").empty() || !c0.get_string("output.tslist", "").empty()) {
+        !c.get_string("output.tslist", "").empty() || !c0.get_string("output.tslist", "").empty() ||
+        // no cumulus scheme at all (compared: 1 / 1 and 1 / 0); three domains one-way or at other ratios than 3, 3; resumed
+        // at another ratio than 3; any GPU build (its cases are registered, none has run)
+        cu1 == 0 || (max_dom == 3 && (sp.feedback == 0 || ratios_not_3)) ||
+        (sp.parent_grid_ratio != 3 && !root_cfg.get_string("run.restart_file", "").empty()) || gpu_build) {
       sp.cfg.set("real.parent_input_physics", "other");
       sp.cfg.mark_accessed("real.parent_input_physics");
     }
@@ -2068,11 +2103,17 @@ int run_nested(const io::Config& root_cfg, const std::string& out_dir) {
     in.i_parent_start = cs.i_parent_start;
     in.j_parent_start = cs.j_parent_start;
     in.ratio = cs.parent_grid_ratio;
-    // grid%dx = the parent's dx / REAL(ratio) (check_a_mundo)
-    in.dx = real(p.model.g.dx) / real(cs.parent_grid_ratio);
-    in.dy = real(p.model.g.dy) / real(cs.parent_grid_ratio);
+    // grid%dx = dx(1) / REAL(the accumulated ratio) (check_a_mundo), not the parent's rounded dx / ratio
+    int factor = cs.parent_grid_ratio;
+    for (int q = cs.parent_id; q > 1; q = doms[q - 1].spec.parent_id) factor *= doms[q - 1].spec.parent_grid_ratio;
+    in.dx = real(doms[0].model.g.dx) / real(factor);
+    in.dy = real(doms[0].model.g.dy) / real(factor);
     in.dt = cs.cfg.get_double("time.dt");
-    nestmove::write_parent_input(P, in);
+    nestmove::Domain D1;
+    D1.m = &doms[0].model;
+    D1.cfg = &doms[0].spec.cfg;
+    D1.id = 1;
+    nestmove::write_parent_input(P, D1, in);
     std::fprintf(stderr, " *** Initializing nest domain # %d by horizontally interpolating parent domain # %d. ***\n",
                  cs.dom_id, cs.parent_id);
   };

@@ -102,6 +102,7 @@ double seconds_between(const std::string& a, const std::string& b) {
 #endif
 
 #ifndef CPPWRF_HAVE_NETCDF
+bool input_has_hypsometric_opt(const std::string&) { return true; }
 void init_real_case(const io::Config&, Model&) { throw std::runtime_error("case = real needs NetCDF"); }
 void init_real_aerosols(const io::Config&, Model&) { throw std::runtime_error("case = real needs NetCDF"); }
 #else
@@ -111,12 +112,15 @@ static void read_bdy_landuse(Model& m, const io::Config& cfg, const io_netcdf::W
   using phys::driver::landuse_default;
   auto& b = m.bdy_landuse;
   b.mminlu = bd.mminlu;
-  auto of = [](int v, int def) { return v == -9999 ? def : v; };
-  b.iswater = of(bd.iswater, landuse_default(bd.mminlu, "ISWATER"));
-  b.isice = of(bd.isice, landuse_default(bd.mminlu, "ISICE"));
-  b.isurban = of(bd.isurban, landuse_default(bd.mminlu, "ISURBAN"));
-  b.islake = of(bd.islake, -1);
-  b.isoilwater = of(bd.isoilwater, 14);
+  auto of = [&](const char* a, int def) {  // any stored value counts, as for wrf_get_dom_ti_integer
+    const auto it = bd.landuse.find(a);
+    return it == bd.landuse.end() ? def : it->second;
+  };
+  b.iswater = of("ISWATER", landuse_default(bd.mminlu, "ISWATER"));
+  b.isice = of("ISICE", landuse_default(bd.mminlu, "ISICE"));
+  b.isurban = of("ISURBAN", landuse_default(bd.mminlu, "ISURBAN"));
+  b.islake = of("ISLAKE", -1);
+  b.isoilwater = of("ISOILWATER", 14);
   int nc = 0;
   if (nc_open(input.c_str(), NC_NOWRITE, &nc) != NC_NOERR) throw std::runtime_error("real: cannot open " + input);
   std::string lu;
@@ -140,7 +144,9 @@ static void read_bdy_landuse(Model& m, const io::Config& cfg, const io_netcdf::W
   std::string proj;
   for (const auto& [a, v] : bd.projection) {
     double x = 0;
-    if (nc_get_att_double(nc, NC_GLOBAL, a.c_str(), &x) == NC_NOERR && real(x) != real(v)) proj += " " + a;
+    // an input without it: the Registry's 0, until the boundary file's value replaces it
+    if (nc_get_att_double(nc, NC_GLOBAL, a.c_str(), &x) != NC_NOERR) x = 0;
+    if (real(x) != real(v)) proj += " " + a;
   }
   nc_close(nc);
   if (!proj.empty())
@@ -159,6 +165,14 @@ static void read_bdy_landuse(Model& m, const io::Config& cfg, const io_netcdf::W
                              "and " + input + " differ; WRF then changes them at the first boundary input, which is not "
                              "supported on a restart or with sf_surface_physics > 2 (Noah-MP: on nested runs and in the FP32 build), urban physics, the lake model, grav_settling or dfi_opt. "
                              "Make both files with the same real.exe run");
+}
+
+bool input_has_hypsometric_opt(const std::string& path) {
+  int nc = 0, v = -1;
+  if (nc_open(path.c_str(), NC_NOWRITE, &nc) != NC_NOERR) return true;  // no such file: the reader's own error
+  if (nc_get_att_int(nc, NC_GLOBAL, "HYPSOMETRIC_OPT", &v) != NC_NOERR) v = -1;
+  nc_close(nc);
+  return v == 1 || v == 2;
 }
 
 void init_real_case(const io::Config& cfg, Model& m) {
@@ -272,7 +286,9 @@ void init_real_case(const io::Config& cfg, Model& m) {
   // default 2); input_wrf.F resets it to 1 only when the input has no valid HYPSOMETRIC_OPT attribute.
   const auto ha = d.attrs_int.find("HYPSOMETRIC_OPT");
   const bool hypso_attr = ha != d.attrs_int.end() && (ha->second == 1 || ha->second == 2);
-  const int hypso = hypso_attr ? int(cfg.get_int("dyn.hypsometric_opt", 2)) : 1;
+  // (input_only: a restart keeps the namelist's)
+  const bool from_rst = !cfg.get_string("run.restart_file", "").empty();
+  const int hypso = hypso_attr || from_rst ? int(cfg.get_int("dyn.hypsometric_opt", 2)) : 1;
   // the FP32 builds' option rule: the value the input file chose (cases/verified_run.hpp), also over a configured value
   // (an input without a valid attribute runs 1 whatever the configuration says)
   if (!cfg.has("dyn.hypsometric_opt") || !hypso_attr) note_input_option("dyn.hypsometric_opt", std::to_string(hypso));

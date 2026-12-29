@@ -470,6 +470,8 @@ int input_att(const Domain& d, const char* att, int def) {
     if (a == "ISWATER") return b.iswater;
     if (a == "ISICE") return b.isice;
     if (a == "ISLAKE") return b.islake;
+    if (a == "ISURBAN") return b.isurban;
+    if (a == "ISOILWATER") return b.isoilwater;
   }
   const std::string path = d.cfg->get_string("real.dir") + "/" + input_name(d);
   static std::mutex mu;
@@ -1084,7 +1086,7 @@ std::map<std::string, std::vector<std::string>> registry_names() {
 //  - start_em.F:373-519: CEN_LAT, CEN_LON from the interpolated XLAT, XLONG;
 //  - an input variable WRF neither interpolates nor inherits stays at the allocation's 0 (LAI, CLDFRA, SR, ...).
 // The species with no variable in the parent's input are 0 on the parent at its start, so on the nest too.
-void write_parent_input(Domain& P, const ParentInputSpec& S) {
+void write_parent_input(Domain& P, const Domain& D1, const ParentInputSpec& S) {
   using namespace nest::move;
   const Grid& pg = P.m->g;
   if (pg.patched()) throw std::runtime_error("input_from_file = .false. in a decomposed run is not supported");
@@ -1101,11 +1103,13 @@ void write_parent_input(Domain& P, const ParentInputSpec& S) {
   Grid g = pg;  // the nest's grid, for the layouts
   g.nx = S.nx;
   g.ny = S.ny;
-  // SINT reads 2 parent points beyond the nest's cells: they must be the parent's mass points
+  // SINT reads 2 parent points beyond the nest's points, the staggered one on the east and north side included: 2 parent
+  // cells on the west and south, 3 on the east and north. Whether wrf.exe can do with 2 there is not known: the reference
+  // that tells, QEH of tests/verify/refs/parent_input6_refs.txt
   if (S.i_parent_start < 3 || S.j_parent_start < 3 || S.i_parent_start + g.nx / S.ratio + 2 > pg.nx ||
       S.j_parent_start + g.ny / S.ratio + 2 > pg.ny)
-    throw std::runtime_error("input_from_file = .false.: the nest needs 2 parent cells between it and its parent's edges "
-                             "(i_parent_start, j_parent_start >= 3)");
+    throw std::runtime_error("input_from_file = .false.: the nest needs 2 parent cells between it and its parent's west and "
+                             "south edges (i_parent_start, j_parent_start >= 3) and 3 to the east and north edges");
   Geo G;
   G.nide = g.nx + 1;
   G.njde = g.ny + 1;
@@ -1115,7 +1119,8 @@ void write_parent_input(Domain& P, const ParentInputSpec& S) {
   Masks M;
   M.reset(g.nx, g.ny);
   for (auto& v : M.m) std::fill(v.begin(), v.end(), 1);
-  const int iswater = landuse_att(P, "ISWATER"), isice = landuse_att(P, "ISICE"), islake = input_att(P, "ISLAKE", -1);
+  // nl_get_iswater(1), and the nest's grid%iswater, isice, islake: domain 1's (nest_init_utils.F:51-95)
+  const int iswater = landuse_att(D1, "ISWATER"), isice = landuse_att(D1, "ISICE"), islake = input_att(D1, "ISLAKE", -1);
   constexpr int shw = 2;  // the intermediate domain, as in move_nest
   const int c_ids = G.ipos - shw, c_ide = c_ids + G.nide / S.ratio + 1 + 2 * shw, c_jds = G.jpos - shw,
             c_jde = c_jds + G.njde / S.ratio + 1 + 2 * shw;
@@ -1456,6 +1461,28 @@ void write_parent_input(Domain& P, const ParentInputSpec& S) {
   }
   auto att_i = [&](const char* n, int v) { nc_ok(nc_put_att_int(out.id, NC_GLOBAL, n, NC_INT, 1, &v), n); };
   auto att_r = [&](const char* n, double v) { nc_ok(nc_put_att_double(out.id, NC_GLOBAL, n, rtype, 1, &v), n); };
+  {  // domain 1's, not the parent's (nest_init_utils.F:51-99)
+    const std::string rpath = D1.cfg->get_string("real.dir") + "/" + input_name(D1);
+    NcFile root;
+    nc_ok(nc_open(rpath.c_str(), NC_NOWRITE, &root.id), "open " + rpath);
+    for (const char* n : {"TRUELAT1", "TRUELAT2", "MOAD_CEN_LAT", "STAND_LON", "POLE_LAT", "POLE_LON", "MAP_PROJ", "GMT",
+                          "JULYR", "JULDAY", "MMINLU", "NUM_LAND_CAT"}) {
+      int at = 0;
+      if (nc_inq_attid(root.id, NC_GLOBAL, n, &at) == NC_NOERR)
+        nc_ok(nc_copy_att(root.id, NC_GLOBAL, n, out.id, NC_GLOBAL), n);
+      else if (nc_inq_attid(out.id, NC_GLOBAL, n, &at) == NC_NOERR)
+        nc_ok(nc_del_att(out.id, NC_GLOBAL, n), n);
+    }
+    if (D1.m && D1.m->bdy_landuse.on) {
+      const std::string& lu = D1.m->bdy_landuse.mminlu;
+      nc_ok(nc_put_att_text(out.id, NC_GLOBAL, "MMINLU", lu.size(), lu.data()), "MMINLU");
+    }
+    att_i("ISWATER", iswater);
+    att_i("ISICE", isice);
+    att_i("ISLAKE", islake);
+    att_i("ISURBAN", landuse_att(D1, "ISURBAN"));
+    att_i("ISOILWATER", input_att(D1, "ISOILWATER", 14));
+  }
   att_i("WEST-EAST_GRID_DIMENSION", g.nx + 1);
   att_i("SOUTH-NORTH_GRID_DIMENSION", g.ny + 1);
   att_i("WEST-EAST_PATCH_END_UNSTAG", g.nx);

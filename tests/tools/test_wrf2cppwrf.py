@@ -4105,6 +4105,26 @@ class TestWrfNamelistSemantics(unittest.TestCase):
                 nest = self.NEST.replace("&time_control input_from_file = .true., .true.", "&time_control " + entry)
                 t, _ = self.translate((nest + phys).replace(old, new, 1))
                 self.assertEqual(any("input_from_file" in w and "unverified" in w for w in t.warnings), hit, (new, t.warnings))
+        # nor a pair without a cumulus scheme, a restart at another ratio than 3, three domains one-way or at other ratios
+        def tier(text):
+            return any("input_from_file" in w and "unverified" in w for w in self.translate(text)[0].warnings)
+        two = self.NEST.replace("input_from_file = .true., .true.", "input_from_file = .true., .false.")
+        five = two.replace("e_we = 120, 121, e_sn = 90, 91", "e_we = 120, 16, e_sn = 90, 16").replace("ratio = 1, 3", "ratio = 1, 5")
+        again = " restart = .true., input_from_file"
+        for text, hit in ((two + phys.replace("cu_physics = 1, 1", "cu_physics = 0, 0"), True), (five + phys, False),
+                          (five.replace(" input_from_file", again, 1) + phys, True),
+                          (two.replace(" input_from_file", again, 1) + phys, False)):
+            self.assertEqual(tier(text), hit, text)
+        three = ("&time_control input_from_file = .true., .false., .false. /\n&domains time_step = 60, max_dom = 3,"
+                 " e_we = 120, 61, 31, e_sn = 90, 61, 31, e_vert = 45, 45, 45, dx = 15000, dy = 15000, parent_id = 0, 1, 2,"
+                 " i_parent_start = 1, 40, 5, j_parent_start = 1, 30, 5, parent_grid_ratio = 1, 3, 3,"
+                 " parent_time_step_ratio = 1, 3, 3 /\n&bdy_control specified = .true., .false., .false. /\n")
+        p3 = re.sub(r"= (\d), \1", r"= \1, \1, \1", phys)
+        root = three.replace(".true., .false., .false. /", ".false., .true., .true. /", 1)
+        for text, hit in ((three + p3, False), (three.replace("&domains ", "&domains feedback = 0, ") + p3, True),
+                          (three.replace("ratio = 1, 3, 3", "ratio = 1, 3, 5") + p3, True), (root + p3, False),
+                          (root + p3.replace("mp_physics = 6, 6, 6", "mp_physics = 10, 10, 10"), True)):
+            self.assertEqual(tier(text), hit, text)
         # a stream that is not read; check_a_mundo's io_form_auxinput2 rule stands all the same
         t, sec = run("input_from_file = .true., .false.,", " fine_input_stream = 0, 2, io_form_auxinput2 = 2")
         self.assertEqual(t.errors, [])

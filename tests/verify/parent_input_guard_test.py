@@ -13,6 +13,11 @@ from concurrent.futures import ThreadPoolExecutor
 
 NEST = ["d02.input_from_file=false", "d02.e_we=13", "d02.e_sn=13"]
 
+THREE = ["domains.max_dom=3", "d02.parent_id=1", "d03.parent_id=2", "d02.parent_grid_ratio=3", "d02.parent_time_step_ratio=3",
+         "d03.parent_grid_ratio=3", "d03.parent_time_step_ratio=3", "d03.dt=6.666666666666667", "d03.i_parent_start=5",
+         "d03.j_parent_start=5", "d03.e_we=13", "d03.e_sn=13", "d03.input_from_file=false", "d02.input_from_file=false",
+         "d02.e_we=31", "d02.e_sn=31"]
+
 
 def main():
     binary, work = os.path.abspath(sys.argv[1]), sys.argv[2]
@@ -69,7 +74,7 @@ def main():
                 ok = int(nc.getncattr("NUM_LAND_CAT")) == netcat
         return ok, f"{'ok  ' if ok else 'FAIL'} {name}: exit {r.returncode} {out.strip().splitlines()[-1:]}"
 
-    edge = "the nest needs 2 parent cells between it and its parent's edges"
+    edge = "the nest needs 2 parent cells between it and its parent's west and south edges"
     pbl = "(YSU, 1, on domain 1; 1 or 0 on the nest)"
     differ = "wrfbdy_d01 and "
     with netCDF4.Dataset(os.path.join(data, "wrfinput_d01")) as nc:
@@ -94,6 +99,14 @@ def main():
             ("hypso", NEST + ["dyn.hypsometric_opt=1"], "below the verified tier", None),
             ("smooth", NEST + ["domains.smooth_option=1"], "below the verified tier", None),
             ("radiation", NEST + ["phys.ra_lw_physics=1", "phys.ra_sw_physics=1"], "below the verified tier", None),
+            ("no_cumulus", NEST + ["phys.cu_physics=0"], "below the verified tier", None),
+            ("three_one_way", THREE + ["domains.feedback=0"], "below the verified tier", None),
+            ("three_ratio_5", THREE + ["d03.parent_grid_ratio=5", "d03.parent_time_step_ratio=5", "d03.dt=4", "d03.e_we=11",
+                                       "d03.e_sn=11"], "below the verified tier", None),
+            ("d01_three_wsm5", ["real.input_from_file=false", "phys.mp_physics=4"] + THREE[:12] +
+             ["d02.input_from_file=true", "d03.input_from_file=true", "d03.wrfinput=wrfinput_d02"],
+             "below the verified tier", None),
+            ("d01_tiles", ["domains.max_dom=1", "real.input_from_file=false", "run.tiles=2x2"], "below the verified tier", None),
             ("dateline", NEST, "180 degrees", edited("dateline", "wrfinput_d01", dateline)),
             ("pole", NEST, "85 degrees", edited("pole", "wrfinput_d01", pole)),
             ("ice_under", NEST, "sea ice (SEAICE)", edited("ice", "wrfinput_d01", ice(31, 41))),

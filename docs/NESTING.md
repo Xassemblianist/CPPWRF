@@ -1,8 +1,8 @@
 # Nesting in CPPWRF: design
 
-Scope: WRF 4.8.0 two-way (feedback = 1) and one-way (feedback = 0) static nests with odd
+Scope: WRF 4.8.0 two-way (feedback = 1) and one-way (feedback = 0) static nests, odd and even
 parent_grid_ratio, the same vertical levels in all domains (no vertical refinement), nests that read
-their own wrfinput_d0N (input_from_file = .true.) or, with two domains, start from their parent (section "A nest
+their own wrfinput_d0N (input_from_file = .true.) or, with two or three domains, start from their parent (section "A nest
 without an input file"), real-data cases; prescribed moves and vortex following of a nest
 of domain 1 (sections "Moving nests" and "Vortex-following nests" below). Not implemented: ideal-case nests,
 vertical refinement.
@@ -57,11 +57,23 @@ does the same (its file `<output.dir>/d0N/parent_input_d0N.nc` stays there after
 
 A nest of a nest opens in its parent's first step (frame/module_integrate.F:318-351), so it is interpolated from its parent
 after the parent's second start and first boundary forcing. A resumed run reads the restart files alone, as WRF: no
-wrfinput file is needed, for any domain.
+wrfinput file is needed, for any domain, and one that is there is not read. The restart file is only read, whatever its name
+and place. A resumed nest has a file of its own in WRF's sense only with `input_from_file = .true.`: without it CEN_LAT and
+CEN_LON come from its XLAT and XLONG.
+
+Projection and land-use attributes of a nest without a file are domain 1's as they stand when the nest opens
+(dyn_em/nest_init_utils.F:51-99): a nest of a nest, opened after domain 1's first boundary input, has the land-use attributes of
+wrfbdy_d01. Its DX and DY are domain 1's divided by the product of the ratios, in the build's REAL.
+
+One order differs from WRF's: WRF feeds the interpolated nest back before it starts it, CPPWRF after. The nest's start changes
+W, SH2O and XICEM of the fields fed back; the parent's own start, which follows, sets them again from fields the nest's start
+leaves alone. The runs compared below hold W, PB, ALB, SH2O and XICEM of both domains from the first frame on, one of
+them with frozen soil, without a difference. HT_COARSE of the first frame has not been compared.
 
 Compared with WRF 4.8.0 at tolerance 0 on the CPU (tests/verify/cases/94_parent_input.py, 95_parent_input2.py,
 96_parent_input3.py), not on a GPU: WSM6, sf_sfclay_physics 1, Noah, YSU (the nest also without a PBL), Kain-Fritsch (the
-nest also without), RRTMG; two domains, and a chain of three with either nest or both without a file.
+nest also without), RRTMG; two domains, and a chain of three with either nest or both without a file, two-way at ratios 3 and 3. The rows are single
+settings, not every combination of them; the restart files of these runs have been compared for ratio 3 and WSM6 only.
 
 | | FP64 | FP32 |
 |---|---|---|
@@ -71,16 +83,26 @@ nest also without), RRTMG; two domains, and a chain of three with either nest or
 | domain 1 with `.false.` and Morrison or the adaptive time step | yes | not compared |
 
 In the unverified tier (`allow_unverified`), no case runs them on such a nest: mp_physics 0 to 4, radiation other than RRTMG,
-hypsometric_opt = 1, smooth_option other than 2 in a two-way run, p_lev_diags / z_lev_diags, a tslist file. Refused,
+hypsometric_opt = 1 (also when wrfinput_d01 has no HYPSOMETRIC_OPT attribute, which makes it 1 for every domain, as in WRF),
+smooth_option other than 2 in a two-way run, p_lev_diags / z_lev_diags, a tslist file, no cumulus scheme on domain 1, three
+domains one-way or at other ratios than 3 and 3, a restart at another ratio than 3, any GPU build; also domain 1 with
+`.false.` in tiles or ranks, or with three domains and another microphysics than WSM6. Refused,
 because no WRF run has been compared: two nests of one parent without files, more than three domains, ratios outside the table, other physics, a decomposed run, the adaptive time step,
 a moving nest (also with domain 1 `.false.`), sea ice under or next to the nest in the FP32 build, a nest
 across 180 degrees longitude or beyond 85 degrees latitude; also a nest with fewer than 2 parent cells to its parent's
-edges.
+west or south edge or fewer than 3 to the east or north one. The WRF runs that would lift these limits are listed in
+tests/verify/refs/parent_input5_refs.txt and parent_input6_refs.txt.
+
+WRF tests THM at the first point of the top level for old input on every patch of a distributed run
+(dyn_em/start_em.F:597). CPPWRF reproduces the serial run, which tests domain corner (1, 1) only, in any decomposition.
 
 ## Land-use attributes of wrfbdy_d01
 input_wrf reads MMINLU, ISWATER, ISLAKE, ISICE, ISURBAN and ISOILWATER at each boundary input as well
 (share/input_wrf.F:595-900). When wrfbdy_d01 and wrfinput_d01 disagree, domain 1's surface physics takes ISWATER and
-ISURBAN of wrfbdy_d01 from its first step on, and the files opened later carry its attributes. Compared from a
+ISURBAN of wrfbdy_d01 from its first step on, and the files opened later carry its attributes. An attribute missing in
+wrfbdy_d01 leaves the value as it was; any stored value counts, -9999 too. TRUELAT1, TRUELAT2, STAND_LON, MOAD_CEN_LAT and the
+other projection attributes are read there as well: a run whose two files disagree is refused, a missing attribute of
+wrfinput_d01 counting as 0. A wrfinput file without MMINLU is refused: WRF then runs without LANDUSE.TBL. Compared from a
 start for Noah and, on one domain in FP64, for Noah-MP; otherwise refused with a land surface model above 2, urban physics, the
 lake model, grav_settling or dfi_opt, and on a restart whose restart file and wrfbdy_d01 disagree. Noah's tables are one set
 for all domains in WRF, those of the domain started last: the parent on a cold start, the nest on a restart.

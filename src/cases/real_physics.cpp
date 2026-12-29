@@ -729,7 +729,12 @@ void init_real_physics(const io::Config& cfg, Model& m) {
   o.gwd_if_nonhyd = cfg.get_bool("dyn.gwd_if_nonhyd", true);
   o.gwd_diags = int(cfg.get_int("dyn.gwd_diags", 0));
   o.tofd_factor = cfg.get_wrf_real("phys.tofd_factor", 0.003);
-  o.mminlu = in.att_str("MMINLU", o.mminlu);
+  // input_wrf.F:595-633: a missing MMINLU is blank, and phy_init then skips landuse_init (module_physics_init.F:1421), which
+  // leaves the surface properties unset: a hold (the reference: QNL, tests/verify/refs/parent_input6_refs.txt)
+  o.mminlu = in.att_str("MMINLU", "");
+  if (o.mminlu.empty())
+    throw std::runtime_error("real physics: " + in.path() + " has no land-use data set name (MMINLU): wrf.exe then starts "
+                             "without LANDUSE.TBL's surface properties, which is not supported (not compared with WRF)");
   o.iswater = int(in.att_num("ISWATER", phys::driver::landuse_default(o.mminlu, "ISWATER")));
   o.isice = int(in.att_num("ISICE", phys::driver::landuse_default(o.mminlu, "ISICE")));
   o.isurban = int(in.att_num("ISURBAN", phys::driver::landuse_default(o.mminlu, "ISURBAN")));

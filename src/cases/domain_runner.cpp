@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "cases/nest_from_parent.hpp"
 #include "cases/domain_runner.hpp"
 #include "core/tiles.hpp"
 
@@ -514,27 +515,6 @@ int restart_file_kind(const std::string& path) {
 #endif
 }
 
-#ifdef CPPWRF_HAVE_NETCDF
-// the map and land-use attributes input_wrf takes from the file it reads (input_wrf.F:512-900), a restart's from the
-// restart file: false when `input` does not give each one that `rst` has with the same value
-static bool same_input_atts(const std::string& input, const std::string& rst) {
-  int a = -1, b = -1;
-  if (nc_open(input.c_str(), NC_NOWRITE, &a) != NC_NOERR) return true;  // left to the reader's own error
-  if (nc_open(rst.c_str(), NC_NOWRITE, &b) != NC_NOERR) { nc_close(a); return true; }
-  bool same = true;
-  for (const char* n : {"CEN_LAT", "CEN_LON", "TRUELAT1", "TRUELAT2", "MOAD_CEN_LAT", "STAND_LON", "POLE_LAT", "POLE_LON",
-                        "MAP_PROJ", "ISWATER", "ISLAKE", "ISICE", "ISURBAN", "ISOILWATER"}) {
-    double x = 0, y = 0;
-    if (nc_get_att_double(b, NC_GLOBAL, n, &y) != NC_NOERR) continue;
-    same = same && nc_get_att_double(a, NC_GLOBAL, n, &x) == NC_NOERR && float(x) == float(y);
-  }
-  nc_close(a);
-  nc_close(b);
-  auto trimmed = [](std::string s) { s = s.substr(0, s.find('\0')); return s.substr(0, s.find_last_not_of(' ') + 1); };
-  return same && trimmed(global_text(input, "MMINLU")) == trimmed(global_text(rst, "MMINLU"));
-}
-#endif
-
 void input_from_restart(io::Config& cfg, const std::string& dir, const std::string& tag) {
 #ifdef CPPWRF_HAVE_NETCDF
   namespace fs = std::filesystem;
@@ -542,10 +522,13 @@ void input_from_restart(io::Config& cfg, const std::string& dir, const std::stri
   if (rf.empty() || !cfg.has("real.dir")) return;
   const fs::path rdir = cfg.get_string("real.dir");
   if (!is_wrfrst(rf)) return;
-  const fs::path in = rdir / cfg.get_string("real.wrfinput", "wrfinput_" + tag);
-  if ((cfg.get_bool("real.input_from_file", true) || tag == "d01") && fs::exists(in) && same_input_atts(in.string(), rf))
-    return;
+  // whether or not a wrfinput is there: wrf.exe opens none on a restart (mediation_wrfmain.F:137-166,
+  // mediation_integrate.F:875-908), and nothing says that one still there is the one the restart file came from
   const fs::path to = fs::path(dir) / ("restart_input_" + tag + ".nc");
+  std::error_code same_ec;
+  if (fs::equivalent(to, rf, same_ec))
+    throw std::runtime_error("the restart file " + rf + " is where CPPWRF writes its own " + to.string() +
+                             ": move it to another folder or give it another name");
   static std::mutex mu;  // the workers of a decomposed run come here together; one file per process and domain
   static std::set<std::string> made;
   const std::lock_guard<std::mutex> lock(mu);
@@ -559,7 +542,7 @@ void input_from_restart(io::Config& cfg, const std::string& dir, const std::stri
       if (in_id >= 0) nc_close(in_id);
       std::error_code ec;
       fs::remove(tmp, ec);
-      throw std::runtime_error("the start from " + rf + " without wrfinput_" + tag + ": " + what + ": " + nc_strerror(rc));
+      throw std::runtime_error("the start from " + rf + ": " + what + ": " + nc_strerror(rc));
     };
     const std::string start = global_text(rf, "SIMULATION_START_DATE");
     if (start.size() != 19) ok(NC_EINVAL, "SIMULATION_START_DATE");
@@ -581,6 +564,24 @@ void input_from_restart(io::Config& cfg, const std::string& dir, const std::stri
       }
     };
     copy_atts(NC_GLOBAL, na, NC_GLOBAL);
+    if (tag != "d01" && !cfg.get_bool("real.input_from_file", true)) {
+      // start_em.F:373-519, a restart too: the centre of a nest without an input file from its XLAT, XLONG
+      std::size_t we = 0, sn = 0;
+      int d = -1;
+      ok(nc_inq_dimid(in_id, "west_east", &d), "west_east");
+      ok(nc_inq_dimlen(in_id, d, &we), "west_east");
+      ok(nc_inq_dimid(in_id, "south_north", &d), "south_north");
+      ok(nc_inq_dimlen(in_id, d, &sn), "south_north");
+      for (const auto& [v, att] : {std::pair<const char*, const char*>{"XLAT", "CEN_LAT"}, {"XLONG", "CEN_LON"}}) {
+        int vid = -1;
+        ok(nc_inq_varid(in_id, v, &vid), v);
+        std::vector<double> x(we * sn);
+        const std::size_t at[3] = {0, 0, 0}, ct[3] = {1, sn, we};
+        ok(nc_get_vara_double(in_id, vid, at, ct, x.data()), v);
+        const double c = double(from_parent::centre(std::vector<real>(x.begin(), x.end()), int(we), int(sn)));
+        ok(nc_put_att_double(id, NC_GLOBAL, att, sizeof(real) == 8 ? NC_DOUBLE : NC_FLOAT, 1, &c), att);
+      }
+    }
     struct V { int in, out; nc_type t; std::vector<int> dims; std::string name; };
     std::vector<V> vars;
     for (int v = 0; v < nv; ++v) {
