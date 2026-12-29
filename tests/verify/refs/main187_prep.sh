@@ -33,7 +33,7 @@
 set -uo pipefail
 D=${WRFREF_DATA:-/w/data} W=${WRFREF_RUNS:-/w/wrf_runs} WX=${WRFREF_WRF:-/w/wrf} SRC=${WRFREF_SRC:-/w/src}
 R=$SRC/tools/gcp/wrf_ref_run.py PREP=${WRFREF_PREPARE_ONLY:+--prepare-only}
-T=time_control S=2026-10-12 MAY_FAIL="run_LC run_QI run_IN run_ON run_OS" SET=${M187_SET:-}
+T=time_control S=2026-10-12 MAY_FAIL="run_QI" SET=${M187_SET:-}
 copies() {  # copies DIR BASE FL: BASE's inputs and tables; real*4 takes its own build's radiation tables
   local f t
   mkdir -p "$1"
@@ -250,6 +250,12 @@ find "$W"/base_M187* -xtype l -delete
 find "$W"/base_M187* -type l | while read -r f; do ln -sfnr "$(readlink -f "$f")" "$f"; done
 [ -n "$PREP" ] || (cd "$W" && ls -la base_M187*/run_*/ base_M187*/real_NML/ | grep -E 'run_|real_|wrfout|wrfrst|wrfinput')
 bad=
+# every requested leg must be there: a leg that was never made has no directory to look into
+[ -n "$PREP" ] || for g in ${M187_GROUPS:-QSr4 MYr8 MYr4 MQr8 MQr4 HLr8 HLr4 KSr8 KSr4 UBr8 RBr8 SVr4 TWr8 LCr8 REr8 REr4}; do
+  n=${g%r?} b=$W/base_M187$SET${g#??}
+  case $n in RE) want=real_NML ;; MY|MQ|HL|KS|KN|KR|KX|KA|TX) want="run_$n run_${n}R" ;; QS) want="run_QS run_QI" ;; *) want=run_$n ;; esac
+  for d in $want; do [ -d "$b/$d" ] || bad="$bad ${b##*base_}/$d(missing)"; done
+done
 [ -n "$PREP" ] || for d in "$W"/base_M187*/run_* "$W"/base_M187*/real_NML; do
   [ -d "$d" ] || continue
   grep -q 'SUCCESS COMPLETE WRF' "$d/wrf.log" && continue
