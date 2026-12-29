@@ -134,17 +134,16 @@ def exercise(binary, work, data, only):
             else:
                 rc, log, _ = run(d)
                 check("wrfbdy that begins after the start: refused", rc != 0 and "after the simulation start" in log, log)
-        # The review's 01:00 start. At 06/07/08 WRF writes DTBC 18000/3600/7200.
-        # Refuse this phase before the first step, even with allow_unverified.
+        # A start inside a 6 h record. From 01:00 WRF writes DTBC 18000, 3600, 7200 at 06:00, 07:00, 08:00 (counted from
+        # the start until the next record): refused before the first step, even with allow_unverified; one step is run here,
+        # so that a build without the refusal stops soon too.
         d = inputs("phase", "wrfinput_d01")
-        at = "2026-10-12_01:00:00"
-        with netCDF4.Dataset(d + "/wrfinput_d01", "a") as ds:
-            raw(ds)["Times"][0] = np.array(list(at), "S1")
-            ds.START_DATE = ds.SIMULATION_START_DATE = at
-        for hour, dtbc in ((6, 18000), (7, 3600), (8, 7200)):
-            rc, log, _ = run(d, f"real.start_date={at}", f"run.run_time={(hour - 1) * 3600}",
-                             "restart.interval=3600", "restart.native=false")
-            check(f"phase to {hour:02d}:00 (WRF DTBC {dtbc}): refused", rc != 0 and "wrfbdy phase" in log, log)
+        for at in ("2026-10-12_01:00:00", "2026-10-12_05:59:00"):
+            with netCDF4.Dataset(d + "/wrfinput_d01", "a") as ds:
+                raw(ds)["Times"][0] = np.array(list(at), "S1")
+                ds.START_DATE = ds.SIMULATION_START_DATE = at
+            rc, log, _ = run(d, f"real.start_date={at}", "run.run_time=60")
+            check(f"start at {at[11:]} inside a wrfbdy record: refused", rc != 0 and "wrfbdy phase" in log, log)
 
         # Short aligned intervals: one whole preceding record, cross the next
         # boundary, inspect the actual restart stream before and after the read.
@@ -181,7 +180,8 @@ def exercise(binary, work, data, only):
             with netCDF4.Dataset(rst, "a") as ds:
                 ds["DTBC"][0] = 30
             rc, log, _ = resume("changed_dtbc")
-            check("DTBC of the restart file that does not fit the boundary records: refused", rc != 0 and "DTBC is not the time since" in log, log)
+            check("DTBC of the restart file that does not fit the boundary records: refused",
+                  rc != 0 and "DTBC is not the time since" in log, log)
             with netCDF4.Dataset(rst, "a") as ds:
                 ds["DTBC"][0] = 60
             clock(30)
