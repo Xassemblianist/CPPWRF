@@ -1030,6 +1030,22 @@ class ReferenceClockAndAttributes(unittest.TestCase):
         call = part[part.index("exact_case("):].split("\n", 1)[0]
         self.assertIn("ignore_atts=ignored_atts(sets)", call)
 
+    def test_acm2_cloud_tendencies_are_compared(self):
+        # ACM2 sets RQCBLTEN and RQIBLTEN whatever the microphysics (module_bl_acm.F:342-343, 554-555)
+        class File:
+            variables = {"QCLOUD": None}
+
+            def __init__(self, pbl):
+                self.pbl = pbl
+
+            def ncattrs(self):
+                return ["BL_PBL_PHYSICS"]
+
+            def getncattr(self, _):
+                return self.pbl
+        self.assertEqual(wrf_suite.uninitialised(File(7)), [])
+        self.assertEqual(wrf_suite.uninitialised(File(1)), ["RQIBLTEN"])
+
     def test_namelist_waive_reads_the_set_list(self):
         self.assertEqual(wrf_suite.namelist_waived(["phys.ifsnow=1", "suite.namelist_waive=phys.ifsnow"]),
                          ("phys.ifsnow",))

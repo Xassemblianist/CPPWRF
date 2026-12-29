@@ -351,9 +351,10 @@ _NC = threading.RLock()
 
 def uninitialised(ds):
     """The variables of WRF's file `ds` that WRF leaves uninitialised, not compared: RQCBLTEN / RQIBLTEN without qc /
-    qi, and LH with isfflx = 0 (sf_sfclayrev skips lh = xlv * qfx and copies its uninitialised local lh_hv; the LSM
+    qi (but ACM2 sets both whatever the microphysics, module_bl_acm.F:342-343, 554-555), and LH with isfflx = 0 (sf_sfclayrev skips lh = xlv * qfx and copies its uninitialised local lh_hv; the LSM
     is skipped too; the file's global attribute ISFFLX)."""
-    out = [x for x, q in (("RQCBLTEN", "QCLOUD"), ("RQIBLTEN", "QICE")) if q not in ds.variables]
+    acm2 = "BL_PBL_PHYSICS" in ds.ncattrs() and int(ds.getncattr("BL_PBL_PHYSICS")) == 7
+    out = [x for x, q in (("RQCBLTEN", "QCLOUD"), ("RQIBLTEN", "QICE")) if q not in ds.variables and not acm2]
     if "ISFFLX" in ds.ncattrs() and int(ds.getncattr("ISFFLX")) == 0:
         out.append("LH")
     return out
