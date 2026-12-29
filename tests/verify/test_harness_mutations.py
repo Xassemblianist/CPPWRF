@@ -1023,13 +1023,6 @@ class ReferenceClockAndAttributes(unittest.TestCase):
                          ("NTASKS_X", "NTASKS_Y"))
         self.assertEqual(wrf_suite.ignored_atts(["run.run_time=36"]), ())
 
-    def test_dropin_cases_compare_with_their_ignored_atts(self):
-        # a drop-in case's suite.ignore_atts reaches the comparison (dropin_m187qs_fp32_cpu: a dmpar reference)
-        src = open(wrf_suite.__file__, encoding="utf-8").read()
-        part = src[src.index('if cfg.startswith("dropin:"):  # cppwrf-wrf in a WRF run directory'):]
-        call = part[part.index("exact_case("):].split("\n", 1)[0]
-        self.assertIn("ignore_atts=ignored_atts(sets)", call)
-
     def test_namelist_waive_reads_the_set_list(self):
         self.assertEqual(wrf_suite.namelist_waived(["phys.ifsnow=1", "suite.namelist_waive=phys.ifsnow"]),
                          ("phys.ifsnow",))
@@ -1115,14 +1108,19 @@ class StreamsCase(unittest.TestCase):
         self.refs = {"d01": str(self.ref / f"wrfout_d01_{wrf_suite.times_at(START, 60)}")}
 
     def test_outname(self):
-        """auxhistN_outname: also after another assignment on its line, not in a comment; a name the suite cannot expand
-        stops the comparison instead of finding no file."""
+        """After another assignment on its line, outside comments, with date substitutions."""
         nl = self.ref / "namelist.input"
         nl.write_text("&time_control\n io_form_auxhist7 = 2, auxhist7_outname = 'x_d<domain>_<date>' ! auxhist7_outname = 'y'\n/\n")
-        self.assertEqual(wrf_suite.aux_prefix(str(self.ref), 7, "d02"), "x_d02_")
+        pattern = wrf_suite.output_patterns(str(self.ref), "d02")[7]
+        self.assertTrue(pattern.fullmatch("x_d02_" + START))
+        self.assertFalse(pattern.fullmatch("y_d02_" + START))
         nl.write_text("&time_control\n auxhist7_outname = 'seven_<year>_d<domain>_<date>'\n/\n")
+        pattern = wrf_suite.output_patterns(str(self.ref), "d01")[7]
+        self.assertTrue(pattern.fullmatch("seven_2026_d01_" + START))
+        self.assertFalse(pattern.fullmatch("seven_2026_d02_" + START))
+        nl.write_text("&time_control auxhist7_outname='seven_<unknown>_<date>' /")
         with self.assertRaises(ValueError):
-            wrf_suite.aux_prefix(str(self.ref), 7, "d01")
+            wrf_suite.output_patterns(str(self.ref), "d01")
 
     @staticmethod
     def write(d, pre, seconds, value=1.0, name=None):
@@ -1168,8 +1166,27 @@ class StreamsCase(unittest.TestCase):
                 a.setncattr(att, 1), b.setncattr(att, -1)
             got = wrf_suite.streams_case(self.refs, str(self.out), [0, 7], ignore)[0]
             self.assertEqual(any(att in x for x in got), bad, got)
-        call = open(wrf_suite.__file__, encoding="utf-8").read().split("b2, w2 = streams_case(")[1].split("\n", 1)[0]
-        self.assertIn("ignored_atts(sets)", call)
+
+    def test_dropin_comparison(self):
+        cfg = f"dropin:{self.ref}"
+        for root in (self.ref, self.out):
+            fixture(root, [60, 180])
+        sets = ["suite.streams=0,7", "suite.ignore_atts=NTASKS_X"]
+        for hist in (True, False):
+            name = Path(self.refs["d01"]).name if hist else sorted(self.out.glob("seven_*"))[0].name
+            with Dataset(self.ref / name, "a") as ref, Dataset(self.out / name, "a") as run:
+                ref.NTASKS_X, run.NTASKS_X = 1, -1
+            bad, what = wrf_suite.compare_dropin(self.refs, str(self.out), 180, cfg, sets)
+            self.assertEqual(bad, [], what)
+            self.assertIn("3 stream files", what)
+            bad, _ = wrf_suite.compare_dropin(self.refs, str(self.out), 180, cfg, sets[:1])
+            self.assertTrue(any("NTASKS_X" in b and (".history." if hist else ".auxhist7.") in b for b in bad), bad)
+            if hist:
+                self.assertTrue(any("NTASKS_X" in b and ".history." not in b for b in bad), bad)
+        with Dataset(self.out / name, "a") as run:
+            run["U"][0, 0] += 1
+        bad, _ = wrf_suite.compare_dropin(self.refs, str(self.out), 180, cfg, sets)
+        self.assertTrue(any(".auxhist7." in b and "U" in b for b in bad), bad)
 
     def test_uninitialised_needs_a_pbl_scheme(self):
         # RQIBLTEN without QICE is compared where no PBL scheme runs (WRF's zeros): dropin_p03xqw_fp32_cpu's wrfrst file
@@ -1194,6 +1211,31 @@ class StreamsCase(unittest.TestCase):
         self.write(self.out, "auxhist8_d01_", [180])
         self.assertTrue(any("the run has" in b for b in self.check([0, 7, -8])))
         self.assertTrue(any("unlisted stream" in b for b in self.check([0, 7])))
+
+    def test_missing_stream_inputs(self):
+        script = ROOT / "tests/verify/refs/p03y_prep.sh"
+        log = self.ref / "wrf.log"
+        error = "open_aux_u : error opening no_such_file for reading.  -11\n"
+        for text, ok in ((error, True), (error + "SUCCESS COMPLETE WRF", False), ("unrelated error", False)):
+            log.write_text(text)
+            self.assertEqual(subprocess.run(["bash", str(script), "--check-yf-log", str(log)]).returncode == 0, ok)
+
+    def test_renamed_unlisted(self):
+        (self.ref / "namelist.input").write_text(
+            "&time_control history_outname='hist!d<domain>_<date>', auxhist7_outname='seven_d<domain>_<date>', "
+            "auxhist9_outname='nine!<year>_d<domain>_<date>' /\n")
+        old = Path(self.refs["d01"]).name
+        new = old.replace("wrfout_", "hist!")
+        for root in (self.ref, self.out):
+            (root / old).rename(root / new)
+        self.refs = {"": str(self.ref / new)}
+        self.assertEqual(self.check(), [])
+        self.write(self.out / "d01", f"nine!{START[:4]}_d01_", [60])
+        self.assertTrue(any("unlisted stream" in b for b in self.check()))
+        self.write(self.ref, f"nine!{START[:4]}_d01_", [60])
+        with patch.object(wrf_suite.subprocess, "run", return_value=subprocess.CompletedProcess([], 1, "", "")):
+            wrf_suite.dropin_run("none", f"dropin:{self.ref}", ["suite.streams=0,7"], str(self.out))
+        self.assertEqual(os.listdir(self.out), ["namelist.input"])
 
     def test_dropin_links_no_stream_file(self):
         (self.ref / "wrfinput_d01").write_text("")

@@ -10,6 +10,14 @@
 #   run_P03YB  8 h, inputout_interval 2 min, wrfrst every 2 h: the boundary alarm past the wrfbdy file's 6 h (r4 only)
 #   run_P03YQ  em_quarter_ss, 3 min, inputout_interval_s 40, wrfrst every minute: no specified boundary (r4 only)
 set -uo pipefail
+missing_auxinput8() {
+  ! grep -q 'SUCCESS COMPLETE WRF' "$1" &&
+    grep -q 'open_aux_u : error opening no_such_file for reading' "$1"
+}
+if [ "${1:-}" = --check-yf-log ]; then
+  missing_auxinput8 "$2"
+  exit $?
+fi
 SRC=${WRFREF_SRC:-/w/src}
 eval "$(sed -n '/^D=/,/^S=/p' "$SRC/tests/verify/refs/p03x_prep.sh" | sed 's/base_P03X/base_P03Y/g')"
 group() {  # group NAME FL
@@ -51,7 +59,13 @@ find "$W"/base_P03Y* -type l | while read -r f; do ln -sfnr "$(readlink -f "$f")
 [ -n "$PREP" ] || (cd "$W" && ls -la base_P03Y*/run_P03*/ | grep -E 'run_|wrfout|wrfrst|wrfinput')
 bad=
 [ -n "$PREP" ] || for d in "$W"/base_P03Y*/run_*; do
-  case $d in *_P03YF) continue ;; esac  # expected to stop
+  case $d in
+    *_P03YF)
+      if ! missing_auxinput8 "$d/wrf.log"; then
+        bad="$bad ${d##*base_} (expected missing auxinput8)"
+      fi
+      continue ;;
+  esac
   grep -q 'SUCCESS COMPLETE WRF' "$d/wrf.log" || bad="$bad ${d##*base_}"
 done
 [ -z "$bad" ] || { echo "WITHOUT SUCCESS:$bad"; exit 1; }

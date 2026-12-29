@@ -138,17 +138,16 @@ def dropin_run(binary, cfg, sets, out):
     os.makedirs(out)
     # WRF's stream files under names of their own (auxhistN_outname) are outputs too: a link to one would let the run
     # write into the reference
-    named = tuple(aux_prefix(x, n, f"d{d:02d}") for x in {src, nl_dir} for n in map(abs, checked_streams(sets)) if n
-                  for d in range(1, 22))
+    named = [pattern for x in {src, nl_dir} for pattern in output_patterns(x).values()]
     for f in sorted(os.listdir(src)):
-        if not DROPIN_OUTPUT.fullmatch(f) and not (met and REAL_OUTPUT.fullmatch(f)) and not (named and f.startswith(named)):
+        if not DROPIN_OUTPUT.fullmatch(f) and not (met and REAL_OUTPUT.fullmatch(f)) and not any(r.fullmatch(f) for r in named):
             os.symlink(os.path.realpath(os.path.join(src, f)), os.path.join(out, f))
     if met:
         for f in sorted(os.listdir(met)):
             if f.startswith("met_em.") and not os.path.lexists(os.path.join(out, f)):
                 os.symlink(os.path.realpath(os.path.join(met, f)), os.path.join(out, f))
     for f in sorted(os.listdir(nl_dir)):
-        if f == "namelist.input" or f.endswith(".txt"):
+        if f == "namelist.input" or (f.endswith(".txt") and not any(r.fullmatch(f) for r in named)):
             if os.path.lexists(os.path.join(out, f)):
                 os.remove(os.path.join(out, f))
             shutil.copyfile(os.path.join(nl_dir, f), os.path.join(out, f))
@@ -452,8 +451,12 @@ def _exact_case(refs, out, t, sets, after, ignore_atts, cfg, required_times, spl
     bad, stats, noise, no_nl = [], {}, set(), []
     first, *resumed = out if isinstance(out, list) else [out]
     for dom, w in refs.items():
-        d = dom or re.search(r"wrfout_(d\d\d)_", os.path.basename(w)).group(1)
-        wstream = reference_stream(w)  # WRF's later files of this history stream (frames_per_outfile)
+        d = dom or history_domain(w)
+        history = output_patterns(os.path.dirname(w), d)[0]
+        if checked_streams(sets) and not os.path.basename(w).startswith(f"wrfout_{d}_"):
+            wstream = named_files(os.path.dirname(w), history)
+        else:
+            wstream = reference_stream(w)
         final = []
         for f in wstream:
             with netCDF4.Dataset(f) as ds:
@@ -467,8 +470,8 @@ def _exact_case(refs, out, t, sets, after, ignore_atts, cfg, required_times, spl
         has_nl = os.path.exists(os.path.join(os.path.dirname(w), "namelist.input"))
         if not has_nl:
             no_nl.append(d)
-        mine = stream_files(first, "wrfout", d)
-        continuation = stream_files(resumed[0], "wrfout", d) if resumed else ()
+        mine = named_files(first, history, d)
+        continuation = named_files(resumed[0], history, d) if resumed else ()
         scheduled = (required_times[d] if split is not None else required_times) or ()
         reference_times = reference_schedules[d] if reference_schedules else set()
         optional_times = reference_times - set(scheduled) if split is not None else ()
@@ -485,12 +488,13 @@ def _exact_case(refs, out, t, sets, after, ignore_atts, cfg, required_times, spl
             bad.append(f"{d}.auxhist3: missing positive auxhist3 interval")
         if require_aux and origin is None:
             bad.append(f"{d}.auxhist3: WRF reference missing SIMULATION_START_DATE")
-        aux = sorted(glob.glob(os.path.join(os.path.dirname(w), f"auxhist3_{d}_*")))
+        third = output_patterns(os.path.dirname(w), d)[3]
+        aux = named_files(os.path.dirname(w), third)
         if not aux and require_aux:
             bad.append(f"{d}.auxhist3: no WRF reference files")
         if aux:
-            mine = stream_files(first, "auxhist3", d)
-            continuation = stream_files(resumed[0], "auxhist3", d) if resumed else ()
+            mine = named_files(first, third, d)
+            continuation = named_files(resumed[0], third, d) if resumed else ()
             aux_end = final[0]
             if aux_schedules is not None:
                 aux_end, aux_required, aux_ref = aux_schedules[d]
@@ -522,18 +526,24 @@ def _exact_case(refs, out, t, sets, after, ignore_atts, cfg, required_times, spl
         for s in (22, 23):
             if f"output.auxhist{s}=true" not in sets:
                 continue
-            pre = aux_prefix(os.path.dirname(w), s, d)
-            ref_aux = sorted(glob.glob(os.path.join(os.path.dirname(w), pre + "*")))
-            mine_aux = sorted(glob.glob(os.path.join(first, pre + "*")) + glob.glob(os.path.join(first, d, pre + "*")))
+            directory = os.path.dirname(w)
+            pattern = output_patterns(directory, d)[s]
+            ref_aux = named_files(directory, pattern)
+            mine_aux = named_files(first, pattern, d)
+
+            def stamp(path):
+                match = re.search(r"\d{4}-\d\d-\d\d_\d\d:\d\d:\d\d$", os.path.basename(path))
+                if not match:
+                    raise ValueError(f"{path}: need a trailing <date> to order level diagnostics")
+                return match[0]
+
             if resumed:  # a restarted case: the resumed run's files after the restart (WRF's straight run's frames)
-                cut = os.path.basename(mine_aux[-1])[len(pre):] if mine_aux else ""
-                mine_aux += sorted(f for f in glob.glob(os.path.join(resumed[0], pre + "*"))
-                                   + glob.glob(os.path.join(resumed[0], d, pre + "*"))
-                                   if os.path.basename(f)[len(pre):] > cut)
+                cut = max(map(stamp, mine_aux), default="")
+                mine_aux += [f for f in named_files(resumed[0], pattern, d) if stamp(f) > cut]
             if not ref_aux:
-                bad.append(f"{d}.auxhist{s}: no WRF reference files {pre}*")
+                bad.append(f"{d}.auxhist{s}: no WRF reference files for {pattern.pattern}")
                 continue
-            names = {os.path.basename(f) for f in ref_aux if os.path.basename(f)[len(pre):] <= final[0]}
+            names = {os.path.basename(f) for f in ref_aux if stamp(f) <= final[0]}
             mnames = {os.path.basename(f) for f in mine_aux}
             if names - mnames:
                 bad.append(f"{d}.auxhist{s}: files missing: {sorted(names - mnames)}")
@@ -562,20 +572,45 @@ def _exact_case(refs, out, t, sets, after, ignore_atts, cfg, required_times, spl
     return bad, what
 
 
-def aux_prefix(refdir, stream, dom):
-    """The file name before <date> of the auxiliary history stream: auxhistN_outname of the namelist.input in refdir
-    (WRF's default auxhistN_d<domain>_<date>), <domain> as construct_filename2a writes it (two digits)."""
-    name = f"auxhist{stream}_d<domain>_<date>"
+def output_templates(refdir):
     nl = os.path.join(refdir, "namelist.input")
-    if os.path.exists(nl):
-        text = "\n".join(x.split("!")[0] for x in open(nl).read().split("\n"))
-        m = re.search(rf"(?:^|[\s,])auxhist{stream}_outname\s*=\s*['\"]([^'\"]+)['\"]", text, re.I)
-        if m:
-            name = m.group(1)
-    pre = name.split("<date>")[0].replace("<domain>", dom[1:])
-    if "<" in pre:  # construct_filename's <year>, <month>, ...: the files could not be told from others by a prefix
-        raise ValueError(f"{nl}: auxhist{stream}_outname = {name}: a component before <date> the suite does not expand")
-    return pre
+    tc = read_namelist(nl).get("time_control", {}) if os.path.isfile(nl) else {}
+    names = {}
+    for n in range(26):
+        key = "history" if not n else "rst" if n == 25 else f"auxhist{n}"
+        stem = "wrfout" if not n else "wrfrst" if n == 25 else key
+        names[n] = str(tc.get(key + "_outname", [stem + "_d<domain>_<date>"])[0]).rstrip()
+    return names
+
+
+def output_patterns(refdir, dom=None):
+    """construct_filename2a. Without a domain, exclude every domain's outputs from the input links."""
+    parts = {"<domain>": dom[1:] if dom else r"\d{2}", "<date>": r"\d{4}-\d\d-\d\d_\d\d:\d\d:\d\d",
+             "<year>": r"\d{4}", "<month>": r"\d\d", "<day>": r"\d\d", "<hour>": r"\d\d"}
+    patterns = {}
+    for n, name in output_templates(refdir).items():
+        tokens = re.split(r"(<[^<>]+>)", name)
+        if any(x.startswith("<") and x not in parts for x in tokens):
+            raise ValueError(f"{refdir}: unknown output name component in {name}")
+        # Keep the full prefix check for malformed or extra files too.
+        if name.endswith("<date>") and name != "<date>":
+            tokens = tokens[:-2]
+            patterns[n] = re.compile("".join(parts.get(x, re.escape(x)) for x in tokens) + ".*")
+        else:
+            patterns[n] = re.compile("".join(parts.get(x, re.escape(x)) for x in tokens))
+    return patterns
+
+
+def named_files(directory, pattern, dom=None):
+    paths = [directory] if not dom else [directory, os.path.join(directory, dom)]
+    return sorted(os.path.join(path, f) for path in paths if os.path.isdir(path)
+                  for f in os.listdir(path) if pattern.fullmatch(f))
+
+
+def history_domain(w):
+    if match := re.search(r"wrfout_(d\d\d)_", os.path.basename(w)):
+        return match[1]
+    return "d01"  # single unkeyed reference, nested cases supply the domain in refs
 
 
 TS_ENDINGS = ("TS", "UU", "VV", "WW", "PH", "TH", "QV", "PR")
@@ -609,6 +644,17 @@ def time_series_compare(refdir, outdir, dom):
     return bad
 
 
+def compare_dropin(refs, out, t, cfg, sets):
+    bad, what = exact_case(refs, out, t, sets, ignore_atts=ignored_atts(sets), cfg=cfg)
+    if checked_streams(sets):
+        b2, w2 = streams_case(refs, out, checked_streams(sets), ignored_atts(sets))
+        bad, what = bad + b2, f"{what}, {w2}"
+    if wrfrst_check(sets):
+        b2, w2 = wrfrst_case(refs, out, cfg, sets)
+        bad, what = bad + b2, f"{what}, {w2}"
+    return bad, what
+
+
 def checked_streams(sets):
     """suite.streams=0,7,-8,...: the history streams (0: the history) whose files a case compares one by one, and (-N) those
     WRF opens no file of (streams_case)."""
@@ -624,30 +670,36 @@ def streams_case(refs, out, streams, ignore_atts=()):
     import exact
     bad, nf, nr, stats = [], 0, 0, {}
     for dom, w in refs.items():
-        d = dom or re.search(r"wrfout_(d\d\d)_", os.path.basename(w)).group(1)
-        # auxiliary files of streams that are not listed: none that WRF did not write
-        listed = tuple(aux_prefix(os.path.dirname(w), abs(n), d) for n in streams if n)
-        for f in sorted(glob.glob(os.path.join(out, f"auxhist*_{d}_*")) + glob.glob(os.path.join(out, d, f"auxhist*_{d}_*"))):
-            b = os.path.basename(f)
-            if not b.startswith(listed or ("/",)) and not os.path.exists(os.path.join(os.path.dirname(w), b)):
-                bad.append(f"{d}: a file of an unlisted stream that WRF did not write: {b}")
-        for n in streams:
-            if n < 0:  # WRF writes no file of this stream: nor may the run
-                pre = aux_prefix(os.path.dirname(w), -n, d)
-                for side, where in (("WRF's reference", [os.path.dirname(w)]), ("the run", [out, os.path.join(out, d)])):
-                    if some := [os.path.basename(f) for x in where for f in glob.glob(os.path.join(x, pre + "*"))]:
-                        bad.append(f"{d}.auxhist{-n}: listed as without files, {side} has {sorted(some)}")
+        d = dom or history_domain(w)
+        directory = os.path.dirname(w)
+        patterns = output_patterns(directory, d)
+        listed = {abs(n) for n in streams}
+        for root in (out, os.path.join(out, d)):
+            if not os.path.isdir(root):
                 continue
-            pre = aux_prefix(os.path.dirname(w), n, d) if n else f"wrfout_{d}_"
+            for b in sorted(os.listdir(root)):
+                if any(patterns[n].fullmatch(b) for n in listed):
+                    continue
+                if (b.startswith("auxhist") and f"_{d}_" in b or
+                        any(patterns[n].fullmatch(b) for n in range(25) if n not in listed)):
+                    if not os.path.exists(os.path.join(directory, b)):
+                        bad.append(f"{d}: a file of an unlisted stream that WRF did not write: {b}")
+        for n in streams:
+            pattern = patterns[abs(n)]
+            reference = named_files(directory, pattern)
+            run = named_files(out, pattern, d)
+            if n < 0:
+                for side, files in (("WRF's reference", reference), ("the run", run)):
+                    if files:
+                        bad.append(f"{d}.auxhist{-n}: listed as without files, {side} has {files}")
+                continue
             what = f"{d}.auxhist{n}" if n else f"{d}.history"
-            ref = {os.path.basename(f): f for f in glob.glob(os.path.join(os.path.dirname(w), pre + "*"))}
-            mine = {os.path.basename(f): f for f in glob.glob(os.path.join(out, pre + "*"))
-                    + glob.glob(os.path.join(out, d, pre + "*"))}
-            if two := ({os.path.basename(f) for f in glob.glob(os.path.join(out, pre + "*"))}
-                       & {os.path.basename(f) for f in glob.glob(os.path.join(out, d, pre + "*"))}):
-                bad.append(f"{what}: two files of one name in the run: {sorted(two)}")  # one would hide the other
+            ref = {os.path.basename(f): f for f in reference}
+            mine = {os.path.basename(f): f for f in run}
+            if len(run) != len(mine):
+                bad.append(f"{what}: two files of one name in the run: {run}")
             if not ref:
-                bad.append(f"{what}: no WRF reference files {pre}*")
+                bad.append(f"{what}: no WRF reference files for {pattern.pattern}")
             if ref.keys() - mine.keys():
                 bad.append(f"{what}: files missing: {sorted(ref.keys() - mine.keys())}")
             if mine.keys() - ref.keys():
@@ -834,7 +886,7 @@ def wrfrst_case(refs, out, cfg, sets, *, compared_vars=None):
     if not required:
         bad.append("configured restart schedule has no files")
     for dom, w in refs.items():
-        d = dom or re.search(r"wrfout_(d\d\d)_", os.path.basename(w)).group(1)
+        d = dom or history_domain(w)
         ref, errors = restart_inventory(stream_files(os.path.dirname(w), "wrfrst", d), d, origin, required,
                                         side="WRF reference", seed=seeds.get(d))
         mine, errors_c = restart_inventory(stream_files(out, "wrfrst", d), d, origin, required,
@@ -870,7 +922,7 @@ def env_wrfrst_case(b, cfg, sets, refs, t, out, tile_env, *, compared_vars=None)
             return [f"default-env baseline run failed: {log[-200:]}"], ""
         bad, n, stats = [], 0, {}
         for dom, w in refs.items():
-            d = dom or re.search(r"wrfout_(d\d\d)_", os.path.basename(w)).group(1)
+            d = dom or history_domain(w)
             base, errors_b = restart_inventory(stream_files(base_out, "wrfrst", d), d, origin, required,
                                                side="default-env baseline")
             mine, errors_c = restart_inventory(stream_files(out, "wrfrst", d), d, origin, required,
@@ -945,7 +997,7 @@ def start_dates(files, want, *, restart_times=None, history_clock=None, aux_cloc
 
 
 def case_domains(refs):
-    return {dom or re.search(r"wrfout_(d\d\d)_", os.path.basename(w)).group(1): w for dom, w in refs.items()}
+    return {dom or history_domain(w): w for dom, w in refs.items()}
 
 
 def configured_domains(conf):
@@ -974,7 +1026,7 @@ def reference_domain_errors(cfg, sets, refs):
     if actual != expected:
         return [f"history reference domains {sorted(actual)}, expected {sorted(expected)}"]
     return [f"{d} history reference filename disagrees with its domain: {w}" for d, w in case_domains(refs).items()
-            if not os.path.basename(w).startswith(f"wrfout_{d}_")]
+            if not output_patterns(os.path.dirname(w), d)[0].fullmatch(os.path.basename(w))]
 
 
 def restarted_case(b, cfg, sets, refs, t, mid, out, native=False, rst_waive=()):
@@ -1758,7 +1810,8 @@ def compare_snapshots(first, second, step, time_sec):
 
 
 def read_namelist(path):
-    sys.path.insert(0, REPO)
+    if REPO not in sys.path:
+        sys.path.insert(0, REPO)
     from tools.wrf2cppwrf import parse_namelist
     with open(path) as f:
         return parse_namelist(f.read())
@@ -2079,13 +2132,7 @@ def main():
             undeclared = dropin_sets_check(name, sets, out)
             if undeclared:
                 return False, f"FAIL  {name:22s} {'; '.join(undeclared)}"
-            bad, what = exact_case(refs, out, t, sets, ignore_atts=ignored_atts(sets), cfg=cfg)
-            if checked_streams(sets):
-                b2, w2 = streams_case(refs, out, checked_streams(sets), ignored_atts(sets))
-                bad, what = bad + b2, f"{what}, {w2}"
-            if wrfrst_check(sets):
-                b2, w2 = wrfrst_case(refs, out, cfg, sets)
-                bad, what = bad + b2, f"{what}, {w2}"
+            bad, what = compare_dropin(refs, out, t, cfg, sets)
             done(out, not bad)
             tool = "cppwrf-run, met_em -> real -> model" if dropin_met(sets) else (
                 "cppwrf-run" if "suite.dropin_run=1" in sets else "cppwrf-wrf")
