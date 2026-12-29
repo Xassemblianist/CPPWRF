@@ -374,6 +374,12 @@ wrfout / wrfrst files (iofields, file names, frames per file, NetCDF classic) fr
 wrfinput file (or `output.wrf_namelist`). For results identical to WRF real\*8 use inputs of real.exe's `-r8` build
 or `cppwrf_real --precision double` (the default); inputs in single precision (WRF's default build) are read too.
 
+Other file names: `input_inname` (with `<domain>`; dates only in a run that is not resumed) and `bdy_inname` (with `<domain>`)
+may be absolute paths. The real step writes the boundary file under `bdy_inname`, but always `wrfinput_dNN`: give the
+renamed files to the model yourself. It never writes over an input, another output of the run or, under a name
+other than a plain `wrfbdy_d01`, over a file that is not an earlier boundary file of `cppwrf_real`, also not through a link
+and also when `cppwrf-run` starts it.
+
 ### Translating WRF Namelists (`wrf2cppwrf.py`)
 
 `tools/wrf2cppwrf.py` (Python 3, standard library only) turns a WRF `namelist.input` into a CPPWRF configuration
@@ -855,6 +861,10 @@ names the suite case of the same physics and domains in its group's `DROPIN_LIKE
 `CPPWRF_VERIFIED_COMBOS_EXTRA` (a file of further rows in the table's format) is a test hook: its rows count as
 verified, the model prints one warning line naming it, and every wrfout / wrfrst file of such a run carries
 `verified_combos_extra` in `CPPWRF_UNVERIFIED_OPTIONS`.
+
+A case that only resumes from a wrfrst file gives a row for the resumed run alone, and a registered GPU case that no GPU has
+run yet (`GPU_OWED`) gives none. So resuming Kessler (`mp_physics` = 1) needs `allow_unverified` in the CUDA FP64, CUDA FP32
+identity and fast CUDA FP32 (`cuda_fast`) builds, and resuming QNSE (`bl_pbl_physics` = 4) in the two CUDA FP32 builds.
 
 #### Option values of the FP32 builds
 
@@ -1499,6 +1509,9 @@ case = real
 run_time = 7200
 restart_file = out/real/restart_000060.nc   # or .../wrfrst_d01_2026-10-12_01:00:00
 ```
+
+A real-data run needs its wrfinput file on a resume too (the record of the simulation's start), and a wrfbdy file that covers
+the simulation's start, with records whole intervals from it.
 
 CPPWRF's own `restart_<step>.nc` files record a format version (`CPPWRF_RESTART_VERSION`, now 9: the scalars NSTEPS,
 DECLIN and SOLCON as `SCALAR_<name>` attributes; WW, WW_M, PHP, ALT; the halo points of every field beyond the
