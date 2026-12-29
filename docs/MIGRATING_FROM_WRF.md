@@ -351,7 +351,7 @@ WRF reads them but they do not change the run here (WPS / real.exe options, infr
 | `gph` | spectral nudging (grid_fdda = 2) only |
 | `gq` | grid_fdda = 1 / 2 only |
 | `gq_sfc` | surface analysis nudging (grid_sfdda) only |
-| `grid_id` | Domain grid hierarchy identifier; with obs_nudge_opt = 1 it selects the observation file and the nest level |
+| `grid_id` | Domain identifier; read with obs_nudge_opt = 1 only (there it selects the observation file and the nest level) |
 | `gridpt_stddev_rand_pert` | stochastic physics (skebs / sppt / rand_perturb / spp) only |
 | `gridpt_stddev_spp_conv` | stochastic physics (skebs / sppt / rand_perturb / spp) only |
 | `gridpt_stddev_spp_lsm` | stochastic physics (skebs / sppt / rand_perturb / spp) only |

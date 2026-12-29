@@ -682,7 +682,7 @@ IGNORED_WRF_OPTIONS = {
     # &domains
     "time_step_fract_num": "Combined into time.dt if non-zero",
     "time_step_fract_den": "Combined into time.dt if non-zero",
-    "grid_id": "Domain grid hierarchy identifier; with obs_nudge_opt = 1 it selects the observation file and the nest level",
+    "grid_id": "Domain identifier; read with obs_nudge_opt = 1 only (there it selects the observation file and the nest level)",
     "parent_id": "Domain nesting parent identifier",
     "i_parent_start": "Domain nesting starting index",
     "j_parent_start": "Domain nesting starting index",
@@ -1492,9 +1492,18 @@ class WrfTranslator:
                 else:
                     sections.setdefault(f"d{d + 1:02d}", {})["wrffdda"] = name
 
-    def input_name(self, key: str, default: str, domains: int) -> str:
-        """&time_control input_inname / bdy_inname (construct_filename2a) with its <domain>, for the INI file."""
+    def input_name(self, key: str, default: str, domains: int, d: int = 0) -> str:
+        """&time_control input_inname / bdy_inname (construct_filename2a) with its <domain>, for the INI file. The date
+        of input_inname is domain d+1's start (med_initialdata_input, med_nest_initial: the clock); bdy_inname gets
+        none (med_latbound_in without multi_bdy_files passes a blank)."""
         name = _ini_name(self.get_opt("time_control", key, default))
+        if key == "input_inname" and re.search("<(date|year|month|day|hour)>", name):
+            if self.get_opt("time_control", "restart", False):
+                self.error(f"WRF {key} = '{name}' with a date in a resumed run is not supported: CPPWRF takes fields from "
+                           "the input file of the simulation's start, which the resumed run's namelist does not name.")
+            t = self.domain_date("start", d).strftime("%Y-%m-%d_%H:%M:%S")
+            for tok, part in (("date", t), ("year", t[:4]), ("month", t[5:7]), ("day", t[8:10]), ("hour", t[11:13])):
+                name = name.replace(f"<{tok}>", part)
         if any(t != "<domain>" for t in re.findall(r"<[^>]*>", name)):
             self.error(f"WRF {key} = '{name}': only <domain> is supported in the file name.")
         if "<domain>" not in name and domains > 1:
@@ -1616,11 +1625,18 @@ class WrfTranslator:
             if not 1 <= gid <= n:
                 self.error(f"WRF obs_nudge_opt = 1 on domain {d + 1} with grid_id = {gid}: wrf.exe reads the nest level "
                            f"of domain {gid}, which this run does not have; set grid_id = {d + 1}.")
+            elif gid > 5:  # in4dob: ieof(5), ifon(5)
+                self.error(f"WRF obs_nudge_opt = 1 on domain {d + 1} with grid_id = {gid}: wrf.exe writes past the end of "
+                           "in4dob's arrays of 5 domains (ieof, ifon); not supported.")
             elif gid != d + 1:
                 level, p = 0, gid
                 while p > 1 and level < n:  # fddaobs_init's levidn
                     p, level = self.get_dom_opt("domains", "parent_id", p - 1, 1, fallback_d0=False), level + 1
                 obs_ids[d] = {"obs_grid_id": gid, "obs_levidn": level}
+                if d == 0:  # infreq = obs_ionf * parent_grid_ratio ** level: domain 1's own ratio counts at a level > 0
+                    ratio = self.get_dom_opt("domains", "parent_grid_ratio", 0, 1, fallback_d0=False)
+                    if ratio != 1:
+                        obs_ids[d]["obs_parent_grid_ratio"] = ratio
                 self.warn(f"WRF obs_nudge_opt = 1 on domain {d + 1} with grid_id = {gid} (WRF's default of a missing "
                           f"entry is 1): as wrf.exe, it takes the observation file OBS_DOMAIN{gid}01 and the nest level "
                           f"of domain {gid}; grid_id = {d + 1} gives domain {d + 1} its own.")
@@ -2652,8 +2668,9 @@ class WrfTranslator:
             # check_a_mundo rejects -1 only; with a time step of 0 (or below) WRF's clock does not advance
             self.error(f"WRF time_step = {time_step} without use_adaptive_time_step: the time step must be positive.")
             dt = 60.0
-        if num and den <= 0 and not adaptive:  # WRFU_TimeIntervalSet(S, Sn, Sd) fails: wrf.exe stops
-            self.error(f"WRF time_step_fract_den = {den} with time_step_fract_num = {num}: wrf.exe stops.")
+        if den <= 0:  # set_timekeeping.F:343, whatever the numerator and with the adaptive step too: dt = num / 0
+            self.error(f"WRF time_step_fract_den = {den} with time_step_fract_num = {num}: wrf.exe divides by it (its time "
+                       "step is not a number with 0); it must be positive.")
         if den and den > 0 and num and not adaptive:
             self.error("WRF time_step_fract_num/den (fractional time step) is not supported: WRF's boundary "
                        "time dtbc is a running sum of dt, not verified for a non-integer dt.")
@@ -4959,7 +4976,7 @@ class WrfTranslator:
                     sections[tag]["parent_grid_ratio"] = grid_ratio
                     sections[tag]["parent_time_step_ratio"] = ts_ratio
 
-                sections[tag]["wrfinput"] = self.input_name("input_inname", "wrfinput_d<domain>", max_dom).replace(
+                sections[tag]["wrfinput"] = self.input_name("input_inname", "wrfinput_d<domain>", max_dom, d).replace(
                     "<domain>", tag[1:])
                 if fis == 2:
                     sections[tag]["fine_input_stream"] = 2  # wrfinput_{tag} through input stream 2
