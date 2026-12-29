@@ -94,6 +94,9 @@ def main():
            "moving nests with observation nudging (obs_nudge_opt = 1) are not supported")
     expect("move_tracer", MOVE + ["tracers.names=tr1"], "moving nests with passive tracers (tracers.names)")
     expect("move_plain", MOVE, None)
+    expect("window_tiles", ["output.format=wrfout", "output.stream_alarms=0:60:60:120:1", "run.tiles=2x2"],
+           "history with files with run.tiles")
+    expect("adaptive_range", ["time.adaptive=true", "time.history_interval_s=2592000000"], "4-byte integer")
     # moving nests with restart files run with cppwrf.allow_unverified (the moved nest's wrfrst differs from WRF's in
     # restart-only fields): every wrfout / wrfrst file of the run carries moving_nest_restart:unverified in
     # CPPWRF_UNVERIFIED_OPTIONS, as the other unverified runs' files do
@@ -136,7 +139,45 @@ def main():
                "nested runs resume from WRF restart files: ")
     except ImportError:
         print("FAIL resume_not_wrfrst: no python netCDF4 to write the files (a skipped check is not a pass)")
-        fails += 1
+        return 1
+    # A parent restart saves DTBC after the last child solve. start_em and the first force reset it.
+    import glob
+    fields = os.path.join(work, "forced.txt")
+    with open(fields, "w") as f:
+        f.write("+:h:0:DTBC\n")
+    nl = os.path.join(work, "forced.input")
+    with open(os.path.join(data, "namelist.input")) as f, open(nl, "w") as out:
+        out.write(re.sub(r"(?i)&time_control", "&time_control\n iofields_filename='forced.txt','forced.txt',", f.read(), count=1))
+    opts = ["output.format=wrfout", "restart.interval=60", f"output.wrf_namelist={nl}"]
+    expect("forced_seed", opts + ["run.run_time=120"], None)
+    for dom in ("d01", "d02"):
+        path, last = sorted(glob.glob(os.path.join(work, "forced_seed", "**", f"wrfrst_{dom}_*"), recursive=True))
+        # Intermediate parent history cleared, child history pending. Final history leaves both ringing.
+        with netCDF4.Dataset(path) as mid, netCDF4.Dataset(last) as end:
+            ring = (mid.WRF_ALARM_ISRINGING_01, end.WRF_ALARM_ISRINGING_01)
+            print(f"{dom} history ringer at intermediate and final restart {ring}")
+            fails += ring != (int(dom != "d01"), 1)
+        target = os.path.join(work, os.path.basename(path))
+        shutil.copyfile(path, target)
+        if dom == "d01":
+            seed = target
+        with netCDF4.Dataset(target) as nc:
+            fails += float(nc["DTBC"][0]) != 60.0
+    expect("forced_resume", opts + [f"run.restart_file={seed}", "restart.write_hist_at_0h_rst=true", "run.run_time=120"], None)
+    for dom, want in (("d01", 60.0), ("d02", 0.0)):
+        path = sorted(glob.glob(os.path.join(work, "forced_resume", "**", f"wrfout_{dom}_*"), recursive=True))[0]
+        with netCDF4.Dataset(path) as nc:
+            got = float(nc["DTBC"][0])
+            print(f"{dom} forced DTBC {got}, expected {want}")
+            fails += got != want
+
+    rc, out = run("closed_window", ["output.format=wrfout", "output.stream_alarms=0:60:0:60:1",
+                                    "d02.stream_alarms=0:60:0:60:1", "restart.interval=60", "run.run_time=180"],
+                  env={"CPPWRF_IO_TIMING": "1"})
+    counts = re.findall(r"wrfrst saved steps: (\d+)", out)
+    print(f"closed window, retained steps per restart {counts}")
+    fails += rc != 0 or counts != ["1"] * 6
+
     # AUDFIX2 grid F1: spectral nudging (grid_fdda = 2) in a nested run, from [fdda] (every domain) or a nest's own
     # [d02] fdda_grid_fdda: refused by the model as by tools/wrf2cppwrf.py (no case runs it with nests)
     expect("spnudging_nest", ["fdda.grid_fdda=2"], "fdda.grid_fdda = 2 (spectral nudging) with nests")

@@ -246,7 +246,10 @@ static void init_adaptive(const io::Config& cfg, Model& m, const std::string& cn
   // d01's history interval in seconds (history_interval_d/h/m/s, m = history_interval when 0)
   o.history_interval = 0;
   o.history_interval_m = 0;
-  o.history_interval_s = int(cfg.get_int("time.history_interval_s", 3600));
+  const auto hs = cfg.get_int("time.history_interval_s", 3600);
+  if (hs < 0 || hs > 2147483647LL)
+    throw std::runtime_error("time.history_interval_s must fit a nonnegative 4-byte integer");
+  o.history_interval_s = int(hs);
   if (o.step_to_output_time && o.history_interval_s <= 0)
     throw std::runtime_error("time.adaptive with step_to_output_time needs time.history_interval_s > 0");
   // WRF's interval_seconds is the namelist's that real.exe wrote the wrfbdy file with (real_case.cpp checks a given
@@ -389,7 +392,7 @@ Model Model::build(const io::Config& cfg) {
                      !cfg.get_string("run.restart_file", "").empty();
 #ifdef CPPWRF_HAVE_NETCDF
   if (!dc.n2_diagnostic && cfg.get_string("output.format", "native") != "native")
-    dc.n2_diagnostic = iofields_adds(cfg, "BN2");  // +:h:N:BN2, the history or an auxiliary stream
+    dc.n2_diagnostic = history_needs_bn2(cfg);
 #endif
   m.diff_opt = dc.diff_opt;
   m.km_opt = dc.km_opt;

@@ -13,7 +13,7 @@
 
 #include "cases/model.hpp"
 #include "cases/plz_diags.hpp"
-#include "core/wrf_time.hpp"
+#include "core/wrf_alarm.hpp"
 #include "io/config.hpp"
 #include "io/verified_combos.hpp"
 #include "phys/driver/phy_prep.hpp"
@@ -29,8 +29,8 @@ class Namelist;
 
 namespace cppwrf::cases {
 
-// a line +:h:N:... of a domain's iofields_filename names the variable (any domain: a diagnostic only a stream asks for)
-bool iofields_adds(const io::Config& cfg, const std::string& name);
+// The applied history masks of this domain, before allocation of diffusion's fields.
+bool history_needs_bn2(const io::Config& cfg);
 
 class WrfHistory {
  public:
@@ -42,11 +42,11 @@ class WrfHistory {
   void write(long step, double time_sec);
   // one frame of the auxiliary history stream N (med_hist_out(AUXHISTN_ALARM): auxhistN_outname, frames_per_auxhistN;
   // the variables of stream h:N, Registry and iofields_filename)
-  // general (a stream of output.stream_alarms): a variable the model has no value for is refused, not written as zeros
+  // general (a stream of output.stream_alarms): refuse missing providers for fields on neither Registry history nor restart
   void write_auxhist(int stream, long step, double time_sec, bool general = false);
   // the history streams this run writes (0: history, N: auxhistN); an auxiliary stream without a variable is refused
   // here, before the first step
-  void set_streams(const std::vector<int>& streams);
+  void set_streams(const std::vector<int>& streams, bool restart);
   // a CPPWRF_UNVERIFIED_OPTIONS entry known only after the writer was built (a resumed run's restart file): the files
   // written from now on carry it too
   void add_unverified(const std::string& entry) {
@@ -56,8 +56,8 @@ class WrfHistory {
   // never set: the forever interval)
   int aux_io_form(int n) const;  // the namelist's io_form_auxhist<n>
   void set_alarm(int alarm, int ring, long secs) { alarms_[alarm] = {ring, secs}; }
-  // inputout_interval in seconds (0: none): BOUNDARY_ALARM's RingInterval too (set_timekeeping.F:547)
-  void set_inputout_interval(long secs) { inputout_iv_s_ = secs; }
+  void boundary_after_step(long steps, const wrf_time::Interval& start, const wrf_time::Interval& before,
+                           const wrf_time::Interval& now);
   // grid_fdda: AUXINPUT10_ALARM for the restart files (alarm 36): its interval, a time it rang and its StopTime, in
   // seconds since the simulation start (interval 0: none; stop < 0: none)
   void set_auxinput10_alarm(double interval_s, double ref_s, double stop_s) {
@@ -247,14 +247,16 @@ class WrfHistory {
   };
   std::map<int, AuxStream> aux_;
   std::map<int, std::pair<int, long>> alarms_;  // set_alarm
-  long inputout_iv_s_ = 0;                      // set_inputout_interval
+  bool just_read_boundary_ = false;
   std::vector<int> streams_{0};                 // set_streams
   // the Registry's variables and array members on neither the history nor the restart stream (by address: two variables
   // can share a DataName, MASS_FLUX of EDKF and of Grell's scheme)
   std::set<const void*> no_stream_;
   bool on_no_stream(const wrf_io::OutVar& v) const;
+  int rst_id_ = -1;
   std::string rst_path_;                        // phy_init_from_restart
   long rst_step_ = -1;
+  bool restart_msft_ = false;
   bool from_restart_file(const wrf_io::OutVar& v, std::vector<double>& out);
   // p_lev_diags / z_lev_diags (cases/plz_diags.hpp): the fields as last computed (plz_start, plz_after_solve)
   PlzOptions plz_;

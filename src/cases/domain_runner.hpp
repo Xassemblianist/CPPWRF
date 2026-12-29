@@ -158,7 +158,7 @@ class DomainRunner {
   void advance_alarms(long n);                // ESMF_ClockAdvance at the end of step n
   bool input_stream_on(int n) const;          // auxiliary input stream n has a reader in this run
   static constexpr int kInputout = 52;        // INPUTOUT_ALARM (53) as a stream of output.alarm_only_streams
-  static constexpr int kNoReader11 = 36;      // auxiliary input 11 without obs_nudge_opt: nobody turns its ringer off
+  static constexpr int kAuxinput11 = 36;      // auxiliary input 11: nobody turns its ringer off
   static double cfg_iv(const HistStream& h) {
     return h.step_iv.S != 0 || h.step_iv.Sn != 0 ? wrf_time::real_time<double>(h.step_iv) : double(h.iv_s);
   }

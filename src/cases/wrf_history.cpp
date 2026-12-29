@@ -356,6 +356,9 @@ WrfHistory::WrfHistory(const io::Config& cfg, const Model& m, std::string out_di
                                 {"PHYSC", "PHYSE", "PHYSD", "PHYSS", "PHYSM", "PHYSF", "PRECR3D", "PRECI3D", "PRECS3D",
                                  "PRECG3D", "PRECH3D", "fgdp", "dfgdp", "vdfg", "RAND_REAL", "RAND_IMAG",
                                  "dif_analysis"});
+  if (const auto* bn2 = schema_->find("bn2"); bn2 && (bn2->s1 & ((1u << 25) - 1)) && m_.diff_opt != 0 &&
+      cfg.get_string("output.format", "native") != "native" && m_.nsteps > 0 && (!m_.diff || !m_.diff->bn2()))
+    throw std::runtime_error("iofields_filename selects BN2 but diffusion has no BN2 field");
   frames_per_outfile_ = std::max(1, wc_->integer("frames_per_outfile"));
   if (cfg.get_int("phys.sst_update", 0) == 1)
     auxinput4_interval_s_ = cfg.get_double("phys.auxinput4_interval", 0.0) * 60.0;
@@ -543,6 +546,8 @@ void WrfHistory::after_solve(long n) {
     t_last_ = t;
     t_last_step_ = n;
   }
+  // before_step has emitted the deferred frame. Restart-only steps also need to retire their predecessors.
+  drop_snapshots(n);
   if (ok) t_snap_[n] = std::move(t);
   if (heights_out()) {
     std::vector<double> z, zw;
@@ -613,12 +618,14 @@ void WrfHistory::first_rk_prep() {
   const tile::Service svc;
   if (svc.served()) return;
   std::vector<double> ph;
+  drop_snapshots(n);
   if (copy_field(prep_->p_hyd, {std::size_t(m_.g.nz), std::size_t(m_.g.ny), std::size_t(m_.g.nx)}, ph))
     p_hyd_snap_[n] = std::move(ph);
 }
 
 WrfHistory::~WrfHistory() {
   file_.reset();
+  if (rst_id_ >= 0) nc_close(rst_id_);
   if (wrfinput_id_ >= 0) nc_close(wrfinput_id_);
 }
 
@@ -654,32 +661,40 @@ bool WrfHistory::from_wrfinput(const std::string& name, std::size_t n, std::vect
 // start_em's lbc_fcx_gcx (FCX, GCX: start_em.F:365)
 static const std::set<std::string> recomputed = {"STEPRA", "STEPBL", "STEPCU", "STEPFG", "LANDUSE_ISICE", "FCX", "GCX"};
 
-bool iofields_adds(const io::Config& cfg, const std::string& name) {
+bool history_needs_bn2(const io::Config& cfg) {
   const std::string real_dir = cfg.get_string("real.dir", "");
-  const std::filesystem::path nl = cfg.get_string("output.wrf_namelist", real_dir.empty() ? "" : real_dir + "/namelist.input");
-  if (nl.empty() || !std::filesystem::exists(nl)) return false;
-  for (std::string file : wrf_io::Namelist::read(nl.string()).values("time_control", "iofields_filename")) {
-    if (file.size() >= 2 && (file.front() == '"' || file.front() == '\'') && file.back() == file.front())
-      file = file.substr(1, file.size() - 2);
-    file.erase(file.find_last_not_of(' ') + 1);
-    if (file.empty() || file == "NONE_SPECIFIED") continue;
-    std::ifstream in(file.front() == '/' ? std::filesystem::path(file) : nl.parent_path() / file);
-    for (std::string line; std::getline(in, line);) {
-      std::string l;
-      for (const char c : to_lower(line))
-        if (c != ' ' && c != '\t' && c != '\r') l += c;
-      if (l.rfind("+:h:", 0) != 0 || l.find('#') != std::string::npos) continue;
-      const std::size_t at = l.find(':', 4);
-      if (at != std::string::npos && ("," + l.substr(at + 1) + ",").find("," + to_lower(name) + ",") != std::string::npos)
-        return true;
-    }
-  }
-  return false;
+  const std::filesystem::path path = cfg.get_string("output.wrf_namelist", real_dir.empty() ? "" : real_dir + "/namelist.input");
+  if (path.empty() || !std::filesystem::exists(path)) return false;
+  const auto nl = wrf_io::Namelist::read(path.string());
+  auto schema = wrf_io::WrfSchema::load(cfg.get_string("output.wrf_schema", data_dir() + "/wrf_schema/wrf-4.8.0.tsv"));
+  wrf_io::WrfConfig c(nl, schema.defaults(), int(cfg.get_int("real.grid_id", 1)), &schema.entries());
+  // BN2 has no package condition. The writer checks warnings with all physics options available.
+  c.set("ignore_iofields_warning", ".true.");
+  wrf_io::apply_iofields_option(schema, c, path.parent_path().string(), {});
+  const auto* bn2 = schema.find("bn2");
+  return bn2 && (bn2->s1 & ((1u << 25) - 1));
 }
 
-void WrfHistory::set_streams(const std::vector<int>& streams) {
-  streams_ = streams;
+void WrfHistory::set_streams(const std::vector<int>& streams, bool restart) {
+  streams_ = streams;  // on every rank: heights_out() steers collective copies
   heights_out_ = -1;
+  std::vector<std::pair<std::string, std::string>> paths;
+  auto check = [&](const std::string& key) {
+    std::string date = "0000-00-00_00:00:00";
+    std::replace(date.begin(), date.end(), '0', '\1');  // any digit
+    const auto path = wrf_io::stream_filename(wc_->get(key), wc_->domain(), date);
+    auto match = [](char a, char b) {
+      return a == b || (a == '\1' && b >= '0' && b <= '9') || (b == '\1' && a >= '0' && a <= '9');
+    };
+    for (const auto& [other, label] : paths)
+      if (std::equal(path.begin(), path.end(), other.begin(), other.end(), match))
+        throw std::runtime_error(key + " can overlap " + label + ": two streams in one file are not supported");
+    paths.emplace_back(path, key);
+  };
+  if (tile::writer()) {
+    if (restart) check("rst_outname");
+    for (int n : streams) check(n == 0 ? "history_outname" : "auxhist" + std::to_string(n) + "_outname");
+  }
   const Grid& g = m_.g;
   for (const int n : streams)
     if (n != 0 && schema_->stream_vars(*wc_, g.nx + 1, g.ny * jrep_ + 1, g.nz + 1, int(sizeof(real)), n / 31, n % 31).empty())
@@ -691,48 +706,97 @@ void WrfHistory::set_streams(const std::vector<int>& streams) {
 // a restart field as the wrfrst file this run resumed from has it: input_wrf reads it and start_domain of a restart
 // leaves it
 bool WrfHistory::from_restart_file(const wrf_io::OutVar& v, std::vector<double>& out) {
-  int id, vid, nd, dims[NC_MAX_VAR_DIMS];
-  if (nc_open(rst_path_.c_str(), NC_NOWRITE, &id) != NC_NOERR)
+  int vid, nd, dims[NC_MAX_VAR_DIMS];
+  if (rst_id_ < 0 && nc_open(rst_path_.c_str(), NC_NOWRITE, &rst_id_) != NC_NOERR)
     throw std::runtime_error("cannot open the restart file " + rst_path_);
-  bool ok = nc_inq_varid(id, v.name.c_str(), &vid) == NC_NOERR && nc_inq_varndims(id, vid, &nd) == NC_NOERR &&
+  const int id = rst_id_;
+  const std::string& name = v.member ? v.member->dname : v.var->dataname;  // restart_only keeps _1, _2
+  bool ok = nc_inq_varid(id, name.c_str(), &vid) == NC_NOERR && nc_inq_varndims(id, vid, &nd) == NC_NOERR &&
             nc_inq_vardimid(id, vid, dims) == NC_NOERR;
   if (ok) {
-    std::size_t have = 1, want = 1;
-    for (int d = 0; d < nd; ++d) {
+    ok = nd == int(v.dimlens.size()) + 1;
+    std::size_t want = 1;
+    for (int d = 0; ok && d < nd; ++d) {
       std::size_t len = 0;
-      nc_inq_dimlen(id, dims[d], &len);
-      have *= len;
+      ok = nc_inq_dimlen(id, dims[d], &len) == NC_NOERR && len == (d ? v.dimlens[std::size_t(d - 1)] : 1);
+      want *= len;
     }
-    for (const std::size_t l : v.dimlens) want *= l;
-    ok = have == want;
     if (ok) {
       out.resize(want);
       ok = nc_get_var_double(id, vid, out.data()) == NC_NOERR;
     }
   }
-  nc_close(id);
   return ok;
 }
 
 int WrfHistory::aux_io_form(int n) const { return int(wc_->integer("io_form_auxhist" + std::to_string(n))); }
 
 bool WrfHistory::out_value(const wrf_io::OutVar& v, std::vector<double>& out) {
-  if (step_ == rst_step_ && !rst_path_.empty() && v.type != 'c') {
-    // a frame at the restart time comes before the first step's phy_prep: its fields are the file's
-    static const std::set<std::string> prep = {"T_PHY", "U_PHY", "V_PHY", "RHO", "P_HYD", "P_HYD_W"};
-    if (prep.count(v.name) && from_restart_file(v, out)) return true;
-    // a restart field the model has no value for, or only the zeros of one its first step computes (DEFOR11, XKMV, DIV,
-    // RQVFTEN, QV_DIABATIC), is the file's, too
-    const bool have = model_value(v, out);
-    const std::uint32_t s2 = v.member ? v.member->s2 : v.var ? v.var->s2 : 0;
-    if (!(s2 & (1u << 21)) || recomputed.count(v.name)) return have;
-    if (have && std::any_of(out.begin(), out.end(), [](double x) { return x != 0; })) return true;
-    std::vector<double> f;
-    if (!from_restart_file(v, f)) return have;
-    out = std::move(f);
+  const std::uint32_t s2 = v.member ? v.member->s2 : v.var ? v.var->s2 : 0;
+  if (step_ != rst_step_ || rst_path_.empty() || !(s2 & (1u << 21))) return model_value(v, out);
+
+  // input_wrf:1294-1700. Until the first solve the restart field stands unless start_domain,
+  // med_nest_initial, med_nest_force or output_wrf has written it. Zero is a value on either side.
+  const bool child = wc_->domain() > 1;
+  const std::string& name = v.name;
+  const bool weights = name == "FCX" || name == "GCX";
+  const bool coupled = v.member ? v.member->array == "moist" || v.member->array == "scalar" ||
+                                  v.member->array == "chem" || v.member->array == "tracer"
+                                : name == "U" || name == "V" || name == "W" || name == "PH" || name == "THM";
+  if (child && name == "DTBC") { out.assign(1, 0.0); return true; }
+  if (name == "AVGFLX_COUNT" && wc_->integer("do_avgflx_em") == 1) { out.assign(1, 0.0); return true; }
+  if (m_.suite && m_.suite->urb_) {
+    // urban_var_init (module_sf_urban.F:3718-3820), outside its restart guard
+    if (name == "SH_URB" || name == "LH_URB" || name == "G_URB" || name == "RN_URB" || name == "QC_URB") {
+      std::size_t n = 1;
+      for (auto len : v.dimlens) n *= len;
+      out.assign(n, name == "QC_URB" ? double(real(0.01)) : 0.0);
+      return true;
+    }
+    if (name == "DZR" || name == "DZB" || name == "DZG" || name == "UTYPE_URB") {  // UTYPE_URB2D: the land use's class
+      if (model_value(v, out)) return true;
+      throw std::runtime_error("restart frame: no current model value for " + name);
+    }
+  }
+  if (name == "DID_STOCH") {
+    out.assign(1, !child && m_.suite && m_.suite->stoch() ? 1.0 : 0.0);
     return true;
   }
-  return model_value(v, out);
+  bool stoch_init = false;
+  if (!child && m_.suite && m_.suite->stoch()) {
+    // SETUP_RAND_PERTURB recomputes amplitudes, retaining the Fourier coefficients and seeds.
+    const auto& s = m_.suite->stoch()->options();
+    stoch_init = name == "VERTAMPT" || (s.skebs && (name == "VERTAMPUV" || name == "SPSTREAM_AMP" || name == "SPT_AMP")) ||
+                 (s.sppt && name == "SPPT_AMP") || (s.rand_perturb && name == "SP_AMP") ||
+                 (s.spp_conv && name == "SP_AMP2") || (s.spp_pbl && name == "SP_AMP3") || (s.spp_lsm && name == "SP_AMP4");
+    if (name == "VERTSTRUCC" || name == "VERTSTRUCS")
+      stoch_init = (s.skebs && s.skebs_vertstruc == 1) || (s.sppt && s.sppt_vertstruc == 1) ||
+                   (s.rand_perturb && s.rand_pert_vertstruc == 1) || (s.spp_conv && s.vertstruc_spp_conv == 1) ||
+                   (s.spp_pbl && s.vertstruc_spp_pbl == 1) || (s.spp_lsm && s.vertstruc_spp_lsm == 1);
+  }
+  if (name == "RHO" && wc_->integer("diag_nwp2") == 1)
+    throw std::runtime_error("restart frame: RHO with diag_nwp2 requires start_em's trad_fields preparation");
+  // thompson_init fills profiles below eps, including NWFA's surface emissions.
+  const bool aerosols = (name == "QNWFA" || name == "QNIFA" || name == "QNWFA2D") && wc_->integer("mp_physics") == 28;
+  if (aerosols || stoch_init || (recomputed.count(name) && !weights) || name == "SAVE_TOPO_FROM_REAL" ||
+      name == "HAS_REQC" || name == "HAS_REQI" || name == "HAS_REQS" ||
+      (child && (coupled || name == "O3RAD")) ||
+      (name == "HT_COARSE" && !move_build_ && fed_.count(name)) ||
+      (restart_msft_ && (name == "MAX_MSFTX" || name == "MAX_MSFTY"))) {
+    if (model_value(v, out)) return true;
+    throw std::runtime_error("restart frame: no current model value for " + name);
+  }
+  if (!from_restart_file(v, out))
+    throw std::runtime_error(rst_path_ + ": missing or incompatible restart field for " + name);
+  if (weights && (child || m_.g.bc_x == BC::Specified || m_.g.bc_y == BC::Specified)) {
+    // lbc_fcx_gcx writes only the relaxation zone (module_bc_em.F:1313-1338).
+    std::vector<double> f;
+    if (!model_value(v, f)) throw std::runtime_error("restart frame: cannot compute " + name);
+    const int sz = wc_->integer("spec_zone"), rz = wc_->integer("relax_zone");
+    for (int loop = sz + 1; loop <= sz + rz && loop <= int(out.size()); ++loop)
+      out[std::size_t(loop - 1)] = f[std::size_t(loop - 1)];
+  }
+  return true;
 }
 
 bool WrfHistory::on_no_stream(const wrf_io::OutVar& v) const {
@@ -1038,6 +1102,7 @@ bool WrfHistory::value(const std::string& name, const std::string& varname, cons
     out = p_hyd0_;
     return out.size() == n;
   }
+  if (name == "WE_JUST_D01_LBC") { out.assign(1, just_read_boundary_ ? 1.0 : 0.0); return true; }
   if (name == "SAVE_TOPO_FROM_REAL") { out.assign(1, 0.0); return true; }
   if (name == "DTBC") {  // time since the last boundary update (spec_bdyupdate's dtbc)
     // nests: med_nest_force sets dtbc = 0 at every parent step and solve_em adds dt in REAL (the model's dtbc:
@@ -1051,7 +1116,7 @@ bool WrfHistory::value(const std::string& name, const std::string& varname, cons
                       : m_.g.bc_x == BC::Specified ? wc_->num("interval_seconds") : 0.0;
     out.assign(1, iv > 0 ? std::fmod(time_sec_, iv) == 0 && time_sec_ > 0 ? iv : std::fmod(time_sec_, iv) : time_sec_);
     return true;
-  }  // output_wrf: 0 in model output
+  }
   if (name == "AREA2D" || name == "DX2D") {  // compute_2d_dx_area: dx*dy and dx (REAL)
     const real dx = real(m_.g.dx), dy = real(m_.g.dy);
     out.assign(n, name == "AREA2D" ? double(dx * dy) : double(dx));
@@ -1583,9 +1648,23 @@ void WrfHistory::phy_init_from_restart(const std::string& wrfrst_path, long step
   run_queued_feedback();
   rst_path_ = wrfrst_path;
   rst_step_ = step;
+  restart_msft_ = m_.adapt && m_.adapt->last_step_updated != step;  // start_em:952-990
   int id;
   if (nc_open(wrfrst_path.c_str(), NC_NOWRITE, &id) != NC_NOERR)
     throw std::runtime_error("cannot open the restart file " + wrfrst_path);
+  int isice;
+  std::size_t count;
+  if (nc_inq_attlen(id, NC_GLOBAL, "ISICE", &count) != NC_NOERR || count != 1 ||
+      nc_get_att_int(id, NC_GLOBAL, "ISICE", &isice) != NC_NOERR) {
+    std::string lu;
+    if (nc_inq_attlen(id, NC_GLOBAL, "MMINLU", &count) == NC_NOERR) {
+      lu.resize(count);
+      if (nc_get_att_text(id, NC_GLOBAL, "MMINLU", lu.data()) != NC_NOERR) lu.clear();
+      lu.erase(lu.find_last_not_of(' ') + 1);
+    }
+    isice = lu == "UMD" ? 14 : lu == "MODIFIED_IGBP_MODIS_NOAH" ? 15 : 24;
+  }
+  phy_init_["LANDUSE_ISICE"] = {double(isice)};  // input_wrf:849-862, module_physics_init:1190
   // P_HYD (Registry irh) of a frame at the restart time is the file's: start_em sets p + pb in a first start alone. With
   // column physics the suite's field holds it (DomainRunner::load_restart_file)
   if (int vid; !m_.suite && nc_inq_varid(id, "P_HYD", &vid) == NC_NOERR) {
@@ -1904,6 +1983,40 @@ std::string WrfHistory::stream_date(int stream, double time_sec) const {
                                                                                it == io_interval_.end() ? 0 : it->second)));
 }
 
+// solve_em:5103, before any output of this step. BOUNDARY_ALARM is separate from INPUTOUT_ALARM:
+// no begin, end or restored first ring. Only a specified boundary turns its ringer off.
+void WrfHistory::boundary_after_step(long steps, const wrf_time::Interval& start, const wrf_time::Interval& before,
+                                     const wrf_time::Interval& now) {
+  if (!tile::writer() || wc_->domain() != 1) return;
+  const bool specified = m_.g.bc_x == BC::Specified || m_.g.bc_y == BC::Specified;
+  const auto iv = io_interval_.count(52) ? io_interval_.at(52) : 0;
+  wrf_time::Alarm alarm = wrf_time::Alarm::create(start, iv, 0, -1);
+  alarm.ring_time_set = false;  // domain_alarm_create with an interval alone: PrevRingTime is the clock's start
+  bool due;
+  if (specified) {
+    // med_latbound_in sets RingTime from the file. PrevRingTime is when the clock noticed it.
+    const auto seconds = wc_->integer("interval_seconds");
+    const auto at = wrf_time::make(wrf_time::whole_intervals(now, seconds));
+    due = before < at;
+    if (at > start) {
+      if (m_.adapt) alarm.prev = at;
+      else {
+        const int n = int(std::floor(double(at.S) / m_.g.clock_dt()));
+        alarm.prev = m_.dt_clock * n;
+        if (alarm.prev < at) alarm.prev = alarm.prev + m_.dt_clock;
+      }
+    }
+  } else {
+    // Fixed-step ideal runs, including native continuation. At most one interval per step.
+    const auto seconds = alarm.interval.S;
+    const auto rings = std::min<std::int64_t>(steps - 1, (before - start).S / seconds);
+    alarm.prev = start + wrf_time::make(rings * seconds);
+    due = alarm.advance(now, now - before);
+  }
+  just_read_boundary_ = due;
+  set_alarm(52, !specified || due ? 1 : 0, long(alarm.secs_til_next(now)));
+}
+
 void WrfHistory::write_restart(long step, double time_sec, double restart_secs_to_ring, double auxinput4_ref_s) {
   // a decomposed run: the writer's code; the other workers answer its requests for the fields (tile::Service)
   const tile::Service svc;
@@ -1922,35 +2035,6 @@ void WrfHistory::write_restart(long step, double time_sec, double restart_secs_t
   // the time's whole seconds: output_wrf's WRFU_TimeIntervalGet(curtime - PrevRingTime, S=) truncates the fraction
   // of the exact clock (a time step of 60 / 11 s: 114 6/11 s is 114, not 115)
   const long el = has_exact_ ? long(exact_.S) : std::lround(time_sec);
-  // d01's boundary alarm at a boundary time: med_restart_out runs before med_latbound_in reads the next boundary
-  // values, so the alarm is ringing, and the step before set just_read_boundary = Is_alarm_tstep (solve_em.F:5103)
-  const bool specified = g.bc_x == BC::Specified || g.bc_y == BC::Specified;
-  bool bdy_due = false;
-  if (d.grid_id == 1 && specified) {
-    const double iv = wc_->num("interval_seconds"), eps = 1e-6 * g.clock_dt();
-    bdy_due = iv > 0 && std::floor((time_sec + eps) / iv) > std::floor((time_sec - g.clock_dt() + eps) / iv);
-  }
-  // set_timekeeping creates the boundary alarm with the interval last set, inputout_interval's (without one: the forever
-  // interval, whose time left stays). A specified boundary's alarm loses it when med_latbound_in sets the next ring time
-  // (ESMF_AlarmSet): it rings at the file's times alone; no other boundary turns the ringer off, and it goes on by the interval
-  long bdy_secs = 1700000000;
-  if (d.grid_id == 1 && inputout_iv_s_ > 0) {
-    const double dt = g.clock_dt(), eps = 1e-6 * dt, iv = wc_->num("interval_seconds");
-    double prev = restart_sec_;  // PrevRingTime: this run's start, then the time each ring was noticed
-    if (specified) {
-      const double at = iv > 0 ? std::floor((time_sec + eps) / iv) * iv : 0.0;
-      if (at > restart_sec_ + eps) prev = m_.adapt ? at : std::ceil((at - eps) / dt) * dt;
-    } else {  // one interval a step at most
-      const auto rings = [&](double t) {
-        const double by_iv = std::floor((t - restart_sec_ + eps) / double(inputout_iv_s_));
-        return std::max(0.0, std::min(by_iv, std::round((t - restart_sec_) / dt)));
-      };
-      prev += rings(time_sec) * double(inputout_iv_s_);
-      bdy_due = rings(time_sec) > rings(time_sec - dt);
-    }
-    bdy_secs = inputout_iv_s_ - long(std::floor(time_sec - prev + eps));
-  }
-  phy_init_["WE_JUST_D01_LBC"] = {bdy_due ? 1.0 : 0.0};
   for (int a = 1; a <= 55; ++a) {
     if (a == 26 || a == 54 || (a == 52 && d.grid_id > 1)) continue;  // nests have no boundary alarm
     char n1[40], n2[40];
@@ -1986,11 +2070,6 @@ void WrfHistory::write_restart(long step, double time_sec, double restart_secs_t
     } else if (a == 51) {
       ring = rst_ringing_;
       secs = int(std::lround(restart_secs_to_ring));
-    } else if (a == 52) {
-      // set_timekeeping creates d01's boundary alarm ringing; only med_latbound_in of a specified boundary (real
-      // data) turns it off
-      ring = specified && !bdy_due ? 0 : 1;
-      secs = int(bdy_secs);
     } else if (a == 55) {  // created at the start of this run (the restart time of a resumed run)
       // interval 0 - (time - start).S: WRFU_TimeIntervalGet's S truncates the fraction (an adaptive time step's
       // restart time, a time_step_fract run), it does not round
@@ -2007,6 +2086,9 @@ void WrfHistory::write_restart(long step, double time_sec, double restart_secs_t
       sd[10] = ' ';
       v.desc = v.units = "minutes since " + sd;
     }
+  if (wrf_io::deflate::timing())
+    std::fprintf(stderr, "wrfrst saved steps: %zu\n",
+                 std::max({t_snap_.size(), z_snap_.size(), zw_snap_.size(), p_hyd_snap_.size()}));
   wrf_io::StreamFile f(path, std::move(vars), *wc_, d, wrf_io::Stream::restart, !wc_->logical("use_netcdf_classic"));
   f.write(date, [&](const wrf_io::OutVar& v, std::vector<double>& out) {
     return out_value(v, out);
@@ -2215,7 +2297,6 @@ void WrfHistory::write_auxhist(int stream, long step, double time_sec, bool gene
   last_path_ = ax.path;
   ax.file->write(date, [&](const wrf_io::OutVar& v, std::vector<double>& out) {
     if (out_value(v, out)) return true;
-    // the history and restart streams' variables without a value are WRF's zeros (the suite compares both streams)
     if (general && on_no_stream(v))
       throw std::runtime_error("auxhist" + sn + ": CPPWRF has no value for " + v.name + " in this configuration: take it "
                                "off the stream with iofields_filename (-:h:" + sn + ":" + v.name + ")");

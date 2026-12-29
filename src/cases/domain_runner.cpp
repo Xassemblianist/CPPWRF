@@ -582,7 +582,7 @@ void DomainRunner::save_restart_file(const std::string& path, long step, double 
     put("RING", a.ring_time);
     meta.scalars.emplace_back(k + "STOP_SET", a.stop_set ? 1.0 : 0.0);
     put("STOP", a.stop);
-    if (h.stream == kNoReader11) meta.scalars.emplace_back(k + "RINGER", a.ringing ? 1.0 : 0.0);
+    if (h.stream == kAuxinput11) meta.scalars.emplace_back(k + "RINGER", a.ringing ? 1.0 : 0.0);
   }
   meta.scalars.emplace_back("RST_PREV", rst_prev_);
   meta.scalars.emplace_back("RST_RING_TIME", rst_ring_time_);
@@ -1418,6 +1418,15 @@ bool DomainRunner::start() {
   std::string restart_file = cfg_.get_string("run.restart_file", "");
   double restart_interval = cfg_.get_double("restart.interval", cfg_.get_double("output.restart_interval", 0.0));
   if (restart_interval < 0.0) throw std::runtime_error("restart.interval must be >= 0 (got " + std::to_string(restart_interval) + ")");
+  const auto& history = streams_[0];
+  if (write_wrfout_ && history.general && !m_.adapt && history.iv_s > 0 &&
+      (!restart_file.empty() || (restart_interval > 0 && restart_interval <= m_.run_time))) {
+    const double steps = double(history.iv_s) / g.clock_dt();
+    if (steps < 1 || ((domain_tag_ != "d01" || cfg_.get_int("domains.max_dom", 1) > 1) &&
+                      std::abs(steps - std::round(steps)) > 1e-9 * steps))
+      throw std::runtime_error("WRF history with restart files: an interval shorter than a step or between steps "
+                               "in a nested run is not supported");
+  }
   rst_iv_s_ = restart_interval;
   rst_end_ = m_.adapt ? 0 : std::lround(cfg_.get_double("restart.end", 0.0) / g.clock_dt());
   if (m_.adapt && cfg_.get_double("restart.end", 0.0) > 0)
@@ -1485,7 +1494,7 @@ bool DomainRunner::start() {
     std::vector<int> written;
     for (const HistStream& h : streams_)
       if (h.write) written.push_back(h.stream);
-    wrfout_->set_streams(written);
+    wrfout_->set_streams(written, restart_interval > 0 || !restart_file.empty());
   }
 #endif
   check_config_keys(cfg_);  // a key no code reads (misspelled, wrong section, not ported) is an error
@@ -1767,6 +1776,7 @@ void DomainRunner::before_step(long n) {
   if (m_.adapt && pending_ >= 0 && wrfout_) wrfout_->keep_adapt_state();  // for the deferred frame below
 #endif
   if (m_.adapt) adapt_before_step(n);
+  else advance_alarms(n);
 #ifdef CPPWRF_HAVE_NETCDF
   if (write_wrfout_ && wrfout_ && (hist_due(n) || n == m_.nsteps || rst_due(n) || restart_files_due(n) || aux_due(n)))
     wrfout_->before_step(n);
@@ -1902,6 +1912,9 @@ bool DomainRunner::after_step(long n) {
   if (m_.adapt) m_.advance_clock();
   sample_time_series(n);
 #ifdef CPPWRF_HAVE_NETCDF
+  if (write_wrfout_ && wrfout_ && domain_tag_ == "d01")
+    wrfout_->boundary_after_step(n - run_start_step_, m_.adapt ? m_.sim_offset : elapsed(run_start_step_),
+                                elapsed(n - 1), elapsed(n));
   // diagnostics_driver's pld / zld at the end of the solve (a nest run: after_solve, before the nests' feedback)
   if (write_wrfout_ && wrfout_ && level_diags()) wrfout_->plz_after_solve(n, start_step);
 #endif
@@ -2154,6 +2167,14 @@ void DomainRunner::init_streams() {
     h.end_s = e;
     h.write = wr == 1;
     h.general = true;
+    const std::string stream = h.stream == 0 ? "history" : "auxhist" + std::to_string(h.stream);
+    // no WRF run of these has such a stream: the first frame after the filter, the collective reads of a decomposition
+    if (h.write && cfg_.get_int("dfi.opt", 0) != 0 && cfg_.get_string("run.restart_file", "").empty())
+      throw std::runtime_error("output.stream_alarms: " + stream + " with files in a run started "
+                               "by the digital filter is not supported (needs a WRF run with dfi_opt and this stream)");
+    if (h.write && (tile::tiled() || tile::count() > 1))
+      throw std::runtime_error("output.stream_alarms: " + stream + " with files with run.tiles or "
+                               "run.ranks is not supported (needs a decomposed run compared with WRF's stream files)");
     if (h.stream == 0) {
       if (!h.write) throw std::runtime_error("output.stream_alarms: the history (0) without files is not supported");
       if (m_.adapt && iv != cfg_.get_int("time.history_interval_s", 0))
@@ -2165,13 +2186,6 @@ void DomainRunner::init_streams() {
       if (o.stream == h.stream)
         throw std::runtime_error("output.stream_alarms: auxhist" + std::to_string(h.stream) + " is the stream of "
                                  "output_diagnostics, z_lev_diags or p_lev_diags in this run");
-    // no WRF run of these has such a stream: the first frame after the filter, the collective reads of a decomposition
-    if (h.write && cfg_.get_int("dfi.opt", 0) != 0 && cfg_.get_string("run.restart_file", "").empty())
-      throw std::runtime_error("output.stream_alarms: auxhist" + std::to_string(h.stream) + " with files in a run started "
-                               "by the digital filter is not supported (needs a WRF run with dfi_opt and this stream)");
-    if (h.write && (tile::tiled() || tile::count() > 1))
-      throw std::runtime_error("output.stream_alarms: auxhist" + std::to_string(h.stream) + " with files with run.tiles or "
-                               "run.ranks is not supported (needs a decomposed run compared with WRF's stream files)");
     streams_.push_back(h);
   }
   std::sort(streams_.begin(), streams_.end(), [](const HistStream& a, const HistStream& b) { return a.stream < b.stream; });
@@ -2197,7 +2211,8 @@ void DomainRunner::init_alarms(const std::string& restart_file) {
 #ifdef CPPWRF_HAVE_NETCDF
     if (match && (n > 25 || !override_timers)) {
       const auto [ring, secs] = wrf_alarm(restart_file, n + 1);
-      saved = ring == 1 || (secs >= 0 && secs < wrf_time::kForever);
+      // Only the untouched, non-ringing padding alarm is equivalent to leaving the stream out.
+      saved = ring == 1 || (secs >= 0 && secs != wrf_time::kForever);
       if (saved && n < 25 && wrfout_ && wrfout_->aux_io_form(n) != 0)
         throw std::runtime_error(restart_file + ": holds an alarm of auxhist" + std::to_string(n) + ", which has an "
                                  "io_form and no interval in this run: WRF writes its files, unverified (namelist.input: "
@@ -2293,11 +2308,9 @@ void DomainRunner::init_alarms(const std::string& restart_file) {
       for (long n = run_start_step_ + 1; n <= start_step; ++n) a.advance(elapsed(n), m_.dt_clock);
     }
     // the run that wrote the file wrote the frames of that time; input 11's ringer stays as it was
-    if (native) a.ringing = h.stream == kNoReader11 && native_alarms_.count("HA36_RINGER") && native_alarms_.at("HA36_RINGER") == 1.0;
+    if (native) a.ringing = h.stream == kAuxinput11 && native_alarms_.count("HA36_RINGER") && native_alarms_.at("HA36_RINGER") == 1.0;
     h.alarm = wrf_time::AlarmSchedule(a);
   }
-  if (!m_.adapt)  // else adapt_before_step, with each step's length
-    for (long n = start_step + 1; n <= m_.nsteps; ++n) advance_alarms(n);
 }
 
 void DomainRunner::advance_alarms(long n) {
@@ -2308,8 +2321,7 @@ void DomainRunner::advance_alarms(long n) {
 // an auxiliary input stream this run reads by its own reader (its alarm: WrfHistory's restart attributes)
 bool DomainRunner::input_stream_on(int n) const {
   if (!m_.suite) return false;
-  return (n == 4 && m_.suite->options().sst_update == 1) || (n == 9 && aux9_on()) || (n == 10 && aux10_on()) ||
-         (n == 11 && m_.suite->options().obs.obs_nudge_opt == 1);
+  return (n == 4 && m_.suite->options().sst_update == 1) || (n == 9 && aux9_on()) || (n == 10 && aux10_on());
 }
 
 void DomainRunner::write_stream(const HistStream& h, long n) {
@@ -2451,17 +2463,14 @@ void DomainRunner::do_restart(long n, bool ring, bool wrfrst) {
   if (wrfout_) wrfout_->set_restart_ringing(ring ? 1 : 0);
   if (wrfout_ && wrfrst)
     // the history streams' alarms: domain 1's med_before_solve_io (med_hist_out) turned a ringer off before
-    // med_restart_out, except at the last step (med_last_solve_io comes later); a nest's files are written by its
+    // med_restart_out. med_last_solve_io writes history first too but leaves it ringing. A nest's files are written by its
     // parent's med_restart_out, before the nest's own med_before_solve_io
     for (const HistStream& h : streams_)
-      // auxiliary input 11's ringer nobody turns off without obs_nudge_opt (med_before_solve_io's own branch for it)
+      // med_before_solve_io never turns off auxiliary input 11's ringer (wrf_fddaobs_in reads by obs_ionf)
       wrfout_->set_alarm(h.stream + 1,
                          ((n == m_.nsteps || domain_tag_ != "d01") && due(h, n)) ||
-                                 (h.stream == kNoReader11 && h.alarm.at(n).ringing) ? 1 : 0,
+                                 (h.stream == kAuxinput11 && h.alarm.at(n).ringing) ? 1 : 0,
                          long(h.alarm.at(n).secs_til_next(elapsed(n))));
-  if (wrfout_ && wrfrst)
-    for (const HistStream& h : streams_)
-      if (h.stream == kInputout) wrfout_->set_inputout_interval(long(h.iv_s));
   if (wrfout_ && wrfrst && m_.adapt) {
     // output_wrf.F:413-435: interval - (current time - PrevRingTime) in whole seconds
     const wrf_time::Interval t = t_end_[std::size_t(n - start_step)];

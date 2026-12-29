@@ -6,6 +6,7 @@
 ! One case: a clock of nstep steps of S + Sn/Sd seconds; a history alarm as set_timekeeping_alarms.inc creates it
 ! (domain_alarm_create, then WRFU_AlarmRingerOn); after every step output_wrf's seconds to the next ring; the ringer
 ! turned off (med_before_solve_io). Then a run resumed after step nrst from those attributes (input_wrf.F:287-337).
+! The saved ringer precedes RingerOff. This fixture checks clock arithmetic only. Driver ordering is in nest_guard_test.
 !   C <S> <Sn> <Sd> <nstep> <nrst> <interval> <begin> <end>     seconds; 0: no interval; -1: no end
 !   A <seconds to the next ring>[*] ...    after 0, 1, ..., nstep steps; *: ringing
 !   B <seconds to the next ring>[*] ...    the resumed run: as restored, then after steps nrst + 1, ..., nstep

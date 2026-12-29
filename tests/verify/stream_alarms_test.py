@@ -97,6 +97,14 @@ def main():
 
     rc, text = run("refused", f"output.stream_alarms={SPEC}", allow=False)
     check("refused without cppwrf.allow_unverified", (rc != 0, "output.stream_alarms" in text), (True, True))
+    for key in ("output.history_alarm_s=6", "output.stream_alarms=0:6:0:-1:1"):
+        rc, text = run("short_restart", key, "cppwrf.allow_unverified=true", allow=False)
+        check(key + " with restart", (rc != 0, "shorter than a step" in text), (True, True))
+    with open(os.path.join(work, "collision.input"), "w") as f:
+        f.write(nl.replace("seven_d<domain>", "wrfout_d01"))
+    rc, text = run("collision", f"output.wrf_namelist={work}/collision.input", f"output.stream_alarms={SPEC}",
+                   "cppwrf.allow_unverified=true", allow=False)
+    check("expanded collision", (rc != 0, "two streams in one file" in text), (True, True))
     every = run("every_step", "output.out_interval=1")
     a = run("straight", f"output.stream_alarms={SPEC}")
     check("uninterrupted run", times(a), {0: [24, 72, 108, 144], 7: [36, 84, 132, 180], 8: [72], 9: [],
@@ -154,6 +162,14 @@ def main():
     i = run("inputs_ring", "output.alarm_only_streams=33:60:0:-1:0,36:0:60:-1:0,52:50:0:-1:0")
     check("alarms that ring without a file", (rung(i, 120), rung(i, 240)),
           ([(60, 0), (FOREVER, 1), (30, 1), (30, 0)], [(60, 1), (FOREVER, 1), (10, 1), (10, 0)]))
+    # solve_em sets the flag before history. A restart writer must neither set nor latch it.
+    with open(os.path.join(work, "fields.txt"), "a") as f:
+        f.write("+:h:0:WE_JUST_D01_LBC\n+:h:7:WE_JUST_D01_LBC\n")
+    flags = run("flags", "output.out_interval=1", "output.stream_alarms=7:12:0:-1:1,52:60:0:-1:0", "restart.interval=60")
+    for pre in ("wrfout", "seven"):
+        got = records(flags, pre, ("WE_JUST_D01_LBC",))
+        check(pre + " boundary flag", [int.from_bytes(x, sys.byteorder) for x in got.values()],
+              [int(t > 0 and t % 60 == 0) for t in range(0, 241, 12)])
     rc, text = run("native_override", f"run.restart_file={a}/restart_000010.nc", "restart.override_restart_timers=true",
                    "cppwrf.allow_unverified=true", again[0], allow=False)
     check("override_restart_timers with CPPWRF's own restart file is refused", (rc != 0, "no effect" in text), (True, True))
@@ -180,6 +196,28 @@ def main():
         got = records(w, "seven", names)
         check("phy_prep's fields of the frame at the restart time are the restart file's",
               [(got[120, v] == nc[v][0].tobytes(), bool(nc[v][0].any())) for v in names], [(True, True)] * 5)
+    # Poison a saved field that has a nonzero provider too, and an output-only reset.
+    marked = os.path.join(work, "marked.nc")
+    shutil.copyfile(rst, marked)
+    with netCDF4.Dataset(marked, "a") as nc:
+        nc["DTBC"][0] = 77
+        nc["SAVE_TOPO_FROM_REAL"][0] = 1
+        nc["DID_STOCH"][0] = 1
+        nc["LANDUSE_ISICE"][0] = 99
+        nc.setncattr("ISICE", 14)
+        nc["FCX"][0, 0] = 7
+    with open(os.path.join(work, "fields.txt"), "a") as f:
+        f.write("+:h:7:DTBC,SAVE_TOPO_FROM_REAL,DID_STOCH,LANDUSE_ISICE,FCX\n")
+    marked_run = run("marked", again[0], f"run.restart_file={marked}", "restart.write_hist_at_0h_rst=true")
+    with netCDF4.Dataset(sorted(glob.glob(os.path.join(marked_run, "seven_d01_*")))[0]) as nc:
+        check("forced frame ownership", (float(nc["DTBC"][0]), int(nc["SAVE_TOPO_FROM_REAL"][0]),
+                                         int(nc["DID_STOCH"][0]), int(nc["LANDUSE_ISICE"][0]), float(nc["FCX"][0, 0])),
+              (77., 0, 0, 14, 7.))
+    with netCDF4.Dataset(marked, "a") as nc:
+        nc.renameVariable("FCX", "NO_FCX")
+    rc, text = run("missing_field", again[0], f"run.restart_file={marked}", "restart.write_hist_at_0h_rst=true",
+                   "cppwrf.allow_unverified=true", allow=False)
+    check("missing restart field refused", (rc != 0, "FCX" in text), (True, True))
     # a stream without a variable: refused before the first step
     rc, text = run("empty_stream", "output.stream_alarms=9:120:120:-1:1", "cppwrf.allow_unverified=true", allow=False)
     check("a stream with files and no variable is refused at the start",
@@ -192,9 +230,21 @@ def main():
     ref, got = records(a, "seven", ("BN2",)), records(b0, "wrfout", ("BN2",))
     check("BN2 of the plain history is the stream's", ([k for k in ref if got[k] != ref[k]], any(any(x) for x in ref.values())),
           ([], True))
+    for label, line in (("fourth", b"+:h:0:BN2:extra\n"), ("crlf", b"+:h:0:BN2\r\n")):
+        with open(os.path.join(work, "bn2.txt"), "wb") as f:
+            f.write(line)
+        d = run(label, "output.out_interval=1", "restart.interval=0", f"output.wrf_namelist={work}/bn2_namelist.input")
+        other = records(d, "wrfout", ("BN2",))
+        check(label + " BN2", (other == got, any(any(x) for x in other.values())), (True, True))
     # a history interval past 1.7e9 s: a frame at the start, its seconds in the restart file
     h = run("long_history", "output.out_interval=150000000")
     check("history every 1.8e9 s", (times(h)[0], alarms(h, 120)[0]), ([0], (1800000000, 0)))
+    large = run("large", "output.alarm_only_streams=9:1800000000:0:-1:0,52:1800000000:0:-1:0")
+    check("padding threshold for boundary and inputout", rung(large, 120, (52, 53)),
+          [(1800000000, 1), (1800000000, 0)])
+    seed = glob.glob(os.path.join(large, "wrfrst_d01_*_00:02:00"))[0]
+    resumed = run("large_resume", f"run.restart_file={seed}")
+    check("large omitted auxhist9", alarms(resumed, 240)[9], (1800000000, 0))
     # a history without begin: its ringer is on at the resumed start too, and med_before_solve_io turns it off unwritten
     p = run("override_plain", "output.stream_alarms=24:60:0:-1:1", "output.out_interval=5", again[1],
             "restart.override_restart_timers=true")
@@ -215,6 +265,8 @@ def main():
     n = run("native", again[0], f"run.restart_file={a}/restart_000010.nc")
     check("resumed from CPPWRF's restart file", times(n), {k: [t for t in v if t > 120] for k, v in times(a).items()})
     check("its alarms at 240 s", alarms(n, 240), alarms(a, 240))
+    check("native continuation schedule", times(n), {0: [144], 7: [132, 180], 8: [], 9: [], 24: [180, 240]})
+    check("native final alarms", alarms(n, 240), {0: (-56, 0), 7: (-24, 0), 8: (FOREVER, 0), 9: (60, 0), 24: (60, 1)})
     # XTIME at the exact clock's fractional seconds: domain_clock_get's REAL arithmetic in the build's precision (in
     # real*4 not the rounded double at every step of 60 / 11 s)
     x = run("xtime", "output.out_interval=1", "restart.interval=0", f"time.dt={60 / 11!r}", "time.dt_den=11")

@@ -3,12 +3,9 @@
 // WRF's I/O alarms (external/esmf_time_f90: ESMF_Alarm.F90, ESMF_Clock.F90; share/set_timekeeping.F with
 // inc/set_timekeeping_alarms.inc; frame/module_domain.F domain_alarm_create) of a clock that runs forward, on the exact
 // time since the simulation start (wrf_time::Interval).
-#include <algorithm>
 #include <cstdint>
 #include <cstdlib>
-#include <iterator>
-#include <utility>
-#include <vector>
+#include <stdexcept>
 
 #include "core/wrf_time.hpp"
 
@@ -91,30 +88,31 @@ struct Alarm {
 class AlarmSchedule {
  public:
   AlarmSchedule() = default;
-  explicit AlarmSchedule(const Alarm& at_start) : first_(at_start), now_(at_start) {}
+  explicit AlarmSchedule(const Alarm& at_start) : now_(at_start), initial_(at_start.ringing) {}
 
-  // step n (the next one) ends at `now`
   void advance(long n, const Interval& now, const Interval& dt) {
-    if (now_.advance(now, dt)) rings_.push_back({n, now_});
+    prev_ = now_;
+    prev_ring_ = ring_;
+    step_ = n;
+    ring_ = now_.advance(now, dt);
   }
-  bool ringing_at_start() const { return first_.ringing; }
+  bool ringing_at_start() const { return initial_; }
   bool rings_at(long n) const {
-    const auto it = last_ring(n);
-    return it != rings_.begin() && std::prev(it)->first == n;
+    if (step_ < 0) return false;
+    if (n == step_) return ring_;
+    if (n == step_ - 1) return prev_ring_;
+    throw std::logic_error("alarm ring requested outside the current and deferred steps");
   }
-  // the alarm as step n left it (n: the start step, or a step advance() was called for)
   const Alarm& at(long n) const {
-    const auto it = last_ring(n);
-    return it == rings_.begin() ? first_ : std::prev(it)->second;
+    if (step_ < 0 || n == step_) return now_;
+    if (n == step_ - 1) return prev_;
+    throw std::logic_error("alarm requested outside the current and deferred steps");
   }
 
  private:
-  using Ring = std::pair<long, Alarm>;
-  std::vector<Ring>::const_iterator last_ring(long n) const {  // past the last ring at or before step n
-    return std::upper_bound(rings_.begin(), rings_.end(), n, [](long s, const Ring& r) { return s < r.first; });
-  }
-  Alarm first_, now_;
-  std::vector<Ring> rings_;
+  Alarm now_, prev_;
+  long step_ = -1;
+  bool initial_ = false, ring_ = false, prev_ring_ = false;
 };
 
 }  // namespace cppwrf::wrf_time

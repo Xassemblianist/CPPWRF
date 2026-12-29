@@ -4,7 +4,9 @@
 // first rings, begins without an interval, fractional time steps, runs resumed from the restart file's attributes).
 #include <cstdio>
 #include <fstream>
+#include <set>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -13,6 +15,14 @@
 using namespace cppwrf::wrf_time;
 
 int main() {
+  // No history of old rings, even for an interval shorter than a step.
+  AlarmSchedule dense(Alarm::create(make(0), 1, 0, -1));
+  for (long n = 1; n <= 4096; ++n) dense.advance(n, make(2 * n), make(2));
+  if (!dense.rings_at(4096) || !dense.rings_at(4095) ||
+      dense.at(4095).prev.S != 4095) return std::printf("FAIL rolling alarm window\n"), 1;
+  bool stops = false;
+  try { dense.rings_at(4094); } catch (const std::logic_error&) { stops = true; }
+  if (!stops) return std::printf("FAIL a ring of an older step is answered\n"), 1;
   std::ifstream f("tests/data/wrf_alarm/alarms.txt");
   if (!f) {
     std::printf("FAIL no tests/data/wrf_alarm/alarms.txt (run from the repository root)\n");
@@ -22,12 +32,16 @@ int main() {
   int cases = 0, runs = 0, fails = 0;
   long values = 0, rings = 0;
   Alarm at_restart;  // the uninterrupted run's alarm after step nrst
-  std::string line;
+  std::set<std::string> rows;
+  std::string line, expected = "C";
   while (std::getline(f, line)) {
     std::istringstream in(line);
     std::string tag;
     if (!(in >> tag)) continue;
+    if (tag != expected) return std::printf("FAIL expected %s, got %s\n", expected.c_str(), line.c_str()), 1;
+    expected = tag == "C" ? "A" : tag == "A" ? "B" : "C";
     if (tag == "C") {
+      if (!rows.insert(line).second) return std::printf("FAIL duplicate %s\n", line.c_str()), 1;
       if (!(in >> s >> sn >> sd >> nstep >> nrst >> iv >> begin >> end)) return std::printf("FAIL %s\n", line.c_str()), 1;
       ++cases;
       continue;
@@ -40,10 +54,14 @@ int main() {
     Alarm a = Alarm::create(dt * int(n0), iv, begin, end);
     if (resumed) a.restore_output(dt * int(n0), at_restart.secs_til_next(dt * int(n0)), at_restart.ringing);
     AlarmSchedule sch(a);
-    for (long n = n0 + 1; n <= nstep; ++n) sch.advance(n, dt * int(n), dt);
     bool ok = long(want.size()) == nstep - n0 + 1;
     for (long n = n0; ok && n <= nstep; ++n) {
+      if (n != n0) sch.advance(n, dt * int(n), dt);
       const bool ring = n == n0 ? sch.ringing_at_start() : sch.rings_at(n);
+      if (!resumed && n == nrst) {
+        at_restart = sch.at(n);
+        at_restart.ringing = ring;
+      }
       const std::string got = std::to_string(sch.at(n).secs_til_next(dt * int(n))) + (ring ? "*" : "");
       ++values;
       rings += ring;
@@ -53,14 +71,11 @@ int main() {
         ok = false;
       }
     }
-    if (!resumed) {
-      at_restart = sch.at(nrst);
-      at_restart.ringing = nrst == 0 ? sch.ringing_at_start() : sch.rings_at(nrst);
-    }
     ++runs;
     fails += !ok;
   }
   std::printf("%d cases, %d runs, %ld values, %ld rings, %d runs differ\n", cases, runs, values, rings, fails);
-  if (cases < 200 || rings < 1000) return std::printf("FAIL the table is short\n"), 1;
+  // gen_alarms.F90: seven steps, seventeen windows, two restart points, each with A then B.
+  if (expected != "C" || cases != 7 * 17 * 2 || runs != 2 * cases || rings < 1000) return std::printf("FAIL the table is short\n"), 1;
   return fails ? 1 : 0;
 }
