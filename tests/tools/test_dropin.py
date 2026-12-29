@@ -132,6 +132,92 @@ class NestInputs(unittest.TestCase):
         self.assertTrue(dropin.inputs_of(d, d)[0])
 
 
+def tree(d):
+    """every entry under d: a link's target, a file's bytes"""
+    out = {}
+    for root, dirs, files in os.walk(d):
+        for n in dirs + files:
+            p = os.path.join(root, n)
+            if os.path.islink(p):
+                out[os.path.relpath(p, d)] = "-> " + os.readlink(p)
+            elif os.path.isfile(p):
+                with open(p, "rb") as f:
+                    out[os.path.relpath(p, d)] = f.read()
+    return out
+
+
+class RestartFilesKept(unittest.TestCase):
+    """No file CPPWRF did not make is removed or overwritten. No binary needed: never skipped."""
+    DATE = "0001-01-01_00:01:00"
+
+    def setUp(self):
+        sys.path.insert(0, os.path.join(REPO, "python"))
+        from cppwrf import dropin
+        self.dropin = dropin
+        self.d = os.path.join(WORK, "kept")
+        shutil.rmtree(self.d, ignore_errors=True)
+        os.makedirs(os.path.join(self.d, "cppwrf_work"))
+
+    def put(self, name, content):
+        p = os.path.join(self.d, name)
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, "w") as f:
+            f.write(content)
+        return p
+
+    def prepare(self, pattern):
+        """WrfRun.prepare of a restart with this rst_inname (a stand-in binary; the header is not the subject)"""
+        with open(os.path.join(self.d, "namelist.input"), "w") as f:
+            f.write(NAMELIST.format(restart=".true.", mp=1, extra_tc=f"rst_inname = '{pattern}',")
+                    .replace("start_minute = 00", "start_minute = 01") + ALLOW)
+        exe = stand_in(os.path.join(WORK, "kept_bin"), "cppwrf-cpu-fp64", "cpu", "float64")
+        w = self.dropin.WrfRun(self.d, exe=exe)
+        real_att, self.dropin.global_att = self.dropin.global_att, lambda path, name: "0001-01-01_00:00:00"
+        try:
+            w.prepare()
+        finally:
+            self.dropin.global_att = real_att
+        return next(c.split("=", 1)[1] for c in w.cmd if c.startswith("run.restart_file="))
+
+    def test_restart_file_in_cppwrf_work(self):
+        """the restart file itself in cppwrf_work under WRF's default name, by its path and through a linked folder"""
+        name = "wrfrst_d01_" + self.DATE
+        self.put("cppwrf_work/" + name, "the user's only restart file")
+        self.put("cppwrf_work/other_" + self.DATE, "another restart file")
+        os.symlink("cppwrf_work", os.path.join(self.d, "alias"))
+        before = tree(self.d)
+        for pattern, want in (("cppwrf_work/wrfrst_d<domain>_<date>", "the user's only restart file"),
+                              ("alias/wrfrst_d<domain>_<date>", "the user's only restart file"),
+                              ("./cppwrf_work/../cppwrf_work/wrfrst_d<domain>_<date>", "the user's only restart file"),
+                              ("cppwrf_work/other_<date>", "another restart file")):
+            for _ in range(2):  # and again: an earlier run's links are there
+                rst = self.prepare(pattern)
+                self.assertEqual(os.path.basename(rst), name)
+                self.assertEqual(text(rst), want, pattern)
+                after = tree(self.d)
+                self.assertEqual({k: after.get(k) for k in before}, before, pattern)
+
+    def test_file_in_the_way(self):
+        f = self.put("seed_" + self.DATE, "seed")
+        link = self.prepare("seed_<date>")
+        os.remove(link)
+        with open(link, "w") as g:
+            g.write("not CPPWRF's")
+        with self.assertRaises(self.dropin.Fatal) as e:
+            self.prepare("seed_<date>")
+        self.assertIn("is in the way", str(e.exception))
+        self.assertEqual((text(link), text(f)), ("not CPPWRF's", "seed"))
+
+    def test_run_ini_link(self):
+        """cppwrf_work/run.ini a link to a file elsewhere: that file is not written"""
+        self.put("seed_" + self.DATE, "seed")
+        mine = self.put("mine.ini", "mine")
+        os.symlink(mine, os.path.join(self.d, "cppwrf_work", "run.ini"))
+        self.prepare("seed_<date>")
+        self.assertEqual(text(mine), "mine")
+        self.assertIn("[run]", text(os.path.join(self.d, "cppwrf_work", "run.ini")))
+
+
 class Checker(unittest.TestCase):
     def test_supported(self):
         d = make_dir("check_ok")
@@ -320,6 +406,35 @@ class DropIn(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr + text(os.path.join(d2, "rsl.error.0000")))
         self.assertIn("d01 0001-01-01_00:02:00 wrf: SUCCESS COMPLETE WRF", r.stdout)
         self.assertIn("wrfout_d01_0001-01-01_00:01:12", os.listdir(d2))  # WRF: no frame at the restart time
+
+    def test_restart_from_cppwrf_work(self):
+        """rst_inname in cppwrf_work under WRF's default name, on a real restart file: the run resumes from it and the
+        file keeps every byte (it was removed and replaced by a link to itself)"""
+        d = make_dir("rst_seed", fp32_allow=True)
+        r = run(WRF, d, "--exe", BIN)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        name = "wrfrst_d01_0001-01-01_00:01:00"
+        with open(os.path.join(d, name), "rb") as f:
+            want = f.read()
+        hist = []
+        for sub, inname in (("rst_plain", None), ("rst_work", "cppwrf_work/wrfrst_d<domain>_<date>"),
+                            ("rst_out", "cppwrf_work/out/restart_input_d<domain>.nc")):
+            d2 = make_dir(sub, restart=".true.", extra_tc=f"rst_inname = '{inname}'," if inname else "")
+            nl = text(os.path.join(d2, "namelist.input")).replace("start_minute = 00", "start_minute = 01") + ALLOW
+            with open(os.path.join(d2, "namelist.input"), "w") as f:
+                f.write(nl)
+            p = os.path.join(d2, (inname or name).replace("<domain>", "01").replace("<date>", name[11:]))
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            with open(p, "wb") as f:
+                f.write(want)
+            r = run(WRF, d2, "--exe", BIN)
+            self.assertTrue(os.path.isfile(p) and not os.path.islink(p), sub)
+            with open(p, "rb") as f:
+                self.assertEqual(f.read(), want, sub)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr + text(os.path.join(d2, "rsl.error.0000")))
+            with open(os.path.join(d2, "wrfout_d01_0001-01-01_00:01:12"), "rb") as f:
+                hist.append(f.read())
+        self.assertTrue(hist[0] == hist[1] == hist[2], "the resumed runs differ")
 
     def test_restart_timers_refused(self):
         # WRF's override_restart_timers / write_hist_at_0h_rst change a resumed run's alarms: unverified, the
@@ -551,6 +666,18 @@ class OneCommandBuilds(unittest.TestCase):
         r = self.run_tool(d, "--dry-run")
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
         self.assertIn("--vortex-following", r.stderr)
+
+    def test_real_keeps_inputs(self):
+        """met_em files and one input missing: the real step would write the others anew, so it runs only when asked"""
+        self.fake("cppwrf-cpu-fp64", "cpu", "float64")
+        self.fake("cppwrf_real", "cpu", "float64")
+        met = "met_em.d01.2026-10-12_00:00:00.nc"
+        for name, files, code in (("b_some", ("wrfinput_d01", met), 1), ("b_none", (met,), 0)):
+            r = self.run_tool(self.case(name, files=files), "--dry-run")
+            self.assertEqual(r.returncode, code, r.stdout + r.stderr)
+            self.assertIn("would overwrite it" if code else "steps: real", r.stderr if code else r.stdout)
+        r = self.run_tool(self.case("b_always", files=("wrfinput_d01", met)), "--dry-run", "--real", "always")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
     def test_restart_real_always(self):
         self.fake("cppwrf-cpu-fp64", "cpu", "float64")

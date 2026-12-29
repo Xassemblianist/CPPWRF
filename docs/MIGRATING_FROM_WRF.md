@@ -51,7 +51,9 @@ cppwrf-wrf --mode gpu-fp32 || exit 1      # was: srun ./wrf.exe
 Apptainer images) does both steps in one command:
 - **Inputs.** Copy or link the WRF v4.8.0 physics tables into the case directory. The Docker images bundle those
   tables at `/opt/weather/wrf/run`. Copy inputs linked outside the mount with `cp -L`, or mount their parent directory.
-- **Initialization.** With only `met_em` files the launcher calls `cppwrf-realexe`. It supports
+- **Initialization.** With only `met_em` files the launcher calls `cppwrf-realexe`. When some of the `wrfinput` /
+  `wrfbdy` files are there and others are missing it stops and overwrites nothing (`--real always` remakes them all).
+  It supports
   `sf_surface_physics` 0, 1, 2 and 4 and `surface_input_source = 3`. For RUC, Pleim-Xiu, lake or urban inputs,
   and other surface input sources, prepare the inputs with WRF's `real.exe`. See [REAL.md](REAL.md#not-covered).
 - **Build.** The launcher prefers an available GPU build and prints its choice. Use `--mode` for precision-specific

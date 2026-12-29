@@ -10,7 +10,9 @@ and WRF's "FATAL CALLED" block in the logs. The model runs exactly as `cppwrf ru
 the WRF files, the timing lines and CPPWRF's own restart files (off by default; --native-restart) differ."""
 import argparse
 import datetime
+import hashlib
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -60,6 +62,40 @@ def global_att(path: str, name: str) -> str:
         if s.startswith(f":{name} ="):
             return s.split("=", 1)[1].strip().rstrip(";").strip().strip('"')
     raise Fatal(f"{path} has no global attribute {name}")
+
+
+def link_restart_files(work: str, files: Sequence[str], date: str) -> str:
+    """Links with WRF's default names (wrfrst_d<domain>_<date>) to the domains' restart files of another rst_inname;
+    returns domain 1's. WRF only reads those files. The links are in a directory of their own, named by what they
+    point to, and nothing there is ever removed or replaced: whatever rst_inname names, cppwrf_work included, stays
+    as it is."""
+    targets = [os.path.realpath(f) for f in files]
+    key = hashlib.sha256("\0".join([date] + targets).encode("utf-8", "surrogateescape")).hexdigest()[:16]
+    links_dir = os.path.join(work, "restart_links_" + key)
+    os.makedirs(links_dir, exist_ok=True)
+    links = [os.path.join(links_dir, nlm.stream_filename("wrfrst_d<domain>_<date>", d + 1, date))
+             for d in range(len(targets))]
+    for link, target in zip(links, targets):
+        try:
+            os.symlink(target, link)
+        except FileExistsError:  # an earlier run's link to the same file
+            if os.path.realpath(link) != target:
+                raise Fatal(f"restart = .true.: {link} is in the way (not a link to {target}); CPPWRF removes no file "
+                            "it did not make: move it away")
+    return links[0]
+
+
+def write_own(path: str, text: str) -> None:
+    """Write CPPWRF's own file: replaces an earlier one, never the file a link of that name points to."""
+    tmp = f"{path}.{os.getpid()}.tmp"
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(text)
+        os.replace(tmp, path)
+    except BaseException:
+        if os.path.lexists(tmp):
+            os.remove(tmp)
+        raise
 
 
 class Logs:
@@ -223,16 +259,12 @@ class WrfRun:
             if not os.path.exists(rst):
                 raise Fatal(f"restart = .true.: {os.path.basename(rst)} not found in {self.run_dir}")
             if pat.strip() != "wrfrst_d<domain>_<date>":  # the model finds the domains' files by WRF's default names
-                os.makedirs(self.work, exist_ok=True)
-                for d in range(int(nlm.get(nml, "domains", "max_dom", 1))):
-                    f = os.path.join(self.run_dir, nlm.stream_filename(pat, d + 1, self.start))
+                files = [os.path.join(self.run_dir, nlm.stream_filename(pat, d + 1, self.start))
+                         for d in range(self.max_dom)]
+                for f in files:
                     if not os.path.exists(f):
                         raise Fatal(f"restart = .true.: {os.path.basename(f)} not found in {self.run_dir}")
-                    link = os.path.join(self.work, nlm.stream_filename("wrfrst_d<domain>_<date>", d + 1, self.start))
-                    if os.path.lexists(link):
-                        os.remove(link)
-                    os.symlink(os.path.realpath(f), link)
-                    rst = link if d == 0 else rst
+                rst = link_restart_files(self.work, files, self.start)
             sim_start = global_att(rst, "SIMULATION_START_DATE")
             # CPPWRF counts run.run_time from the simulation start, WRF's run_* from the restart time
             run_time += seconds_between(sim_start, self.start)
@@ -247,8 +279,7 @@ class WrfRun:
             self.end = add_seconds(self.start, run_time)
         os.makedirs(self.work, exist_ok=True)
         ini = os.path.join(self.work, "run.ini")
-        with open(ini, "w", encoding="utf-8") as f:
-            f.write(tr.ini)
+        write_own(ini, tr.ini)
         self.cmd = [self.exe, ini]
         for s in sets + self.user_sets:
             self.cmd += ["--set", s]
@@ -496,6 +527,9 @@ def inputs_of(run_dir: str, met_dir: str) -> "tuple[bool, bool, str, str]":
     return model_ready, os.path.exists(os.path.join(met_dir, met)), listed, met
 
 
+REAL_OUTPUT = re.compile(r"(wrfinput|wrflowinp|wrffdda)_d\d\d|wrfbdy_d01")  # what the real step writes
+
+
 def run_main(argv: Optional[Sequence[str]] = None) -> int:
     ap = argparse.ArgumentParser(
         prog="cppwrf-run",
@@ -512,7 +546,7 @@ def run_main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--threads", type=int, help="OpenMP threads (default: OMP_NUM_THREADS or all)")
     ap.add_argument("--met-dir", help="the directory of the met_em files (default: the run directory)")
     ap.add_argument("--real", choices=["auto", "always", "never"], default="auto",
-                    help="the real.exe step: auto (only when wrfinput_d01 is missing and met_em files are there; "
+                    help="the real.exe step: auto (only when no wrfinput / wrfbdy is there and met_em files are; "
                          "default), always (remake wrfinput / wrfbdy from the met_em files), never")
     ap.add_argument("--set", action="append", default=[], metavar="SECTION.KEY=VALUE",
                     help="an extra CPPWRF configuration key for the model (advanced; repeatable)")
@@ -589,6 +623,11 @@ def run_main(argv: Optional[Sequence[str]] = None) -> int:
     if restart and a.real == "always":
         return fail("--real always with restart = .true.: a restart resumes from the wrfrst files (no real.exe step)")
     do_real = a.real == "always" or (a.real == "auto" and not restart and not model_ready and met_there)
+    if do_real and a.real == "auto":  # real.exe writes every input anew: not over files that are there
+        there = sorted(f for f in os.listdir(path) if REAL_OUTPUT.fullmatch(f))
+        if there:
+            return fail(f"no model input in {path}: {wrfin} missing, but {', '.join(there)} there: the real step would "
+                        "overwrite it; add the missing file, or --real always to remake them all from the met_em files")
     if a.real == "always" and not met_there:
         return fail(f"--real always: {met_first} not found in {met_dir}")
     if not do_real and not model_ready:
@@ -715,6 +754,9 @@ def _suggest_main(a) -> int:
     if a.write:
         if not 1 <= a.pick <= len(res.suggestions):
             sys.stderr.write(f"cppwrf-check: --pick {a.pick}: {len(res.suggestions)} suggestion(s)\n")
+            return 2
+        if os.path.exists(a.write) and os.path.samefile(a.write, a.namelist):
+            sys.stderr.write(f"cppwrf-check: --write {a.write} is the namelist itself: give another name\n")
             return 2
         s = res.suggestions[a.pick - 1]
         with open(a.namelist, encoding="utf-8", errors="replace") as f:
