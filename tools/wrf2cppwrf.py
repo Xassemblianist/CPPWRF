@@ -1612,7 +1612,10 @@ class WrfTranslator:
         def v(key):
             return self.get_dom_opt("time_control", key, d, 0, fallback_d0=False) or 0
         m = v("history_interval_m") or v("history_interval")
-        return v("history_interval_d") * 86400 + v("history_interval_h") * 3600 + m * 60 + v("history_interval_s")
+        sec = v("history_interval_d") * 86400 + v("history_interval_h") * 3600 + m * 60 + v("history_interval_s")
+        if sec < 0 or sec > 2147483647:
+            self.error(f"Domain d{d + 1:02d}: WRF history interval {sec} s must fit a nonnegative 4-byte integer.")
+        return sec
 
     def restart_seconds(self) -> int:
         """The restart interval in seconds (set_timekeeping: _m, the bare minutes when 0, plus _d, _h and _s; 0: none)."""
@@ -1686,6 +1689,12 @@ class WrfTranslator:
             self.error(f"{tag}WRF history interval {sec} s has more seconds than a 4-byte integer holds: not supported by "
                        "CPPWRF.")
             return fallback
+        between = abs(steps - round(steps)) > 1e-9 * steps
+        if wrf_files and sec > 0 and (between or sec < dt):
+            if self.moving_nests() or (self.restart_in_run and (sec < dt or self._max_dom > 1)):
+                self.error(f"{tag}WRF history interval {sec} s is not a multiple of the time step {dt:g} s: not supported by "
+                           "CPPWRF with moving nests, with restart files of nested runs, or with restart files and an "
+                           "interval shorter than the step (not compared with WRF).")
         if wrf_files and self.streams_allowed() and (sec <= 0 or abs(steps - round(steps)) > 1e-9 * steps or
                                                      self.stream_window(0, d) != (0, -1)):
             self.general_history.add(d)  # output.stream_alarms: WRF's alarm itself
@@ -1697,22 +1706,14 @@ class WrfTranslator:
             else:  # native snapshots keep `fallback`; WRF's history alarm, which the microphysics' diag_flag follows, not
                 self.no_history_alarm.add(d)
             return fallback
-        between = abs(steps - round(steps)) > 1e-9 * steps
         if between or sec < dt:  # WRF's alarm itself: run_IEV_r8 (600 s, step 180 s), run_N2S1_r8
-            if wrf_files:
-                # restart files: P03F, P03FR (one domain, between two steps); shorter than a step, the file's alarm is behind
-                # the clock: held until a WRF run of N2S1 with restart_interval_s = 60 and its resumed run are compared
-                if self.moving_nests() or (self.restart_in_run and (sec < dt or self._max_dom > 1)):
-                    self.error(f"{tag}WRF history interval {sec} s is not a multiple of the time step {dt:g} s: not supported by "
-                               "CPPWRF with moving nests, with restart files of nested runs, or with restart files and an "
-                               "interval shorter than the step (not compared with WRF).")
             self.plain_alarm[d] = sec  # output.history_alarm_s
         return max(1, round(steps))
 
     # ---- output.stream_alarms: the history windows and auxiliary history streams (WRF's alarms, src/core/wrf_alarm.hpp)
 
     def streams_allowed(self) -> bool:
-        """The general streams are ported without a WRF reference: only with &cppwrf allow_unverified = .true."""
+        """General streams have limited WRF coverage: only with &cppwrf allow_unverified = .true."""
         return self.get_opt("cppwrf", "allow_unverified", False) is True
 
     def moving_nests(self) -> bool:
@@ -1773,7 +1774,7 @@ class WrfTranslator:
         if self.output_format not in ("wrfout", "both"):
             return
         allowed = self.streams_allowed()
-        own, nd, specs, names = self.diagnostic_streams(), max(1, self._max_dom), [], {}
+        own, nd, specs = self.diagnostic_streams(), max(1, self._max_dom), []
         forms = {n: self.get_opt("time_control", f"io_form_auxhist{n}", 0) for n in range(1, 25)}
         for d in range(nd):
             items = []
@@ -1789,8 +1790,8 @@ class WrfTranslator:
                 what = f"auxhist{n}" if n else "history"
                 if not allowed and forms[n]:
                     if not on and begin:  # one frame, at the begin (with an interval: check_history_stream)
-                        self.error(f"WRF {what} output ({what}_begin, io_form_{what}) is unverified in CPPWRF (no WRF "
-                                   "reference); set &cppwrf allow_unverified = .true. to run it.")
+                        self.error(f"WRF {what} output ({what}_begin, io_form_{what}) is unverified in CPPWRF; "
+                                   "set &cppwrf allow_unverified = .true. to run it.")
                     continue
                 if max(iv, begin, end) > 2147483647:
                     self.error(f"Domain d{d + 1:02d}: WRF {what}_interval / _begin / _end of more seconds than a 4-byte "
@@ -1800,13 +1801,18 @@ class WrfTranslator:
                     self.error(f"Domain d{d + 1:02d}: WRF {what}_interval / _begin / _end with components of both signs "
                                "is not supported by CPPWRF.")
                     continue
+                if (n == 0 or forms[n]) and not self.resuming and self.get_opt("dfi_control", "dfi_opt", 0):
+                    self.error(f"WRF {what} in output.stream_alarms with a digital filter start is not supported.")
                 items.append((n, iv, begin, end, 1 if n == 0 or forms[n] else 0))
             # their alarms alone (the restart files' attributes): with io_form_auxinputN 0 (another is refused) a ring reads
             # nothing; inputout_interval's (52) too, which is also the boundary alarm's interval in those attributes
-            for n in self.idle_input_streams(d) + [52]:
+            idle = self.idle_input_streams(d)
+            # med_fddaobs_in reads by obs_ionf, independently of AUXINPUT11_ALARM. Neither branch
+            # of mediation_integrate.F:246-249 clears its ringer.
+            for n in sorted(set(idle) | {36, 52}):
                 begin, end = self.stream_window(n, d)
                 on, iv = self.stream_seconds(n, "interval", d)
-                if n in (29, 34, 35, 36):  # check_a_mundo: no interval (nor end of 9, 10 and 11) of a domain without the
+                if n in (29, 34, 35, 36) and n in idle:  # check_a_mundo: no interval (nor end of 9, 10 and 11) of a domain without the
                     # option that reads them; the begin stays
                     on, iv, end = False, 0, end if n == 29 else -1
                 if not on and begin == 0:
@@ -1818,6 +1824,27 @@ class WrfTranslator:
                     continue
                 items.append((n, iv, begin, end, 0))
             specs.append(items)
+        # construct_filename2a. A date component can coincide with literal digits at a later open.
+        digit = "\x01"
+        date = "0000-00-00_00:00:00".replace("0", digit)
+        paths = []
+        for d, items in enumerate(specs, 1):
+            writers = {0} | {n for n, *_, wr in items if wr} | {n for n in own if forms[n]}
+            keys = [("history", "wrfout")] + [(f"auxhist{n}", f"auxhist{n}") for n in sorted(writers - {0})]
+            if self.restart_in_run or self.restart_seconds() > 0:
+                keys.append(("rst", "wrfrst"))
+            for what, stem in keys:
+                default = stem + "_d<domain>_<date>"
+                name = str(self.get_opt("time_control", what + "_outname", default)).rstrip()
+                path = name.replace("<domain>", f"{d:02d}").replace("<date>", date)
+                for unit in ("year", "month", "day", "hour"):
+                    path = path.replace(f"<{unit}>", digit * (4 if unit == "year" else 2))
+                for other, label in paths:
+                    if len(other) == len(path) and all(a == b or a == digit and b.isdigit() or b == digit and a.isdigit()
+                                                       for a, b in zip(path, other)):
+                        self.error(f"WRF d{d:02d} {what}_outname = '{name}' can overlap {label}: "
+                                   "two streams in one file are not supported by CPPWRF.")
+                paths.append((path, f"d{d:02d} {what}_outname"))
         if not any(specs):
             return  # (alarms without files are in the restart files' attributes)
         written = sorted({it[0] for items in specs for it in items if it[4]} | {0})
@@ -1826,13 +1853,8 @@ class WrfTranslator:
             if n and forms[n] != 2:
                 self.error(f"WRF io_form_{what} = {forms[n]} is not supported; CPPWRF writes NetCDF (2).")
             self.check_outname(f"{what}_outname", default)
-            name = str(self.get_opt("time_control", f"{what}_outname", default)).strip()
-            if name in names:
-                self.error(f"WRF {what}_outname = '{name}' is also the name of {names[name]}: two streams in one file are "
-                           "not supported by CPPWRF.")
-            names[name] = what
             self.get_opt_list("time_control", f"frames_per_{what}" if n else "frames_per_outfile")  # read by the model
-        if written != [0] and self.moving_nests():
+        if (self.general_history or written != [0]) and self.moving_nests():
             self.error("WRF history windows and auxiliary history streams with moving nests are not supported by CPPWRF.")
         key = "stream_alarms" if allowed else "alarm_only_streams"
         for d, items in enumerate(specs):
@@ -2489,7 +2511,8 @@ class WrfTranslator:
         if total_s <= 0:
             self.error(f"WRF run length {total_s} s (run_* or end_* - start_* of domain 1) is not positive.")
         sections["run"]["run_time"] = total_s
-        self.restart_in_run = self.get_opt("time_control", "restart", False) is True or 0 < self.restart_seconds() <= total_s
+        self.restart_in_run = (self.resuming or self.get_opt("time_control", "restart", False) is True or
+                               0 < self.restart_seconds() <= total_s)
 
         # 4. Physics Options (evaluated early to determine physics suite activity)
         mp_physics = self.get_opt("physics", "mp_physics", 0)

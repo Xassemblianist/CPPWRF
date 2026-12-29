@@ -3014,6 +3014,11 @@ class TestWrfNamelistSemantics(unittest.TestCase):
             nml = complete(f"&time_control {tc} /\n" + text) + ("&cppwrf allow_unverified = .true. /\n" if allow else "")
             t = WrfTranslator(parse_namelist(nml), output_format="wrfout")
             return t, t.translate()
+        t, _ = run("history_interval = 3, history_begin = 3, history_end = 9", one + "&dfi_control dfi_opt=3 /\n")
+        self.assertTrue(any("history in output.stream_alarms with a digital filter" in e for e in t.errors), t.errors)
+        for allow in (False, True):
+            t, _ = run("history_interval_s = 20, restart_interval_s = 60", allow=allow)
+            self.assertTrue(any("shorter than the step" in e for e in t.errors), t.errors)
         h7 = "history_interval = 10, auxhist7_interval_s = 150, auxhist7_begin_s = 95, auxhist7_end = 7, io_form_auxhist7 = 2"
         for tc, word in ((h7, "auxhist7 output"), ("history_interval = 10, history_begin = 1", "history_begin")):
             t, _ = run(tc, allow=False)
@@ -3036,12 +3041,22 @@ class TestWrfNamelistSemantics(unittest.TestCase):
         t = WrfTranslator(parse_namelist("&domains max_dom = 2 /\n&fdda grid_fdda = 1, 0, obs_nudge_opt = 0, 1 /"))
         t._max_dom = 2
         self.assertEqual([[n in t.idle_input_streams(d) for n in (35, 36)] for d in (0, 1)], [[False, True], [True, False]])
+        for enabled, expected in (("1,0", ("36:120:0:-1:0", "none")), ("0,1", ("none", "36:120:0:-1:0"))):
+            nl = f"&time_control auxinput11_interval=2,2 /\n&domains max_dom=2 /\n&fdda obs_nudge_opt={enabled} /"
+            t = WrfTranslator(parse_namelist(nl), output_format="wrfout")
+            t._max_dom = 2
+            sections = {"output": {}, "d02": {}}
+            t.translate_streams(sections)
+            self.assertEqual(tuple(sections[k].get("alarm_only_streams") for k in sections), expected)
         # intervals past WRF's forever one (1.7e9 s) stay as they are; past an integer's seconds they are refused
         t, sec = run("history_interval_s = 1800000000", allow=False)
         self.assertEqual((t.errors, sec["output"]["out_interval"]), ([], 30000000))
         for tc in ("history_interval_d = 30000", "history_interval = 10, auxhist9_interval_d = 30000"):
             t, _ = run(tc, allow=False)
             self.assertTrue(any("4-byte integer" in e for e in t.errors), t.errors)
+        adaptive = one.replace("&domains ", "&domains use_adaptive_time_step=.true., step_to_output_time=.false., ")
+        t, _ = run("history_interval=0, history_interval_d=30000, restart_interval=3", adaptive)
+        self.assertTrue(any("2592000000" in e and "4-byte integer" in e for e in t.errors), t.errors)
         # inputout_interval (52); a file of an input stream without a reader, or write_input's, stays refused
         t, sec = run("history_interval = 10, inputout_interval = 2, inputout_begin_s = 30", allow=False)
         self.assertEqual((t.errors, sec["output"].get("alarm_only_streams")), ([], "52:120:30:-1:0"))
@@ -3082,6 +3097,11 @@ class TestWrfNamelistSemantics(unittest.TestCase):
                           "io_form_auxhist7 = 2", "both signs")):  # an end one second before the start
             t, _ = run(tc)
             self.assertTrue(any(word in e for e in t.errors), (tc, t.errors))
+        for extra in ("auxhist7_interval=1, io_form_auxhist7=2, auxhist7_outname='same_d01_<date>'",
+                      "output_diagnostics=1, auxhist3_interval=3, io_form_auxhist3=2, auxhist3_outname='same_d01_<date>'",
+                      "restart_interval=1, rst_outname='same_d01_<date>'"):
+            t, _ = run("history_interval=3, history_outname='same_d<domain>_<date>', " + extra)
+            self.assertTrue(any("two streams in one file" in e for e in t.errors), t.errors)
         # a resumed run: a stream with files and no interval has the restart file's alarm (input_wrf)
         for resuming, want in ((True, "7:0:0:-1:1"), (False, None)):
             nml = complete("&time_control history_interval = 10, io_form_auxhist7 = 2 /\n" + one)
@@ -3117,6 +3137,8 @@ class TestWrfNamelistSemantics(unittest.TestCase):
             t, _ = run("wrfout", "restart_interval_s = 60, ", text)
             self.assertTrue(any("not a multiple of the time step" in e for e in t.errors), t.errors)
             self.assertEqual(run("native", "restart_interval_s = 60, ", text)[0].errors, [])
+            t, _ = run("wrfout", "restart_interval_s = 60, ", text + "&cppwrf allow_unverified=.true. /\n")
+            self.assertTrue(any("not a multiple of the time step" in e for e in t.errors), t.errors)
         # d01 between two steps, the nest every step
         for fmt in ("native", "wrfout"):
             t, sec = run(fmt, text=nest.replace("history_interval_s = 20, 20", "history_interval_s = 90, 20"))
@@ -4081,7 +4103,7 @@ class TestWrfNamelistSemantics(unittest.TestCase):
         t, _ = self.translate(rst, resuming=True)
         self.assertEqual(t.errors, [])
         # override_restart_timers / write_hist_at_0h_rst = .true. in the resumed run: WRF resets the file's alarms /
-        # writes history frames at the restart time, ported without a WRF reference: refused, allowed (and passed on to the model,
+        # writes history frames at the restart time, limited WRF coverage: refused, allowed (and passed on to the model,
         # which marks the files) with &cppwrf allow_unverified
         for key in ("override_restart_timers", "write_hist_at_0h_rst"):
             on = rst.replace("restart = .true., ", f"restart = .true., {key} = .true., ")
